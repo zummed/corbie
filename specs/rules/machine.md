@@ -199,7 +199,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 *Accept:* a send with `approve:`, `meta:` and `allow:` passes; a send with `input:` and `timeout:`, a send with a script, a send of `done` and a send whose event is an expression are each refused at their place. *Test:* `mach_a_job_sends`
 
 **R-mach-160** A job may be `call: <location>`, with `key:` for a keyed location, and an input. A call of a transient location starts a run there and waits, and its output is that run's result. A call of a keyed location or a singleton gives the run there the event `call`, its data the input and its `event.from` the calling job, and the job's output is the data of that run's first send to `event.from`. `call:` and `key:` are text or expressions, and a call takes no memory, tags or files.
-*Accept:* a call filled from the input names `services/weather` with its input and is no machine; a call with a key filled from the input names it; a call with `tags:`, one at `x/../y` and a `key:` with no `call:` are refused. Parity cases 123 and 188. *Test:* `mach_a_job_calls`
+*Accept:* a call filled from the input names `services/weather` with its input and is no machine; a call with a key filled from the input names it; a call with `tags:`, one at `x/../y`, a `key:` with no `call:` and a `call:` written as a mapping are refused, the last naming the location as `call:` writes it. Parity cases 123 and 188. *Test:* `mach_a_job_calls`
 
 **C-mach-32** A key is any text of 1 to 256 characters. Past that, or empty, the send is noted as undelivered in the sender's record, and nothing is read or written for it. A key comes from outside, so one that is wrong fails the send and not the machine. *Test:* `mach_key_past_its_bound_writes_nothing`
 

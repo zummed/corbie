@@ -406,10 +406,7 @@ func (p *Parser) Job(place string, written any) *JobSpec {
 		s.Send = &SendSpec{}
 	}
 	if f.Has("call") {
-		if f.m["call"] == "" {
-			p.Problem(f.at("call"), "a call names a location, as call: services/weather")
-		}
-		s.Call = &AddressSpec{At: f.Text("call")}
+		s.Call = &AddressSpec{At: f.CallAt()}
 	}
 	if key := f.Text("key"); s.Call != nil {
 		s.Call.Key = key
@@ -545,7 +542,10 @@ func (p *Parser) Named(tf *Fields, place, what string) (job *JobSpec, file, at s
 		}
 	}
 	byFile := tf.Has("machine")
-	file, at = tf.Text("machine"), tf.Text("call")
+	file = tf.Text("machine")
+	if tf.Has("call") {
+		at = tf.CallAt()
+	}
 	switch {
 	case byFile && at != "":
 		p.Problem(place, "%s names its machine by its file with machine:, or by its location with call:, and not both", what)
@@ -918,6 +918,30 @@ func (f *Fields) Refuse(name, why string) {
 		f.taken[name] = true
 		f.p.Problem(f.at(name), "%s", why)
 	}
+}
+
+// CallAt reads call:, the location a job or a tool calls. One that is
+// empty is refused, and so is a mapping, by the location it holds, which
+// is given so that nothing follows from the mistake.
+func (f *Fields) CallAt() string {
+	v, _ := f.take("call", KindWord)
+	switch v := v.(type) {
+	case string:
+		if v == "" {
+			f.p.Problem(f.at("call"), "a call names a location, as call: services/weather")
+		}
+		return v
+	case map[string]any:
+		at, _ := v["at"].(string)
+		if at == "" {
+			f.p.Problem(f.at("call"), "a call is written as its location, as call: services/weather")
+			return ""
+		}
+		f.p.Problem(f.at("call"), "a call is written as its location: call: %s", at)
+		return at
+	}
+	f.p.Problem(f.at("call"), "a call is written as its location, as call: services/weather, and this is %s", describe(v))
+	return ""
 }
 
 // Has says whether the field is written, without taking it.

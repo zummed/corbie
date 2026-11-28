@@ -201,7 +201,7 @@ func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
 	// What the check would say of the job follows from it, and is not said.
 	got := problems(t, "probe: p\nwork:\n  a: { call: { at: services/weather } }\n  b: { send: x }\n  c: 5\n  d: { restart: 3 }\n", nil)
 	want := []string{
-		"work.a.call: this should be text, and is a mapping",
+		"work.a.call: a call is written as its location: call: services/weather",
 		"work.b.send: this should be a mapping of fields, and is text: an event a job sends takes to, event, data",
 		"work.c: this should be a mapping of fields, and is a number: a job takes script, files, machine, send, call, key, input, allow, deny, timeout, restart, memory, tags, approve, meta",
 		"work.d.restart: this should be a mapping of fields, and is a number: a job's restart policy takes after, limit, delay",

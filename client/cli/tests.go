@@ -40,7 +40,7 @@ func casesOf(f *client.TestFile) []*client.Case {
 }
 
 // testsText prints each test file, then each of its cases with its outcome
-// and why, and how many cases were ok.
+// and why, and how many of the cases run were ok.
 func testsText(all []tested) string {
 	if len(all) == 0 {
 		return ""
@@ -73,6 +73,9 @@ func testsText(all []tested) string {
 				}
 			}
 		}
+	}
+	if cases == 0 {
+		return b.String()
 	}
 	fmt.Fprintf(&b, "%d of %d cases ok", ok, cases)
 	if findings > 0 {

@@ -463,7 +463,7 @@ refund.test.yaml
 3. It takes each step once the run can take it.
 4. It checks the run against `expect:` once the run has ended.
 
-`corbie test <dir>` prints each machine ok or its problems, then runs each test file in the directory and below it, but for those `.corbieignore` lists. It prints a line for each case, then how many were ok, and fails when a machine has a problem or a case fails. A case that fails prints what is not as it expects, each line naming the field, the value and the value wanted:
+`corbie test <dir>` prints each machine ok or its problems, then runs each test file in the directory and below it, but for those `.corbieignore` lists. It prints a line for each case, then how many of the cases run were ok, and fails when a machine has a problem, a test file is written wrong or a case fails. A test file written wrong prints a line for each thing wrong with it, and none of its cases run. A field of the wrong kind is printed by its line and its place: `line 4: cases.approved.clock: takes one value, and a mapping is written`. A case that fails prints what is not as it expects, each line naming the field, the value and the value wanted:
 
 ```
 $ corbie test refund.test.yaml

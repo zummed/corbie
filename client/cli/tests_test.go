@@ -89,8 +89,25 @@ func TestTestFileRunsItsCases(t *testing.T) {
 	// case.
 	bad := files(t, map[string]string{"x.test.yaml": "test: refund.yaml\ncases:\n  one:\n    steps: [{ reply: a, send: b }]\n  two:\n    expect: { status: over }\n"})
 	status, out, _ = m.run("", "test", filepath.Join(bad, "x.test.yaml"))
-	if status != 1 || !strings.Contains(out, "cases.one: steps[0]: a step is one of reply:") || !strings.Contains(out, `cases.two: expect.status: "over" is done`) || !strings.HasSuffix(out, "0 of 0 cases ok\n") {
+	if status != 1 || !strings.Contains(out, "cases.one: steps[0]: a step is one of reply:") || !strings.Contains(out, `cases.two: expect.status: "over" is done`) || strings.Contains(out, "cases ok") {
 		t.Errorf("corbie test of a test file written wrong ended %d and printed:\n%s", status, out)
+	}
+	// A field of the wrong kind is named by its line and its place, as
+	// the file writes it.
+	bad = files(t, map[string]string{"x.test.yaml": "test: refund.yaml\ncases:\n  one:\n    clock: { at: 1 }\n    steps: [{ wait: [1] }]\n    nope: 1\n  two: [\n"})
+	status, out, _ = m.run("", "test", filepath.Join(bad, "x.test.yaml"))
+	if want := filepath.Join(bad, "x.test.yaml") + "\n    line 7: did not find expected node content\n"; status != 1 || out != want {
+		t.Errorf("corbie test of a test file that is not YAML ended %d and printed:\n%s", status, out)
+	}
+	bad = files(t, map[string]string{"x.test.yaml": "test: refund.yaml\ncases:\n  one:\n    clock: { at: 1 }\n    steps: [{ wait: [1] }]\n    nope: 1\n"})
+	status, out, _ = m.run("", "test", filepath.Join(bad, "x.test.yaml"))
+	want = filepath.Join(bad, "x.test.yaml") + `
+    line 4: cases.one.clock: takes one value, and a mapping is written
+    line 5: cases.one.steps[0].wait: takes one value, and a list is written
+    line 6: cases.one.nope: no field has this name
+`
+	if status != 1 || out != want {
+		t.Errorf("corbie test of a test file with fields of the wrong kind ended %d and printed:\n%s", status, out)
 	}
 	if status, _, said := m.run("", "test", file, "--input", "{}"); status != 2 || !strings.Contains(said, "a directory or a test file takes no flag of a start") {
 		t.Errorf("corbie test with a test file and --input ended %d and said %q", status, said)

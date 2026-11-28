@@ -1,12 +1,12 @@
 package client
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -119,6 +119,89 @@ type Look struct {
 	NotBefore map[string]any `yaml:"not_before" json:"not_before,omitempty"`
 }
 
+// written is a test file as it is written: its fields, and its cases by
+// their names.
+type written struct {
+	TestFile `yaml:",inline"`
+	Cases    map[string]*Case `yaml:"cases"`
+}
+
+// The kinds of value a field of a test file takes, as a refusal names them.
+var kindNames = map[yaml.Kind]string{yaml.ScalarNode: "one value", yaml.SequenceNode: "a list", yaml.MappingNode: "a mapping"}
+
+// misshapen adds a line for each value under node that its field of type t
+// does not take, and for each name that is no field or is written twice.
+// Each line gives the value's line and its place in the file.
+func misshapen(node *yaml.Node, t reflect.Type, at string, wrong *[]string) {
+	if node.Kind == yaml.AliasNode {
+		node = node.Alias
+	}
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == reflect.TypeFor[yaml.Node]() || t.Kind() == reflect.Interface || node.Tag == "!!null" {
+		return
+	}
+	want := yaml.ScalarNode
+	switch t.Kind() {
+	case reflect.Struct, reflect.Map:
+		want = yaml.MappingNode
+	case reflect.Slice:
+		want = yaml.SequenceNode
+	}
+	switch {
+	case t == reflect.TypeFor[Texts]() && node.Kind == yaml.ScalarNode:
+		return // one text is a list of one
+	case node.Kind != want:
+		*wrong = append(*wrong, fmt.Sprintf("line %d: %s: takes %s, and %s is written", node.Line, at, kindNames[want], kindNames[node.Kind]))
+		return
+	case t.Kind() == reflect.Bool && node.Decode(new(bool)) != nil:
+		*wrong = append(*wrong, fmt.Sprintf("line %d: %s: takes true or false", node.Line, at))
+		return
+	}
+	seen := map[string]bool{}
+	for i := 0; i+1 < len(node.Content) && want == yaml.MappingNode; i += 2 {
+		name, value := node.Content[i], node.Content[i+1]
+		inside := strings.TrimPrefix(at+"."+name.Value, "the file.")
+		of := t.Elem
+		if t.Kind() == reflect.Struct {
+			of = func() reflect.Type { return fieldNamed(t, name.Value) }
+		}
+		switch {
+		case seen[name.Value]:
+			*wrong = append(*wrong, fmt.Sprintf("line %d: %s: is written twice", name.Line, inside))
+		case of() == nil:
+			*wrong = append(*wrong, fmt.Sprintf("line %d: %s: no field has this name", name.Line, inside))
+		default:
+			misshapen(value, of(), inside, wrong)
+		}
+		seen[name.Value] = true
+	}
+	for i, item := range node.Content {
+		if want == yaml.SequenceNode {
+			misshapen(item, t.Elem(), fmt.Sprintf("%s[%d]", at, i), wrong)
+		}
+	}
+}
+
+// fieldNamed gives the type of the field a struct reads from a name of a
+// mapping, or nil when it has none.
+func fieldNamed(t reflect.Type, name string) reflect.Type {
+	for i := range t.NumField() {
+		f := t.Field(i)
+		tag, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+		switch {
+		case f.Anonymous:
+			if found := fieldNamed(f.Type, name); found != nil {
+				return found
+			}
+		case tag == name && f.IsExported():
+			return f.Type
+		}
+	}
+	return nil
+}
+
 // ReadTests reads a test file, and says everything wrong with it at once,
 // a line for each.
 func ReadTests(file string) (*TestFile, error) {
@@ -126,23 +209,30 @@ func ReadTests(file string) (*TestFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &TestFile{Path: file}
-	var whole struct {
-		TestFile `yaml:",inline"`
-		Cases    map[string]*Case `yaml:"cases"`
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(src))
-	dec.KnownFields(true)
-	if err := dec.Decode(&whole); err != nil {
-		return nil, err
-	}
-	*f = whole.TestFile
-	f.Path = file
-	// The cases are run in the order they are written.
+	// The document is read whole, checked against the fields, and then
+	// decoded: a field of the wrong kind is named by its place.
 	var doc yaml.Node
 	if err := yaml.Unmarshal(src, &doc); err != nil {
-		return nil, err
+		return nil, errors.New(strings.TrimPrefix(err.Error(), "yaml: "))
 	}
+	var whole written
+	if len(doc.Content) > 0 {
+		var wrong []string
+		misshapen(doc.Content[0], reflect.TypeFor[written](), "the file", &wrong)
+		if len(wrong) > 0 {
+			return nil, errors.New(strings.Join(wrong, "\n"))
+		}
+		if err := doc.Content[0].Decode(&whole); err != nil {
+			var each *yaml.TypeError
+			if errors.As(err, &each) {
+				return nil, errors.New(strings.Join(each.Errors, "\n"))
+			}
+			return nil, err
+		}
+	}
+	f := &whole.TestFile
+	f.Path = file
+	// The cases are run in the order they are written.
 	for _, name := range caseNames(&doc) {
 		c := whole.Cases[name]
 		if c == nil {

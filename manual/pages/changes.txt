@@ -78,8 +78,8 @@ These are new.
   `corbie run remove` does.
 - `corbie run show` of a running run prints its states, stages or turn and the
   outputs so far, from its latest step. In JSON they are its `state`.
-- `corbie init --name` on a config that holds a party under another name is
-  refused, naming the party. It kept the old names before. Leave out `--name`.
+- `corbie init --name` on a config made with another name is refused, naming
+  what the config holds. It kept the old names before. Leave out `--name`.
 - `--input-file` and the gateway's `input:<place>` part give a file at a place
   inside the `--input` JSON: `--input '{"files": [{"name": "a"}]}'
   --input-file 'files[0].file=a.txt'` gives a list of files, each beside its

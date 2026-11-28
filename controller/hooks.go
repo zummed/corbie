@@ -255,7 +255,9 @@ func (b *build) fillHook(job *instance.Going, ref instance.HookRef) (*machine.Jo
 		return nil, errors.New(refused.Error)
 	}
 	if filled.IsCall() {
-		filled.Call = &machine.Address{At: at}
+		call := *filled.Call
+		call.At = at
+		filled.Call = &call
 	} else {
 		to := *filled.Send.At
 		to.At = at

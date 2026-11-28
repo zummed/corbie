@@ -171,9 +171,7 @@ keep that key's data. This one keeps a cart for each user.
         job: { call: carts, key: "${input.user}" }
     output: ${stages.read.output}
 
-    corbie test store/shop.yaml --in store --input '{"user": "ann"}' --watch
-      step 3  -> job read: a call to /store/carts#ann, <id>
-      step 4  <- done from read {"fig":3,"pear":1}
+    corbie test store/shop.yaml --in store --input '{"user": "ann"}'
       output: {"fig":3,"pear":1}
 
 - The call gives the run the event `call`. Its send to `${event.from}` is the

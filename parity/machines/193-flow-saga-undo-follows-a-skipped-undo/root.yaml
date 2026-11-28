@@ -1,0 +1,23 @@
+# A saga: each booking has an undo, and the undos run one after another.
+# The hotel fails, so the car is not booked and cancel_hotel is skipped.
+# cancel_flight names cancel_hotel in follows:, which only orders it: it runs.
+flow: trip
+input: { fail: string }
+stages:
+  book_flight:
+    job: { script: ./book.js, input: { kind: flight, fail: "${input.fail}" } }
+  book_hotel:
+    job: { script: ./book.js, input: { kind: hotel, after: "${stages.book_flight.output.id}", fail: "${input.fail}" } }
+  book_car:
+    job: { script: ./book.js, input: { kind: car, after: "${stages.book_hotel.output.id}", fail: "${input.fail}" } }
+  cancel_hotel:
+    when: ${stages.book_car.failed}
+    job: { script: ./echo.js, input: { cancelled: "${stages.book_hotel.output.id}" } }
+  cancel_flight:
+    when: ${stages.book_hotel.failed || stages.book_car.failed}
+    follows: [cancel_hotel]
+    job: { script: ./echo.js, input: { cancelled: "${stages.book_flight.output.id}" } }
+output:
+  car_skipped: ${stages.book_car.skipped}
+  cancel_hotel_skipped: ${stages.cancel_hotel.skipped}
+  cancel_flight: ${stages.cancel_flight.output}

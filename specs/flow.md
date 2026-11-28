@@ -21,15 +21,15 @@ output: ${stages.summarise.output}
 
 ## Stages and order
 
-Each stage has a job. A stage that uses another stage's output runs after it, so the arrows of a flow come from its data and are not written separately. `follows:` orders two stages that pass nothing. Stages that do not depend on each other run at the same time. A flow with a cycle is refused, and so is a read of a stage the flow does not have or of a part a stage does not have, in a stage or in `output:`.
+Each stage has a job. A stage that uses another stage's output runs after it, so the arrows of a flow come from its data and are not written separately. `follows:` orders two stages that pass nothing: the stage runs once each stage it names is done or skipped. Stages that do not depend on each other run at the same time. A flow with a cycle is refused, and so is a read of a stage the flow does not have or of a part a stage does not have, in a stage or in `output:`.
 
 A flow's `output:` is its result, filled in once every stage has settled. It reads the flow's input and its stages. A flow of one stage needs no `output:`, and gives that stage's output. A stage with `each:` is the exception: its flow writes `output:` to read the items, since reading them handles their failures.
 
 ## Skipping
 
-`when:` makes a stage optional: it runs only if its condition holds. A stage that depends on a skipped stage for its output, by reading its output or emitted items, naming it in `follows:` or following its emits, is skipped as well, unless its own condition asks whether that stage was skipped. A skipped stage has no output, so `${stages.small.output ?? stages.big.output}` gives the output of the one that ran.
+`when:` makes a stage optional: it runs only if its condition holds. A stage that depends on a skipped stage for its output, by reading its output or emitted items or following its emits, is skipped as well, unless its own condition asks whether that stage was skipped. A skipped stage has no output, so `${stages.small.output ?? stages.big.output}` gives the output of the one that ran.
 
-A stage that reads only a skipped stage's `failed`, `error`, `status` or `skipped` is not skipped for it. Its `failed` reads false, `error` and `status` null, and `skipped` true, so `when: ${stages.charge.failed || stages.ship.failed}` runs when `charge` fails and `ship` is skipped.
+A stage that reads only a skipped stage's `failed`, `error`, `status` or `skipped`, or only names it in `follows:`, is not skipped for it. `when: ${!stages.a.skipped}` skips a stage with `a`. A skipped stage's `failed` reads false, `error` and `status` null, and `skipped` true, so `when: ${stages.charge.failed || stages.ship.failed}` runs when `charge` fails and `ship` is skipped.
 
 ## Failure
 
@@ -37,7 +37,7 @@ A stage fails when its job fails after whatever restarts it was given.
 
 A stage handles another's failure when its `when:` reads whether that stage failed, its error, or its status, which is the failed job's: `error`, `timeout`, `denied` or `cancelled`. A failure counts as handled only when such a stage actually runs, or when the flow's `output:` reads it. If neither reads a failure, the flow fails the moment it arrives, and if only a stage does and it is then skipped, the flow fails then, with an error that names the skipped stages.
 
-A stage that depends on a failed stage for its output, and whose `when:` does not read the failure, is skipped.
+A stage that depends on a failed stage for its output or names it in `follows:`, and whose `when:` does not read the failure, is skipped.
 
 ## Once per item
 

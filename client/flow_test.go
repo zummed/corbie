@@ -85,7 +85,7 @@ func TestFlowSkipSpreads(t *testing.T) {
 		  notices_skip: ${stages.notices_skip.output}
 		  independent: ${stages.independent.output}
 	`, scripts, map[string]any{"go": false})
-	check(t, r.Status, r.Output, "done", `{"gate":true,"reads_gate":true,"after_gate":true,"reads_reader":true,
+	check(t, r.Status, r.Output, "done", `{"gate":true,"reads_gate":true,"after_gate":false,"reads_reader":true,
 		"notices_skip":{"saw_skip":true},"independent":{"ran":true}}`)
 }
 

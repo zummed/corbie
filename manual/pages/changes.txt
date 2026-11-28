@@ -33,11 +33,17 @@ then. A refused start prints `refused:` and the reason, and the command fails.
 
 Change a flow's `when:` that reads a stage's `failed`, `error` or `skipped`
 and relied on being skipped with that stage. A stage is skipped with a
-skipped stage only when it reads that stage's output or emitted items, names
-it in `follows:` or follows its emits; any other `when:` is evaluated, and a
-skipped stage's `failed` reads false.
+skipped stage only when it reads that stage's output or emitted items or
+follows its emits; any other `when:` is evaluated, and a skipped stage's
+`failed` reads false.
 
   when: ${!stages.ship.failed}   when: ${!stages.ship.failed && !stages.ship.skipped}
+
+Change a flow's stage that names a stage in `follows:` and relied on being
+skipped with it. `follows:` only orders the stage: it runs once the stage it
+names is done or skipped. A condition is written with `when:`.
+
+  follows: [a]   follows: [a], when: ${!stages.a.skipped}
 
 Change a script that reads the rows `corbie run submit` prints: a changed
 keyed or transient file prints `changed`, and its `what` in JSON is

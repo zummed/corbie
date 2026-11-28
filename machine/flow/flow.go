@@ -176,9 +176,12 @@ type needs struct {
 	failure []string
 	// skipped are the stages its own condition asks about being skipped.
 	skipped []string
-	// output are the stages whose output it reads or follows: a skip or a
-	// failure of one of them skips it.
+	// output are the stages whose output it reads or follows: a failure
+	// of one of them skips it.
 	output []string
+	// read are the stages whose output it reads: a skip of one of them
+	// skips it. A stage it only follows orders it, skipped or not.
+	read []string
 }
 
 // reads gathers what a stage's expressions read of the other stages.
@@ -212,6 +215,7 @@ func (s *Stage) needs() needs {
 		case "failed", "error", "status", "skipped":
 		default:
 			add(&n.output, r.Name)
+			add(&n.read, r.Name)
 		}
 	}
 	for _, r := range when {
@@ -652,9 +656,9 @@ func (s *stepper) move(name string) (bool, error) {
 		ot := s.st.Stages[other]
 		switch {
 		case ot == nil:
-		case ot.Status == skipped && !slices.Contains(need.skipped, other) && (slices.Contains(need.output, other) || other == stage.Emits):
-			// It depends on a skipped stage for its output, and its own
-			// condition does not ask whether that stage was skipped.
+		case ot.Status == skipped && !slices.Contains(need.skipped, other) && (slices.Contains(need.read, other) || other == stage.Emits):
+			// It reads a skipped stage's output, and its own condition
+			// does not ask whether that stage was skipped.
 			st.Status = skipped
 			return true, nil
 		case ot.Status == failed && !slices.Contains(need.failure, other) && (slices.Contains(need.output, other) || other == stage.Emits):

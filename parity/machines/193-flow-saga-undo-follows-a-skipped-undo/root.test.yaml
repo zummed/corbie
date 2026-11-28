@@ -1,0 +1,13 @@
+# R-flow-11: a stage that names a skipped stage in follows: runs once that
+# stage is skipped.
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow saga undo follows a skipped undo:
+    input: {fail: hotel}
+    expect:
+      output:
+        car_skipped: true
+        cancel_hotel_skipped: true
+        cancel_flight: {cancelled: flight-1}

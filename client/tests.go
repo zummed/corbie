@@ -26,8 +26,9 @@ type TestFile struct {
 	Path  string   `yaml:"-"`
 	Test  string   `yaml:"test"`  // the machine or script tested
 	In    string   `yaml:"in"`    // the directory of the tree it is in; by default it is alone
-	At    string   `yaml:"at"`    // the tree's prefix, as --at gives it
+	At    string   `yaml:"at"`    // the tree's prefix, as corbie run submit --at gives it
 	Files []string `yaml:"files"` // a script's files:
+	Allow []string `yaml:"allow"` // the permissions a script's job is given
 	Cases []*Case  `yaml:"-"`     // in the order they are written
 }
 
@@ -249,6 +250,8 @@ func ReadTests(file string) (*TestFile, error) {
 		wrong = append(wrong, "in: gives a definition its tree; a script runs alone")
 	case len(f.Files) > 0 && !strings.HasSuffix(f.Test, ".js"):
 		wrong = append(wrong, "files: applies to a script; a definition gives its jobs their own")
+	case len(f.Allow) > 0 && !strings.HasSuffix(f.Test, ".js"):
+		wrong = append(wrong, "allow: applies to a script; a definition gives its jobs their own")
 	}
 	if len(f.Cases) == 0 {
 		wrong = append(wrong, "cases: holds at least one case")

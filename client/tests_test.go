@@ -442,3 +442,29 @@ func TestTestFileHasNoLocation(t *testing.T) {
 		t.Errorf("the tree has the machines %v and the tests %v", tree.Machines, tree.Tests)
 	}
 }
+
+// A test file for a script gives the script's job its permissions, and one
+// for a definition takes none.
+func TestAScriptsTestFileGivesItsPermissions(t *testing.T) {
+	dir := written(t, map[string]string{
+		"reads.js":          `return fs.read(input.file)`,
+		"note.txt":          "hello",
+		"hello.yaml":        "flow: hello\nstages:\n  say: { job: { script: ./reads.js } }\n",
+		"allowed.test.yaml": "test: reads.js\nallow: [fs.read:FILE]\ncases:\n  reads:\n    input: { file: FILE }\n    expect: { output: hello }\n",
+		"denied.test.yaml":  "test: reads.js\ncases:\n  reads:\n    input: { file: FILE }\n    expect: { status: failed, failure: denied }\n",
+		"machine.test.yaml": "test: hello.yaml\nallow: [fs.read:FILE]\ncases:\n  says: {}\n",
+	})
+	for _, name := range []string{"allowed.test.yaml", "denied.test.yaml", "machine.test.yaml"} {
+		src, _ := os.ReadFile(filepath.Join(dir, name))
+		text := strings.ReplaceAll(string(src), "FILE", filepath.Join(dir, "note.txt"))
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	went(t, cases(t, filepath.Join(dir, "allowed.test.yaml")), map[string][2]string{"reads": {client.CaseOK, ""}})
+	went(t, cases(t, filepath.Join(dir, "denied.test.yaml")), map[string][2]string{"reads": {client.CaseOK, ""}})
+	_, err := client.ReadTests(filepath.Join(dir, "machine.test.yaml"))
+	if err == nil || err.Error() != "allow: applies to a script; a definition gives its jobs their own" {
+		t.Errorf("a definition's test file with allow: is refused with %v", err)
+	}
+}

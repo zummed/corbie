@@ -170,7 +170,7 @@ func (t *tester) read(dir string, first bool) (*Tree, *Machine, error) {
 		if at == "" {
 			at = "/" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(tested), ".js"), ".yaml")
 		}
-		tree, err = ReadFile(absolute(dir), filepath.ToSlash(t.f.Test), at, ScriptJob{Files: t.f.Files})
+		tree, err = ReadFile(absolute(dir), filepath.ToSlash(t.f.Test), at, ScriptJob{Files: t.f.Files, Allow: t.f.Allow})
 	case t.f.In == "":
 		return nil, nil, errors.New("submit: needs in:, the directory of the tree the machine tested is in")
 	case first:

@@ -482,8 +482,9 @@ The fields of a test file, its paths from its own directory:
 |---|---|
 | `test` | the machine or script tested |
 | `in` | the directory of the tree it is in, as `--in`; by default it is a tree of one file |
-| `at` | the tree's prefix, as `--at` |
-| `files` | a script's `files:` |
+| `at` | the tree's prefix, as `corbie run submit --at` |
+| `files` | a script's `files:`, as `corbie test --files` |
+| `allow` | the permissions a script's job is given, as `corbie test --allow` |
 | `cases` | each case, by its name, run in the order written |
 
 The fields of a case:

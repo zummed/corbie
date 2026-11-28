@@ -74,6 +74,8 @@ These are new.
   the data of the run's first send to `event.from`
   (`corbie manual definitions`).
 - A `receive:` mapping takes a call by its `call:` entry.
+- A test file of a script takes `allow:`, the permissions its job is given, as
+  `corbie test --allow` (`corbie manual tests`).
 - `corbie run submit` prints `cancelled: <id>` for each run it cancelled, as
   `corbie run remove` does.
 - `corbie run show` of a running run prints its states, stages or turn and the

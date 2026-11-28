@@ -1,0 +1,5 @@
+# A call whose run ends without answering fails the job, and the flow with it.
+flow: caller
+allow: [send:kv]
+stages:
+  read: { job: { call: kv, key: ann } }

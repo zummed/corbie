@@ -1,0 +1,8 @@
+{
+  "status": "done",
+  "output": { "read": { "found": true, "value": { "cart": ["apple"] } }, "miss": { "found": false } },
+  "record": [
+    { "machine": "kv", "event": { "name": "call", "sender": { "at": "/case/root", "run": "<any>", "job": "read" } } }
+  ],
+  "note": "R-ctl-155: a call of a keyed location is given to the run for its key, started if none is running, and the run's answer is the job's output."
+}

@@ -77,8 +77,8 @@ stages:
 ```
 
 - `job: { send: … }` ends `done` once the message is written. A send the receiver refuses, or that finds no run able to take it, is noted as undelivered in the flow's record and fails nothing.
-- `job: { call: <location>, input }` starts a run of a `transient` location and waits. The job's output is that run's result.
-- A call fails if the receiver refuses it, if the location is not `transient`, or if the called run fails.
-- The called run is a root of its own tree's client and counts one level below the flow. It is cancelled when the calling job is cancelled.
+- `job: { call: <location>, input }` starts a run of a `transient` location and waits. The job's output is that run's result. The called run is a root of its own tree's client, counts one level below the flow, and is cancelled when the calling job is cancelled.
+- `job: { call: <location>, key, input }` of a keyed location, or a call of a singleton, gives the run there the event `call`, and the job's output is that run's answer (see machine.md).
+- A call fails if the receiver refuses it, if the called run fails or ends without answering, or if no answer comes within the job's `timeout:`.
 - Both need `send:` in every layer of the flow, and the receiver's `receive:` must accept the flow (see permission.md). A refused `send:` stops the job with the status `denied`.
 - Both are jobs, so `approve: [send:…]` marks them, and hooks run for them.

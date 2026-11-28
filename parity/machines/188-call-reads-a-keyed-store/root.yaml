@@ -1,0 +1,13 @@
+# A flow writes a key with a send, then reads it and a missing key by calls.
+flow: shop
+allow: [send:kv]
+input: { user: string }
+stages:
+  save:
+    job: { send: { to: { at: kv, key: "${input.user}" }, event: set, data: { value: { cart: [apple] } } } }
+  read:
+    follows: [save]
+    job: { call: kv, key: "${input.user}" }
+  miss:
+    job: { call: kv, key: nobody }
+output: { read: "${stages.read.output}", miss: "${stages.miss.output}" }

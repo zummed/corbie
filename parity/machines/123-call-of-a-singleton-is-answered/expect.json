@@ -1,0 +1,9 @@
+{
+  "status": "done",
+  "output": { "twice": 4 },
+  "record": [
+    { "machine": "lookup", "event": { "name": "call", "sender": { "at": "/case/root", "run": "<any>", "job": "look" } } },
+    { "machine": "lookup", "ask": { "kind": "answer", "answer": "look" } }
+  ],
+  "note": "R-ctl-155: a call of a singleton is answered by its run."
+}

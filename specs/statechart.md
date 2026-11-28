@@ -99,7 +99,7 @@ A send made on entering a state to that state's own child is delivered once the 
 
 An event sent to a chart goes to the chart and to nothing below it. A child hears only what its parent chooses to send on.
 
-`to:` is `parent`, a state or a named job, or an address as machine.md says. Of an event sent by address, `to: "${event.from}"` replies to the sender. Of a job's `done` or `failed`, a timer or the parent's event, `event.from` is a name, and a send to it fails the chart.
+`to:` is `parent`, a state or a named job, or an address as machine.md says. Of an event sent by address, `to: "${event.from}"` replies to the sender, and of the event `call` it answers the call. Of a job's `done` or `failed`, a timer or the parent's event, `event.from` is a name, and a send to it fails the chart.
 
 ```yaml
 # house/thermostats/kitchen.yaml        location /home/thermostats/kitchen
@@ -245,4 +245,4 @@ A sender in the tree writes `send: { to: { at: kv, key: ann }, event: set, data:
 
 - A `set` enters `holding` again, which starts its timer afresh.
 - A `get` or a `delete` to a key with no value starts a run that ends at once.
-- Only a chart takes the reply, so a flow or an agent reads a key through a child chart that sends `get` and waits for `value`.
+- Only a chart takes the reply. A flow or an agent reads a key with a call, which the chart answers under `call` (see machine.md).

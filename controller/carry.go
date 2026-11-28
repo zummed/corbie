@@ -235,7 +235,19 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		return err
 
 	case instance.AskCall:
-		return p.called(inst, step, ask)
+		if ask.To == "" {
+			return p.called(inst, step, ask)
+		}
+		// A call of a keyed location or a singleton is an event sent there.
+		_, failure, err := p.addressed(inst, step, ask)
+		if err != nil || failure == nil {
+			return err
+		}
+		failure.Error = "the call could not be made: " + failure.Error
+		return p.failJob(inst, ask.Name, ask.Message+".failed", failure)
+
+	case instance.AskAnswer:
+		return p.giveAnswer(inst, step, ask)
 
 	case instance.AskResult:
 		return p.result(ask)

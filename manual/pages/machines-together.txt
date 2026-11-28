@@ -122,6 +122,9 @@ second goes to that run, and nothing is recorded at `/house/bell`.
   statechart. A run hands out its own address as `${run.address}`.
 - A send to `{ at }` of a transient location starts a new run of it, with the
   event's data as its input.
+- A flow or an agent reads a keyed run with a call, `job: { call: room, key:
+  "1" }`. The run is given the event `call`, and its send to `${event.from}`
+  is the job's output (`corbie manual statechart`).
 - A file's `receive:` lists who may send to its runs, by default every
   location of its tree and the tree's client.
 - `limits: { runs: 50 }` in a keyed or transient file caps how many of its runs

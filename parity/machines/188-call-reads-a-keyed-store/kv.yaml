@@ -1,0 +1,15 @@
+# One run per key. set keeps a value, and a call is answered with it.
+statechart: kv
+lifetime: keyed
+initial: empty
+states:
+  empty:
+    on:
+      set: holding
+      call: { go: over, send: { to: "${event.from}", event: value, data: { found: false } } }
+  holding:
+    output: "${event.data.value}"
+    on:
+      set: holding
+      call: { send: { to: "${event.from}", event: value, data: { found: true, value: "${states.holding.output}" } } }
+  over: { end: done }

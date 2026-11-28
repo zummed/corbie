@@ -154,7 +154,7 @@ func TestAgentToolOfAnotherTreeThatCannotBeRead(t *testing.T) {
 		{"receive", "show: { call: /netops/tools/show }",
 			"tools.show.call: /netops/tools/show does not receive a call from the run "},
 		{"nothing recorded", "none: { call: /netops/tools/none }",
-			"tools.none.call: nothing is recorded at /netops/tools/none: a call starts a run of a transient location"},
+			"tools.none.call: nothing is recorded at /netops/tools/none"},
 		{"a fixed name", "ping: { call: /netops/tools/ping, input: { vrf: red } }",
 			`tools.ping.input.vrf: the machine at /netops/tools/ping takes no input named "vrf"`},
 	}

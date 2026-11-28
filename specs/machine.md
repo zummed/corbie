@@ -307,7 +307,7 @@ A machine contains jobs, which do its work. A job is a script, a machine, or a s
 |---|---|
 | `script: ./fetch.js` | the script, on a runner |
 | `machine: ./child.yaml` | the machine of that file, as a child run |
-| `call: services/weather` | the machine at that location, as a run of its own whose result is the job's output (see Sending and calling) |
+| `call: services/weather` | the machine at that location, as a run of its own whose result is the job's output, or the run there that answers the call (see Sending and calling) |
 | `send: { to, event, data }` | nothing: the job delivers the event to a run and returns nothing |
 
 A script or a machine has an input, the permissions it may use, a limit on time, and optionally a restart policy. A script also has a limit on memory and tags that choose which runners may take it.
@@ -362,7 +362,7 @@ Each type handles an event in its own way, and its own area says which it acts o
 
 ## Sending and calling
 
-A machine sends an event to a run by its address, or calls a location and waits for the result.
+A machine sends an event to a run by its address, or calls a location and waits for the result or the answer.
 
 | Address | Sends to |
 |---|---|
@@ -378,13 +378,43 @@ send: { to: "${event.from}", event: applied, data: "${event.data}" }    # a repl
 # a job of a flow stage or an agent tool
 job: { send: { to: { at: devices/boiler }, event: set, data: { target: 12 } } }
 job: { call: services/weather, input: { days: 2 } }
+job: { call: sessions, key: "${input.user}" }
 ```
 
 - A location in an address, a `send:` entry or a `receive:` entry is read from the tree's prefix, unless it starts with `/`, which is a full path into any tree. A name in it is not empty, `.`, `..` or `+`, and holds no `#`, backslash or control character.
 - `job: { send: … }` ends `done`, with no output, once the message is written. An event too large to write, past 256 KiB, fails the job, as any job's message does. Beside `send:` it takes `approve:`, `meta:`, `allow:` and `deny:`, and no other field of a job.
 - `at`, `key` and `run` may hold expressions, and `to` may be one expression that gives an address. An address is checked once it is filled in.
-- `job: { call: <location>, input }` starts a run of a `transient` location and waits. The job's output is that run's result. The job fails if the receiver refuses it, if the location is not `transient` or is at its `limits: { runs }`, or if the run fails.
+- `job: { call: <location>, key, input }` calls a location and waits, as the next table says. `call:` and `key:` may hold expressions, and `key:` is given only for a keyed location.
 - A key is any text of 1 to 256 characters. It is written in the run's head, as a label is, so anyone who can list runs can read it, and it holds no secret.
+
+| A call of | Goes to | The job's output |
+|---|---|---|
+| a `transient` location | a new run, with the input | that run's result |
+| a `keyed` location, with `key:` | the run for the key, started with the input if none is running | the run's answer |
+| a `singleton` location | its run | the run's answer |
+
+A call of a keyed location or a singleton gives the run the event `call`, its data the input, as a send to `{ at, key }` or `{ at }` does:
+
+1. `event.from` names the calling job: `{ at, run, job }`.
+2. The data of the run's first send to that address is the job's output. That send needs no `send:` entry.
+3. The job fails when the call is not delivered, when the run has no rule for `call` in the state it is in, and when the run ends without answering.
+4. The job's `timeout:` limits the wait.
+
+```yaml
+# sessions.yaml: one run per user
+statechart: sessions
+lifetime: keyed
+initial: open
+states:
+  open:
+    on:
+      call: { send: { to: "${event.from}", event: answer, data: { user: "${run.key}" } } }
+```
+
+- Cancelling the calling job, or ending its run, leaves the run it called running.
+- A second send to the caller's address is noted as undelivered, and an answer that comes after the job was cancelled is dropped.
+- A run keeps at most 256 calls it has not answered. Past that, the oldest call's job fails.
+- No client, machine or script sends an event named `call`. A statechart's `on:` and `defer:`, and a file's `receive:`, may name it.
 
 A send to a transient location's `{ at }` is a send to a key no other send names: it always starts a new run.
 
@@ -405,10 +435,10 @@ receive: { set: [thermostats/*, client:panel], stop: [client:panel] }  # by even
 
 - With no `receive:`, a file accepts from every location of its own tree and from its tree's client.
 - A written `receive:` replaces that with exactly its list. The tree's own client is accepted whatever the list says.
-- A call is checked against a list. A mapping names events, and takes a call only from the tree's client.
+- A call is checked as the event `call`: a list takes it, and a mapping by its `call:` entry.
 - An entry is a location pattern or `client:<name>`.
 
-The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run, or `{ client }`. A send to it is a reply, and an address that names both a run and a key goes to the run. Anything about the sender in the data is only the sender's claim.
+The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`. A send to it is a reply, and an address that names both a run and a key goes to the run. Anything about the sender in the data is only the sender's claim.
 
 The controller writes the principal a client sent an event for into `event.principal`, and the principal a client started the run for into `run.principal` (see instance.md):
 
@@ -429,13 +459,13 @@ on:
 | no running statechart can take it: it names a run that is no statechart's, a run that has ended, or a key that is empty or past 256 characters | noted as undelivered |
 | it would start a run at a location at its `limits: { runs: }` | noted as undelivered |
 | a run kept it under `defer:` and was cancelled or restarted | noted as undelivered |
-| it is named `start`, `done`, `failed`, `timer`, a timer's name or a ticket's name | noted as undelivered |
+| it is named `start`, `done`, `failed`, `timer`, `call`, a timer's name or a ticket's name | noted as undelivered |
 
 An undelivered send fails nothing, and the sender goes on. Its note is written in the sender's record even after the sender has ended.
 
 A run started by a send or a call:
 
-- It is a root of its own tree's client and no child of its sender. Ending the sender does not cancel it, but cancelling a calling job cancels the run it called.
+- It is a root of its own tree's client and no child of its sender. Ending the sender does not cancel it, but cancelling a calling job cancels the transient run it called.
 - It counts one level below its sender, and fails as it starts if that passes its own file's depth limit. A run that fails as it starts, such as one given data that does not fit its input, adds the reason to the sender's record.
 - Its authority is its location's. The sender adds nothing to it and takes nothing away, but the input it gives may fill an allow scope within the receiver's own patterns and every ceiling.
 - Its jobs take only its own file's hooks (see Hooks).

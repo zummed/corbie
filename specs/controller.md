@@ -158,7 +158,7 @@ The controller carries out a set or a remove only where the client may set there
 | `lifetime:` | The controller starts a run |
 |---|---|
 | `singleton` | at a submit, when the location has no running run |
-| `keyed` | at a send to a key with no running run, with the event's data as input |
+| `keyed` | at a send or a call to a key with no running run, with the event's data as input |
 | `transient` (default) | at a call, at a send to `{ at }` with the event's data as input, or at `corbie run start <location>` from the tree's client |
 
 - Every run keeps the definition it started with, in its own record.
@@ -191,7 +191,7 @@ Addresses and `receive:` are written as machine.md says.
 1. While the sender's step is worked out, the controller checks `send:` in every permission layer of the sender. A refusal is `denied` (see permission.md).
 2. It names the receiving run, and writes the message when it carries out the step.
 3. The receiving run takes the message only if its `receive:` lists the sender, by default every location and the client of its own tree. A run checks the definition it started with, and a run about to start checks its location's file.
-4. The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run, or `{ client }`, whatever a client wrote.
+4. The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`, whatever a client wrote.
 
 The sender's record names the run the step named, or the run the send started. A run that ended first passes the event on, and the receiving run's record names the sender. When the event goes to another run than the one the step named, as when another send took the key first, a note in the sender's record names the run that took it, one note for each move. A client's send is routed the same way, and its receipt names the run that took it. The tree's client names a run of its own by its ID alone.
 
@@ -200,13 +200,13 @@ These sends are noted as undelivered in the sender's record and fail nothing:
 - The receiver's `receive:` does not list the sender.
 - No run at the address is running, or the run is no statechart's.
 - The send would start a run, and its location has `limits: { runs }` running already.
-- The event is named `start`, `done`, `failed`, a timer's name or a ticket's name.
+- The event is named `start`, `done`, `failed`, `call`, a timer's name or a ticket's name.
 - The address names a run by its ID that is not at the location the address gives, or a client.
 - A run that had kept the event under `defer:` was cancelled.
 
 An undelivered message is deleted, and then a note goes to the sender's record, written after the sender's end if it has ended. A controller stopped between the two writes no note. Events from one run to one run arrive once each, in the order sent, and nothing is promised between two senders.
 
-A call is a job the controller carries out itself, and a client's start of a location in another client's tree is one too:
+A call is a job the controller carries out itself, and a client's start of a location in another client's tree is one too. A call of a transient location starts a run there:
 
 ```yaml
 job:
@@ -216,12 +216,29 @@ job:
 
 1. The controller starts a run of the `transient` location with the input, as a root of that location's tree client.
 2. The job's output is that run's result, and a client's call has the result written beside its receipt (see instance.md).
-3. The job fails if `receive:` refuses the caller, the location is not `transient` or is at its `limits: { runs }`, or the run fails.
+3. The job fails if `receive:` refuses the caller, the location is at its `limits: { runs }`, or the run fails.
 4. Cancelling the calling job, or ending the run that holds it, cancels the run.
 
 - The caller's record names the run it called, and that run's head names the caller's step as its cause.
-- A call is checked against a `receive:` list. A mapping names events, and takes a call only from the tree's client.
+- A call is checked against `receive:` as the event `call`: a list takes it, and a mapping by its `call:` entry.
 - A called run takes only its own file's hooks, and its marked jobs are denied when it has no `before` hook for them.
+
+A call of a keyed location or a singleton is a send of the event `call`, and goes where a send to `{ at, key }` or `{ at }` goes:
+
+1. While the caller's step is worked out, the controller checks the call as a send, names the run it goes to and sets the wake for the job's timeout.
+2. It writes the event, with the input as its data and the calling job in the sender's address.
+3. The run that takes it keeps the caller's address in its state, until it answers.
+4. The run's first send to that address is written as the calling job's result, with the blobs its data names copied into the caller's record. It needs no `send:` entry.
+
+The calling job fails, with the reason, in each of these cases:
+
+- The call is not delivered, for any reason a send is not.
+- The run that takes it has no rule for `call` in the state it is in.
+- The run ends with the call not answered.
+- The run has 256 calls it has not answered, and this one is the oldest.
+- No answer comes within the job's timeout.
+
+A send to the address of a call the run has answered, or never took, is noted as undelivered in the run's record. The calling job and the run it called are not cancelled with each other. An answer that comes after its job was cancelled is dropped.
 
 ## Keyed runs
 

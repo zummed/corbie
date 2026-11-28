@@ -159,7 +159,7 @@ func (s *AddressSpec) Fill(e *Evaluator, scope Scope, place string) (*Address, e
 		m, ok := v.(map[string]any)
 		var key string
 		known := 0
-		for name, field := range map[string]*string{"at": &a.At, "key": &key, "run": &a.Run, "client": &a.Client} {
+		for name, field := range map[string]*string{"at": &a.At, "key": &key, "run": &a.Run, "client": &a.Client, "job": &a.Job} {
 			if _, has := m[name]; has {
 				known++
 			}
@@ -207,6 +207,25 @@ func (s *AddressSpec) Fill(e *Evaluator, scope Scope, place string) (*Address, e
 	return a, nil
 }
 
+// fillCall gives a call's location and key with their values filled in, and
+// checked: call: and key: are fields of the job at place.
+func (s *AddressSpec) fillCall(e *Evaluator, scope Scope, place string) (*Address, error) {
+	at, err := e.Key(s.At, scope, place+".call")
+	a := &Address{At: at}
+	if s.Key != "" {
+		key, keyErr := e.Key(s.Key, scope, place+".key")
+		err = errors.Join(err, keyErr)
+		a.Key = &key
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := a.Check(); err != nil {
+		return nil, fmt.Errorf("%s.call: %w", place, err)
+	}
+	return a, nil
+}
+
 // Fill gives the job with its values filled in from a scope. A job that
 // cannot be filled gives the error of every part that failed.
 func (s *JobSpec) Fill(e *Evaluator, scope Scope, place, name string) (*Job, error) {
@@ -226,7 +245,7 @@ func (s *JobSpec) Fill(e *Evaluator, scope Scope, place, name string) (*Job, err
 		job.Send = &Send{At: to, Event: s.Send.Event, Data: data}
 	}
 	if s.Call != nil {
-		job.Call, err = s.Call.Fill(e, scope, place+".call")
+		job.Call, err = s.Call.fillCall(e, scope, place)
 		errs = append(errs, err)
 	}
 	for i, entry := range s.Allow {
@@ -439,7 +458,7 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 		case e == "" || HasExpr(e):
 			c.Problem(place+".send.event", "%q: the event's name is written out", e)
 		case Reserved(e):
-			c.Problem(place+".send.event", "%q: no machine can send an event named %s, %s, %s or %s", e, Start, Done, Failed, Timer)
+			c.Problem(place+".send.event", "%q: no machine can send an event named %s, %s, %s, %s or %s", e, Start, Done, Failed, Timer, Call)
 		}
 		c.Value(place+".send.data", s.Send.Data, names...)
 	case s.IsCall():
@@ -455,6 +474,14 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 		default:
 			if err := CheckLocation(at); err != nil {
 				c.Problem(place+".call", "%v", err)
+			}
+		}
+		switch key := s.Call.Key; {
+		case HasExpr(key):
+			c.Value(place+".key", key, names...)
+		case key != "":
+			if err := CheckKey(key); err != nil {
+				c.Problem(place+".key", "%v", err)
 			}
 		}
 	case s.IsMachine():
@@ -611,7 +638,7 @@ func (s *JobSpec) Addressed() []any {
 		written = append(written, s.Send.To.At, s.Send.To.Key, s.Send.To.Run, s.Send.To.Expr, s.Send.Data)
 	}
 	if s.Call != nil {
-		written = append(written, s.Call.At)
+		written = append(written, s.Call.At, s.Call.Key)
 	}
 	return written
 }
@@ -754,7 +781,7 @@ func (c *Checker) location(def *Definition) {
 			switch {
 			case HasExpr(event):
 				c.Problem(place, "%q: an event's name is written out", event)
-			case Reserved(event):
+			case Reserved(event) && event != Call:
 				c.Problem(place, "%q: no run is sent an event named %s, %s, %s or %s", event, Start, Done, Failed, Timer)
 			}
 		}

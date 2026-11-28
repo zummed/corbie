@@ -277,17 +277,24 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 **R-ctl-127** A call job starts a run of a `transient` location with the job's input, a root of that location's tree client and one level below its caller, and the job's output is that run's result. The blobs the input names are copied into the called run's record before it starts, and those its result names into the caller's record. The caller's record names the run it called, and that run's head names the caller's step as its cause.
 *Accept:* parity case 122. `Test_ctl_call_returns_the_runs_result` and `Test_ctl_call_copies_blobs_both_ways`.
 
-**R-ctl-128** A call job fails when nothing is recorded at its location, when the location is not `transient` or is at its `limits: { runs }`, when a layer of the caller refuses `send:` for it (`denied`), when the receiver's `receive:` does not list the caller, when the called run fails as it starts or past its own file's depth limit, and when the called run fails. A call is checked against a `receive:` list; a mapping takes a call only from the tree's client. A call no run takes leaves no run.
-*Accept:* parity cases 123, 124, 125 and 138. `Test_ctl_call_fails_its_job` and `Test_ctl_call_counts_one_level_below_its_caller`.
+**R-ctl-128** A call job fails when nothing is recorded at its location, when a keyed location is called with no key or another with one, when the location is at its `limits: { runs }`, when a layer of the caller refuses `send:` for it (`denied`), when the receiver's `receive:` does not list the caller, when the called run fails as it starts or past its own file's depth limit, and when the called run fails. A call is checked against `receive:` as the event `call`: a list takes it, and a mapping by its `call:` entry. A call no run takes leaves no run.
+*Accept:* parity cases 124, 125, 138 and 189. `Test_ctl_call_fails_its_job` and `Test_ctl_call_counts_one_level_below_its_caller`.
 
-**R-ctl-129** Cancelling a calling job, or ending the run that holds it, cancels the run it called.
-*Accept:* parity case 126. `Test_ctl_cancelling_a_call_cancels_the_run`.
+**R-ctl-129** Cancelling a calling job, or ending the run that holds it, cancels the transient run it called, and leaves a keyed run or a singleton running.
+*Accept:* parity case 126. `Test_ctl_cancelling_a_call_cancels_the_run`, and `Test_ctl_call_of_a_keyed_run_is_answered`, where the keyed run runs on after the calling job times out.
 
 **R-ctl-130** A client's start of a location in a tree another client owns is a call. It needs `send:` for the location in the client's ceiling, a `transient` location, and no labels or allow list, and the receiver's `receive:` must list `client:<name>`; otherwise the start's receipt refuses it, and a refusal by the client's ceiling is `denied`, with what was refused, the layer and the fix. A call that is taken has a receipt naming the run, written as that run starts, and its result beside the receipt when that run ends (R-inst-69).
 *Accept:* `Test_ctl_taken_call_receipt_waits_for_its_result`, `Test_ctl_client_call_is_refused` and `Test_ctl_client_starts_its_own_transient_locations`.
 
 **R-ctl-131** A send job, `job: { send }`, is checked as a send action is, against its own lists and the definition's, the lists the run was started under and its tree client's ceiling, and a refusal fails the job `denied`. Its event is written as the step is carried out, and then the job ends `done` with no output. A send job whose event is not delivered is noted in the record and ends `done` all the same. An event too large to write fails the job, as R-ctl-101 says.
 *Accept:* parity case 129. `Test_ctl_send_job_is_done_once_written`, `Test_ctl_send_job_too_large_to_write_fails` and `TestJobThatCannotBeBuiltFails`.
+
+**R-ctl-155** A call of a keyed location, with a key, or of a singleton is a send of the event `call` to `{ at, key }` or `{ at }`, with the input as its data, and goes where such a send goes. Its `event.from` is the caller's address with `job`, the calling job. The run's first send to that address is the job's output, and needs no `send:` entry; a later one is noted as undelivered in the run's record. The job fails when the call is not delivered, when the run has no rule for `call` in the state it is in, when the run ends with the call not answered, and when no answer comes within the job's `timeout:`.
+*Accept:* parity cases 123, 188 and 189. `Test_ctl_call_of_a_keyed_run_is_answered`, `Test_ctl_call_is_answered_once` and `Test_ctl_call_is_answered_by_a_send_job`.
+
+**C-ctl-109** A run keeps at most 256 calls it has not answered, and past that fails the oldest call's job. A store run lives for months, and its state would otherwise grow with each call it takes and never answers. *Test:* `ctl_a_run_keeps_at_most_256_unanswered_calls`
+
+**C-ctl-110** A call of a keyed run or a singleton, its answer and the failure of an unanswered call can be carried out again after a stop at any write and leave what one never stopped leaves. The call is a send written only-if-new under a name its step gives, the answer and each failure are results written only-if-new under names the answering step gives, and the run that takes the call has heard it once. A call carried out twice would be answered twice. *Test:* `ctl_answered_call_stopped_after_every_write`
 
 **C-ctl-82** A step names the run a call started by `Run`, never by `Child`, so removing the caller past keeping, and trimming what is below a running caller, never follows it. The called run is a root of another tree's client, and its record would otherwise go with its caller's. *Test:* `ctl_removing_a_caller_leaves_the_run_it_called`
 

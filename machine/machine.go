@@ -42,12 +42,15 @@ const (
 	Done   = "done"
 	Failed = "failed"
 	Timer  = "timer"
+	// Call is the event a call of a keyed location or a singleton gives the
+	// run, with the call's input as its data.
+	Call = "call"
 )
 
 // Reserved says whether a name is one Corbie gives a machine itself, which no
 // client, machine or script can send.
 func Reserved(name string) bool {
-	return name == Start || name == Done || name == Failed || name == Timer
+	return name == Start || name == Done || name == Failed || name == Timer || name == Call
 }
 
 // The ways a job fails.
@@ -166,13 +169,15 @@ func (r *Job) IsCall() bool { return r.Call != nil }
 
 // An Address names a run: the run of a singleton location, the run for a key
 // at a keyed location, or one run by its ID. As the sender of an event it may
-// name a client instead. A key is kept as it was filled in, empty or past
-// KeyLimit included: such a send is undelivered, and fails nothing.
+// name a client instead, and as the sender of a call the calling job of its
+// run, which a send to it answers. A key is kept as it was filled in, empty
+// or past KeyLimit included: such a send is undelivered, and fails nothing.
 type Address struct {
 	At     string  `json:"at,omitzero"`
 	Key    *string `json:"key,omitzero"`
 	Run    string  `json:"run,omitzero"`
 	Client string  `json:"client,omitzero"`
+	Job    string  `json:"job,omitzero"`
 }
 
 // Check says what is wrong with an address once it is filled in. One that
@@ -184,6 +189,8 @@ func (a *Address) Check() error {
 		return errors.New("an address names a client or a location, not both")
 	case a.Client != "":
 		return nil
+	case a.Job != "" && a.Run == "":
+		return errors.New("an address that names a job names its run")
 	case a.Run != "":
 		if err := store.CheckInstance(a.Run); err != nil {
 			return err

@@ -792,7 +792,7 @@ func TestTestChecksTheSendsOfATree(t *testing.T) {
 		"panel.yaml       ok\n",
 		"bell.yaml        ok\n",
 		"sensor.yaml\n",
-		"    states.a.job.call: /" + name + "/rooms/room is keyed: a call starts a run only of a transient location\n",
+		"    states.a.job.call: /" + name + "/rooms/room is keyed: a call to it names a key, with key: beside call:\n",
 		"    states.a.entry.send[0].to: /" + name + "/rooms/room is keyed: a send to it names a key, as /" + name + "/rooms/room#<key>\n",
 		"    states.a.entry.send[1].to: send:/" + name + "/boiler was refused by the definition of \"x\"",
 		"    states.a.entry.send[2].to: /" + name + "/steady is a flow, which takes no sent event\n",

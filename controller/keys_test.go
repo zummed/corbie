@@ -1383,7 +1383,7 @@ func Test_ctl_direct_event_with_the_runs_end_is_taken_and_not_acted_on(t *testin
 // The event names Corbie gives a machine cannot be sent, and a run's own
 // timer and ticket names are undelivered at the run.
 func Test_chart_send_cannot_take_an_events_own_name(t *testing.T) {
-	for _, name := range []string{machine.Start, machine.Done, machine.Failed, machine.Timer} {
+	for _, name := range []string{machine.Start, machine.Done, machine.Failed, machine.Timer, machine.Call} {
 		_, err := machine.Parse([]byte(dedent(`
 			statechart: s
 			initial: a

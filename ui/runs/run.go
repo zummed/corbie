@@ -1064,8 +1064,11 @@ func jobOf(name string) string {
 
 // callee gives the run a call job started, where what the step asked for is a call.
 func callee(a instance.Ask) string {
-	if a.Kind == instance.AskCall {
+	if a.Kind == instance.AskCall && a.Run != "" {
 		return a.Run
+	}
+	if a.Kind == instance.AskCall {
+		return a.To // a keyed run or a singleton the call was given to
 	}
 	return ""
 }

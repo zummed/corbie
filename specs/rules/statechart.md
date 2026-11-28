@@ -104,7 +104,7 @@ The detailed rules behind the [Statechart overview](../statechart.md). Area code
 **R-chart-80** A send to an address that no run takes is noted as undelivered in the chart's record and fails nothing.
 *Accept:* parity cases 109, 116 and 119.
 
-**C-chart-14** No send can be named `start`, `done`, `failed` or `timer`. Those are the events Corbie gives a machine, and `start` sent by another run would enter a chart's first state again. *Test:* `chart_send_cannot_take_an_events_own_name`
+**C-chart-14** No send can be named `start`, `done`, `failed`, `timer` or `call`. Those are the events Corbie gives a machine: `start` sent by another run would enter a chart's first state again, and a `call` sent by a run would have a sender with no calling job. *Test:* `chart_send_cannot_take_an_events_own_name`
 
 **R-chart-51** A send made on entering a state to that state's own child is delivered once the child has started.
 *Accept:* parity case 36's chart is run with its send on leaving removed; the child receives `hello` after its `start` and finishes on it.

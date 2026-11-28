@@ -406,7 +406,7 @@ func (t *Tool) read(m machine.Recorded) []wrong {
 		out = append(out, wrong{At: at, Text: fmt.Sprintf("%s has no description:, which the model is given as the entry's", the)})
 	}
 	if t.Call != "" && m.Lifetime != machine.LifetimeTransient {
-		out = append(out, wrong{At: at, Text: fmt.Sprintf("%s is %s: a call starts a run only of a transient location", the, m.Lifetime)})
+		out = append(out, wrong{At: at, Text: fmt.Sprintf("%s is %s: an entry calls a transient location only", the, m.Lifetime)})
 	}
 	if t.Open && !t.Toolkit {
 		out = append(out, wrong{At: ".open", Text: fmt.Sprintf("%s is no toolkit: open: is for an entry that names a toolkit", the)})

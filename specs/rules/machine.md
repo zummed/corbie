@@ -144,7 +144,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-51** A script sends an event up while it runs by emitting a named value, and a child machine by sending to its parent; the two arrive the same way, as an event with that name from that job.
 *Accept:* parity case 26 with the emitted value's own name in `on:`. A parent chart has a rule for `page` on a state with a job; once with the job a script that emits `page`, and once with the job a child chart that sends `page` to its parent, the parent's record shows an event of the same shape and the same transition taken.
 
-**R-mach-53** A parent can send a named event down to a child machine, and any other run is sent to by its address. No client, machine or script can send an event named `start`, `done`, `failed` or `timer`.
+**R-mach-53** A parent can send a named event down to a child machine, and any other run is sent to by its address. No client, machine or script can send an event named `start`, `done`, `failed`, `timer` or `call`.
 *Accept:* parity case 33. Parity case 38: the bottom chart's event reaches the top only because the middle chart passes it on, and the answer comes down the same way. *Test:* `mach_no_event_takes_a_name_of_corbies`, `mach_emitted_value_takes_no_name_of_corbies` and `run_emit_cannot_take_a_name_of_corbies`
 
 **R-mach-55** A value a script emits goes to the machine that asked for the script, and to no machine above it unless that machine sends it on.
@@ -198,8 +198,8 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-159** A send, written `send: { to, event, data }` inside `job:`, delivers an event to a run by its address and returns nothing (R-mach-33). Beside `send:` it takes `approve:`, `meta:`, `allow:` and `deny:`, and no other field of a job. A job writes exactly one of `script:`, `machine:`, `call:` and `send:`, and a sent event's name is written out and none that Corbie gives a machine itself.
 *Accept:* a send with `approve:`, `meta:` and `allow:` passes; a send with `input:` and `timeout:`, a send with a script, a send of `done` and a send whose event is an expression are each refused at their place. *Test:* `mach_a_job_sends`
 
-**R-mach-160** A job may be `call: <location>` with an input: it starts a run of that location and waits, and its output is that run's result. `call:` is the location as text, or an expression that gives one, and a call takes no memory, tags, files or key.
-*Accept:* a call filled from the input names `services/weather` with its input and is no machine; a call with `tags:` and one at `x/../y` are refused. *Test:* `mach_a_job_calls`
+**R-mach-160** A job may be `call: <location>`, with `key:` for a keyed location, and an input. A call of a transient location starts a run there and waits, and its output is that run's result. A call of a keyed location or a singleton gives the run there the event `call`, its data the input and its `event.from` the calling job, and the job's output is the data of that run's first send to `event.from`. `call:` and `key:` are text or expressions, and a call takes no memory, tags or files.
+*Accept:* a call filled from the input names `services/weather` with its input and is no machine; a call with a key filled from the input names it; a call with `tags:`, one at `x/../y` and a `key:` with no `call:` are refused. Parity cases 123 and 188. *Test:* `mach_a_job_calls`
 
 **C-mach-32** A key is any text of 1 to 256 characters. Past that, or empty, the send is noted as undelivered in the sender's record, and nothing is read or written for it. A key comes from outside, so one that is wrong fails the send and not the machine. *Test:* `mach_key_past_its_bound_writes_nothing`
 

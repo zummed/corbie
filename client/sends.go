@@ -132,10 +132,15 @@ func (s *sender) check(send machine.PlacedSend, layers []permission.Layer) (why,
 	def := target.Draft.Definition
 	sender := &machine.Address{At: s.from}
 	if send.Job != nil && send.Job.IsCall() {
+		keyed := to.Key != ""
 		switch {
-		case def.Lifetime != machine.LifetimeTransient:
-			return fmt.Sprintf("%s is %s: a call starts a run only of a transient location", at, def.Lifetime), ""
-		case !machine.ReceivesFrom(def, s.tree.Prefix, sender, ""):
+		case !keyed && def.Lifetime == machine.LifetimeKeyed:
+			return fmt.Sprintf("%s is keyed: a call to it names a key, with key: beside call:", at), ""
+		case keyed && def.Lifetime != machine.LifetimeKeyed:
+			return fmt.Sprintf("%s is not keyed", at), ""
+		case def.Lifetime != machine.LifetimeTransient && !machine.Receives(def):
+			return fmt.Sprintf("%s is a %s, which takes no sent event", at, def.Type), ""
+		case !machine.ReceivesFrom(def, s.tree.Prefix, sender, machine.Call):
 			return fmt.Sprintf("%s does not receive a call from %s", at, s.from), ""
 		}
 		return "", ""

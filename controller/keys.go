@@ -325,7 +325,7 @@ func ceilingOf(client *identity.Trust) permission.Layer {
 func (b *build) sendTo(s *machine.Send) (denied bool) {
 	ask := instance.Ask{Kind: instance.AskEvent, Event: &machine.Event{Name: s.Event, Data: s.Data}}
 	at, why := b.addressAt(s.At)
-	if why == "" {
+	if why == "" && s.At.Job == "" {
 		if b.read.Unfilled != "" {
 			b.end(instance.Failed, nil, b.p.failf("%s", b.read.Unfilled))
 			return true
@@ -382,6 +382,9 @@ func (b *build) aim(ask *instance.Ask, s *machine.Send, at, why string) {
 		return
 	case machine.Reserved(s.Event):
 		undelivered("no event can be sent under the name %q, which Corbie gives a machine itself", s.Event)
+		return
+	case addr.Job != "":
+		b.answerCall(ask, s)
 		return
 	}
 	name := func() {
@@ -480,6 +483,7 @@ func (b *build) sent(a *arrival) {
 		b.undeliver(a, why)
 		return
 	}
+	b.took(a.msg.Sender)
 	b.give(machine.Event{Name: a.msg.Event.Name, Data: a.msg.Event.Data, Sender: a.msg.Sender}, a)
 }
 
@@ -488,20 +492,26 @@ func (b *build) sent(a *arrival) {
 // sent event, the event has a name of Corbie's or of its own, or its
 // receive: does not list the sender. It gives "" where it takes the event.
 func (b *build) refuses(msg *instance.Message, def *machine.Definition) string {
-	name := msg.Event.Name
+	name, call := msg.Event.Name, isCallEvent(msg)
 	switch {
 	case msg.To.At != b.st.Location && !(msg.To.At == "" && msg.Sender != nil && msg.Sender.Client == store.InstanceClient(b.inst)):
 		// The tree's client names a run of its own by its ID alone.
 		return fmt.Sprintf("the run %s is not at %s", b.inst, msg.To.At)
-	case !machine.Receives(def) && !(msg.Start != nil && msg.Start.Run == b.inst):
+	case !machine.Receives(def) && (call || !(msg.Start != nil && msg.Start.Run == b.inst)):
 		// A send that starts a run of a flow or an agent is its start.
 		return fmt.Sprintf("the run %s is a %s, which takes no sent event", b.inst, def.Type)
-	case machine.Reserved(name) || machine.Owns(def, name):
+	case machine.Reserved(name) && !call || machine.Owns(def, name):
 		return fmt.Sprintf("%q is the name of an event the run gives itself", name)
 	case !b.receives(def, msg.Sender, name):
 		return fmt.Sprintf("%s does not receive %s from %s", b.st.Location, name, addressText(msg.Sender))
 	}
 	return ""
+}
+
+// isCallEvent says a message is the event call that a call job sent: its
+// sender names the job. Only the controller writes the sender.
+func isCallEvent(msg *instance.Message) bool {
+	return msg.Event != nil && msg.Event.Name == machine.Call && msg.Sender != nil && msg.Sender.Job != ""
 }
 
 // receives says whether a definition's receive: lists a sender for an
@@ -526,12 +536,21 @@ func (b *build) move(a *arrival) { b.out.dropped = append(b.out.dropped, dropped
 // notDelivered is the note that tells the sender of an event why it was not
 // delivered.
 func notDelivered(msg *instance.Message, why string) string {
+	if isCallEvent(msg) {
+		return fmt.Sprintf("the call to %s was not delivered: %s", addressText(msg.To), why)
+	}
 	return fmt.Sprintf("the event %s sent to %s was not delivered: %s", msg.Event.Name, addressText(msg.To), why)
 }
 
 // told asks for what tells the sender of an event, which a step left out,
 // why it was not delivered.
 func (b *build) told(a *arrival, why string) {
+	if isCallEvent(a.msg) {
+		// A call that is not delivered fails its job.
+		b.ask(instance.Ask{Kind: instance.AskAnswer, To: a.msg.From, Answer: a.msg.Sender.Job, Message: b.message("answer"),
+			Error: &machine.Error{Status: machine.StatusError, Error: notDelivered(a.msg, why)}})
+		return
+	}
 	if client, message, ok := a.client(); ok {
 		b.ask(instance.Ask{Kind: instance.AskReceipt, Sender: client, Message: message, Receipt: &instance.Receipt{Refused: why}})
 		return
@@ -647,6 +666,10 @@ func (p *pass) addressed(inst string, step *instance.Step, ask *instance.Ask) (*
 		return nil, nil, err
 	}
 	sender := runOf(inst, st).Address()
+	if ask.Kind == instance.AskCall {
+		// The call's answer goes to the calling job.
+		sender.Job = ask.Name
+	}
 	to := &machine.Address{At: ask.Location}
 	msg := &instance.Message{Kind: instance.KindSend, Instance: ask.To, From: inst, To: to, Sender: sender, Cause: asked(inst, step),
 		Event: &machine.Event{Name: ask.Event.Name, Data: data}}
@@ -692,6 +715,14 @@ func (p *pass) undeliver(a *arrival, why string) error {
 	}
 	gone, err := p.store.Delete(p.ctx, a.name, store.OnlyIfUnchanged(a.mark))
 	if err != nil || !gone {
+		return err
+	}
+	if isCallEvent(a.msg) {
+		// A call that is not delivered fails its job.
+		failure := &machine.Error{Status: machine.StatusError, Error: notDelivered(a.msg, why)}
+		msg := &instance.Message{Kind: instance.KindResult, Instance: a.msg.From, From: a.msg.Instance, Cause: a.msg.Cause,
+			Result: &instance.Result{Job: a.msg.Sender.Job, Status: failure.Status, Error: failure}}
+		_, err := p.send(store.Message(p.ctl, p.ctl, noteName(a.name)), noEnd, msg, p.c.ID.Card)
 		return err
 	}
 	return p.tell(a.msg.From, a.msg.Instance, noteName(a.name), notDelivered(a.msg, why), a.msg.Cause)

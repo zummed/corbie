@@ -411,6 +411,11 @@ func (p *Parser) Job(place string, written any) *JobSpec {
 		}
 		s.Call = &AddressSpec{At: f.Text("call")}
 	}
+	if key := f.Text("key"); s.Call != nil {
+		s.Call.Key = key
+	} else if f.Has("key") {
+		p.Problem(f.at("key"), "key: is the key of the run a call: goes to, and belongs with call:")
+	}
 	s.Input, _ = f.Value("input")
 	s.Allow = f.Strings("allow")
 	s.Deny = f.Strings("deny")

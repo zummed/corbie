@@ -1151,7 +1151,19 @@ func (e *Env) entry(entry client.Entry) {
 		case instance.AskChild:
 			line = fmt.Sprintf("job %s: a machine, %s", ask.Name, ask.Child)
 		case instance.AskCall:
-			line = fmt.Sprintf("job %s: a call to %s, %s", ask.Name, ask.Location, ask.Run)
+			to, run := ask.Location, ask.Run
+			if ask.Key != "" {
+				to += "#" + ask.Key
+			}
+			if run == "" {
+				run = ask.To
+			}
+			line = fmt.Sprintf("job %s: a call to %s, %s", ask.Name, to, run)
+		case instance.AskAnswer:
+			line = fmt.Sprintf("answer the job %s of %s", ask.Answer, ask.To)
+			if ask.Error != nil {
+				line = fmt.Sprintf("fail the job %s of %s: %s", ask.Answer, ask.To, ask.Error.Error)
+			}
 		case instance.AskCancel:
 			line = "cancel " + ask.Name
 		case instance.AskEvent:

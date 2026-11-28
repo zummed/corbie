@@ -194,7 +194,7 @@ func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
 	if got := problems(t, "probe: p\nValue: 1\n", nil); !strings.Contains(got, `"Value" is not a field that belongs here: a probe takes probe, description, input, keep, limits, allow, deny, approve, hooks, title, meta, lifetime, update, receive, read, work, value`) {
 		t.Fatalf("a name in the wrong case: %s", got)
 	}
-	if got := problems(t, "probe: p\nwork:\n  a: { script: ./a.js, retries: 3 }\n", map[string]string{"a.js": ""}); !strings.Contains(got, `"retries" is not a field that belongs here: a job takes script, files, machine, send, call, input, allow, deny, timeout, restart, memory, tags, approve`) {
+	if got := problems(t, "probe: p\nwork:\n  a: { script: ./a.js, retries: 3 }\n", map[string]string{"a.js": ""}); !strings.Contains(got, `"retries" is not a field that belongs here: a job takes script, files, machine, send, call, key, input, allow, deny, timeout, restart, memory, tags, approve`) {
 		t.Fatalf("an unknown field of a job: %s", got)
 	}
 	// A value written where a mapping should be is refused the same way.
@@ -203,7 +203,7 @@ func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
 	want := []string{
 		"work.a.call: this should be text, and is a mapping",
 		"work.b.send: this should be a mapping of fields, and is text: an event a job sends takes to, event, data",
-		"work.c: this should be a mapping of fields, and is a number: a job takes script, files, machine, send, call, input, allow, deny, timeout, restart, memory, tags, approve, meta",
+		"work.c: this should be a mapping of fields, and is a number: a job takes script, files, machine, send, call, key, input, allow, deny, timeout, restart, memory, tags, approve, meta",
 		"work.d.restart: this should be a mapping of fields, and is a number: a job's restart policy takes after, limit, delay",
 		"work.d: a job writes one of script:, machine:, call: and send:, and this one writes none",
 	}

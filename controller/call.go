@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
@@ -16,8 +18,9 @@ import (
 	"github.com/zummed/corbie/store"
 )
 
-// A call starts a run of a transient location and waits for it. These are
-// the rules every part of this file keeps:
+// A call starts a run of a transient location and waits for it, or gives a
+// keyed run or a singleton the event call and waits for its answer. These
+// are the rules every part of this file keeps:
 //
 //  1. The called run is a root of its location's tree client, named from
 //     the message that starts it, so a carry-out done again names the same
@@ -27,6 +30,13 @@ import (
 //     A run a client called writes its result beside the call's receipt.
 //  3. A call that no run takes fails its job, or is refused in the client's
 //     receipt; nothing of a run is written for it.
+//  4. A call of a keyed location or a singleton is an event sent to an
+//     address, which goes where a send there goes. The event's sender names
+//     the calling job. The run that takes it keeps the caller until it
+//     answers, by a send to that address, and fails the job when it ends,
+//     has no rule for the call, or keeps too many. Its answer is the job's
+//     result, and needs no send: entry. The calling job is never cancelled
+//     with that run, nor that run with the job.
 
 // addresses says a request sends to a run by its address or calls a
 // location: what a machine made while running may not ask for.
@@ -66,15 +76,20 @@ func (b *build) callTo(job *instance.Going) (string, *machine.Error, error) {
 
 // sendJobTo works out the location a send job sends to, which its job then
 // names in full, and checks it as callTo does. A send that is not delivered
-// is no failure: it is noted as the job is carried out.
+// is no failure: it is noted as the job is carried out. An answer to a call
+// needs no send: entry.
 func (b *build) sendJobTo(job *instance.Going) (*machine.Error, error) {
 	at, why := b.addressAt(job.Send.At)
 	if why != "" {
 		return nil, nil
 	}
-	own := permission.Layer{Name: fmt.Sprintf("the job %q in the definition of %q", job.Name, b.def.Name), Allow: job.Allow, Deny: job.Deny}
-	own.Fix = "add the line %s to the allow list of " + own.Name
-	refused, err := b.refusedSend(at, own, b.st.Above.Layers)
+	var refused *machine.Error
+	var err error
+	if job.Send.At.Job == "" {
+		own := permission.Layer{Name: fmt.Sprintf("the job %q in the definition of %q", job.Name, b.def.Name), Allow: job.Allow, Deny: job.Deny}
+		own.Fix = "add the line %s to the allow list of " + own.Name
+		refused, err = b.refusedSend(at, own, b.st.Above.Layers)
+	}
 	if refused == nil && err == nil {
 		to := *job.Send.At
 		to.At = at
@@ -97,10 +112,13 @@ func (b *build) call(job *instance.Going) {
 	}
 	switch {
 	case file == nil:
-		b.fail(job, "nothing is recorded at %s: a call starts a run of a transient location", at)
+		b.fail(job, "nothing is recorded at %s", at)
 		return
 	case file.Lifetime != machine.LifetimeTransient:
-		b.fail(job, "%s is %s: a call starts a run only of a transient location", at, file.Lifetime)
+		b.callRun(job, at, file)
+		return
+	case job.Call.Key != nil:
+		b.fail(job, "%s is not keyed", at)
 		return
 	}
 	if file.Runs > 0 {
@@ -118,6 +136,143 @@ func (b *build) call(job *instance.Going) {
 	message := b.message("call")
 	job.Called = store.RootInstance(file.Client, b.time, message)
 	b.ask(instance.Ask{Kind: instance.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Run: job.Called, Message: message})
+}
+
+// callRun gives a call of a keyed location or a singleton to the run that
+// has the key, or to the run the call starts at a key: the event call, with
+// the input as its data, as a send there goes. The job waits for the answer
+// until its timeout. A call that goes to no run fails the job at once.
+func (b *build) callRun(job *instance.Going, at string, file *located) {
+	keyed := job.Call.Key != nil
+	switch {
+	case !keyed && file.Lifetime == machine.LifetimeKeyed:
+		b.fail(job, "%s is keyed: a call to it names a key, with key: beside call:", at)
+		return
+	case keyed && file.Lifetime != machine.LifetimeKeyed:
+		b.fail(job, "%s is not keyed", at)
+		return
+	}
+	key := keyOf(job.Call)
+	if keyed {
+		if err := machine.CheckKey(key); err != nil {
+			b.fail(job, "%v", err)
+			return
+		}
+	}
+	t, err := b.targetAt(at, key)
+	if err != nil {
+		b.err = err
+		return
+	}
+	to, starts, why := t.aim(at, keyed)
+	if why != "" {
+		b.fail(job, "%s", why)
+		return
+	}
+	message := b.message("call")
+	if starts {
+		to = store.RootInstance(t.file.Client, b.time, message)
+		t.holder = to
+		b.counted(at)
+	}
+	job.Answer = true
+	job.Due = b.time.Add(time.Duration(timeout(job)))
+	job.Wake = b.wakeFor(wakeDue, job.Full())
+	ask := instance.Ask{Kind: instance.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Key: key, To: to,
+		Event: &machine.Event{Name: machine.Call, Data: job.Input}, Message: message}
+	if starts {
+		ask.Run = to
+	}
+	b.ask(ask)
+	b.ask(instance.Ask{Kind: instance.AskWake, At: job.Due, What: job.Wake})
+}
+
+// took notes, in the run that takes a call, the caller it is to answer. The
+// oldest call past MaxCallers is failed.
+func (b *build) took(sender *machine.Address) {
+	if sender == nil || sender.Job == "" {
+		return
+	}
+	b.st.Callers = append(b.st.Callers, *sender)
+	if len(b.st.Callers) > instance.MaxCallers {
+		b.unanswered(b.st.Callers[0], fmt.Sprintf("the run %s has %d calls it has not answered, and fails the oldest", b.inst, instance.MaxCallers))
+	}
+}
+
+// unanswered fails the job of a call the run took and will not answer.
+func (b *build) unanswered(caller machine.Address, why string) {
+	i := slices.IndexFunc(b.st.Callers, func(c machine.Address) bool { return c.Run == caller.Run && c.Job == caller.Job })
+	if i < 0 {
+		return
+	}
+	b.st.Callers = slices.Delete(b.st.Callers, i, i+1)
+	b.ask(instance.Ask{Kind: instance.AskAnswer, To: caller.Run, Answer: caller.Job, Message: b.message("answer"),
+		Error: &machine.Error{Status: machine.StatusError, Error: why}})
+}
+
+// ignoredCalls fails the job of each call the machine had no rule for, by
+// its place among the events of the step.
+func (b *build) ignoredCalls(ignored []int) {
+	for _, i := range ignored {
+		if i < len(b.events) && b.events[i].Name == machine.Call && b.events[i].Sender != nil {
+			b.unanswered(*b.events[i].Sender, fmt.Sprintf("the run %s has no rule for call in the state it is in", b.inst))
+		}
+	}
+}
+
+// answerCall takes a send to the address of a call the run took: it is that
+// call's answer, and the event's data the calling job's output. One to a
+// call the run has answered, or never took, is not delivered.
+func (b *build) answerCall(ask *instance.Ask, s *machine.Send) {
+	caller := *s.At
+	i := slices.IndexFunc(b.st.Callers, func(c machine.Address) bool { return c.Run == caller.Run && c.Job == caller.Job })
+	if i < 0 {
+		ask.Location, ask.Undelivered = caller.At, true
+		ask.Text = fmt.Sprintf("the job %s of the run %s waits for no answer from this run", caller.Job, caller.Run)
+		b.ask(*ask)
+		return
+	}
+	b.st.Callers = slices.Delete(b.st.Callers, i, i+1)
+	if ask.Message == "" {
+		ask.Message = b.message("answer")
+	}
+	ask.Kind, ask.To, ask.Answer, ask.Output = instance.AskAnswer, caller.Run, caller.Job, s.Data
+	b.ask(*ask)
+}
+
+// giveAnswer carries out an answer to a call, or the failure of its job: the
+// result of the calling job, with the blobs the output names copied into the
+// caller's record first. A send job that answered then ends done.
+func (p *pass) giveAnswer(inst string, step *instance.Step, ask *instance.Ask) error {
+	result := &instance.Result{Job: ask.Answer, Status: instance.Done}
+	if ask.Error != nil {
+		result.Status, result.Error = ask.Error.Status, ask.Error
+	} else {
+		output, err := p.handUp(ask.Output, ask.To)
+		if err != nil {
+			return err
+		}
+		result.Output = output
+	}
+	msg := &instance.Message{Kind: instance.KindResult, Instance: ask.To, From: inst, Cause: asked(inst, step), Result: result}
+	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
+	if err != nil {
+		return err
+	}
+	if failure != nil {
+		failure.Error = "the answer could not be given to the call: " + failure.Error
+		msg.Result = &instance.Result{Job: ask.Answer, Status: machine.StatusError, Error: failure}
+		if _, err := p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, msg, p.c.ID.Card); err != nil {
+			return err
+		}
+	}
+	if ask.Job == nil {
+		return nil
+	}
+	done := &instance.Message{Kind: instance.KindResult, Instance: inst, From: inst,
+		Result: &instance.Result{Job: ask.Name, Status: instance.Done, Final: true}}
+	_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".done"), noEnd, done, p.c.ID.Card)
+	return err
 }
 
 // called carries out a call job: the start of the run it calls, with the
@@ -308,7 +463,7 @@ func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded
 		return machine.Recorded{}, err
 	}
 	if file == nil {
-		return machine.Recorded{Refused: fmt.Sprintf("nothing is recorded at %s: a call starts a run of a transient location", at)}, nil
+		return machine.Recorded{Refused: fmt.Sprintf("nothing is recorded at %s", at)}, nil
 	}
 	target, err := b.p.definitionAt(file.Definition)
 	if errors.Is(err, machine.ErrDefinition) {
@@ -317,7 +472,7 @@ func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded
 	if err != nil {
 		return machine.Recorded{}, err
 	}
-	if sender := b.run().Address(); !machine.ReceivesFrom(target, file.Tree, sender, "") {
+	if sender := b.run().Address(); !machine.ReceivesFrom(target, file.Tree, sender, machine.Call) {
 		return machine.Recorded{Refused: fmt.Sprintf("%s does not receive a call from %s", at, addressText(sender))}, nil
 	}
 	return machine.Recorded{Description: target.Description, Input: target.Input, Type: target.Type, Lifetime: file.Lifetime}, nil

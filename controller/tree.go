@@ -932,7 +932,7 @@ func (b *build) located(start *arrival) (*instance.Start, error) {
 		return no("%s is not transient", s.Location)
 	case sent:
 	case call && file.Lifetime != machine.LifetimeTransient:
-		return no("%s is %s: a call starts a run only of a transient location", s.Location, file.Lifetime)
+		return no("%s is no longer transient: it is %s", s.Location, file.Lifetime)
 	case call:
 	case start.kind == identity.Client && file.Lifetime == machine.LifetimeSingleton:
 		return no("the file at %s is a singleton: its run starts when its tree is submitted", s.Location)

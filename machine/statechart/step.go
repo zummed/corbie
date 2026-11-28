@@ -570,7 +570,7 @@ func (s *stepper) scope(holder string) machine.Scope {
 		// A sent event's from is its sender's address, which a reply is
 		// sent to.
 		from := map[string]any{}
-		for name, part := range map[string]string{"at": a.At, "run": a.Run, "client": a.Client} {
+		for name, part := range map[string]string{"at": a.At, "run": a.Run, "client": a.Client, "job": a.Job} {
 			if part != "" {
 				from[name] = part
 			}

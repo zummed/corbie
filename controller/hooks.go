@@ -62,6 +62,9 @@ func (b *build) seen(job *instance.Going) map[string]any {
 		what["machine"] = job.Machine
 	case job.IsCall():
 		what["call"] = job.Call.At
+		if job.Call.Key != nil {
+			what["key"] = *job.Call.Key
+		}
 	case job.IsSend():
 		to := map[string]any{"at": job.Send.At.At}
 		if job.Send.At.Key != nil {

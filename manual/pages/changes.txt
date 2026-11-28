@@ -54,8 +54,17 @@ job writes `call:` as the location, as an agent's or a toolkit's entry does.
 
   job: { call: { at: services/weather } }   job: { call: services/weather }
 
+Change a machine that sends an event named `call`, or names a timer or a
+ticket `call`, which is refused. `call` is the event a call gives a keyed run
+or a singleton.
+
 These are new.
 
+- A job's `call:` of a keyed location, with `key:`, or of a singleton gives
+  that run the event `call` with the input as its data. The job's output is
+  the data of the run's first send to `event.from`
+  (`corbie manual definitions`).
+- A `receive:` mapping takes a call by its `call:` entry.
 - `corbie run submit` prints `cancelled: <id>` for each run it cancelled, as
   `corbie run remove` does.
 - `corbie run show` of a running run prints its states, stages or turn and the

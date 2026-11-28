@@ -240,7 +240,7 @@ func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
 		p.Problem(place+at, "%s has no description:, which is the tool's", the)
 	}
 	if tool.Call != "" && target.Lifetime != machine.LifetimeTransient {
-		p.Problem(place+at, "%s is %s: a call starts a run only of a transient location", the, target.Lifetime)
+		p.Problem(place+at, "%s is %s: a tool calls a transient location only", the, target.Lifetime)
 	}
 	fixed, _ := tool.Job.Input.(map[string]any)
 	var wrong []machine.Wrong

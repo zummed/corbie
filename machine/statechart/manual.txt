@@ -151,6 +151,8 @@ The events under `on:` are these.
   failed     a job has failed
   <timer>    a timer of the state is due
   <ticket>   the state's ticket is answered
+  call       a call of the run's keyed location or singleton; a send to
+             event.from answers it
   <other>    an event from the parent or a child, one sent to the run by its
              address, or a value a job emitted
 
@@ -201,7 +203,7 @@ machines-together`.
   A client sends the run an event with `corbie run send <id> <event> <data>`.
 - A ticket's name is used once in a statechart. No send to the statechart is
   taken under a ticket's or a timer's name.
-- A send cannot be named start, done, failed or timer.
+- A send cannot be named start, done, failed, timer or call.
 
 A timer's time is one of these.
 
@@ -237,6 +239,7 @@ What an expression reads
   an event from the parent     its data                     "parent"
   an event sent by address     its data                     the sender: { at, run }, with
                                                             key for a keyed run, or { client }
+  call                         the call's input             the caller: { at, run, job }
 
 The state that a transition enters reads the same `event` in its job's input,
 its `entry:` and its `output:`. A final state returns a ticket's answer with

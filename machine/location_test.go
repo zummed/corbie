@@ -324,8 +324,14 @@ func Test_mach_a_job_calls(t *testing.T) {
 	if err != nil || !job.IsCall() || job.Call.At != "services/weather" || job.IsMachine() || job.Input.(map[string]any)["days"] != 2.0 {
 		t.Errorf("the call was filled as %+v (%v)", job, err)
 	}
-	got := problems(t, "probe: p\nwork:\n  a: { call: x, tags: [gpu] }\n  b: { call: \"x/../y\" }\n", nil)
-	for _, want := range []string{"work.a: memory, tags and files belong to a script; a call has none", `work.b.call: "x/../y"`} {
+	d = parsed(t, "probe: p\nwork:\n  a: { call: sessions, key: \"${input.user}\" }\n", nil)
+	unmarshalBody(d.Definition, &body)
+	job, err = body.Jobs["a"].Fill(eval(t), Scope{"input": map[string]any{"user": "ann"}}, "work.a", "a")
+	if err != nil || job.Call.At != "sessions" || job.Call.Key == nil || *job.Call.Key != "ann" {
+		t.Errorf("the keyed call was filled as %+v (%v)", job, err)
+	}
+	got := problems(t, "probe: p\nwork:\n  a: { call: x, tags: [gpu] }\n  b: { call: \"x/../y\" }\n  c: { script: ./c.js, key: k }\n", map[string]string{"c.js": ""})
+	for _, want := range []string{"work.a: memory, tags and files belong to a script; a call has none", `work.b.call: "x/../y"`, "work.c.key: key: is the key of the run a call: goes to, and belongs with call:"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the mistake %q is not said in:\n%s", want, got)
 		}

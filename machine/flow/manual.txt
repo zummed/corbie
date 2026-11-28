@@ -68,7 +68,9 @@ refused when the definition is checked.
 
 A stage whose job is `call: services/weather` starts a run of that
 transient location and waits. Its output is that run's result, and it fails
-when that run fails. A stage whose job is `send:` is done once the event is
+when that run fails. A call of a keyed location, with `key:`, or of a
+singleton waits for that run's answer instead (`corbie manual
+definitions`). A stage whose job is `send:` is done once the event is
 written.
 
 Handling a failure

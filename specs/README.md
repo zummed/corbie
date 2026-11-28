@@ -67,7 +67,7 @@ Removing a file cancels every run at its location.
 
 ## How machines talk
 
-A statechart sends an event with a `send:` action, and a flow stage or an agent tool with `job: { send: … }`. `job: { call: <location>, input }` starts a run of a transient location and waits for its result. An address is `{ at }` for a singleton or a new run of a transient location, `{ at, key }` for a keyed run, or `{ at, run }` for one run. A run hands out its own address as `${run.address}`.
+A statechart sends an event with a `send:` action, and a flow stage or an agent tool with `job: { send: … }`. `job: { call: <location>, input }` starts a run of a transient location and waits for its result, or gives the run of a keyed location (with `key:`) or a singleton the event `call` and waits for its answer. An address is `{ at }` for a singleton or a new run of a transient location, `{ at, key }` for a keyed run, or `{ at, run }` for one run. A run hands out its own address as `${run.address}`.
 
 Two lists must agree:
 

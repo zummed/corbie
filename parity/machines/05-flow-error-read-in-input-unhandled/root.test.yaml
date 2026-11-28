@@ -1,0 +1,13 @@
+# R-flow-16: only a stage whose when: reads the failure handles it;
+# reads_error_only reads the error in its input, so the failure is unhandled
+# and the flow fails.
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow error read in input unhandled:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      error: ['bad: ', failed on purpose]

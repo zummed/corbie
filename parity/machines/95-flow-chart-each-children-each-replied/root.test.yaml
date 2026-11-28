@@ -1,0 +1,25 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow chart each children each replied:
+    input: {}
+    steps:
+      - machine: child
+        input: {topic: disk}
+        ticket: answer
+      - reply: answer
+        value: {said: for memory}
+        machine: child
+        input: {topic: memory}
+      - reply: answer
+        value: {said: for disk}
+        machine: child
+        input: {topic: disk}
+    expect:
+      output:
+        answers:
+          - item: disk
+            output: {said: for disk, topic: disk}
+          - item: memory
+            output: {said: for memory, topic: memory}

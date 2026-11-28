@@ -1,0 +1,7 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow missing input:
+    input: {n: 1}
+    expect: {status: failed, failure: error, error: missing property 'm'}

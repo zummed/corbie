@@ -1,0 +1,13 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook chart state left while waiting:
+    input: {}
+    expect:
+      output: {left_by: give_up}
+      record:
+        - {machine: ask-person, status: cancelled}
+        - machine: asks
+          ask: {kind: script, name: guarded}
+          absent: true

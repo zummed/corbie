@@ -1,0 +1,10 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook marked job with no hook for it:
+    input: {}
+    expect:
+      status: failed
+      failure: denied
+      error: ['marked: the job needs approval and no hook runs before it']

@@ -1,0 +1,16 @@
+# R-mach-147: a title whose expressions cannot be filled in fails the run at
+# its first step, as an input that does not fit does, and nothing starts.
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow title not filled:
+    input: {n: 1}
+    expect:
+      status: failed
+      failure: error
+      error: ['title: ${input.ticket.text}', undefined]
+      record:
+        - machine: untitled
+          ask: {kind: script, name: a}
+          absent: true

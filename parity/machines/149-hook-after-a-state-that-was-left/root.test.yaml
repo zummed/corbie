@@ -1,0 +1,7 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook after a state that was left:
+    input: {}
+    expect: {output: left while the hook ran}

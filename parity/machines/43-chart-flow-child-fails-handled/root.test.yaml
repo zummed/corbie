@@ -1,0 +1,13 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart flow child fails handled:
+    input: {}
+    expect:
+      output:
+        noted:
+          error: {<contains>: 'two: told to fail'}
+          name: failed
+          output: null
+        remembered: null

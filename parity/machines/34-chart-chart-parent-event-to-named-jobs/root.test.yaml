@@ -1,0 +1,16 @@
+# R-chart-35: an event is taken by one rule at most, so the parent receives
+# poked once. The child's state has two named jobs.
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart chart parent event to named jobs:
+    input: {}
+    expect:
+      output: {finished: true}
+      record:
+        - machine: parent
+          order: [ready, poked]
+        - machine: child
+          order: [poke, finish]
+        - {machine: idle, status: cancelled}

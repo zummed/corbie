@@ -1,0 +1,22 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hooks above apply to an agent and a made machine:
+    input: {}
+    jobs:
+      turn:
+        replies:
+          - text: Reading.
+            calls:
+              - id: c1
+                name: fetch
+                args: {url: a.example}
+              - id: c2
+                name: fetch
+                args: {url: b.example}
+          - {text: Finished.}
+    expect:
+      status: failed
+      failure: denied
+      error: ['made: deploy: the hook exec refused it: no deploy from a machine made while running']

@@ -2,7 +2,6 @@
 # which the agent receives and ignores, then waits on a ticket.
 agent: asker
 model: { name: scripted, service: anthropic }
-turn: ./turn.js
 prompt: Ask a person about the disk.
 tools:
   ask_person:

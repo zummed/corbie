@@ -1,0 +1,11 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart flow chart leaving cancels all below:
+    input: {}
+    expect:
+      output: {left_by: leave}
+      record:
+        - {machine: middle, status: cancelled}
+        - {machine: sleeper, status: cancelled}

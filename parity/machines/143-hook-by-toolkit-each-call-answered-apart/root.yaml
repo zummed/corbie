@@ -1,6 +1,5 @@
 agent: helper
 model: { name: scripted, service: anthropic }
-turn: ./turn.js
 prompt: Refund order 7 and tell the team.
 hooks:
   orders-team:

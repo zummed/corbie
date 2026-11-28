@@ -1,0 +1,12 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  child with its own timeout:
+    input: {}
+    expect:
+      output:
+        mid:
+          error: {<contains>: ran past its timeout}
+          name: failed
+          status: timeout

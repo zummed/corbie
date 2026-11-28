@@ -1,0 +1,22 @@
+# R-perm-69: a called run's held jobs go only to its own file's hooks.
+test: root.yaml
+in: .
+at: /case
+cases:
+  called runs held job goes to its own hook:
+    expect:
+      output: {n: 2}
+      record:
+        - machine: lookup
+          ask:
+            kind: script
+            name: guarded.approval
+            job:
+              input:
+                job:
+                  run: {machine: lookup}
+        - machine: caller
+          ask: {kind: script, name: look.approval}
+          absent: true
+        - machine: lookup
+          ask: {kind: hold, name: guarded}

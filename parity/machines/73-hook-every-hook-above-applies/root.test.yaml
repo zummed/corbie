@@ -1,0 +1,12 @@
+# R-mach-97: every hook above a job runs for it. The child's own hook says yes
+# and the root's says no, so the job is denied.
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook every hook above applies:
+    input: {}
+    expect:
+      status: failed
+      failure: denied
+      error: ['kid: guarded: ', no to all]

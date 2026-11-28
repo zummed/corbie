@@ -1,0 +1,28 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook is a chart root cancelled:
+    input: {}
+    steps:
+      - reply: not-a-ticket-the-run-waits-on
+        value: {}
+        machine: ask-person
+        ticket: decision
+        refused: not waiting on that ticket
+      - {machine: ask-person, ticket: decision}
+      - {cancel: true}
+      - reply: decision
+        value: {'yes': true, note: too late}
+        machine: ask-person
+        status: cancelled
+        refused: ended
+    expect:
+      status: cancelled
+      error: cancelled
+      record:
+        - {machine: guarded-chart, status: cancelled}
+        - {machine: ask-person, status: cancelled}
+        - machine: guarded-chart
+          ask: {kind: script, name: guarded}
+          absent: true

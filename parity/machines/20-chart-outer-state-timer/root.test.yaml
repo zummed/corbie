@@ -1,0 +1,10 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart outer state timer:
+    input: {}
+    expect:
+      output:
+        came_by: leave
+        inner: {n: 1}

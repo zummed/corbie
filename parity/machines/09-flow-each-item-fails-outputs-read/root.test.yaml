@@ -1,0 +1,15 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow each item fails outputs read:
+    input: {}
+    expect:
+      output:
+        work:
+          - item: {n: 1}
+            output: {n: 1}
+          - error: {<contains>: told to fail}
+            item: {fail: true, n: 2}
+          - item: {n: 3}
+            output: {n: 3}

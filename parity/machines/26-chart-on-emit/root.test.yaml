@@ -1,0 +1,13 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart on emit:
+    input: {}
+    expect:
+      output:
+        came_by: done
+        leaving_on_emit: null
+        listening: {count: 3}
+        read:
+          got: {n: 4}

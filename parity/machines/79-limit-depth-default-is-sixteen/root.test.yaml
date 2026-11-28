@@ -1,0 +1,13 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  limit depth default is sixteen:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      error: ['down: down: down: down: down: down: down: down: down: down: down: down: down: down: down:
+          down: down: depth limit reached']
+      record:
+        - {machine: level-16, status: failed}

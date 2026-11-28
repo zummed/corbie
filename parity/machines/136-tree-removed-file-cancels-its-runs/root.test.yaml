@@ -1,0 +1,14 @@
+# R-ctl-116: a file gone from the tree has its root runs cancelled, and a
+# child running at its location ends with its parent.
+test: root.yaml
+in: .
+at: /case
+cases:
+  tree removed file cancels its runs:
+    steps:
+      - {remove: root.yaml, machine: child, ticket: answer}
+    expect:
+      status: cancelled
+      error: cancelled
+      record:
+        - {machine: child, status: cancelled}

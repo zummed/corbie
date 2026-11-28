@@ -1,0 +1,14 @@
+# R-ctl-71: when a machine's timeout passes everything below it is cancelled,
+# so the child is listed as cancelled.
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow timeout:
+    input: {}
+    expect:
+      status: failed
+      failure: timeout
+      error: ran past its timeout
+      record:
+        - {machine: sleeper, status: cancelled}

@@ -1,0 +1,10 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow script timeout:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      error: ['spin: ']

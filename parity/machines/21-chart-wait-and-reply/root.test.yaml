@@ -1,0 +1,22 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart wait and reply:
+    input: {}
+    steps:
+      - reply: not-a-ticket-the-run-waits-on
+        value: {said: wrong ticket}
+        machine: wait-and-reply
+        ticket: answer
+        refused: not waiting on that ticket
+      - reply: answer
+        value: {said: go ahead}
+        machine: wait-and-reply
+      - reply: answer
+        value: {said: again}
+        machine: wait-and-reply
+        status: done
+        refused: ended
+    expect:
+      output: {came_by: answer, said: go ahead}

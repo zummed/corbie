@@ -1,0 +1,15 @@
+# R-ctl-155: a call of a singleton is answered by its run.
+test: root.yaml
+in: .
+at: /case
+cases:
+  call of a singleton is answered:
+    expect:
+      output: {twice: 4}
+      record:
+        - machine: lookup
+          event:
+            name: call
+            sender: {at: /case/root, run: <any>, job: look}
+        - machine: lookup
+          ask: {kind: answer, answer: look}

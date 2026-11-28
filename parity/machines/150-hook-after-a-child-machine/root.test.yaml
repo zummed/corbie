@@ -1,0 +1,8 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook after a child machine:
+    input: {}
+    expect:
+      output: {n: 1}

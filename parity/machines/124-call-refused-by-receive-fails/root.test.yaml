@@ -1,0 +1,8 @@
+# R-ctl-128, R-perm-67: a call the receiver's receive: refuses fails the call
+# job.
+test: root.yaml
+in: .
+at: /case
+cases:
+  call refused by receive fails:
+    expect: {status: failed, failure: error, error: /case/lookup does not receive a call from the run}

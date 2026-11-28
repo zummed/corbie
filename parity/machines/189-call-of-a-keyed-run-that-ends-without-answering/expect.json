@@ -1,6 +1,0 @@
-{
-  "status": "failed",
-  "failure": "error",
-  "error_contains": "ended without answering the call",
-  "note": "R-ctl-155: a run that ends without answering a call it took fails the call's job."
-}

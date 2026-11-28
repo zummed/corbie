@@ -1,0 +1,12 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow flow child done:
+    input: {n: 5}
+    expect:
+      output:
+        after_kid: {kid_n: 6}
+        kid:
+          input_seen: {from: parent, n: 5}
+          n: 6

@@ -1,0 +1,14 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook inherited two levels down:
+    input: {}
+    expect:
+      output:
+        mid:
+          low:
+            - item: 1
+              output: {n: 2}
+            - error: {<contains>: odd numbers only}
+              item: 2

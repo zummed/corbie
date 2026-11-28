@@ -1,0 +1,9 @@
+# R-ctl-155: a run that ends without answering a call it took fails the call's
+# job.
+test: root.yaml
+in: .
+at: /case
+cases:
+  call of a keyed run that ends without answering:
+    input: {}
+    expect: {status: failed, failure: error, error: ended without answering the call}

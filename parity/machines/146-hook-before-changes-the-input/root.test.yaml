@@ -1,0 +1,12 @@
+# R-mach-167: a hook before a job gives the input the job starts with. The
+# flow asked for 900, and the job ran with 100.
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook before changes the input:
+    input: {}
+    expect:
+      output:
+        - {item: 20, output: refunded 20}
+        - {item: 900, output: refunded 100}

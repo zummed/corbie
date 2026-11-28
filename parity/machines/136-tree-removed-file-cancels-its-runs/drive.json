@@ -1,3 +1,0 @@
-[
-  { "wait": { "machine": "child", "ticket": "answer" }, "do": "remove", "file": "root.yaml" }
-]

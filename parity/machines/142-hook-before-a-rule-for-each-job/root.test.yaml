@@ -1,0 +1,11 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook before a rule for each job:
+    input: {}
+    expect:
+      output:
+        - {item: 20, output: refunded 20}
+        - item: 900
+          error: {<contains>: 'the hook small refused it: over 100'}

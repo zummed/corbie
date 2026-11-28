@@ -1,0 +1,14 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook chart state approved then refused:
+    input: {}
+    expect:
+      output:
+        first: {n: 2}
+        refused:
+          error: {<contains>: odd numbers only}
+          name: failed
+          status: denied
+        second: null

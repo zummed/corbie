@@ -1,0 +1,15 @@
+# R-ctl-36: the send sits on the transition into the final state, which is the
+# step the child ends in.
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart chart child sends as it finishes:
+    input: {}
+    expect:
+      output:
+        data: {from: child}
+        first: event
+      record:
+        - machine: parent
+          order: [last_words]

@@ -1,0 +1,7 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow no output:
+    input: {}
+    expect: {output: null}

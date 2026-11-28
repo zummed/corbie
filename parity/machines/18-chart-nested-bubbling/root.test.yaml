@@ -1,0 +1,11 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart nested bubbling:
+    input: {}
+    expect:
+      output:
+        came_by: done
+        got:
+          from_inner_final: {<contains>: failed on purpose}

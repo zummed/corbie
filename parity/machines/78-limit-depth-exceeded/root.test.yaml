@@ -1,0 +1,16 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  limit depth exceeded:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      error: ['mid: ', 'low: ', depth limit reached]
+      record:
+        - machine: middle
+          ask: {kind: child}
+          absent: true
+        - machine: middle
+          ask: {kind: fail, name: low}

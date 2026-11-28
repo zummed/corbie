@@ -1,0 +1,10 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart run fails unhandled:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      error: ['working: ', failed on purpose]

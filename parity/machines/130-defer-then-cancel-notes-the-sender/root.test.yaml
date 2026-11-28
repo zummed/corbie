@@ -1,0 +1,21 @@
+# R-chart-81: events a cancelled chart kept under defer: are noted as
+# undelivered in each sender's record.
+test: root.yaml
+in: .
+at: /case
+cases:
+  defer then cancel notes the sender:
+    steps:
+      - {machine: worker, ticket: hold}
+      - {machine: boss, ticket: go}
+      - {cancel: true, machine: worker}
+      - reply: go
+        value: {}
+        machine: boss
+    expect:
+      record:
+        - {machine: worker, status: cancelled}
+        - machine: boss
+          ask:
+            kind: note
+            text: {<contains>: 'was cancelled while it kept the event under defer:'}

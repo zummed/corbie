@@ -1,0 +1,15 @@
+# R-chart-86
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart state with no job gives an output:
+    input: {first: 7}
+    expect:
+      output:
+        noted:
+          seen: [7]
+        added:
+          seen: [7, 1]
+          came_by: done
+        counted: 2

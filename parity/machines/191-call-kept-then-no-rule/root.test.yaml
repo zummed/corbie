@@ -1,0 +1,18 @@
+# R-ctl-155: a call kept under defer: and offered again in a state with no
+# rule for it fails its job at once.
+test: root.yaml
+in: .
+at: /case
+cases:
+  kept call with no rule fails its job:
+    steps:
+      # Taken once the call is kept: no job runs, and the call waits.
+      - {wait: 1s}
+      - {reply: free, machine: box}
+    expect:
+      status: failed
+      failure: error
+      error: has no rule for call in the state it is in
+      record:
+        - machine: box
+          status: running

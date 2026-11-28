@@ -201,7 +201,7 @@ func (s *stepper) handle(i int, event machine.Event) error {
 		}
 		from = event.From
 	} else if s.taken(event.Name) {
-		s.ignore(i)
+		s.ignore(i, event)
 		return nil
 	}
 	taken, err := s.offer(from, event.Name)
@@ -211,17 +211,20 @@ func (s *stepper) handle(i int, event machine.Event) error {
 	case s.deferred(event.Name) && len(s.st.Kept) < maxKept:
 		s.st.Kept = append(s.st.Kept, event)
 	default:
-		s.ignore(i)
+		s.ignore(i, event)
 	}
 	return nil
 }
 
-// ignore notes that the chart did not act on an event given in this step.
-// A kept event offered again was given in an earlier step, and is -1.
-func (s *stepper) ignore(i int) {
+// ignore notes that the chart did not act on an event: one given in this
+// step by its place, and a kept event offered again, which was given in an
+// earlier step and is -1, as dropped.
+func (s *stepper) ignore(i int, event machine.Event) {
 	if i >= 0 {
 		s.out.Ignored = append(s.out.Ignored, i)
+		return
 	}
+	s.out.Dropped = append(s.out.Dropped, event)
 }
 
 // failed gives a job's failure to its state and outward. A failure nobody

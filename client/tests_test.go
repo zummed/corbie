@@ -231,6 +231,37 @@ cases:
     steps:
       - { reply: approve, value: { ok: false }, refused: not waiting }
 `,
+		// A keyed chart that answers a call only once it is sent go.
+		"box.yaml": `statechart: box
+lifetime: keyed
+initial: open
+states:
+  open:
+    on: { call: holding }
+  holding:
+    output: "${event.from}"
+    on:
+      go: { go: open, send: { to: "${states.holding.output}", event: got, data: 7 } }
+`,
+		"ask.yaml": `flow: ask
+allow: [send:box]
+stages:
+  read:
+    job: { call: box, key: a, timeout: 5m }
+output: ${stages.read.output}
+`,
+		// A step is taken while the call waits for its answer.
+		"ask.test.yaml": `test: ask.yaml
+in: .
+at: /shop
+cases:
+  answered after a send:
+    steps: [{ send: go, to: "/shop/box#a" }]
+    expect: { output: 7 }
+  times out:
+    steps: [{ wait: 6m }]
+    expect: { status: failed, error: no answer came within the job's time }
+`,
 		"door.test.yaml": `test: door.yaml
 cases:
   sent once still:
@@ -250,6 +281,10 @@ cases:
 	went(t, cases(t, filepath.Join(dir, "door.test.yaml")), map[string][2]string{
 		"sent once still": {client.CaseOK, ""},
 		"sent to no rule": {client.CaseFails, "step 1 (send knock): the run had no rule for the event sent"},
+	})
+	went(t, cases(t, filepath.Join(dir, "ask.test.yaml")), map[string][2]string{
+		"answered after a send": {client.CaseOK, ""},
+		"times out":             {client.CaseOK, ""},
 	})
 	// The steps stop at one that never came, and the run is checked as it
 	// stands.

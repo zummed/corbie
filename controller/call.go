@@ -177,7 +177,7 @@ func (b *build) callRun(job *instance.Going, at string, file *located) {
 	}
 	job.Answer = true
 	job.Due = b.time.Add(time.Duration(timeout(job)))
-	job.Wake = b.wakeFor(wakeDue, job.Full())
+	job.Wake = b.wakeFor(wakeAnswer, job.Full())
 	ask := instance.Ask{Kind: instance.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Key: key, To: to,
 		Event: &machine.Event{Name: machine.Call, Data: job.Input}, Message: message}
 	if starts {
@@ -210,12 +210,19 @@ func (b *build) unanswered(caller machine.Address, why string) {
 		Error: &machine.Error{Status: machine.StatusError, Error: why}})
 }
 
-// ignoredCalls fails the job of each call the machine had no rule for, by
-// its place among the events of the step.
+// ignoredCalls fails the job of each call the machine had no rule for: one
+// given in this step, by its place among the step's events, and one kept
+// in an earlier step and offered again in this one.
 func (b *build) ignoredCalls(ignored []int) {
+	events := b.read.Dropped
 	for _, i := range ignored {
-		if i < len(b.events) && b.events[i].Name == machine.Call && b.events[i].Sender != nil {
-			b.unanswered(*b.events[i].Sender, fmt.Sprintf("the run %s has no rule for call in the state it is in", b.inst))
+		if i < len(b.events) {
+			events = append(events, b.events[i])
+		}
+	}
+	for _, event := range events {
+		if event.Name == machine.Call && event.Sender != nil {
+			b.unanswered(*event.Sender, fmt.Sprintf("the run %s has no rule for call in the state it is in", b.inst))
 		}
 	}
 }

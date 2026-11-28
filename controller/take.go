@@ -54,6 +54,7 @@ const (
 	wakeTimeout = "timeout"
 	wakeTimer   = "timer."
 	wakeDue     = "due."
+	wakeAnswer  = "answer."
 	wakeAgain   = "again."
 )
 
@@ -841,7 +842,7 @@ func (b *build) readDefinition(s *instance.Start) *stepOut {
 		read.Failure = err.Error()
 		return read
 	}
-	read.Requests, read.Ignored = out.Requests, out.Ignored
+	read.Requests, read.Ignored, read.Dropped = out.Requests, out.Ignored, out.Dropped
 	b.readAllow(read)
 	return read
 }

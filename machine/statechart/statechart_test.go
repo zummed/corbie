@@ -515,6 +515,10 @@ states:
 	c.want(c.give(done("busy", nil)), "cancel busy")
 	c.want(c.kept())
 	c.want(c.active(), "ready")
+	// The step says which event it dropped, so a call among them is failed.
+	if len(c.out.Dropped) != 1 || c.out.Dropped[0].Name != "extra" {
+		t.Fatalf("the step dropped %v, want extra", c.out.Dropped)
+	}
 }
 
 // Kept events are offered in the step in which the last state keeping them

@@ -320,6 +320,9 @@ type StepOut struct {
 	// Ignored lists the events, by their place in StepIn.Events, that the
 	// machine had no rule for.
 	Ignored []int
+	// Dropped are the events kept in an earlier step and offered again in
+	// this one that the machine had no rule for.
+	Dropped []Event
 }
 
 // A Type is a kind of machine. It supplies the filling-out of its short

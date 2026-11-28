@@ -233,7 +233,7 @@ A call of a keyed location or a singleton is a send of the event `call`, and goe
 The calling job fails, with the reason, in each of these cases:
 
 - The call is not delivered, for any reason a send is not.
-- The run that takes it has no rule for `call` in the state it is in.
+- The run that takes it has no rule for `call` in the state it is in, as it takes the call or as it offers a kept call again.
 - The run ends with the call not answered.
 - The run has 256 calls it has not answered, and this one is the oldest.
 - No answer comes within the job's timeout.

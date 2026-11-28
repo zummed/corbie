@@ -249,6 +249,48 @@ func Added(project string) (map[string]Source, map[string]map[string]string, err
 	return sources, words, nil
 }
 
+// pages is the directory in a pack that holds its pages of the manual.
+const pages = "pages"
+
+// A Page is a page of the manual a pack holds: a .txt file under its
+// pages/ directory.
+type Page struct {
+	Pack string // the pack's name
+	Name string // the file's name, without .txt
+	Text string
+}
+
+// Pages gives the pages of each pack in a project, pack by pack in the order
+// of their names, and each pack's in the order of theirs. A project with no
+// packs has none.
+func Pages(project string) ([]Page, error) {
+	entries, err := os.ReadDir(filepath.Join(project, Dir))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []Page
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		files, err := filepath.Glob(filepath.Join(project, Dir, e.Name(), pages, "*.txt"))
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range files {
+			text, err := os.ReadFile(file)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, Page{Pack: e.Name(), Name: strings.TrimSuffix(filepath.Base(file), ".txt"), Text: string(text)})
+		}
+	}
+	return out, nil
+}
+
 // started gives the starting files a pack's record says were written.
 func started(dir string) []string {
 	text, _ := os.ReadFile(filepath.Join(dir, record))

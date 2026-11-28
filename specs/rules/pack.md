@@ -26,4 +26,4 @@ The detailed rules behind the [Packs overview](../pack.md).
 
 ## Interfaces
 
-- **Client.** The command line reads `corbie add`'s line and prints what `pack.Add` reports. The package uses no other area.
+- **Client.** The command line reads `corbie add`'s line and prints what `pack.Add` reports, and adds the pages `pack.Pages` gives to the manual it prints. The package uses no other area.

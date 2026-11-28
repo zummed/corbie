@@ -576,6 +576,8 @@ corbie mcp --allow "run ls" --allow "run show"    the model may run those two on
 2. The model is told the program's page named after it, `board`, after Corbie's briefing.
 3. The model runs `board new` with the command tool, as `corbie board new` runs it, with the server's config and store, and gets back what the program printed.
 
+Run in a project, the manual tool gives the pages of the project's packs too (see manual.md), and the briefing tells the model to read them first.
+
 A model never runs a program the server's line does not name, and `corbie start` never starts a program for a model.
 
 Each call runs by itself. A call that stays until a run ends keeps no other call from being answered, and it ends when the model's host stops it.

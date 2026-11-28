@@ -630,9 +630,11 @@ A value of the name set above the location is then the one used.
 		{Name: "client value list", Usage: "", Summary: "list the values set where this client may set them, and where each is set", Run: cmdClientValueList},
 
 		{Name: "manual", Usage: "[page]", Summary: "print a page of the manual, or list the pages", Run: cmdManual, Help: `
-With no page it lists the pages. It reads no config and no store.`},
+With no page it lists the pages. In a project, the pages of each pack under
+.packs/ come first, in a group named for the pack. It reads no config and no
+store.`},
 		{Name: "manual web", Usage: "[--listen host:port]", Summary: "serve the pages to a browser on this computer, until stopped", Stays: true, Run: cmdManualWeb, Help: `
-It reads no config and no store.
+It serves the binary's pages, and no pack's. It reads no config and no store.
 
   --listen host:port   where it listens; default 127.0.0.1:7403`},
 		{Name: "mcp", Usage: "[--allow <command>]…", Summary: "serve the manual and the commands to a model, as an MCP server", Stays: true, Run: cmdMCP, Help: `
@@ -648,7 +650,8 @@ runner running, and keeps no state.
                       Corbie's and no program's
 
 A program's command adds the program's pages to the manual, and the model is
-told the program's page named after it.
+told the program's page named after it. Started in a project, the manual tool
+gives the pages of the project's packs too.
 
   corbie mcp                                      every command
   corbie mcp --allow "run ls" --allow "run show"  those two only

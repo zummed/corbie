@@ -58,6 +58,15 @@ its path as `files:` writes it:
     corbie test double.js --files ./lib.js --input '{"n": 21}'
       output: 42
 
+A script that requires a file from a directory above its own is submitted or
+tested from that directory, the file's path given from there:
+
+    // tools/half.js
+    return require("../lib.js").double(input.n) / 4
+
+    corbie test tools/half.js --files lib.js --input '{"n": 42}'
+      output: 21
+
 A path given to `require` is read from the directory of the file that calls
 it. A loaded file has the plugins and `require`, and not `input`, `job`,
 `emit`, `log` or `progress`. An error thrown in a loaded file names it, as

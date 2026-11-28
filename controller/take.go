@@ -115,7 +115,7 @@ func (p *pass) take(inst string, latest *instance.Step, waiting []*arrival) (*ta
 		b.step.Time = b.time
 		for _, a := range waiting {
 			switch {
-			case a.isSend() && (heard(&st, a) || a.starts(inst)):
+			case a.isSend() && (heard(&st, a) || ownStart(&st, inst, a)):
 				b.drop(a)
 			case a.movable():
 				b.move(a)

@@ -512,7 +512,8 @@ func (p *pass) holds(location string) (bool, error) {
 	if err != nil && !isAltered(err) || file == nil {
 		return false, err
 	}
-	return p.live(file)
+	has, _, err := p.live(file)
+	return has, err
 }
 
 // carryTree does what a submit's entry says it does.

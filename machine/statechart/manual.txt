@@ -176,8 +176,8 @@ keep that key's data. This one keeps a cart for each user.
 
 - The call gives the run the event `call`. Its send to `${event.from}` is the
   call's output, and needs no `send:` entry.
-- The flow's sends and its call come from one run, so they arrive in order,
-  and the call reads both changes.
+- The flow's sends and its call come from one run, so they go to one run and
+  arrive in order, and the call reads both changes.
 - A call for a key with no cart is answered `{}`, and the run it started ends.
 - A call fails when the run has no rule for `call`, ends without answering,
   or answers after the job's `timeout:`, by default 5m.

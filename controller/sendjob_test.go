@@ -81,7 +81,7 @@ func Test_ctl_send_job_is_done_once_written(t *testing.T) {
 }
 
 // A send job whose event is too large to write fails, saying so, and
-// nothing reaches the receiver.
+// nothing reaches the receiver: no run, and no file for the key.
 func Test_ctl_send_job_too_large_to_write_fails(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/tell": `
@@ -99,6 +99,9 @@ func Test_ctl_send_job_too_large_to_write_fails(t *testing.T) {
 	}
 	if rooms := w.runsOf("talk"); len(rooms) != 0 {
 		t.Fatalf("the event started the rooms %v", rooms)
+	}
+	if entry := w.entry("/t/room", "chat:1"); entry != nil {
+		t.Fatalf("the key's file is %+v", entry)
 	}
 }
 

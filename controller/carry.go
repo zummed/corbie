@@ -34,16 +34,20 @@ func (p *pass) finish(inst string, step *instance.Step) error {
 			return err
 		}
 	}
+	if err := p.reserved(step); err != nil {
+		return err
+	}
 	// What does not depend on anything else is written side by side. A step's
-	// events go after it, one after another in the order sent, since a run
-	// takes what sorts before an event it has heard as a copy. The ending is
-	// written last, after the step's events.
+	// events, and its calls of a keyed run or a singleton, which are events
+	// sent there, go after it, one after another in the order sent, since a
+	// run takes what sorts before an event it has heard as a copy. The ending
+	// is written last, after the step's events.
 	var last, rest, events []instance.Ask
 	for _, ask := range step.Asks {
-		switch ask.Kind {
-		case instance.AskEnd:
+		switch {
+		case ask.Kind == instance.AskEnd:
 			last = append(last, ask)
-		case instance.AskEvent:
+		case ask.Kind == instance.AskEvent || ask.Kind == instance.AskCall && ask.To != "":
 			events = append(events, ask)
 		default:
 			rest = append(rest, ask)

@@ -247,18 +247,25 @@ A key's file is at its location (see store.md), named by the SHA-256 of the key.
 A send to a transient location's `{ at }` is a send to a key no other send names. It always starts a new run, named from the sender's message. The run's first step takes the start and the event, as a keyed run's does; a flow or an agent takes the start alone. A transient run takes a key's file only where its file has `limits: { runs }`: the file of its own ID, which counts it, freed as a key's is. A start taken again after the controller stopped finds that file, and the limit does not refuse it.
 
 1. A send reads the file once, while the step is worked out, and the step names the run the event goes to: the run the file names or, when it names none at a keyed location, a new run. A carry-out done again goes to the same run.
-2. A message to a key carries the event, and what would start a run there. The new run's first step takes both, and the run with the key takes the event alone.
-3. A run checks `receive:`, then takes its key, only-if-new, after its definition has been read and before anything of the run is written. It then copies its location's file into its record. A run that is refused or loses has done nothing.
-4. A run's last step is written, then its key's file is deleted, then the step is carried out.
+2. A message that starts a run at a key writes the key's file for that run, only-if-new, before the message is written, and deletes it when the message is too large to write. A run that has begun is left as it is.
+3. A message to a key carries the event, and what would start a run there. The new run's first step takes both, and the run with the key takes the event alone.
+4. A run checks `receive:`, then takes its key after its definition has been read and before anything of the run is written: the file is its own, or it writes it only-if-new. It then copies its location's file into its record. A run that loses has done nothing, and a run that is refused deletes the file written for it.
+5. A run's last step is written, then its key's file is deleted, then the step is carried out.
 
-The message of an event sent to a key is deleted only when a step of a running run has used it. A run that cannot take it, because it has ended, never began or lost the key, leaves it in the inbox, and the controller rewrites it in place, one write, to name the run that has the key or, with none at a keyed location, the run it starts. A message rewritten in place keeps its name, so it sorts as it did. A run that ended with the event in its record has taken it, and the message is dropped.
+A run's next step is worked out only after its last step is carried out, and a client's sends are routed in the order it sent them. So every send from one run to a key goes to the run the first of them started, while that run runs, and so does every send from one client.
 
-A message that would start a run that exists is that run's own start written again by a carry-out, and is deleted.
+Sends from different runs at the same moment can each find no file and each start a run. One of those runs keeps the key, the start of each other moves on to it, and a note in that sender's record names the run its event went to.
+
+The message of an event sent to a key is deleted only when a step of a running run has used it. A run that cannot take it, because it has ended, never began or lost the key, leaves it in the inbox, and the controller rewrites it in place, one write, to name the run that has the key or, with none at a keyed location, the run it starts: the run it was sent to, where that never began, or a fresh one. A message rewritten in place keeps its name, so it sorts as it did. A run that ended with the event in its record has taken it, and the message is dropped.
+
+An event moved on to a run whose start is still waiting can start that run, and the run begins with whichever of the two sorts first. So when a sender's event is on its way to a run that has ended and its later event starts a run, that run takes the earlier event first.
+
+A run's own start written again by a carry-out, after the run began, is deleted. Another message that would have started the run is an event like any other.
 
 | The file names | What it means |
 |---|---|
 | a run that is running | the key is in use |
-| a run whose start is still in the inbox | the key is in use: a controller stopped before writing that first step |
+| a run whose start is still in the inbox | the key is in use: the run has not begun |
 | a run that has ended | the file is replaced, only-if-unchanged |
 | a run with no step and no start | the file is replaced, only-if-unchanged |
 
@@ -268,7 +275,7 @@ An instance remembers the last message taken from each of its 64 most recent sen
 
 `limits: { runs }` is checked while the step of a run that sends or calls is worked out, by listing the key files at the location and counting the runs the step starts there, and again when a message moves on to start a run. At a transient location it is checked again as the run starts, for a send, a call and a client's start alike. Starts from several runs at once may each find room, so the count can pass the cap by a few.
 
-A send costs one read of the file, and one of the location's file when it starts a run. A send, and a run starting at a transient location, lists nothing when the location has no `limits: { runs }`. A step's files are read side by side, since a step that does not fit in a pass is never written. Taking a key costs a read and a write, and reading the run it names when another has it. Freeing one costs a read and a delete.
+A send costs one read of the file, and one of the location's file when it starts a run. A send that starts a run at a key writes the file as its step is carried out, side by side with the step's others: a read of the run's step, a read of the file and a write. A send, and a run starting at a transient location, lists nothing when the location has no `limits: { runs }`. A step's files are read side by side, since a step that does not fit in a pass is never written. Taking a key costs a read and a write, and reading the run it names when another has it. Freeing one costs a read and a delete.
 
 ## Housekeeping
 

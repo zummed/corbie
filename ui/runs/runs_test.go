@@ -1335,7 +1335,7 @@ func Test_runs_a_call_shows_the_run_it_called(t *testing.T) {
 	l, viewer, _ := local(t)
 	ctx := context.Background()
 	submit(t, l, "/lab", map[string]string{
-		"trip.yaml":    "flow: trip\nallow: [send:weather]\nstages:\n  forecast:\n    job: { call: { at: weather }, input: { days: 2 } }\noutput: ${stages.forecast.output}\n",
+		"trip.yaml":    "flow: trip\nallow: [send:weather]\nstages:\n  forecast:\n    job: { call: weather, input: { days: 2 } }\noutput: ${stages.forecast.output}\n",
 		"weather.yaml": "flow: weather\ntitle: weather for ${input.days} days\nstages:\n  look:\n    job: { script: ./look.js, input: \"${input}\" }\noutput: ${stages.look.output}\n",
 		"look.js":      "return { temp: 12, days: input.days }",
 	})

@@ -312,7 +312,7 @@ func Test_agent_tool_reading_unnamed_argument_is_refused(t *testing.T) {
 		`reads "args.other", which the tool's args do not name`)
 	// So does a call's location, and a send's address and data.
 	for _, job := range []string{
-		`job: { call: { at: "${args.where}" } }`,
+		`job: { call: "${args.where}" }`,
 		`job: { send: { to: { at: room, key: "${args.who}" }, event: set, data: { n: "${args.n}" } } }`,
 	} {
 		agentRefused(t, strings.Replace(agentDef("http://127.0.0.1:1", ""), `job: { script: ./add.js, input: { n: "${args.n}" } }`, job, 1),
@@ -974,7 +974,7 @@ func Test_agent_tool_that_calls_shows_the_whole_result(t *testing.T) {
 		    job: { script: ./add.js, input: { n: "${args.n}" } }`, `  look:
 		    description: Look a number up
 		    args: { n: number }
-		    job: { call: { at: lookup }, input: { n: "${args.n}" }, allow: ["send:lookup"] }`, 1)
+		    job: { call: lookup, input: { n: "${args.n}" }, allow: ["send:lookup"] }`, 1)
 		tree := &client.Tree{Prefix: "/a", Machines: []*client.Machine{
 			{Path: "sums.yaml", Location: "/a/sums", Draft: draft(t, sums, nil)},
 			{Path: "lookup.yaml", Location: "/a/lookup"},

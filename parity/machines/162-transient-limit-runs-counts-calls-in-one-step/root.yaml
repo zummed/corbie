@@ -6,6 +6,6 @@ allow: [send:busy]
 stages:
   calls:
     each: [1, 2]
-    job: { call: { at: busy }, input: { n: "${item}" } }
+    job: { call: busy, input: { n: "${item}" } }
 output:
   calls: ${stages.calls.output}

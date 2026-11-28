@@ -359,7 +359,7 @@ func Test_flow_reference_to_missing_stage_is_refused(t *testing.T) {
 	flowRefused(t, `
 		flow: bad
 		stages:
-		  a: { job: { call: { at: "${stages.away.output}" } } }
+		  a: { job: { call: "${stages.away.output}" } }
 	`, scripts, `no stage named "away"`)
 	// A flow with a cycle is refused, and the refusal names both stages.
 	flowRefused(t, `

@@ -214,7 +214,7 @@ of its own whose result is the job's output.
   script: ./fetch.js           a script file
   machine: ./child.yaml        a definition file, or a definition written in place
   send: { to, event, data }    an event sent to a run by its address
-  call: { at: services/weather }    a transient location whose run the job starts and waits for
+  call: services/weather      a transient location whose run the job starts and waits for
   input: { url: "${item}" }    the input of the script, the child run or the called run
   allow: [net:example.com]     for a script, what the job may do, with the definition's `allow:`;
                                for a machine, a limit on everything the child run does
@@ -317,7 +317,7 @@ for the result.
   { at: devices/boiler, run: <ID> }         one run by its ID
 
   job: { send: { to: { at: devices/boiler }, event: set, data: { target: 12 } } }
-  job: { call: { at: services/weather }, input: { days: 2 } }
+  job: { call: services/weather, input: { days: 2 } }
   send: { to: "${event.from}", event: applied }    a reply to a sent event's sender
 
 - A location is read from the tree's prefix, or in full when it starts with

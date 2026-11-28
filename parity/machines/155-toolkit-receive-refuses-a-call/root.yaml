@@ -3,4 +3,4 @@
 flow: caller
 allow: [send:notes]
 stages:
-  open: { job: { call: { at: notes }, input: { request: { do: open } } } }
+  open: { job: { call: notes, input: { request: { do: open } } } }

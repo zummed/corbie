@@ -24,7 +24,7 @@ const caller = `
 	flow: caller
 	allow: ["send:lookup"]
 	stages:
-	  look: { job: { call: { at: lookup }, input: "${input}" } }
+	  look: { job: { call: lookup, input: "${input}" } }
 	output: ${stages.look.output}
 `
 
@@ -140,7 +140,7 @@ func Test_ctl_call_fails_its_job(t *testing.T) {
 	}{
 		"singleton": {files: map[string]string{"/t/lookup": strings.Replace(lookup, "statechart: lookup", "statechart: lookup\n\tlifetime: singleton", 1)},
 			want: "/t/lookup is singleton: a call starts a run only of a transient location"},
-		"nothing": {files: map[string]string{"/t/caller": strings.Replace(strings.Replace(caller, "at: lookup", "at: other", 1), "send:lookup", "send:**", 1)},
+		"nothing": {files: map[string]string{"/t/caller": strings.Replace(strings.Replace(caller, "call: lookup", "call: other", 1), "send:lookup", "send:**", 1)},
 			want: "nothing is recorded at /t/other"},
 		"send": {files: map[string]string{"/t/caller": strings.Replace(caller, `allow: ["send:lookup"]`, `allow: ["send:elsewhere"]`, 1)},
 			denied: true, want: "send:/t/lookup"},
@@ -311,8 +311,8 @@ func Test_ctl_approve_send_holds_only_a_call_to_a_listed_location(t *testing.T) 
 	approve: ["send:lookup"]
 	hooks: { ask: { before: ./ask.js, when: "${job.approve}" } }
 	stages:
-	  look: { job: { call: { at: lookup }, input: 1 } }
-	  tell: { job: { call: { at: other }, input: 2 } }
+	  look: { job: { call: lookup, input: 1 } }
+	  tell: { job: { call: other, input: 2 } }
 	output: ${stages.tell.output}
 `
 	all := map[string]string{"/t/caller": both, "/t/lookup": lookup, "/t/other": lookup}
@@ -675,7 +675,7 @@ func Test_ctl_limit_runs_counts_calls_in_one_step(t *testing.T) {
 	flow: caller
 	allow: ["send:lookup"]
 	stages:
-	  look: { each: [1, 2, 3], job: { call: { at: lookup }, input: "${item}" } }
+	  look: { each: [1, 2, 3], job: { call: lookup, input: "${item}" } }
 	output: ${stages.look.output}
 `,
 		"/t/lookup": strings.Replace(waiter, "limits: { timeout: 72h }", "limits: { timeout: 72h, runs: 1 }", 1),

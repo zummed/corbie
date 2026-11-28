@@ -173,11 +173,6 @@ var AddressShape = &Shape{Name: "address", What: "an address", Fields: []Field{
 	{Name: "run", Kind: KindWord, Description: "one run at the location, by its ID"},
 }}
 
-// CallShape is the shape of a call: the location whose run a job starts.
-var CallShape = &Shape{Name: "call", What: "a call", Fields: []Field{
-	{Name: "at", Kind: KindWord, Description: "the location, which is transient: read from the tree's prefix, or a full path from /"},
-}}
-
 // SendShape is the shape of the event a job sends.
 var SendShape = &Shape{Name: "sent", What: "an event a job sends", Fields: []Field{
 	{Name: "to", Kind: KindValue, Of: AddressShape, Description: "the run it goes to: an address, or one expression that gives one, such as ${event.from}"},
@@ -198,7 +193,7 @@ var JobShape = &Shape{Name: "job", What: "a job", Fields: []Field{
 	{Name: "files", Kind: KindList, Path: true, Description: "files the script loads with require"},
 	{Name: "machine", Kind: KindValue, Path: true, Description: "a machine, which the controller starts as a child: a definition beside this one, or written in place"},
 	{Name: "send", Kind: KindFields, Of: SendShape, Description: "an event sent to a run by its address; the job ends done once it is sent"},
-	{Name: "call", Kind: KindFields, Of: CallShape, Description: "a location whose run is started with the input; the job waits, and its output is that run's result"},
+	{Name: "call", Kind: KindWord, Description: "a location, read from the tree's prefix or a full path from /, whose run is started with the input; the job waits, and its output is that run's result"},
 	{Name: "input", Kind: KindValue, Description: "what the script, the machine or the called run is given"},
 	{Name: "allow", Kind: KindList, Description: "what the job may do, with the definition's allow; for a machine, it narrows everything the child does"},
 	{Name: "deny", Kind: KindList, Description: "what the job may not do"},

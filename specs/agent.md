@@ -58,7 +58,7 @@ tools:
     description: Look a customer up by their number.
     args: { customer: string }
     job:
-      call: { at: services/lookup }
+      call: services/lookup
       input: { customer: "${args.customer}" }
       allow: [send:services/lookup]
   heating:

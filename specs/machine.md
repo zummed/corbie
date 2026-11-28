@@ -54,10 +54,10 @@ line 9: tools.tell.does: "does" is not a field that belongs here: a tool takes d
 line 3: model.colour: "colour" is not a field that belongs here: a model with service: anthropic takes name, secret, service, address, effort, reply_tokens
 ```
 
-Another kind of value written where a mapping should be is refused the same way. A job whose `call:` is text is refused for that alone:
+Another kind of value written where a mapping should be is refused the same way. A job whose `send:` is text is refused for that alone:
 
 ```
-line 5: stages.c.job.call: this should be a mapping of fields, and is text: a call takes at
+line 5: stages.c.job.send: this should be a mapping of fields, and is text: an event a job sends takes to, event, data
 ```
 
 A definition may take values from other files with `include:`, which names a file or a list of them. A name may end in `#path` to take one part of a file: `base.yaml#allow`, `base.yaml#tools.read_file`.
@@ -307,7 +307,7 @@ A machine contains jobs, which do its work. A job is a script, a machine, or a s
 |---|---|
 | `script: ./fetch.js` | the script, on a runner |
 | `machine: ./child.yaml` | the machine of that file, as a child run |
-| `call: { at: services/weather }` | the machine at that location, as a run of its own whose result is the job's output (see Sending and calling) |
+| `call: services/weather` | the machine at that location, as a run of its own whose result is the job's output (see Sending and calling) |
 | `send: { to, event, data }` | nothing: the job delivers the event to a run and returns nothing |
 
 A script or a machine has an input, the permissions it may use, a limit on time, and optionally a restart policy. A script also has a limit on memory and tags that choose which runners may take it.
@@ -377,13 +377,13 @@ send: { to: { at: rooms/thermostat, key: "${event.data.room}" }, event: set, dat
 send: { to: "${event.from}", event: applied, data: "${event.data}" }    # a reply to the sender
 # a job of a flow stage or an agent tool
 job: { send: { to: { at: devices/boiler }, event: set, data: { target: 12 } } }
-job: { call: { at: services/weather }, input: { days: 2 } }
+job: { call: services/weather, input: { days: 2 } }
 ```
 
 - A location in an address, a `send:` entry or a `receive:` entry is read from the tree's prefix, unless it starts with `/`, which is a full path into any tree. A name in it is not empty, `.`, `..` or `+`, and holds no `#`, backslash or control character.
 - `job: { send: … }` ends `done`, with no output, once the message is written. An event too large to write, past 256 KiB, fails the job, as any job's message does. Beside `send:` it takes `approve:`, `meta:`, `allow:` and `deny:`, and no other field of a job.
 - `at`, `key` and `run` may hold expressions, and `to` may be one expression that gives an address. An address is checked once it is filled in.
-- `job: { call: { at }, input }` starts a run of a `transient` location and waits. The job's output is that run's result. The job fails if the receiver refuses it, if the location is not `transient` or is at its `limits: { runs }`, or if the run fails.
+- `job: { call: <location>, input }` starts a run of a `transient` location and waits. The job's output is that run's result. The job fails if the receiver refuses it, if the location is not `transient` or is at its `limits: { runs }`, or if the run fails.
 - A key is any text of 1 to 256 characters. It is written in the run's head, as a label is, so anyone who can list runs can read it, and it holds no secret.
 
 A send to a transient location's `{ at }` is a send to a key no other send names: it always starts a new run.

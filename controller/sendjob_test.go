@@ -387,7 +387,7 @@ func Test_ctl_hook_reads_a_held_call_or_send(t *testing.T) {
 		approve: ["send:**"]
 		hooks: { ask: { before: ./ask.js, when: "${job.approve}" } }
 		stages:
-		  c: { job: { call: { at: lookup }, input: { n: 5 } } }
+		  c: { job: { call: lookup, input: { n: 5 } } }
 		  s: { job: { send: { to: { at: room, key: "chat:1" }, event: said, data: { text: hello } } } }
 	`
 	w := newWorld(t)
@@ -402,10 +402,9 @@ func Test_ctl_hook_reads_a_held_call_or_send(t *testing.T) {
 			got[j["name"].(string)] = j
 		}
 	}
-	call, _ := got["c"]["call"].(map[string]any)
 	send, _ := got["s"]["send"].(map[string]any)
 	to, _ := send["to"].(map[string]any)
-	if call["at"] != "/t/lookup" || got["c"]["script"] != nil || to["at"] != "/t/room" || to["key"] != "chat:1" || send["event"] != "said" || got["s"]["script"] != nil {
+	if got["c"]["call"] != "/t/lookup" || got["c"]["script"] != nil || to["at"] != "/t/room" || to["key"] != "chat:1" || send["event"] != "said" || got["s"]["script"] != nil {
 		t.Fatalf("the hooks read %v", got)
 	}
 }

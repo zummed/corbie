@@ -447,9 +447,15 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 			c.Problem(place, "memory, tags and files belong to a script; a call has none")
 		}
 		c.sends = append(c.sends, PlacedSend{Place: place + ".call", To: s.Call, Job: s})
-		c.Address(place+".call", s.Call, names...)
-		if s.Call.Key != "" || s.Call.Run != "" || s.Call.Expr != "" {
-			c.Problem(place+".call", "a call names a location with at, and nothing else")
+		switch at := s.Call.At; {
+		case at == "":
+			// A call: that is not text has its problem from the parse.
+		case HasExpr(at):
+			c.Value(place+".call", at, names...)
+		default:
+			if err := CheckLocation(at); err != nil {
+				c.Problem(place+".call", "%v", err)
+			}
 		}
 	case s.IsMachine():
 		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 {

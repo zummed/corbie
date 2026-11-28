@@ -496,7 +496,7 @@ func TestJobThatCannotBeBuiltFails(t *testing.T) {
 		`{ script: ./work.js, allow: ["secret:NONE@net:api.example"] }`:                                  `NONE is not set at /unbuilt-`,
 		`{ machine: { statechart: kid, states: { k: { end: done } } }, input: "${'x'.repeat(300000)}" }`: "give large values as blobs",
 		`{ send: { to: { at: devices/boiler }, event: set } }`:                                           `was refused by the job "s"`,
-		`{ call: { at: services/weather }, input: { days: 2 }, allow: ["send:**"] }`:                     "nothing is recorded at /unbuilt-",
+		`{ call: services/weather, input: { days: 2 }, allow: ["send:**"] }`:                             "nothing is recorded at /unbuilt-",
 	} {
 		id := w.submit(strings.Replace(chart, "JOB", job, 1), map[string]string{"work.js": "return 1"}, nil)
 		w.settle()

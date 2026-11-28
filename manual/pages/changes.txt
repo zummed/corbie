@@ -49,6 +49,11 @@ Change an `--input-file` or an `input:` part whose name holds `.` or `[`. The
 name is a place in the input, as a run shows a blob's place: `a.b` is the name
 `b` inside `a`.
 
+Change a job's `call:` written as a mapping with `at`, which is refused. A
+job writes `call:` as the location, as an agent's or a toolkit's entry does.
+
+  job: { call: { at: services/weather } }   job: { call: services/weather }
+
 These are new.
 
 - `corbie run submit` prints `cancelled: <id>` for each run it cancelled, as

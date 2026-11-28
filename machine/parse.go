@@ -405,11 +405,11 @@ func (p *Parser) Job(place string, written any) *JobSpec {
 	} else if _, ok := f.m["send"]; ok {
 		s.Send = &SendSpec{}
 	}
-	if cf := f.Fields("call"); cf != nil {
-		s.Call = &AddressSpec{At: cf.Text("at")}
-		cf.Done()
-	} else if _, ok := f.m["call"]; ok {
-		s.Call = &AddressSpec{}
+	if f.Has("call") {
+		if f.m["call"] == "" {
+			p.Problem(f.at("call"), "a call names a location, as call: services/weather")
+		}
+		s.Call = &AddressSpec{At: f.Text("call")}
 	}
 	s.Input, _ = f.Value("input")
 	s.Allow = f.Strings("allow")

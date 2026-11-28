@@ -721,7 +721,7 @@ func TestTestReadsADirectory(t *testing.T) {
 func TestTestRunsAFileInItsTree(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{
-		"ask.yaml":      "flow: ask\nstages:\n  a: { job: { call: { at: answer }, input: { n: 2 }, allow: [send:answer] } }\noutput: ${stages.a.output}\n",
+		"ask.yaml":      "flow: ask\nstages:\n  a: { job: { call: answer, input: { n: 2 }, allow: [send:answer] } }\noutput: ${stages.a.output}\n",
 		"answer.yaml":   "flow: answer\ninput: { n: number }\nstages:\n  a: { job: { script: ./double.js, input: { n: \"${input.n}\" } } }\noutput: ${stages.a.output}\n",
 		"double.js":     "return input.n * 2",
 		"notes.yaml":    "- later\n",
@@ -773,16 +773,16 @@ func TestTestChecksTheSendsOfATree(t *testing.T) {
 			"        - { to: { at: \"rooms/${input.r}\" }, event: set }\n"+
 			"        - { to: { at: later }, event: set }\n"+
 			"        - { to: { at: weather }, event: go }\n"+
-			"    job: { call: { at: weather } }\n"),
+			"    job: { call: weather }\n"),
 		"sensor.yaml": chart(`allow: ["send:rooms/**", "send:steady"]`+"\n", "    entry:\n      send:\n"+
 			"        - { to: { at: rooms/room }, event: set }\n"+
 			"        - { to: { at: boiler }, event: set }\n"+
 			"        - { to: { at: steady }, event: set }\n"+
-			"    job: { call: { at: rooms/room } }\n"),
+			"    job: { call: rooms/room }\n"),
 		"door.yaml": chart(`allow: ["send:**"]`+"\n", "    entry:\n      send:\n"+
 			"        - { to: { at: boiler }, event: set }\n"+
 			"        - { to: { at: bell }, event: ring }\n"+
-			"    job: { call: { at: weather }, deny: [\"send:weather\"] }\n"),
+			"    job: { call: weather, deny: [\"send:weather\"] }\n"),
 		"bell.yaml": "statechart: bell\nlifetime: singleton\ninitial: a\nstates:\n  a: { timers: { ring: 1h }, on: { ring: a } }\n",
 	})
 	status, out, _ := m.run("", "test", dir)

@@ -141,7 +141,7 @@ tools:
   customer:
     description: Look a customer up by their number.
     args: { customer: string }
-    job: { call: { at: /work/services/lookup }, input: { customer: "${args.customer}" }, allow: [send:/work/services/lookup] }
+    job: { call: /work/services/lookup, input: { customer: "${args.customer}" }, allow: [send:/work/services/lookup] }
 ```
 
 - The call from `/shop/helper` passes the tool's `allow:`, the shop client's ceiling and the lookup's `receive:`.

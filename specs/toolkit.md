@@ -18,7 +18,7 @@ tools:
 ```yaml
 # a stage of a flow at /x/shop
 job:
-  call: { at: kits/notes }
+  call: kits/notes
   input: { shelf: a, request: { do: call, tool: add_note, args: { text: milk } } }
 ```
 
@@ -197,7 +197,7 @@ A toolkit's run is a run like any other, so the machine area gives all of this:
 | The toolkit is named by | Its run | Hooks and secrets |
 |---|---|---|
 | `machine: ./notes.yaml` | a child run, at the caller's location | the caller's, and the file's own hooks |
-| `call: { at: kits/notes }` | a run of its own, at the toolkit's location | that location's |
+| `call: kits/notes` | a run of its own, at the toolkit's location | that location's |
 
 - A call needs `send:` for the location in the caller's layers, and the toolkit's `receive:` to accept the caller.
 - A secret set at the toolkit's location is sent to its jobs, and not to its caller's.

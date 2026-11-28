@@ -71,13 +71,13 @@ flow: away
 allow: [send:devices/boiler, send:services/weather]
 stages:
   forecast:
-    job: { call: { at: services/weather }, input: { days: 2 } }        # gives { target: 12 }
+    job: { call: services/weather, input: { days: 2 } }               # gives { target: 12 }
   lower:
     job: { send: { to: { at: devices/boiler }, event: set, data: { target: "${stages.forecast.output.target}" } } }
 ```
 
 - `job: { send: … }` ends `done` once the message is written. A send the receiver refuses, or that finds no run able to take it, is noted as undelivered in the flow's record and fails nothing.
-- `job: { call: { at }, input }` starts a run of a `transient` location and waits. The job's output is that run's result.
+- `job: { call: <location>, input }` starts a run of a `transient` location and waits. The job's output is that run's result.
 - A call fails if the receiver refuses it, if the location is not `transient`, or if the called run fails.
 - The called run is a root of its own tree's client and counts one level below the flow. It is cancelled when the calling job is cancelled.
 - Both need `send:` in every layer of the flow, and the receiver's `receive:` must accept the flow (see permission.md). A refused `send:` stops the job with the status `denied`.

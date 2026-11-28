@@ -9,6 +9,6 @@ hooks:
 stages:
   add:
     job:
-      call: { at: notes }
+      call: notes
       input: { request: { do: call, tool: add_note, args: { text: milk }, said: we are out } }
 output: ${stages.add.output}

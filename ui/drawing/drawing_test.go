@@ -123,14 +123,14 @@ hooks: { approval: { before: { machine: ./approval.yaml }, when: "${job.approve}
 stages:
   plan: { job: ./w.js }
   ship: { job: { script: ./w.js, approve: true }, follows: [plan] }
-  pipeline: { job: { call: { at: ci/pipeline }, approve: true }, follows: [plan] }
-  later: { job: { call: { at: "${input.at}" } }, follows: [plan] }
-  far: { job: { call: { at: /work/ci/pipeline } }, follows: [plan] }
+  pipeline: { job: { call: ci/pipeline, approve: true }, follows: [plan] }
+  later: { job: { call: "${input.at}" }, follows: [plan] }
+  far: { job: { call: /work/ci/pipeline }, follows: [plan] }
 `
 
 const trip = `flow: trip
 stages:
-  weather: { job: { call: { at: services/weather }, input: { days: 2 } } }
+  weather: { job: { call: services/weather, input: { days: 2 } } }
   heat:
     job:
       send: { to: { at: devices/boiler }, event: set, data: { target: "${stages.weather.output.celsius}" } }
@@ -432,7 +432,7 @@ func Test_drawing_child_run_is_inside_its_card(t *testing.T) {
 // On the Machines page, a call's card links to the machine at the location
 // it writes out; a location an expression gives is not looked up.
 func Test_drawing_call_links_to_the_machine_it_calls(t *testing.T) {
-	draft, err := machine.Parse([]byte("flow: deploy\nstages:\n  pipeline: { job: { call: { at: ci/pipeline } } }\n  later: { job: { call: { at: \"${input.at}\" } } }\n  gone: { job: { call: { at: ci/gone } } }\n"), machine.Given(nil))
+	draft, err := machine.Parse([]byte("flow: deploy\nstages:\n  pipeline: { job: { call: ci/pipeline } }\n  later: { job: { call: \"${input.at}\" } }\n  gone: { job: { call: ci/gone } }\n"), machine.Given(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

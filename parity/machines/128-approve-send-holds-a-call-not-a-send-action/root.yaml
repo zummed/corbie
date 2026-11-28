@@ -9,6 +9,6 @@ initial: calling
 states:
   calling:
     entry: { send: { to: { at: room, key: k }, event: hi } }
-    job: { call: { at: lookup }, input: { n: 1 } }
+    job: { call: lookup, input: { n: 1 } }
     on: { done: over }
   over: { end: done }

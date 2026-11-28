@@ -6,18 +6,18 @@
 flow: caller
 allow: [send:kits/orders]
 stages:
-  open: { job: { call: { at: kits/orders }, input: { team: group, request: { do: open } } } }
+  open: { job: { call: kits/orders, input: { team: group, request: { do: open } } } }
   read:
     job:
-      call: { at: kits/orders }
+      call: kits/orders
       input: { team: group, request: { do: call, tool: read_file, args: { path: a.txt } } }
   change:
     job:
-      call: { at: kits/orders }
+      call: kits/orders
       input: { team: group, request: { do: call, tool: change_file, args: { path: a.txt, text: new } } }
   other:
     job:
-      call: { at: kits/orders }
+      call: kits/orders
       input: { team: group, request: { do: call, tool: read_file, args: { path: a.txt, project: other/orders } } }
 output:
   open: ${stages.open.output}

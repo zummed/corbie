@@ -210,7 +210,7 @@ A call is a job the controller carries out itself, and a client's start of a loc
 
 ```yaml
 job:
-  call: { at: tools/lookup }
+  call: tools/lookup
   input: { room: "${input.room}" }
 ```
 

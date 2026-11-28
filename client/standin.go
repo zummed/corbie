@@ -35,7 +35,7 @@ func (s *StandIn) script() (string, error) {
 	switch {
 	case s.Error != nil:
 		text, err := json.Marshal(*s.Error)
-		return fmt.Sprintf("throw new Error(%s)\n", text), err
+		return fmt.Sprintf("throw %s\n", text), err
 	case s.Replies != nil:
 		replies, err := json.Marshal(s.Replies)
 		return fmt.Sprintf(turnStandIn, replies), err

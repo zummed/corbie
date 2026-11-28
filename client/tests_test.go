@@ -129,7 +129,7 @@ cases:
     steps: [{ reply: approve, value: { ok: true } }]
     expect:
       status: failed
-      record: [{ machine: refund, event: { name: failed, data: { error: { <contains>: card declined } } } }]
+      record: [{ machine: refund, event: { name: failed, data: { error: card declined } } }]
   not stood in:
     input: { order: A1, amount: 30 }
     steps: [{ reply: approve, value: { ok: true } }]

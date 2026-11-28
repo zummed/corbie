@@ -175,7 +175,7 @@ model and `decide` for a decision's. The stand-in takes the place of the job
 of that name in every machine of the tree, and needs no permission:
 
   { output: <value> }       the job gives the value
-  { error: <text> }         the job fails with the text
+  { error: <text> }         the job fails, and its error is the text
   { replies: [<reply>] }    turn only: the model's text: and calls: for each turn in order
 
 - A name that no job has, or that the jobs of two machines have, fails the case.

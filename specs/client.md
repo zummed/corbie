@@ -504,7 +504,7 @@ A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's mo
 | Stand-in | The job |
 |---|---|
 | `{ output: <value> }` | gives the value |
-| `{ error: <text> }` | fails with the text |
+| `{ error: <text> }` | fails, and its error is the text |
 | `{ replies: [<reply>] }` | for `turn`: gives the model's `text:` and `calls:` of each turn, in order |
 
 - A name no job has, and a name the jobs of two machines have, fail the case before it runs, naming them.

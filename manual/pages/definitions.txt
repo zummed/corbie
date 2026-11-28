@@ -447,6 +447,7 @@ it, and `job`. After a job they read `output`, the job's output.
   job.approve    true when the job needs approval
   job.meta       the job's `meta:`
   job.script, job.machine, job.call or job.send    what the job runs
+  job.key        the key of a call of a keyed location
   job.tool       for an agent's tool call: { name, args, said }, with `toolkit`
                  for a toolkit's tool; for a toolkit's job: { toolkit, name, args }
 

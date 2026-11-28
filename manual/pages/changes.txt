@@ -58,6 +58,11 @@ job writes `call:` as the location, as an agent's or a toolkit's entry does.
 
   job: { call: { at: services/weather } }   job: { call: services/weather }
 
+Change a hook that reads `job.call.at`. `job.call` is the location, and
+`job.key` the key of a call of a keyed location.
+
+  when: ${job.call.at == '/ops/deploy'}   when: ${job.call == '/ops/deploy'}
+
 Change a machine that sends an event named `call`, or names a timer or a
 ticket `call`, which is refused. `call` is the event a call gives a keyed run
 or a singleton.

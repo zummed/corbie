@@ -114,6 +114,87 @@ sent to its location.
   the sender is read from `taken`.
 - `send:**` lets the statechart reply to a sender anywhere in its tree.
 
+Keeping data by key
+-------------------
+
+A statechart with `lifetime: keyed` has one run for each key, and its states
+keep that key's data. This one keeps a cart for each user.
+
+1. A send of `set` to `{ at: carts, key: ann }` starts the run for `ann`, or
+   goes to the one running.
+2. `merging` runs `merge.js` with the cart so far and the change. A `set` or a
+   `call` that comes meanwhile is kept under `defer:`, so changes to a key run
+   one at a time.
+3. `holding` keeps the cart as its output, and answers a `call` with it.
+4. With no `set` for 30 days, the timer `expire` ends the run.
+
+    # store/carts.yaml
+    statechart: carts
+    lifetime: keyed
+    initial: empty
+
+    states:
+      empty:
+        on:
+          set: merging
+          call: { go: over, send: { to: "${event.from}", event: cart, data: {} } }
+      merging:
+        job: { script: ./merge.js, input: { cart: "${states.holding.output}", change: "${event.data}" } }
+        defer: [set, call]
+        on: { done: holding }
+      holding:
+        output: "${event.data}"
+        timers: { expire: 30d }
+        on:
+          set: merging
+          call: { send: { to: "${event.from}", event: cart, data: "${states.holding.output}" } }
+          expire: over
+      over: { end: done }
+
+    // store/merge.js
+    const cart = Object.assign({}, input.cart)
+    for (const [item, n] of Object.entries(input.change)) cart[item] = (cart[item] || 0) + n
+    return cart
+
+    # store/shop.yaml
+    flow: shop
+    allow: [send:carts]
+    input: { user: string }
+    stages:
+      add:
+        job: { send: { to: { at: carts, key: "${input.user}" }, event: set, data: { fig: 2 } } }
+      more:
+        follows: [add]
+        job: { send: { to: { at: carts, key: "${input.user}" }, event: set, data: { fig: 1, pear: 1 } } }
+      read:
+        follows: [more]
+        job: { call: carts, key: "${input.user}" }
+    output: ${stages.read.output}
+
+    corbie test store/shop.yaml --in store --input '{"user": "ann"}' --watch
+      step 3  -> job read: a call to /store/carts#ann, <id>
+      step 4  <- done from read {"fig":3,"pear":1}
+      output: {"fig":3,"pear":1}
+
+- The call gives the run the event `call`. Its send to `${event.from}` is the
+  call's output, and needs no `send:` entry.
+- The flow's sends and its call come from one run, so they arrive in order,
+  and the call reads both changes.
+- A call for a key with no cart is answered `{}`, and the run it started ends.
+- A call fails when the run has no rule for `call`, ends without answering,
+  or answers after the job's `timeout:`, by default 5m.
+
+A cart lives as long as its run, and goes when the run ends:
+
+- The timer `expire` ends it after 30 days with no `set`.
+- `corbie run cancel /store/carts#ann` ends the run of `ann`.
+- `corbie run remove`, and a submit without `carts.yaml`, end every run.
+- A submit of a changed `carts.yaml` with `update: restart` ends every run.
+
+A changed `carts.yaml` with `update: drain`, the default for a keyed file,
+leaves each running cart on the definition it started with. A key whose run
+starts after the submit takes the new file.
+
 Fields
 ------
 

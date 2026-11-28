@@ -216,33 +216,33 @@ The bridge sends `send: { to: { at: agents/chat, key: "${event.data.thread}" }, 
 - A run started by a send counts one level below its sender, and fails as it starts if that passes its own file's depth limit.
 - The run's authority comes from its location. The sender adds nothing to it and takes nothing away (see permission.md).
 
-A keyed chart keeps data by key. This one keeps a value for each key until `delete`, or until its `ttl`, by default 30 days, passes with no `set`, and replies to `get`:
+A keyed chart keeps data by key: a state's output is the key's value, which lives as long as the key's run. This one keeps a cart for each user:
 
 ```yaml
-# shop/kv.yaml                          location /shop/kv
-statechart: kv
+# shop/carts.yaml                       location /shop/carts
+statechart: carts
 lifetime: keyed
-allow: ["send:**"]
 initial: empty
 states:
   empty:
     on:
-      set: holding
-      get: { go: over, send: { to: "${event.from}", event: value, data: { found: false } } }
-      delete: over
+      set: merging
+      call: { go: over, send: { to: "${event.from}", event: cart, data: {} } }
+  merging:
+    job: { script: ./merge.js, input: { cart: "${states.holding.output}", change: "${event.data}" } }
+    defer: [set, call]
+    on: { done: holding }
   holding:
-    output: "${event.data.value}"
-    timers: { expire: "${event.data.ttl ?? '30d'}" }
+    output: "${event.data}"
+    timers: { expire: 30d }
     on:
-      set: holding
-      get: { send: { to: "${event.from}", event: value, data: { found: true, value: "${states.holding.output}" } } }
-      delete: over
+      set: merging
+      call: { send: { to: "${event.from}", event: cart, data: "${states.holding.output}" } }
       expire: over
   over: { end: done }
 ```
 
-A sender in the tree writes `send: { to: { at: kv, key: ann }, event: set, data: { value: { cart: [fig] }, ttl: 1d } }`, and the chart answers a `get` to the key with the event `value`.
-
+- A sender writes `send: { to: { at: carts, key: ann }, event: set, data: { fig: 2 } }`, and a flow or an agent reads the cart with `job: { call: carts, key: ann }`.
+- `merge.js` is given the cart and the change and gives the new cart. A `set` or a `call` that comes while it runs is kept under `defer:`, so changes to a key run one at a time.
 - A `set` enters `holding` again, which starts its timer afresh.
-- A `get` or a `delete` to a key with no value starts a run that ends at once.
-- Only a chart takes the reply. A flow or an agent reads a key with a call, which the chart answers under `call` (see machine.md).
+- The cart goes with its run: at `expire`, at a cancel, when the file is removed, and at a submit of a changed file with `update: restart`. With `update: drain`, the default, a running cart keeps the definition it started with.

@@ -1411,10 +1411,11 @@ return input.at + " " + input.host + " " + r.body`,
 		t.Fatalf("a test given no value ended %d: %s", status, out)
 	}
 	for says, flags := range map[string][]string{
-		"--value takes NAME=VALUE":          {"--value", "HOST"},
-		`the value "HOST" is given twice`:   {"--value", "HOST=a", "--value", "HOST=b"},
-		"--value: ":                         {"--value", "A B=c"},
-		"--value applies to one definition": {dir, "--value", "HOST=a"},
+		"--value takes NAME=VALUE":        {"--value", "HOST"},
+		`the value "HOST" is given twice`: {"--value", "HOST=a", "--value", "HOST=b"},
+		"--value: ":                       {"--value", "A B=c"},
+		`--value: "/loc/NAME" is not a name a value can have`: {"--value", "/loc/NAME=x"},
+		"--value applies to one definition":                   {dir, "--value", "HOST=a"},
 	} {
 		args := append([]string{"test", uses}, flags...)
 		if flags[0] == dir {

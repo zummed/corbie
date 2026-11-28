@@ -18,6 +18,7 @@ import (
 	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
 
@@ -260,7 +261,7 @@ const interval = time.Second
 func valuesGiven(values, fromEnv []string) (map[string]string, error) {
 	set := map[string]string{}
 	for _, name := range fromEnv {
-		if err := permission.CheckSecretName(name); err != nil {
+		if err := secret.CheckValueName(name); err != nil {
 			return nil, Mistake("--value-env: %v", err)
 		}
 		if _, twice := set[name]; twice {
@@ -277,7 +278,7 @@ func valuesGiven(values, fromEnv []string) (map[string]string, error) {
 		if !ok {
 			return nil, Mistake("--value takes NAME=VALUE")
 		}
-		if err := permission.CheckSecretName(name); err != nil {
+		if err := secret.CheckValueName(name); err != nil {
 			return nil, Mistake("--value: %v", err)
 		}
 		if _, twice := set[name]; twice {

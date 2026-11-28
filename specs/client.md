@@ -46,7 +46,7 @@ corbie init                             create a controller, a runner and a clie
 corbie start [<name> [<its flags>]]…    run the controller, a runner, the gateway, the store's server or a program, until stopped
 corbie up [<name> [<its flags>]]…       run a controller, a runner and a gateway on a directory of machines, set up in the directory
 corbie check                            start one small run, and report which part of a setup did not respond
-corbie test flow.yaml                   run a definition or a script in this process, with no setup; given directories, read every machine in them
+corbie test flow.yaml                   run a definition or a script in this process, with no setup; given test files and directories, run each case and read every machine
 
 corbie run submit flow.yaml             record one file as a tree, and start it if it is a singleton
 corbie run submit <dir> --at <prefix>   record a directory as a tree, and start its singletons
@@ -343,7 +343,7 @@ $ corbie run start /home/schedules/away --wait
 
 A submit does this, and exits when each run it cancelled has ended and each start has been taken. The controller's start of a singleton is good until it is taken, so the submit waits for it with no limit:
 
-1. It reads every `*.yaml` in the directory and below it, but for `.git`, `.corbie` and what `.corbieignore` lists, and writes out and checks each machine.
+1. It reads every `*.yaml` in the directory and below it, but for `.git`, `.corbie`, test files and what `.corbieignore` lists, and writes out and checks each machine.
 2. It records every file at its location in the store, and removes the locations whose files have gone, cancelling every run there.
 3. For a changed file, the runs already running at its location do as its `update:` says.
 4. It starts each singleton with no running run, and nothing else.
@@ -371,6 +371,7 @@ After the rows it prints `cancelled: <id>` for each run it cancelled, as `corbie
 - A listed file has no location: nothing runs there, and a send or a call to its path is to no location. A machine still includes it, runs it with `machine:` and reads it with `files:`.
 - A file listed after a submit is gone from the tree, so the next submit removes its location and cancels its runs.
 - A `*.yaml` that is no machine, such as `.github/workflows/test.yaml` or `docker-compose.yaml`, is a file with a problem until it is listed. Its problem gives the line to add.
+- A file whose name ends in `.test.yaml` is a test file (see Test files). It has no location, and a submit sends nothing of it.
 - A file given alone, to `corbie run submit <file>` or `corbie test <file>`, is a tree of its own, and no list applies.
 
 A tree belongs to the client that first submitted it. Every run keeps the definition it started with, and a submit changes no other tree.
@@ -415,9 +416,160 @@ the removal is in the controller's inbox; the controller acts on it when it next
 - A singleton is given no input. One whose `input:` needs some is refused, and reported. It reads the context's absolute path as `${run.context}`.
 - When a client submits a different directory at a prefix it holds, the submit prints `/home: last submitted from /srv/old-house`.
 - `corbie run cancel <location>` after a submit cancels the runs there, so the next of each starts on the new definition.
-- `corbie test` given directories reads their machines as this command does, prints each one ok or its problems and each listed path, and starts and cancels nothing. It reads no config and no store, so it changes nothing wherever it runs.
+- `corbie test` given directories reads their machines as this command does, prints each one ok or its problems and each listed path, and starts and cancels nothing in any store but a test case's own. It reads no config and no store, so it changes nothing wherever it runs.
 - It reads each directory as a tree at / and the directory's name, as a submit with no `--at` does, and checks each send and call whose `at:` is written out and is in the tree as the controller would: that the lifetime of the file there fits the address, that its `receive:` lists the sender, that the event is not one of the file's own, such as a timer's name, and that the sender's own `allow:` and `deny:` hold `send:` for it. A machine is checked with the machines it starts, which send from its location, narrowed by the lists of the jobs that start them. A list with an expression in it is left out, as only a run fills it in. What fails is a problem of the sender's file.
 - A location of the tree that a send or a call names and that has no file is printed with where it is named, and fails nothing: the send may be one a condition leaves out.
+
+## Test files
+
+A test file holds cases for one machine or script: what a run is given, what a client does while it runs, and how it ends. It is named after the machine, `refund.test.yaml` beside `refund.yaml`.
+
+```yaml
+# refund.test.yaml
+test: refund.yaml
+cases:
+  approved:
+    input: { order: A1, amount: 30 }
+    jobs:
+      paying: { output: { id: r-77 } }
+    steps:
+      - reply: approve
+        value: { ok: true }
+    expect:
+      output: { paid: 30, receipt: r-77 }
+  card declined:
+    input: { order: A1, amount: 30 }
+    jobs:
+      paying: { error: card declined }
+    steps:
+      - reply: approve
+        value: { ok: true }
+    expect:
+      status: failed
+```
+
+```
+$ corbie test refund.test.yaml
+refund.test.yaml
+  approved       ok
+  card declined  ok
+2 of 2 cases ok
+```
+
+`corbie test` runs each case as `corbie test <file>` runs a machine, with roles and a store of the case's own:
+
+1. It reads the machine, alone or in the tree `in:` names, and puts each stand-in under `jobs:` in place of the job of that name.
+2. It sets the clock, the values and the secrets, submits the tree, and starts the run: a transient file with `input:`, a singleton by the submit, a keyed file by a step's send.
+3. It takes each step once the run can take it.
+4. It checks the run against `expect:` once the run has ended.
+
+`corbie test <dir>` prints each machine ok or its problems, then runs each test file in the directory and below it, but for those `.corbieignore` lists. It prints a line for each case, then how many were ok, and fails when a machine has a problem or a case fails. A case that fails prints what is not as it expects, each line naming the field, the value and the value wanted:
+
+```
+$ corbie test refund.test.yaml
+refund.test.yaml
+  approved       fails
+    output.receipt is "r-77", want "r-78"
+      the output is {"paid":30,"receipt":"r-77"}
+      want          {"paid":30,"receipt":"r-78"}
+  card declined  ok
+1 of 2 cases ok
+```
+
+The fields of a test file, its paths from its own directory:
+
+| Field | What it is |
+|---|---|
+| `test` | the machine or script tested |
+| `in` | the directory of the tree it is in, as `--in`; by default it is a tree of one file |
+| `at` | the tree's prefix, as `--at` |
+| `files` | a script's `files:` |
+| `cases` | each case, by its name, run in the order written |
+
+The fields of a case:
+
+| Field | What it is |
+|---|---|
+| `input` | the run's input; a singleton and a keyed file take none |
+| `values` | `NAME: text`, set at `/`, and `/location/NAME: text`, set at the location |
+| `secrets` | `NAME: VARIABLE`, each value read from the environment variable, set as `values` are |
+| `clock` | the time the clock of every role of the case starts at, as `2026-11-30T21:59:00Z`; the computer's by default |
+| `jobs` | a stand-in for each job, by its name |
+| `steps` | what a client does while the run runs, in order |
+| `expect` | how the run ends |
+| `finding` | a fault of Corbie's the case shows |
+
+A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's model and `decide` for a decision's. A stand-in is a script with no permission in place of the job of that name, in every machine of the case's tree and every machine they run by their file:
+
+| Stand-in | The job |
+|---|---|
+| `{ output: <value> }` | gives the value |
+| `{ error: <text> }` | fails with the text |
+| `{ replies: [<reply>] }` | for `turn`: gives the model's `text:` and `calls:` of each turn, in order |
+
+- A name no job has, and a name the jobs of two machines have, fail the case before it runs, naming them.
+- The job keeps its `input:`, `approve:`, `meta:`, `restart:` and `timeout:`.
+- A model needs no key under a stand-in, since nothing reaches it.
+
+A step does one thing, on the run tested by default:
+
+| Step | What it does |
+|---|---|
+| `reply: <ticket>` | answers the ticket with `value:` |
+| `send: <event>` | sends the event with `data:`, to the run or to the address `to:` |
+| `cancel: true` | cancels the run |
+| `wait: <time>` | moves the clock of every role of the case on |
+| `values:`, `secrets:` | sets them, as a case's are |
+| `submit: <dir>` | submits the directory at the tree's prefix, in place of the tree |
+| `remove: <file>` | submits the tree again without the file |
+
+| Field of a step | What it says |
+|---|---|
+| `machine: <name>` | the step's run is the first run of that machine |
+| `input: <value>` | the step's run is one whose input holds the value |
+| `ticket: <ticket>` | the step waits until its run waits on the ticket |
+| `status: <status>` | the step waits until its run has the status |
+| `refused: <text>` | the step is refused, with the text |
+
+A step is taken once its run can take it:
+
+- A reply waits until its run waits on its ticket.
+- A send and a wait wait until no job runs and nothing but a timer, a timeout or a ticket is outstanding.
+- A step with `ticket:` or `status:` waits for that.
+- A step with none of `reply:`, `send:`, `cancel:`, `wait:`, `values:`, `secrets:`, `submit:` and `remove:` only waits.
+- A step that waits for what nothing in the case can bring fails the case at once, and the steps stop.
+- A reply, a send, a cancel, a submit and a remove fail the case unless taken, and a send unless the run has a rule for its event. With `refused:` each fails it unless refused with that text.
+
+`clock:` and `wait:` set the clock of the case's controller, runner and client, so a timer at `22:00` fires when `wait:` moves the clock past it. A script's `Date` is the computer's clock, which they do not move.
+
+The fields of `expect:`:
+
+| Field | What it checks |
+|---|---|
+| `status` | `done`, `failed`, `cancelled` or `running`; `done` by default |
+| `failure` | `error`, `timeout` or `denied` |
+| `output` | the output; `"<any>"` is any value, `"<blob>"` any blob, and `{ <contains>: text }` a text that holds the text |
+| `error` | text the error holds, or a list of texts |
+| `refused` | text the machine's refusal holds, when it is refused as it is read or started |
+| `record` | a list of what the records of the case's runs hold |
+
+- The run is checked once it has ended. With the status `running` it is checked once nothing but the clock or a client can move it, so a singleton and a keyed run are checked so.
+- The records are read once nothing but a client can move a run, or after three seconds.
+- A case is run for a minute at most.
+
+Each item of `record:` is of the runs of one machine:
+
+| Item | What the record holds |
+|---|---|
+| `{ machine, event: <value> }` | a run of it was given an event that holds the value |
+| `{ machine, ask: <value> }` | a step of it asked for what holds the value, such as `{ kind: script, name: paying }` |
+| `{ machine, emit: <value> }` | a job of it emitted what holds the value |
+| `{ machine, status }` | every run of it has the status |
+| `{ machine, order: [<name>] }` | of the events so named, it was given these, in this order |
+| `absent: true` | there is no such event, ask or emit |
+| `not_before: <value>` | with `ask:`, no step asked for it before an event that holds the value |
+
+`finding:` marks a case, a step or an item of `record:` that shows a fault of Corbie's. The case is printed `finding` while the check fails, fails once it passes, and fails nothing else.
 
 ## The gateway
 

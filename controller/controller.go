@@ -245,6 +245,21 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 // passes, it says that nothing but a message from another party can move
 // an instance.
 func (c *Controller) Idle(ctx context.Context) (bool, error) {
+	return c.resting(ctx, false)
+}
+
+// Timed says whether a pass has nothing to do until the clock moves on: no
+// message is in the inbox, and every wake set is housekeeping's, or a
+// timer's or a run's timeout that is not yet due. Asked between two passes,
+// it says that no job runs and nothing but the clock or a message from
+// another party can move an instance.
+func (c *Controller) Timed(ctx context.Context) (bool, error) {
+	return c.resting(ctx, true)
+}
+
+// resting says whether a pass has nothing to do but housekeeping, and, if
+// timed, what a timer or a timeout not yet due asks for.
+func (c *Controller) resting(ctx context.Context, timed bool) (bool, error) {
 	ctl := c.ID.Name
 	inbox, err := store.Names(c.Store.List(ctx, store.Inbox(ctl)))
 	if err != nil || len(inbox) > 0 {
@@ -254,9 +269,13 @@ func (c *Controller) Idle(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	now := c.Now()
 	for _, name := range wakes {
-		_, inst, what, ok := store.ParseWake(ctl, name)
-		if ok && inst != store.House(ctl) && what != wakeTrim && what != wakeRemove {
+		at, inst, what, ok := store.ParseWake(ctl, name)
+		switch {
+		case !ok || inst == store.House(ctl) || what == wakeTrim || what == wakeRemove:
+		case timed && at.After(now) && (what == wakeTimeout || strings.HasPrefix(what, wakeTimer)):
+		default:
 			return false, nil
 		}
 	}

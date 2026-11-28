@@ -8,6 +8,10 @@ refused.
 After 0.45.0
 ------------
 
+Rename a machine whose file's name ends in `.test.yaml`: such a file is a
+test file, which has no location, and `corbie test <directory>` runs its
+cases. `corbie manual tests` gives its fields.
+
 Change a field that takes a list and is written as one text, which is refused:
 `allow:`, `deny:`, a definition's `approve:`, `follows:`, `tags:`, `files:`,
 `read:`, `receive:`, `defer:` and a model's `own:`.

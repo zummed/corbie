@@ -738,7 +738,7 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 		{filepath.Join(dir, "double.js"), dir, "a script file runs alone"},
 		{filepath.Join(dir, "notes.yaml"), dir, ".corbieignore lists it"},
 		{ask, t.TempDir(), "is not in"},
-		{dir, dir, "a directory takes no flag of a start"},
+		{dir, dir, "a directory or a test file takes no flag of a start"},
 	} {
 		if status, _, said := m.run("", "test", c.file, "--in", c.in); status != 2 || !strings.Contains(said, c.said) {
 			t.Errorf("corbie test %s --in %s ended %d and said %q", c.file, c.in, status, said)

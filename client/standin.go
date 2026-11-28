@@ -1,0 +1,189 @@
+package client
+
+import (
+	"encoding/json/v2"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/machine"
+)
+
+// turnStandIn is the script that stands in for an agent's turn: it gives
+// the model's reply for the turn it is on, which it counts from the
+// replies already in the conversation it is handed.
+const turnStandIn = `const replies = %s
+const said = require("agents").conversation(input)
+let turns = 0
+for (const part of said) if (part.role === "assistant") turns++
+if (turns >= replies.length) throw new Error("the stand-in for turn has no reply for turn " + (turns + 1))
+const r = replies[turns]
+const answer = { role: "assistant", content: r.text || "", calls: r.calls || [] }
+return {
+  turn: blobs.make((input.add || []).concat([answer]), { type: "application/json" }),
+  text: answer.content,
+  calls: answer.calls,
+  stop: answer.calls.length ? "tools" : "end",
+  usage: { input: 1, output: 1 },
+}
+`
+
+// script is the source of a stand-in's script.
+func (s *StandIn) script() (string, error) {
+	switch {
+	case s.Error != nil:
+		text, err := json.Marshal(*s.Error)
+		return fmt.Sprintf("throw new Error(%s)\n", text), err
+	case s.Replies != nil:
+		replies, err := json.Marshal(s.Replies)
+		return fmt.Sprintf(turnStandIn, replies), err
+	}
+	var output any
+	if err := s.Output.Decode(&output); err != nil {
+		return "", err
+	}
+	text, err := json.Marshal(output)
+	return fmt.Sprintf("return %s\n", text), err
+}
+
+// jobNamed gives the name of the job at a place of a definition: its
+// stage's, state's, tool's or hook's, or turn, decide or job.
+func jobNamed(place string) string {
+	parts := strings.Split(place, ".")
+	switch {
+	case parts[0] == "hooks":
+		return parts[1]
+	case len(parts) > 1 && parts[len(parts)-1] == "job":
+		return parts[len(parts)-2]
+	}
+	return parts[len(parts)-1]
+}
+
+// placedJob is a job of a machine of a case's tree, at its place.
+type placedJob struct {
+	draft *machine.Draft
+	place string
+}
+
+// standIns puts each stand-in in place of the job it names, in every
+// machine of the tree and every machine those name by their file. A name
+// no job has, and a name the jobs of two machines have, is a problem.
+func standIns(tree *Tree, jobs map[string]*StandIn) error {
+	if len(jobs) == 0 {
+		return nil
+	}
+	// The jobs of each name, and the machines they are of: a file read
+	// twice, alone and as another's child, is one machine.
+	found := map[string][]placedJob{}
+	machines := map[string][]string{}
+	var visit func(d *machine.Draft)
+	visit = func(d *machine.Draft) {
+		for _, job := range machine.Jobs(d.Definition) {
+			name := jobNamed(job.Place)
+			if jobs[name] == nil {
+				continue
+			}
+			one := fmt.Sprintf("%s (%s)", d.Definition.Name, job.Place)
+			if !slices.Contains(machines[name], one) {
+				machines[name] = append(machines[name], one)
+			}
+			found[name] = append(found[name], placedJob{d, job.Place})
+		}
+		for _, name := range slices.Sorted(maps.Keys(d.Children)) {
+			visit(d.Children[name])
+		}
+	}
+	for _, m := range tree.Machines {
+		if m.Draft != nil {
+			visit(m.Draft)
+		}
+	}
+	var wrong []string
+	for _, name := range slices.Sorted(maps.Keys(jobs)) {
+		switch len(machines[name]) {
+		case 0:
+			wrong = append(wrong, fmt.Sprintf("jobs.%s: no job of the machines of the case is named %s", name, name))
+			continue
+		case 1:
+		default:
+			wrong = append(wrong, fmt.Sprintf("jobs.%s: the machines %s each have a job named %s; a stand-in names a job one machine has",
+				name, strings.Join(machines[name], " and "), name))
+			continue
+		}
+		source, err := jobs[name].script()
+		if err != nil {
+			return err
+		}
+		for _, j := range found[name] {
+			if err := standIn(j.draft, j.place, name, source); err != nil {
+				return err
+			}
+		}
+	}
+	if len(wrong) > 0 {
+		return fmt.Errorf("%s", strings.Join(wrong, "\n"))
+	}
+	return nil
+}
+
+// standIn puts a script in place of the job at a place of a definition. The
+// job keeps its input and what its hooks and its restart read, and loses
+// what it did and the permissions it did it with.
+func standIn(d *machine.Draft, place, name, source string) error {
+	file := "stand-in:" + name + ".js"
+	if d.Files == nil {
+		d.Files = map[string][]byte{}
+	}
+	if d.Definition.Scripts == nil {
+		d.Definition.Scripts = map[string]blob.Ref{}
+	}
+	d.Files[file] = []byte(source)
+	d.Definition.Scripts[file] = blob.Ref{}
+	if hook, ok := strings.CutPrefix(place, "hooks."); ok {
+		h := d.Definition.Hooks[strings.Split(hook, ".")[0]]
+		for _, job := range []**machine.JobSpec{&h.Before, &h.After} {
+			if *job != nil {
+				was := *job
+				*job = &machine.JobSpec{Script: file, Input: was.Input, Approve: was.Approve, Meta: was.Meta,
+					Restart: was.Restart, Timeout: was.Timeout}
+			}
+		}
+		return nil
+	}
+	var body map[string]any
+	if err := json.Unmarshal(d.Definition.Body, &body); err != nil {
+		return err
+	}
+	parts := strings.Split(place, ".")
+	if parts[0] == "tools" && len(parts) == 2 {
+		parts = append(parts, "job") // an entry that names a machine holds its job
+	}
+	holder := body
+	for _, part := range parts[:len(parts)-1] {
+		next, ok := holder[part].(map[string]any)
+		if !ok {
+			return fmt.Errorf("jobs.%s: no job is at %s", name, place)
+		}
+		holder = next
+	}
+	last := parts[len(parts)-1]
+	was, _ := holder[last].(map[string]any)
+	job := map[string]any{"script": file}
+	for _, kept := range []string{"input", "approve", "meta", "restart", "timeout"} {
+		if v, ok := was[kept]; ok {
+			job[kept] = v
+		}
+	}
+	holder[last] = job
+	written, err := json.Marshal(body, json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	d.Definition.Body = written
+	if problems, _ := machine.Check(d.Definition); len(problems) > 0 {
+		return fmt.Errorf("jobs.%s: the machine %s with the stand-in: %v", name, d.Definition.Name, problems)
+	}
+	return nil
+}

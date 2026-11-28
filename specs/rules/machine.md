@@ -226,6 +226,8 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-162** A file of one line, `include: <file>`, places the machine that file holds at its own location: it takes the type, the name and every field from it, `lifetime:` and `receive:` among them, and a field it writes itself wins. Two placements of one file are two locations with one name, and a change to the included file changes each (R-mach-152).
 *Accept:* `.corbieignore` lists `.packs/`, and `bot/chat/post.yaml` is `include: .packs/slack/chat/post.yaml`, which holds a flow named `post` that receives from `bot` and runs `./post.js`. Submitted at `/x`, it is a flow named `post` at `/x/bot/chat/post` that receives from `bot` and runs `.packs/slack/chat/post.js`, it is written out with `flow: post` first, and nothing is at a location below `/x/.packs`. `ops/chat/post.yaml` places the same file and writes `receive: [ops]`: it is a second location, named `post`, that receives from `ops`. Read alone from the top of the tree, the placed file runs. *Test:* `TestOneLinePlacement`
 
+**R-mach-173** A file whose name ends in `.test.yaml` is a test file: it has no location and is no machine of its tree, whatever it holds. *Test:* `TestTestFileHasNoLocation`
+
 **R-mach-152** A file is changed when the machine written out from it differs: its stored form, with each file it names by its contents and each child definition the same way. Where each value is written takes no part, so moving a line changes nothing.
 *Accept:* adding a comment above the values of an included file leaves the hash as it was; changing a text piece it includes changes it. *Test:* `mach_hash_leaves_out_lines`
 

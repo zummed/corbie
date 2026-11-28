@@ -250,7 +250,7 @@ The check reads only the store, so it is the same wherever Corbie runs.
                   default 90s
 
   corbie manual functions   the calls a serverless host must make`},
-		{Name: "test", Usage: "<definition or script> [--input <json>] [--value NAME=VALUE] [--watch] | <definition> --in <directory> | <definition> [--in <directory>] --definition | <directory>...", Summary: "run a definition or a script in this process, with no setup", Stays: true, Run: cmdTest, Help: `
+		{Name: "test", Usage: "<definition or script> [--input <json>] [--value NAME=VALUE] [--watch] | <definition> --in <directory> | <definition> [--in <directory>] --definition | <test file or directory>...", Summary: "run a definition or a script in this process, with no setup", Stays: true, Run: cmdTest, Help: `
 It runs a controller, a runner and a client in this process with the store in
 memory, records the file as a tree of one file, starts it, waits until the run
 ends and prints it. It reads no config and keeps nothing. It fails unless the
@@ -292,15 +292,20 @@ reads the definition at its location in that directory's tree.
 
 Given directories, it reads every machine in them as corbie run submit does,
 prints each one ok or its problems and each path .corbieignore lists, and
-starts nothing. It fails when a machine has a problem. Each directory is a
-tree: a send or a call to one of its locations is checked against the file
-there and the sender's own allow: and deny:, and a location with no machine
-is printed, which fails nothing.
+starts nothing. Each directory is a tree: a send or a call to one of its
+locations is checked against the file there and the sender's own allow: and
+deny:, and a location with no machine is printed, which fails nothing.
+
+Then it runs each case of each test file named, and of each *.test.yaml in the
+directories, with a store of its own, and prints each case ok or what is not
+as the case expects. It fails when a machine has a problem or a case fails.
+
+  corbie manual tests   the fields of a test file
 ` + scripts},
 		{Name: "run submit", Usage: "<directory or file> [--at <prefix>]", Summary: "record a directory or a file as a tree", Run: cmdSubmit, Help: `
 Given a directory, it records it as a tree. Each *.yaml in it and below it, but
-for .git and what the directory's .corbieignore lists, is a machine at a
-location: its path under the prefix, without .yaml. It starts each singleton with no running run,
+for .git, a test file *.test.yaml and what the directory's .corbieignore lists,
+is a machine at a location: its path under the prefix, without .yaml. It starts each singleton with no running run,
 and cancels the runs at a location whose file has gone. A changed file's
 running runs do as its update: says. A file with a problem is reported, and its
 location keeps what was recorded before. It prints what it did at each

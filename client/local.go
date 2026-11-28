@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/zummed/corbie/controller"
@@ -36,6 +37,10 @@ type Local struct {
 	// passing is held through each pass of the controller, so that what
 	// is still is read between two passes.
 	passing sync.Mutex
+	// ahead is how far every role's clock is ahead of the computer's, and
+	// moved wakes the controller when it changes.
+	ahead atomic.Int64
+	moved chan struct{}
 }
 
 // NewLocal starts a controller and a runner in this process. The ceiling
@@ -66,23 +71,61 @@ func NewLocal(ctx context.Context, ceiling permission.Layer, report func(role st
 			return nil, err
 		}
 	}
-	l := &Local{Memory: mem, done: make(chan struct{})}
+	l := &Local{Memory: mem, done: make(chan struct{}), moved: make(chan struct{}, 1)}
 	l.Controller = controller.New(ctl, ctlStore)
 	l.Runner = runner.New(run, runner.Served{Controller: ctl.Card, Ceiling: ceiling, Store: as(store.Runner, run.Name)})
 	l.Client = New(cli, ctl.Card, as(store.Client, cli.Name))
+	l.Controller.Now, l.Runner.Now, l.Client.Now = l.Now, l.Now, l.Now
 
 	ctx, l.stop = context.WithCancel(ctx)
 	inbox, stopInbox := ctlStore.Notice(store.Inbox(ctl.Name))
 	jobs, stopJobs := ctlStore.Notice(store.Inbox(run.Name))
+	woken := make(chan struct{}, 1)
 	go func() {
 		defer close(l.done)
 		defer stopInbox()
 		defer stopJobs()
-		role.Run(ctx, time.Now, report,
-			role.Role{Name: "controller", Pass: l.pass, Interval: LocalInterval, Notice: inbox},
+		go wakeOn(ctx, woken, inbox, l.moved)
+		role.Run(ctx, l.Now, report,
+			role.Role{Name: "controller", Pass: l.pass, Interval: LocalInterval, Notice: woken},
 			role.Role{Name: "runner", Pass: l.Runner.Pass, Interval: LocalInterval, Notice: jobs})
 	}()
 	return l, nil
+}
+
+// wakeOn passes on to woken each notice of either channel, until the
+// context ends.
+func wakeOn(ctx context.Context, woken chan<- struct{}, a, b <-chan struct{}) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a:
+		case <-b:
+		}
+		select {
+		case woken <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Now is the clock of every role in this process: the computer's, moved on
+// as SetClock and MoveClock say.
+func (l *Local) Now() time.Time { return time.Now().Add(time.Duration(l.ahead.Load())) }
+
+// SetClock sets the clock of every role in this process to a time, from
+// which it goes on.
+func (l *Local) SetClock(at time.Time) { l.MoveClock(at.Sub(l.Now())) }
+
+// MoveClock moves the clock of every role in this process on, and wakes the
+// controller to act on what is due.
+func (l *Local) MoveClock(by time.Duration) {
+	l.ahead.Add(int64(by))
+	select {
+	case l.moved <- struct{}{}:
+	default:
+	}
 }
 
 // pass is one pass of the controller.
@@ -90,6 +133,21 @@ func (l *Local) pass(ctx context.Context) (time.Time, error) {
 	l.passing.Lock()
 	defer l.passing.Unlock()
 	return l.Controller.Pass(ctx)
+}
+
+// Idle and Timed say, between two passes of the controller, whether
+// nothing but a message can move any run, and whether no job runs and
+// nothing but the clock or a message can move any run.
+func (l *Local) Idle(ctx context.Context) (bool, error) {
+	l.passing.Lock()
+	defer l.passing.Unlock()
+	return l.Controller.Idle(ctx)
+}
+
+func (l *Local) Timed(ctx context.Context) (bool, error) {
+	l.passing.Lock()
+	defer l.passing.Unlock()
+	return l.Controller.Timed(ctx)
 }
 
 // ErrStill is the cause of a context WhileMoving gave, once nothing can

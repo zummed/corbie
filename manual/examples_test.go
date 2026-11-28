@@ -60,7 +60,8 @@ import (
 // a shown line stands for the ID of a run.
 //
 // A command must end well, unless the page shows it printing a line that
-// starts "error:" or "refused:", and then it must not. In a command, <id>
+// starts "error:" or "refused:", or a case of a test file that fails, and
+// then it must not. In a command, <id>
 // is the ID of the run the page's last corbie run submit or corbie run start that started one
 // printed, and <ticket> the ticket that run waits on, once it does.
 
@@ -576,7 +577,7 @@ func (s *session) run(ex example) outcome {
 		}
 		wantStatus := 0
 		for _, line := range c.shown {
-			if strings.HasPrefix(line, "error:") || strings.HasPrefix(line, "refused:") {
+			if strings.HasPrefix(line, "error:") || strings.HasPrefix(line, "refused:") || strings.HasSuffix(line, " fails") {
 				wantStatus = 1
 			}
 		}

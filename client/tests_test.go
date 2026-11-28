@@ -1,0 +1,409 @@
+package client_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zummed/corbie/client"
+)
+
+// written writes files into a directory of their own, and gives it.
+func written(t *testing.T, contents map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range contents {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// cases runs every case of a test file, and gives how each went by its name.
+func cases(t *testing.T, file string) map[string]*client.Result {
+	t.Helper()
+	f, err := client.ReadTests(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]*client.Result{}
+	for _, c := range f.Cases {
+		got[c.Name] = f.Run(ctx, c, func(role string, err error) { t.Logf("%s: %v", role, err) })
+	}
+	return got
+}
+
+// went checks that each case went as wanted, and that each reason wanted is
+// among the lines the case gave.
+func went(t *testing.T, got map[string]*client.Result, want map[string][2]string) {
+	t.Helper()
+	for name, w := range want {
+		r := got[name]
+		switch {
+		case r == nil:
+			t.Errorf("there is no case %q", name)
+		case r.Outcome != w[0] || !strings.Contains(strings.Join(r.Why, "\n"), w[1]):
+			t.Errorf("the case %q is %s, want %s with %q:\n%s", name, r.Outcome, w[0], w[1], strings.Join(r.Why, "\n"))
+		}
+	}
+}
+
+// A refund is approved by a ticket and paid by an http job.
+const refund = `statechart: refund
+input: { order: string, amount: number }
+initial: asking
+states:
+  asking:
+    ticket: approve
+    on:
+      approve:
+        - { go: paying, when: "${event.data.ok}" }
+        - refused
+  paying:
+    job: { script: ./pay.js, input: { order: "${input.order}" }, allow: [net:pay.example.com] }
+    on: { done: paid, failed: unpaid }
+  paid: { end: done, output: { paid: "${input.amount}", receipt: "${event.data.id}" } }
+  refused: { end: done, output: { paid: 0 } }
+  unpaid: { end: failed }
+`
+
+const pay = `return http.post("https://pay.example.com/refunds", { json: input, as: "json" }).body`
+
+func TestStandInsTakeAJobsPlace(t *testing.T) {
+	dir := written(t, map[string]string{
+		"refund.yaml": refund,
+		"pay.js":      pay,
+		// A flow with a hook, a child and a call of a location of its tree.
+		"order.yaml": `flow: order
+hooks:
+  check:
+    before: { script: ./pay.js }
+stages:
+  price:
+    job: { call: lookup, allow: [send:lookup] }
+  kid:
+    job: { machine: ./kid.yaml }
+output: { price: "${stages.price.output}", kid: "${stages.kid.output}" }
+`,
+		"lookup.yaml": "flow: lookup\nstages:\n  fetch: { job: { script: ./pay.js } }\noutput: ${stages.fetch.output}\n",
+		"kid.yaml":    "flow: kid\nstages:\n  fetch: { job: { script: ./pay.js } }\noutput: ${stages.fetch.output}\n",
+		"agent.yaml": `agent: helper
+model: { name: claude-sonnet-5-5, service: anthropic, secret: anthropic }
+prompt: Where is order A1?
+tools:
+  lookup:
+    description: Look up an order
+    args: { order: string }
+    job: { script: ./pay.js, input: { order: "${args.order}" }, allow: [net:shop.example.com] }
+`,
+		"urgent.yaml": `decision: urgent
+input: { text: string }
+model: { name: jev-latest, secret: TYPESAFE_KEY }
+state: ${input.text}
+questions:
+  urgent: { type: noul, instructions: The customer cannot use the product. }
+`,
+		"urgent.test.yaml": `test: urgent.yaml
+cases:
+  urgent:
+    input: { text: Checkout fails. }
+    jobs: { decide: { output: { answers: { urgent: { noul: 0.99, type: noul } } } } }
+    expect: { output: { answers: { urgent: { noul: 0.99, type: noul } } } }
+`,
+		"refund.test.yaml": `test: refund.yaml
+cases:
+  paid:
+    input: { order: A1, amount: 30 }
+    jobs: { paying: { output: { id: r-77 } } }
+    steps: [{ reply: approve, value: { ok: true } }]
+    expect: { output: { paid: 30, receipt: r-77 } }
+  declined:
+    input: { order: A1, amount: 30 }
+    jobs: { paying: { error: card declined } }
+    steps: [{ reply: approve, value: { ok: true } }]
+    expect:
+      status: failed
+      record: [{ machine: refund, event: { name: failed, data: { error: { <contains>: card declined } } } }]
+  not stood in:
+    input: { order: A1, amount: 30 }
+    steps: [{ reply: approve, value: { ok: true } }]
+    expect:
+      status: failed
+      record: [{ machine: refund, event: { name: failed, data: { error: { <contains>: pay.example.com } } } }]
+  no such job:
+    input: { order: A1, amount: 30 }
+    jobs: { payment: { output: 1 } }
+`,
+		"order.test.yaml": `test: order.yaml
+in: .
+cases:
+  every kind:
+    jobs: { check: { output: { ok: true } }, price: { output: 9 }, kid: { output: 1 } }
+    expect: { output: { price: 9, kid: 1 } }
+  called and run:
+    jobs: { check: { output: { ok: true } }, fetch: { output: 2 } }
+  hook not stood in:
+    jobs: { price: { output: 9 }, kid: { output: 1 } }
+    expect: { status: failed, failure: denied, error: the hook check failed }
+`,
+		"agent.test.yaml": `test: agent.yaml
+cases:
+  looks up:
+    jobs:
+      turn:
+        replies:
+          - calls: [{ id: c1, name: lookup, args: { order: A1 } }]
+          - text: Order A1 was sent on Monday.
+      lookup: { output: { sent: monday } }
+    expect:
+      output: { reply: Order A1 was sent on Monday., conversation: <any>, tokens: <any> }
+      record:
+        - { machine: helper, ask: { kind: script, name: turn#2 } }
+  too few replies:
+    jobs:
+      turn: { replies: [{ calls: [{ id: c1, name: lookup, args: { order: A1 } }] }] }
+      lookup: { output: { sent: monday } }
+    expect: { status: failed, error: no reply for turn 2 }
+`,
+	})
+	went(t, cases(t, filepath.Join(dir, "refund.test.yaml")), map[string][2]string{
+		"paid":         {client.CaseOK, ""},
+		"declined":     {client.CaseOK, ""},
+		"not stood in": {client.CaseOK, ""},
+		"no such job":  {client.CaseFails, "jobs.payment: no job of the machines of the case is named payment"},
+	})
+	went(t, cases(t, filepath.Join(dir, "order.test.yaml")), map[string][2]string{
+		"every kind":        {client.CaseOK, ""},
+		"called and run":    {client.CaseFails, "the machines kid (stages.fetch.job) and lookup (stages.fetch.job) each have a job named fetch"},
+		"hook not stood in": {client.CaseOK, ""},
+	})
+	went(t, cases(t, filepath.Join(dir, "urgent.test.yaml")), map[string][2]string{"urgent": {client.CaseOK, ""}})
+	went(t, cases(t, filepath.Join(dir, "agent.test.yaml")), map[string][2]string{
+		"looks up":        {client.CaseOK, ""},
+		"too few replies": {client.CaseOK, ""},
+	})
+}
+
+func TestStepsWaitUntilTheRunTakesThem(t *testing.T) {
+	dir := written(t, map[string]string{
+		"refund.yaml": refund,
+		"pay.js":      pay,
+		// A chart that is sent go only once its job has ended.
+		"door.yaml": `statechart: door
+initial: opening
+states:
+  opening:
+    job: { script: ./slow.js }
+    on: { done: open }
+  open:
+    on: { go: shut }
+  shut: { end: done, output: shut }
+`,
+		"slow.js": "const until = Date.now() + 300\nwhile (Date.now() < until) {}\nreturn 1\n",
+		"refund.test.yaml": `test: refund.yaml
+cases:
+  wrong ticket:
+    input: { order: A1, amount: 30 }
+    steps:
+      - { reply: nope, ticket: approve, refused: not waiting on that ticket }
+      - { reply: approve, value: { ok: false } }
+      - { reply: approve, status: done, refused: has ended }
+    expect: { output: { paid: 0 } }
+  waits for a ticket that never comes:
+    input: { order: A1, amount: 30 }
+    steps:
+      - { reply: confirm }
+      - { reply: approve, value: { ok: false } }
+  cancelled:
+    input: { order: A1, amount: 30 }
+    steps:
+      - { ticket: approve }
+      - { cancel: true }
+    expect: { status: cancelled }
+  a refusal wanted:
+    input: { order: A1, amount: 30 }
+    steps:
+      - { reply: approve, value: { ok: false }, refused: not waiting }
+`,
+		"door.test.yaml": `test: door.yaml
+cases:
+  sent once still:
+    steps: [{ send: go }]
+    expect: { output: shut }
+  sent to no rule:
+    steps: [{ send: knock }]
+    expect: { status: running }
+`,
+	})
+	went(t, cases(t, filepath.Join(dir, "refund.test.yaml")), map[string][2]string{
+		"wrong ticket":                        {client.CaseOK, ""},
+		"waits for a ticket that never comes": {client.CaseFails, "step 1 (reply confirm): waited for the run tested waiting on the ticket confirm, and no job, timer or message is outstanding"},
+		"cancelled":                           {client.CaseOK, ""},
+		"a refusal wanted":                    {client.CaseFails, `the reply was taken, and is to be refused with "not waiting"`},
+	})
+	went(t, cases(t, filepath.Join(dir, "door.test.yaml")), map[string][2]string{
+		"sent once still": {client.CaseOK, ""},
+		"sent to no rule": {client.CaseFails, "step 1 (send knock): the run had no rule for the event sent"},
+	})
+	// The steps stop at one that never came, and the run is checked as it
+	// stands.
+	if why := cases(t, filepath.Join(dir, "refund.test.yaml"))["waits for a ticket that never comes"].Why; len(why) != 2 || !strings.Contains(why[1], "status is running, want done: it waits on the ticket approve") {
+		t.Errorf("a case whose step never came gave:\n%s", strings.Join(why, "\n"))
+	}
+}
+
+func TestTheCaseClockMovesTimers(t *testing.T) {
+	dir := written(t, map[string]string{
+		"night.yaml": `statechart: night
+initial: day
+states:
+  day:
+    timers: { dark: "22:00 UTC" }
+    on: { dark: evening }
+  evening:
+    job: { script: ./now.js }
+    timers: { late: 15m }
+    on: { late: over }
+  over: { end: done, output: "${states.evening.output}" }
+`,
+		"now.js": "return new Date().getUTCFullYear()\n",
+		"night.test.yaml": `test: night.yaml
+cases:
+  at ten:
+    clock: 2026-11-30T21:59:00Z
+    steps:
+      - wait: 2m
+      - wait: 15m
+    expect: { output: ` + time.Now().UTC().Format("2006") + ` }
+  too soon:
+    clock: 2026-11-30T21:59:00Z
+    steps:
+      - wait: 2m
+      - wait: 13m
+    expect: { status: running }
+`,
+	})
+	went(t, cases(t, filepath.Join(dir, "night.test.yaml")), map[string][2]string{
+		"at ten":   {client.CaseOK, ""},
+		"too soon": {client.CaseOK, ""},
+	})
+}
+
+func TestExpectChecksHowTheRunEnded(t *testing.T) {
+	dir := written(t, map[string]string{
+		"refund.yaml": refund,
+		"pay.js":      pay,
+		"bad.yaml":    "statechart: bad\nstates:\n  a: { on: { go: b } }\n  b: { end: done }\n",
+		"steady.yaml": "statechart: steady\nlifetime: singleton\ninitial: idle\nstates:\n  idle: { on: { poke: idle } }\n",
+		"refund.test.yaml": `test: refund.yaml
+cases:
+  wrong output:
+    input: { order: A1, amount: 30 }
+    jobs: { paying: { output: { id: r-77 } } }
+    steps: [{ reply: approve, value: { ok: true } }]
+    expect: { output: { paid: 30, receipt: r-78 } }
+  wrong status:
+    input: { order: A1, amount: 30 }
+    jobs: { paying: { error: card declined } }
+    steps: [{ reply: approve, value: { ok: true } }]
+  in the record:
+    input: { order: A1, amount: 30 }
+    jobs: { paying: { output: { id: r-77 } } }
+    steps: [{ reply: approve, value: { ok: true } }]
+    expect:
+      output: { paid: 30, receipt: { <contains>: r- } }
+      record:
+        - { machine: refund, event: { name: approve } }
+        - { machine: refund, event: { name: timer }, absent: true }
+  known to be wrong:
+    input: { order: A1, amount: 30 }
+    steps: [{ reply: approve, value: { ok: false } }]
+    expect: { output: { paid: 1 } }
+    finding: the refund pays nothing
+  marked and right:
+    input: { order: A1, amount: 30 }
+    steps: [{ reply: approve, value: { ok: false } }]
+    expect: { output: { paid: 0 } }
+    finding: the refund pays nothing
+`,
+		"bad.test.yaml":    "test: bad.yaml\ncases:\n  refused:\n    expect: { refused: initial }\n  run:\n    expect: {}\n",
+		"steady.test.yaml": "test: steady.yaml\ncases:\n  stays:\n    steps: [{ send: poke }]\n    expect: { status: running }\n",
+	})
+	went(t, cases(t, filepath.Join(dir, "refund.test.yaml")), map[string][2]string{
+		"wrong output":      {client.CaseFails, "output.receipt is \"r-77\", want \"r-78\"\n  the output is {\"paid\":30,\"receipt\":\"r-77\"}\n  want          {\"paid\":30,\"receipt\":\"r-78\"}"},
+		"wrong status":      {client.CaseFails, "status is failed, want done: the chart reached unpaid"},
+		"in the record":     {client.CaseOK, ""},
+		"known to be wrong": {client.CaseFinding, "finding: the refund pays nothing"},
+		"marked and right":  {client.CaseFails, "the case passes, and is marked as a finding: the refund pays nothing"},
+	})
+	went(t, cases(t, filepath.Join(dir, "bad.test.yaml")), map[string][2]string{
+		"refused": {client.CaseOK, ""},
+		"run":     {client.CaseFails, "the machine has a problem, and nothing runs"},
+	})
+	went(t, cases(t, filepath.Join(dir, "steady.test.yaml")), map[string][2]string{"stays": {client.CaseOK, ""}})
+}
+
+// Each case runs with roles and a store of its own: a value one case sets
+// is not there in the next.
+func Test_client_test_cases_share_nothing(t *testing.T) {
+	dir := written(t, map[string]string{
+		"reads.yaml": "flow: reads\nstages:\n  read: { job: { script: ./echo.js, input: { hub: \"${values.HUB}\" } } }\noutput: ${stages.read.output}\n",
+		"echo.js":    "return input",
+		"reads.test.yaml": `test: reads.yaml
+cases:
+  set:
+    values: { HUB: here }
+    expect: { output: { hub: here } }
+  not set:
+    expect: { status: failed, error: HUB }
+`,
+	})
+	went(t, cases(t, filepath.Join(dir, "reads.test.yaml")), map[string][2]string{
+		"set":     {client.CaseOK, ""},
+		"not set": {client.CaseOK, ""},
+	})
+}
+
+// A step is taken when the run can take it, however long its job takes: a
+// send waits for the job before it, and no step waits a fixed time.
+func Test_client_test_step_waits_for_the_run(t *testing.T) {
+	dir := written(t, map[string]string{
+		"door.yaml": `statechart: door
+initial: opening
+states:
+  opening:
+    job: { script: ./slow.js }
+    on: { done: open }
+  open:
+    on: { go: shut }
+  shut: { end: done, output: shut }
+`,
+		"slow.js":        "const until = Date.now() + 2500\nwhile (Date.now() < until) {}\nreturn 1\n",
+		"door.test.yaml": "test: door.yaml\ncases:\n  slow job:\n    steps: [{ send: go }]\n    expect: { output: shut }\n",
+	})
+	went(t, cases(t, filepath.Join(dir, "door.test.yaml")), map[string][2]string{"slow job": {client.CaseOK, ""}})
+}
+
+// A test file has no location: a tree's directory holds it, and no machine
+// of the tree is at its path.
+func TestTestFileHasNoLocation(t *testing.T) {
+	dir := written(t, map[string]string{
+		"hello.yaml":           "flow: hello\nstages:\n  say: { job: { script: ./echo.js } }\n",
+		"echo.js":              "return input",
+		"hello.test.yaml":      "test: hello.yaml\ncases:\n  says: {}\n",
+		"deep/other.test.yaml": "not a machine at all: [",
+	})
+	tree, err := client.ReadTree(dir, "/t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree.Machines) != 1 || tree.Machines[0].Path != "hello.yaml" || strings.Join(tree.Tests, " ") != "deep/other.test.yaml hello.test.yaml" {
+		t.Errorf("the tree has the machines %v and the tests %v", tree.Machines, tree.Tests)
+	}
+}

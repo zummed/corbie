@@ -122,7 +122,7 @@ An instance never changes its definition. A machine that wants to change how it 
 
 ## Locations
 
-A client submits a directory at a prefix, and the directory becomes a tree (see client.md). Each `*.yaml` in it is a machine with a location: its path under the prefix, without `.yaml`. A file the tree's `.corbieignore` lists has none: nothing runs there and nothing can be sent to it. A machine still includes it, runs it as a child and reads it with `files:`.
+A client submits a directory at a prefix, and the directory becomes a tree (see client.md). Each `*.yaml` in it is a machine with a location: its path under the prefix, without `.yaml`. A file the tree's `.corbieignore` lists has none: nothing runs there and nothing can be sent to it. A machine still includes it, runs it as a child and reads it with `files:`. A test file, whose name ends in `.test.yaml`, has none either: it is no machine, and `corbie test` runs its cases (see client.md).
 
 `lifetime:` says how runs start at a location:
 

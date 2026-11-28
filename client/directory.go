@@ -28,6 +28,9 @@ type Tree struct {
 	// Listed is each file and directory .corbieignore lists that the
 	// directory holds, from the directory, a directory ending in /.
 	Listed []string
+	// Tests is each test file of the directory, from the directory. A test
+	// file is no machine.
+	Tests []string
 	// Files is every file of the directory that was read, by its path from
 	// the directory: the machines, the scripts and the files they name, the
 	// files they include, and .corbieignore. A gateway is sent these.
@@ -44,9 +47,10 @@ type Machine struct {
 	Problem  error // what stopped the file being read; Draft is nil
 }
 
-// ReadTree reads every *.yaml in dir and below it as a machine, but for .git
-// and what the .corbieignore at the top of dir lists. A listed file has no
-// location, and a machine may still read it. at is the prefix, by default /
+// ReadTree reads every *.yaml in dir and below it as a machine, but for .git,
+// each test file and what the .corbieignore at the top of dir lists. A
+// listed file and a test file have no location, and a machine may still read
+// a listed file. at is the prefix, by default /
 // and the directory's own name, and one that cannot be a prefix is an error,
 // as is a line of .corbieignore that is no path in dir. A file that cannot be
 // read as a machine, or whose path gives no location, is given with its
@@ -97,6 +101,9 @@ func ReadTree(dir, at string) (*Tree, error) {
 			t.Listed = append(t.Listed, rel)
 			return nil
 		case d.IsDir() || !strings.HasSuffix(d.Name(), ".yaml"):
+			return nil
+		case IsTest(d.Name()):
+			t.Tests = append(t.Tests, rel)
 			return nil
 		}
 		m := &Machine{Path: rel}
@@ -203,10 +210,10 @@ func readIgnore(dir string) (map[string]bool, error) {
 }
 
 // located says whether a file of a tree's directory, by its path from it,
-// is a machine at a location: a *.yaml file outside .git that .corbieignore
-// does not list, itself or by a directory above it.
+// is a machine at a location: a *.yaml file outside .git, no test file, that
+// .corbieignore does not list, itself or by a directory above it.
 func located(listed map[string]bool, file string) bool {
-	if !strings.HasSuffix(file, ".yaml") {
+	if !strings.HasSuffix(file, ".yaml") || IsTest(file) {
 		return false
 	}
 	for at := path.Clean(file); at != "."; at = path.Dir(at) {

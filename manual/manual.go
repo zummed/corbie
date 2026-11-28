@@ -44,6 +44,7 @@ var order = []struct{ name, group string }{
 	{"bucket", "Where it runs"},
 	{"functions", "Where it runs"},
 
+	{"tests", "Tasks"},
 	{"tightening", "Tasks"},
 	{"using-secrets", "Tasks"},
 	{"schedules", "Tasks"},

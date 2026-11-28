@@ -304,19 +304,19 @@ func cmdTest(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	dirs, err := directories(files)
+	checks, err := directories(files)
 	if err != nil {
 		return err
 	}
 	ofAStart := append(slices.Clone(startOnly), "value", "value-env", "secret", "secret-env")
-	if dirs {
+	if checks {
 		if given := given(e, append(ofAStart, "in", "definition")); len(given) > 0 {
-			return Mistake("%s applies to one definition; a directory takes no flag of a start", strings.Join(given, ", "))
+			return Mistake("%s applies to one definition; a directory or a test file takes no flag of a start", strings.Join(given, ", "))
 		}
 		return e.checkMachines(files)
 	}
 	if len(files) != 1 {
-		return Mistake("name directories, or one definition, or one script file")
+		return Mistake("name directories and test files, or one definition, or one script file")
 	}
 	if definition {
 		return e.printDefinition(files[0], in, given(e, ofAStart))
@@ -607,16 +607,16 @@ func refusal(receipt *instance.Receipt) string {
 // directories tells whether the names are all directories, and refuses
 // directories named beside a file.
 func directories(names []string) (bool, error) {
-	dirs := 0
+	checks := 0
 	for _, name := range names {
-		if info, err := os.Stat(name); err == nil && info.IsDir() {
-			dirs++
+		if info, err := os.Stat(name); err == nil && info.IsDir() || client.IsTest(name) {
+			checks++
 		}
 	}
-	if dirs > 0 && dirs < len(names) {
-		return false, Mistake("name directories, or one definition, or one script file; not both")
+	if checks > 0 && checks < len(names) {
+		return false, Mistake("name directories and test files, or one definition, or one script file; not both")
 	}
-	return dirs > 0, nil
+	return checks > 0, nil
 }
 
 // quiet is how long a command waits for a controller before it says what it
@@ -857,12 +857,17 @@ func within(dir, name string) (string, bool, error) {
 }
 
 // checkMachines prints each machine of each directory ok or its problems,
-// among them the sends and calls the controller would refuse, and fails if
-// any has one.
-func (e *Env) checkMachines(dirs []string) error {
-	var paths, problems, listed []string
+// among them the sends and calls the controller would refuse, then runs each
+// test file of the directories and each test file named. It fails if a
+// machine has a problem or a case fails.
+func (e *Env) checkMachines(names []string) error {
+	var paths, problems, listed, tests []string
 	nothing := map[string][]string{}
-	for _, dir := range dirs {
+	for _, dir := range names {
+		if client.IsTest(dir) {
+			tests = append(tests, dir)
+			continue
+		}
 		tree, err := client.ReadTree(dir, "")
 		if err != nil {
 			return err
@@ -889,13 +894,17 @@ func (e *Env) checkMachines(dirs []string) error {
 			}
 			listed = append(listed, full)
 		}
+		for _, name := range tree.Tests {
+			tests = append(tests, filepath.ToSlash(filepath.Join(dir, name)))
+		}
 	}
 	bad := 0
 	report := struct {
 		Files   map[string]string   `json:"files"`
 		Listed  []string            `json:"listed,omitzero"`
 		Nothing map[string][]string `json:"nothing_at,omitzero"`
-	}{map[string]string{}, listed, nothing}
+		Tests   []tested            `json:"tests,omitzero"`
+	}{map[string]string{}, listed, nothing, e.runTests(tests)}
 	width := 0
 	for _, path := range listed {
 		width = max(width, len(path))
@@ -926,12 +935,18 @@ func (e *Env) checkMachines(dirs []string) error {
 		for _, at := range slices.Sorted(maps.Keys(nothing)) {
 			fmt.Fprintf(&b, "nothing in the tree is at %s, named by %s\n", at, strings.Join(nothing[at], ", "))
 		}
+		b.WriteString(testsText(report.Tests))
 		return b.String()
 	})
-	if err == nil && bad > 0 {
+	switch {
+	case err != nil:
+		return err
+	case bad > 0:
 		return fmt.Errorf("%d of %d files have problems", bad, len(paths))
+	case failing(report.Tests):
+		return errRunFailed
 	}
-	return err
+	return nil
 }
 
 // await stays until a run ends and prints it, following its record on the

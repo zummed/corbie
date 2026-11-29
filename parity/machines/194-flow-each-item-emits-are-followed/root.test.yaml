@@ -1,0 +1,12 @@
+# R-flow-39: the emits of a per-item stage's item jobs are the stage's emitted
+# items, which a later stage follows and the flow's output reads.
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow each item emits are followed:
+    input: {}
+    expect:
+      output:
+        emitted: [1, 4, 9]
+        shown: [1, 4, 9]

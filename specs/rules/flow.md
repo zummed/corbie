@@ -83,7 +83,7 @@ The detailed rules behind the [Flow overview](../flow.md). Area code: `flow`. Wh
 ## Events
 
 **R-flow-39** What a stage's job sends up while it works, a script's emits or a child machine's events, is available to later stages as that stage's emitted items, as they arrive.
-*Accept:* parity case 07. Parity case 50: the per-item stage runs once, for the event the chart sent, and nothing arrives for the values the chart's own script emitted.
+*Accept:* parity case 07. Parity case 194: each item's job of a per-item stage emits a value, and a later stage follows them and the flow's output reads them. Parity case 50: the per-item stage runs once, for the event the chart sent, and nothing arrives for the values the chart's own script emitted.
 
 **R-flow-41** A stage that reads another stage's emitted items in an expression runs after that stage has settled, and is given them all in the order emitted.
 *Accept:* parity case 08: its `each:` is given by an expression over `source`'s emitted items, and every item's job is asked for only after `source` has finished.

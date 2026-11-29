@@ -779,6 +779,7 @@ func (s *stepper) items(name string, stage *Stage, st *stageState) (bool, error)
 		if err != nil {
 			return false, err
 		}
+		job.Wants = s.wants(name)
 		item.Status = running
 		going++
 		changed = true

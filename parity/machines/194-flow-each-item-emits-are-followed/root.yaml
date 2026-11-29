@@ -1,0 +1,13 @@
+# Each item's job of a per-item stage sends up its emits: square's items each
+# emit a square, show follows them, and the flow's output reads them.
+flow: each-item-emits
+stages:
+  square:
+    each: { items: [1, 2, 3], serial: true }
+    job: { script: ./square.js, input: { n: "${item}" } }
+  show:
+    each: { emitted: square }
+    job: { script: ./echo.js, input: { n: "${item}" } }
+output:
+  emitted: ${stages.square.emitted}
+  shown: ${stages.show.output.map(r => r.output.n)}

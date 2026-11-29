@@ -707,3 +707,57 @@ func TestMCPStartRefusesANullArgument(t *testing.T) {
 		`allow: ["exec:echo"], timeout: 5s`)
 	check(t, r.Status, r.Output, "done", `"bad_input"`)
 }
+
+// A script has no Intl: a call that writes a date or a number for a locale
+// refuses a locale and options, and with neither writes as it did.
+func TestALocaleIsRefusedAndNamesTime(t *testing.T) {
+	l := local(t)
+	r := script(t, l, `
+		const said = (f) => { try { return f() } catch (e) { return e.name + ": " + e.message } }
+		return [
+			said(() => new Date(0).toLocaleString("en-US", { timeZone: "Asia/Tokyo" })),
+			said(() => new Date(0).toLocaleDateString(undefined, { weekday: "long" })),
+			said(() => (1234.5).toLocaleString("en-US")),
+			(1234.5).toLocaleString(), new Date(0).toLocaleDateString(),
+		]`, "timeout: 5s")
+	refused := `"TypeError: NAME takes no locale and no options, since a script has no Intl: time.clock gives a date and a time of day in a zone"`
+	check(t, r.Status, r.Output, "done", `[`+strings.ReplaceAll(refused, "NAME", "toLocaleString")+`, `+
+		strings.ReplaceAll(refused, "NAME", "toLocaleDateString")+`, `+strings.ReplaceAll(refused, "NAME", "toLocaleString")+
+		`, "1234.5", "01/01/1970"]`)
+}
+
+// progress takes numbers, as data: any other value is refused by name.
+func TestProgressTakesNumbers(t *testing.T) {
+	l := local(t)
+	r := script(t, l, `
+		const said = (f) => { try { f(); return "ok" } catch (e) { return e.code + ": " + e.message } }
+		return [said(() => progress(1)), said(() => progress(1, 4)), said(() => progress("a")), said(() => progress()),
+			said(() => progress(1, null)), said(() => progress(NaN))]`, "timeout: 5s")
+	const bad = `"bad_input: progress takes a number done and an optional number total"`
+	check(t, r.Status, r.Output, "done", `["ok", "ok", `+bad+`, `+bad+`, `+bad+`, "bad_input: NaN is not data"]`)
+}
+
+// A script has URL, to read a URL and to resolve one against another.
+func TestAScriptHasURL(t *testing.T) {
+	l := local(t)
+	r := script(t, l, `
+		const u = new URL("../a.html?page=2&tag=a%20b&tag=c#top", "HTTPS://Example.com:443/news/2026/index.html")
+		const said = (f) => { try { return f() } catch (e) { return e.name + ": " + e.message } }
+		return {
+			href: u.href, origin: u.origin, host: u.host, port: u.port, path: u.pathname, search: u.search, hash: u.hash,
+			page: u.searchParams.get("page"), tags: u.searchParams.getAll("tag"), none: u.searchParams.get("x"),
+			pairs: [...u.searchParams], text: String(u), json: JSON.stringify({ u }),
+			next: new URL("?page=3", u).href, port8: new URL("http://h:8080").host, root: new URL("http://h").pathname,
+			bad: said(() => new URL("/only/a/path")), can: [URL.canParse("/x"), URL.canParse("/x", "http://h/")],
+			fixed: said(() => { u.search = "?q=1" }), mail: new URL("mailto:a@b.example").pathname,
+		}`, "timeout: 5s")
+	check(t, r.Status, r.Output, "done", `{
+		"href": "https://example.com/news/a.html?page=2&tag=a%20b&tag=c#top", "origin": "https://example.com",
+		"host": "example.com", "port": "", "path": "/news/a.html", "search": "?page=2&tag=a%20b&tag=c", "hash": "#top",
+		"page": "2", "tags": ["a b", "c"], "none": null, "pairs": [["page", "2"], ["tag", "a b"], ["tag", "c"]],
+		"text": "https://example.com/news/a.html?page=2&tag=a%20b&tag=c#top",
+		"json": "{\"u\":\"https://example.com/news/a.html?page=2&tag=a%20b&tag=c#top\"}",
+		"next": "https://example.com/news/a.html?page=3", "port8": "h:8080", "root": "/",
+		"bad": "TypeError: Invalid URL: /only/a/path", "can": [false, true],
+		"fixed": "TypeError: Cannot assign to read only property 'search'", "mail": "a@b.example"}`)
+}

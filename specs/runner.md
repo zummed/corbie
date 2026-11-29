@@ -51,7 +51,7 @@ return { title: html.parse(page.body).find("title").text }
 
 A script starts with nothing: no files, no network, no environment. Everything it can do is a call to a plugin, and every call that reaches outside is checked (see Permissions). Calls wait for their answer, so a script reads from top to bottom with no callbacks.
 
-Besides plugins, a script has JavaScript's own objects, such as `Math`, `JSON`, `Date` and `Map`, and none of a browser's or Node's: no `console`, `TextEncoder`, `URL` or `setTimeout`. It has a few things of its own:
+Besides plugins, a script has JavaScript's own objects, such as `Math`, `JSON`, `Date` and `Map`, and `URL`, whose fields are read only. It has none of a browser's or Node's others: no `console`, `TextEncoder` or `setTimeout`. It has a few things of its own:
 
 - `emit(name, value)` sends a named value up while the script runs. The name is text that is not empty. `log(text, ...)` and `progress(done, total)` are emits for a watcher's benefit. `log` writes its arguments on one line, apart by a space: text as it is, data as JSON, and any other value as JavaScript writes it as text, so `log("failed:", e)` writes `failed: Error: boom`. Emits are written to the record a few at a time, not one write each.
 - `job` says which request this is. Every attempt after a failure has the same request name, so a script can use it to avoid doing something twice. A restart after a job ended well has a new one.

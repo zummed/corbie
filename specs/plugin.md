@@ -40,7 +40,7 @@ Every plugin is written the same way and reads the same way to a script.
 
 Corbie's names are its own. Where a script's standard language already has a thing, such as `URL` or `JSON`, a script has that.
 
-Scripts have neither `Intl` nor `Temporal`, so a time zone comes from the `time` plugin.
+Scripts have neither `Intl` nor `Temporal`, so a time zone comes from the `time` plugin. A call that writes a date or a number for a locale, such as `toLocaleString`, throws when it is given a locale or options.
 
 A plugin's page in the manual is its specification. It lists each call, its options, and the permissions it needs, and its examples are run as tests.
 
@@ -53,11 +53,11 @@ A plugin's page in the manual is its specification. It lists each call, its opti
 | `fs` | files and directories |
 | `exec` | starting a program and getting what it printed |
 | `env` | the runner's variables |
-| `crypto` | hashes, keyed hashes, random bytes, signing and checking, encryption |
+| `crypto` | hashes, keyed hashes, random bytes, signing and checking, encryption, bytes as text and back, comparing in constant time |
 | `compress` | packing and unpacking |
 | `html`, `xml` | reading a page or a document as a tree |
 | `yaml` | reading a YAML document as data, and writing data as YAML |
-| `time` | the date and time of day an instant has in a time zone, and the instant of a date and time in one |
+| `time` | the date and time of day an instant has in a time zone, the instant of a date and time in one, and a wait |
 | `websocket` | a connection that carries messages both ways, kept alive while the script works |
 | `ssh` | running a command on another computer |
 | `blobs` | making and reading blobs |

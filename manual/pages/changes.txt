@@ -131,6 +131,17 @@ Change a script that puts a blob in a message's `content` or a tool's `result`
 given to `llm.chat`: the call is refused as `bad_input`. Give the blob in the
 part's `files:`, or its text read with `blobs.read`.
 
+Change a script that gives `toLocaleString`, `toLocaleDateString` or
+`toLocaleTimeString` a locale or options. The call throws a `TypeError` that
+names `time.clock`, where a date ignored them and a number read the locale as
+a radix.
+
+Change a script that gives `progress` a value that is not a number, which is
+refused as `bad_input`.
+
+Change a script that calls `crypto.uuid` with an argument, which is refused as
+`bad_input`.
+
 After 0.45.0
 ------------
 

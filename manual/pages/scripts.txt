@@ -33,8 +33,14 @@ What a script has
   require("./prompt.md")   the text of one of the job's other text `files:`
 
 A script has JavaScript's own objects, such as `Math`, `JSON`, `Date` and
-`Map`, and none of a browser's or Node's: no `console`, `TextEncoder`, `URL` or
-`setTimeout`.
+`Map`, and `URL`, whose fields are read only. It has none of a browser's or
+Node's others, and these do their work:
+
+  console                    log
+  setTimeout                 time.wait
+  TextEncoder, atob, btoa    crypto.encode and crypto.decode
+  Intl                       time.clock; toLocaleString refuses a locale and options
+  structuredClone            JSON.parse(JSON.stringify(value))
 
     # double.yaml
     flow: double

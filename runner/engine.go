@@ -63,6 +63,7 @@ func newEngine(b *begin, job *plugin.Job, ch *channel) *engine {
 	vm.SetParserOptions(parser.WithDisableSourceMaps)
 	e := &engine{vm: vm, b: b, job: job, ch: ch, modules: map[string]goja.Value{}, behind: map[*goja.Object]any{}}
 	e.u8 = vm.Get("Uint8Array").ToObject(vm)
+	setGlobals(vm)
 	// A promise rejected with no handler is an error the script did not
 	// catch. One given a handler later is taken off the list.
 	vm.SetPromiseRejectionTracker(func(p *goja.Promise, op goja.PromiseRejectionOperation) {
@@ -533,9 +534,17 @@ func (e *engine) logged(arg goja.Value) string {
 }
 
 func (e *engine) progress(call goja.FunctionCall) goja.Value {
-	data := map[string]any{"done": call.Argument(0).ToFloat()}
-	if total := call.Argument(1); !goja.IsUndefined(total) {
-		data["total"] = total.ToFloat()
+	data := map[string]any{}
+	for i, name := range []string{"done", "total"} {
+		v, err := e.toGo(call.Argument(i), "", 0)
+		if err != nil {
+			e.throw(err)
+		}
+		if _, isNumber := v.(float64); isNumber {
+			data[name] = v
+		} else if i == 0 || !goja.IsUndefined(call.Argument(i)) {
+			e.throw(plugin.Errorf(plugin.BadInput, "progress takes a number done and an optional number total"))
+		}
 	}
 	if err := e.ch.Emit(instance.EmitProgress, data); err != nil {
 		e.throw(err)

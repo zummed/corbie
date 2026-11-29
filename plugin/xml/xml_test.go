@@ -68,6 +68,11 @@ func Test_xml_bytes_in_another_character_set(t *testing.T) {
 	if err != nil || doc.(map[string]any)["text"] != "café" {
 		t.Fatalf("parse gave %v, %v", doc, err)
 	}
+	// A byte order mark goes before the declaration.
+	doc, err = call(t, "parse", plugin.Bytes("\xEF\xBB\xBF<?xml version=\"1.0\"?><a>x</a>"), nil)
+	if err != nil || doc.(map[string]any)["text"] != "x" {
+		t.Fatalf("parse gave %v, %v", doc, err)
+	}
 	// Text is read as it is, whatever it says it was written in.
 	doc, err = call(t, "parse", `<?xml version="1.0" encoding="ISO-8859-1"?><a>café</a>`, nil)
 	if err != nil || doc.(map[string]any)["text"] != "café" {
@@ -77,14 +82,18 @@ func Test_xml_bytes_in_another_character_set(t *testing.T) {
 
 func Test_xml_not_well_formed(t *testing.T) {
 	for document, why := range map[string]string{
-		"<a><b></a>":       "line 1: </a> closes <b>",
-		"<a>\n<b>":         "line 2: <b> is not closed",
-		"<a/>\n\n<b/>":     "line 3: <b> starts a second top element",
-		"</a>":             "</a> closes nothing",
-		"<a x=1/>":         "line 1",
-		"<a>&nbsp;</a>":    "line 1",
-		"":                 "it has no element",
-		"<!-- nothing -->": "it has no element",
+		"<a><b></a>":                   "line 1: </a> closes <b>",
+		"<a>\n<b>":                     "line 2: <b> is not closed",
+		"<a/>\n\n<b/>":                 "line 3: <b> starts a second top element",
+		"</a>":                         "</a> closes nothing",
+		"<a x=1/>":                     "line 1",
+		"<a>&nbsp;</a>":                "line 1",
+		"":                             "it has no element",
+		"<!-- nothing -->":             "it has no element",
+		"<a b=\"1\" b=\"2\"/>":         "line 1: <a> has the attribute b twice",
+		"<a/>junk":                     "line 1: there is text outside the top element",
+		"<a/><?xml version=\"1.0\"?>":  "line 1: the XML declaration is not at the start",
+		" <?xml version=\"1.0\"?><a/>": "line 1: the XML declaration is not at the start",
 	} {
 		_, err := call(t, "parse", document, nil)
 		if code(err) != plugin.BadInput || !strings.Contains(err.Error(), why) {

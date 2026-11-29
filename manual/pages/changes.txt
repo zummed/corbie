@@ -66,6 +66,11 @@ failed with the archive library's message.
 Change a script that gives `html.parse` a selector with `^=`, `$=`, `*=`,
 `~=`, `|=` or `!=`. Such a selector is `bad_input`, where it matched nothing.
 
+Change a script that parses XML with an attribute written twice, text after
+the top element, or an XML declaration after its start. `xml.parse` refuses
+such a document with `bad_input`, where it took the last value, dropped the
+text or passed over the declaration.
+
 After 0.45.0
 ------------
 

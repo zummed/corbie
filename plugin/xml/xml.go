@@ -44,7 +44,7 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := xml.NewDecoder(bytes.NewReader(data))
+	d := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\uFEFF"))))
 	d.CharsetReader = charset.NewReaderLabel
 	if _, isText := first.(string); isText {
 		// Text is read as it is, whatever its first line says it was
@@ -57,8 +57,9 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	var stack []*open
 	var top map[string]any
-	for {
-		// Names are taken as written, so what closes what is checked here.
+	for atStart := true; ; atStart = false {
+		// Names are taken as written, so what closes what is checked here,
+		// and so is what else a document may not have.
 		token, err := d.RawToken()
 		if err == io.EOF {
 			break
@@ -73,6 +74,9 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			}
 			attrs := map[string]any{}
 			for _, a := range token.Attr {
+				if _, twice := attrs[name(a.Name)]; twice {
+					return bad("<" + name(token.Name) + "> has the attribute " + name(a.Name) + " twice")
+				}
 				attrs[name(a.Name)] = a.Value
 			}
 			stack = append(stack, &open{tag: name(token.Name), attrs: attrs, children: []any{}})
@@ -96,6 +100,12 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		case xml.CharData:
 			if len(stack) > 0 {
 				stack[len(stack)-1].text.Write(token)
+			} else if len(bytes.Trim(token, " \t\r\n")) > 0 {
+				return bad("there is text outside the top element")
+			}
+		case xml.ProcInst:
+			if token.Target == "xml" && !atStart {
+				return bad("the XML declaration is not at the start of the document")
 			}
 		}
 	}

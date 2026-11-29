@@ -542,6 +542,7 @@ A hook writes one of `before:` and `after:`. Its job is a script, a machine, a c
 | `{ ok: false, note }`, any other result, or a failure | the job never starts, and fails as `denied` | the job fails |
 
 - A refused job's error holds the hook's name and its `note`. Its machine may handle it like any other failure.
+- A hook that is refused a permission passes the denial up unchanged: the job fails as `denied`, and the refusal names the hook, as `the hook "small" in the definition of "refunds"`.
 - A hook whose `when:` cannot be evaluated, or whose job cannot be filled in or started, refuses the job as one that returned `{ ok: false }` does.
 - A send returns nothing, so a hook that is a send refuses nothing.
 - A changed input changes no permission: a job's `allow:` is filled before its hooks run.

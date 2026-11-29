@@ -121,6 +121,11 @@ Change a flow that names a stage with `each:` in `follows:` and reads nothing
 else of it. An item that fails then fails the flow; read the stage's output in
 a stage or in `output:` to handle the failure.
 
+Change a machine that reads the status of a job whose `after` hook was refused
+a permission: the job fails as `denied`, where it failed with `error`. A
+hook's refusal names the hook, as `the hook "look" in the definition of "f"`,
+where it named the job `rd.look`.
+
 After 0.45.0
 ------------
 

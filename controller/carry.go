@@ -424,9 +424,13 @@ func (p *pass) failJob(inst, job, message string, failure *machine.Error) error 
 	return err
 }
 
-// ownLayer is the layer a job's own permissions make, by name.
+// ownLayer is the layer a job's own permissions make, by name: a hook's by
+// the hook's.
 func ownLayer(job *machine.Job) permission.Layer {
 	name := fmt.Sprintf("the job %q in the definition of %q", job.Name, job.Found.In)
+	if job.Hook != "" {
+		name = fmt.Sprintf("the hook %q in the definition of %q", job.Hook, job.Found.In)
+	}
 	return permission.Layer{Name: name, Allow: job.Allow, Deny: job.Deny,
 		Fix: "add the line %s to the allow list of " + name}
 }

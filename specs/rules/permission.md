@@ -152,7 +152,7 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 *Accept:* a client's ceiling holds ten entries and none for `net:b.example`. The refusal of a connection there holds the command that sets that client's ceiling and the entry `net:b.example`, and none of the ten. The same holds for the runner's ceiling.
 
 **R-perm-41** A denial passes up through parent machines unchanged.
-*Accept:* a job three machines down is refused, and no machine has a rule for the failure. The root fails as denied, and its refusal is word for word the one the runner wrote.
+*Accept:* a job three machines down is refused, and no machine has a rule for the failure. The root fails as denied, and its refusal is word for word the one the runner wrote. `TestAHooksDenialPassesUp`: a `before` hook and an `after` hook whose scripts read a file without leave each fail their job as denied, with `fs.read:` and the file as what was refused, `the hook "look" in the definition of "f"` as the layer, and the fix that adds the line to that hook's allow list.
 
 ## Asking
 

@@ -153,6 +153,10 @@ func (b *Blob) Store(j *Job) (blob.Ref, error) {
 	}
 	var contents io.Reader = bytes.NewReader(b.data)
 	if b.file != nil {
+		// The size is sent first, so a file cut short is refused before.
+		if info, err := b.file.Stat(); err != nil || info.Size() < b.Size {
+			return blob.Ref{}, Errorf(Failed, "the file changed after it was opened")
+		}
 		contents = io.NewSectionReader(b.file, 0, b.Size)
 	}
 	ref, err := j.Channel.WriteBlob(b.Type, b.Size, contents)

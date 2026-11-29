@@ -148,6 +148,16 @@ func Test_run_file_changed_after_opening_fails_the_read(t *testing.T) {
 			t.Errorf("a file %s after it was opened was read as %q", name, got)
 		}
 	}
+	// Cut short and sent to the store, it fails the same way.
+	r = script(t, l, `
+		fs.write("cut.txt", { text: "the file that was checked" })
+		const cut = blobs.file("cut.txt")
+		fs.write("cut.txt", { text: "now shorter" })
+		return { cut }
+	`, `timeout: 10s, allow: ["all"]`)
+	if r.Status != "failed" || !strings.Contains(r.Error, "changed after it was opened") {
+		t.Errorf("a file cut short after it was opened and sent ended %s: %s", r.Status, r.Error)
+	}
 }
 
 func Test_run_opened_file_held_until_job_ends(t *testing.T) {

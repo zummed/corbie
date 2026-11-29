@@ -180,7 +180,8 @@ type needs struct {
 	// of one of them skips it.
 	output []string
 	// read are the stages whose output it reads: a skip of one of them
-	// skips it. A stage it only follows orders it, skipped or not.
+	// skips it, and it reads their items' failures. A stage it only
+	// follows orders it, skipped or not.
 	read []string
 }
 
@@ -546,7 +547,7 @@ func (s *stepper) advance() error {
 		for _, reader := range names {
 			reads := s.need[reader].failure
 			if st.Status != failed {
-				reads = s.need[reader].output // an item's failure is read with the stage's output
+				reads = s.need[reader].read // an item's failure is read with the stage's output
 			}
 			if !slices.Contains(reads, name) {
 				continue

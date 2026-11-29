@@ -60,7 +60,7 @@ The detailed rules behind the [Flow overview](../flow.md). Area code: `flow`. Wh
 *Accept:* `each:` over three items asks for three jobs in one step; the same stage with `serial: true` asks for the second job only after the first has settled, in item order.
 
 **R-flow-29** An item that fails does not fail the flow by itself; the flow fails only if nothing reads the stage's output.
-*Accept:* read: parity case 09, and with a child per item parity cases 53 and 58. Not read: parity cases 10 and 59.
+*Accept:* read: parity case 09, and with a child per item parity cases 53 and 58. Not read: parity cases 10 and 59, and parity case 200, in which a stage only follows it.
 
 **R-flow-33** The items may be what another stage emits, written as `{ emitted: <stage> }`: each item starts as soon as it is emitted, without waiting for the emitting stage to finish, and the output is in the order the items were emitted.
 *Accept:* parity case 07, which names the stage: the first item's job is asked for before `source`'s result arrives, and the gathered outputs are in emitted order.

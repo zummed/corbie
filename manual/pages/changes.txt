@@ -117,6 +117,10 @@ Change a test file whose reply under `replies:` writes a field other than
 `args:`. The test file is refused, naming the field, where the field was
 ignored.
 
+Change a flow that names a stage with `each:` in `follows:` and reads nothing
+else of it. An item that fails then fails the flow; read the stage's output in
+a stage or in `output:` to handle the failure.
+
 After 0.45.0
 ------------
 

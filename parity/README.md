@@ -6,7 +6,7 @@ Each directory of `machines/` is a case: a machine, alone or with machines insid
     mise exec -- go test ./parity/ -v -run 'TestParity/36'
     corbie test parity/machines/36-chart-chart-entry-and-exit-sends-to-own-child/root.test.yaml
 
-There are 173 cases. Cases 36 and 92 are written a second way, in a directory inside the case, so the test has 175 runs.
+There are 174 cases. Cases 36 and 92 are written a second way, in a directory inside the case, so the test has 176 runs.
 
 ## What is in a case
 

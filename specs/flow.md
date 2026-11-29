@@ -43,7 +43,7 @@ A stage that depends on a failed stage for its output or names it in `follows:`,
 
 `each:` runs a stage once for every item of a list. The stage's output is then a list in the order of the items: for each, the item and its output, or the item and its error. Items run at the same time unless `each:` says `serial: true`.
 
-An item that fails does not fail the flow by itself. It appears in the stage's output with its error, and the flow fails only if nothing reads that output.
+An item that fails does not fail the flow by itself. It appears in the stage's output with its error, and the flow fails only if nothing reads that output. A stage that names it in `follows:` does not read it.
 
 To do several things for each item, the stage's job is a machine, usually another flow, which may be written in place. Each item is then an instance of its own, with its own stages, skips and failures. Nothing in a flow has a second meaning for the per-item case.
 

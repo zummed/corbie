@@ -1,0 +1,13 @@
+# R-flow-29: an item's failure that only a follows: names fails the flow.
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow each item fails a stage follows:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      error: [work, item 1, told to fail]
+      record:
+        - { machine: item-fails-followed, ask: { kind: script, name: after }, absent: true }

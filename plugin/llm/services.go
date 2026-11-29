@@ -609,8 +609,9 @@ Options:
                   on the runner's computer); default the one the
                   model's name is of, as anthropic for claude-…
   model           the model's name; required
-  address         the service's URL, when it is not https://api.anthropic.com
-                  or https://api.openai.com
+  address         the service's scheme, host and port, when it is not
+                  https://api.anthropic.com or https://api.openai.com; the
+                  plugin adds the API's path, such as /v1/chat/completions
   key             a handle to the secret that holds the service's key
   system          the system prompt
   tools           the tools the model may call: [{ name, description, args }],
@@ -681,8 +682,9 @@ under its name, with these fields.
 Options for decide:
   service         systemone; default systemone
   model           the model's name; required
-  address         the service's URL, when it is not https://api.typesafe.ai:
-                  a model served on the runner's computer, or by a cloud
+  address         the service's scheme, host and port, when it is not
+                  https://api.typesafe.ai: a model served on the runner's
+                  computer, or by a cloud; the plugin adds /v1/systemone
   key             a handle to the secret that holds the service's key; a
                   model on the runner's computer has none
   questions       the questions, as above; required

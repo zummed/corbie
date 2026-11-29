@@ -149,7 +149,7 @@ Options:
   as        the form of out: "text", "bytes", "json" or "blob"; default "text"
 
 Returns:
-  status   the exit code; a code other than 0 is not an error
+  status   the exit code; a code other than 0 is not an error, and -1 is a program a signal ended
   out      stdout: at most 64 MiB, or a blob of any size (` + "`corbie manual blobs`" + `)
   err      stderr, as text: at most 64 MiB
 
@@ -159,13 +159,18 @@ Errors:
   bad_input   out or err is over 64 MiB
 
 Needs these permissions:
-  exec:program               the program
+  exec:program               the program, by its name, or by its path where that really points after links
   fs.read:path               the directory given as dir
   secret:NAME@exec:program   a secret sent to the program
 
 The program runs as the runner's user, and Corbie does not limit what it does.
-A process the program leaves running is cut off from stdout and stderr 2s after
-the program exits.
+
+- An entry for a name does not allow the program's path, nor one for a path
+  its name.
+- A program past its timeout is killed. What it started runs on until the
+  job ends, when everything the job started is stopped.
+- A process the program leaves running is cut off from stdout and stderr 2s
+  after the program exits.
 
 This script reads stdout as a blob, and writes a blob to a file for a program.
 

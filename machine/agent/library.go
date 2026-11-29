@@ -89,7 +89,7 @@ var blobTools = map[string]struct {
 	source      string
 }{
 	"blob_read": {
-		description: "Read some of a blob's items: the lines of a text, the rows of a table, the entries of a list. Gives count items starting at from (50 from the start, if not said), or as many of them as can be shown, with the place to read from next. The blob's handle says how many items it has. Reaching an item means reading up to it, so reading far into a large blob is slow.",
+		description: "Read some of a blob's items: the lines of a text, the rows of a table, the entries of a list. Gives count items starting at from (50 from the start, if not said), or as many of them as can be shown, with the place to read from next. One item too large to show comes back as a blob: blob_code reads part of it, as in for (const s of items) return s.slice(0, 4000). The blob's handle says how many items it has. Reaching an item means reading up to it, so reading far into a large blob is slow.",
 		args:        map[string]any{"blob": "blob", "from": "number?", "count": "number?"},
 		input:       map[string]any{"blob": "${args.blob}", "from": "${args.from}", "count": "${args.count}"},
 		source: large + room + `const from = input.from || 0

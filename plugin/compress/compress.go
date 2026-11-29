@@ -304,7 +304,9 @@ is read without reading the rest. A result that is not a blob is at most
 
 Errors:
   bad_input   data that is not gzip, an archive that cannot be read, an entry's name that
-              starts or ends with / or contains .., or a result over 64 MiB that is not a blob
+              starts or ends with / or contains .., where \ separates names as / does, or
+              a result over 64 MiB that is not a blob; list refuses an archive that holds
+              such a name, and read refuses once it comes to it
   not_found   compress.read: the archive has no file of that name
 
 Needs nothing.

@@ -50,7 +50,9 @@ Fields
 events sent to it, and has no tools.
 
 Corbie gives the `decide` job the connection to the model's service and the
-key bound to that connection, and nothing from the definition's `allow:`.
+key bound to that connection, and nothing from the definition's `allow:`. With
+an `address:` that starts http://, the key is sent over a connection that is
+not encrypted.
 
 Reference
 ---------

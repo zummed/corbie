@@ -219,7 +219,8 @@ An element is plain data with these fields.
 - write takes the same fields, and attrs, text and children may be omitted.
 - write writes an element's children, or its text when it has none.
 - write escapes text and attribute values, each of which is text, a number,
-  true or false.
+  true or false. It writes a character XML cannot hold as U+FFFD, and null
+  as empty text, and it writes attributes sorted by name.
 
 Errors:
   bad_input   the document is not well formed (the message gives the line), or

@@ -334,13 +334,14 @@ const page = `fs: this plugin reads and writes files and directories.
   fs.write(path, { text | bytes | json | blob | secret, append, mode })
                                      writes the file; returns the number of bytes written
   fs.list(path, { deep })            the entries, by name: [{ name, kind, size, modified, mode }]
-  fs.stat(path)                      one entry
-  fs.exists(path)                    true if the path exists
+  fs.stat(path)                      one entry; of a link, what it points to
+  fs.exists(path)                    true if the path exists; of a link, if what it points to does
   fs.remove(path, { deep })          removes a file, a link or an empty directory; returns nothing
   fs.mkdir(path)                     makes the directory and those above it; returns nothing
   fs.move(path, { to })              moves or renames a file, a link or a directory; returns nothing
 
-A path with no leading / is in the job's scratch directory (` + "`corbie manual scripts`" + `).
+A path with no leading / is in the job's scratch directory, which is removed
+when the job ends (` + "`corbie manual scripts`" + `).
 
 Options:
   as       "text", "bytes", "json" or "blob"; default "text"
@@ -355,7 +356,8 @@ An entry's fields:
   modified   a time in UTC, as "2026-10-13T20:02:07Z"
   mode       the permission bits, as a number
 
-A file read or written as a blob may be any size (` + "`corbie manual blobs`" + `).
+A file read or written as a blob may be any size, and blobs.file with
+blobs.read reads a part of one (` + "`corbie manual blobs`" + `).
 
 Errors:
   not_found       the path does not exist
@@ -369,6 +371,8 @@ Needs these permissions, at the path's real location after links are followed:
   fs.write:path               write, mkdir, remove, and move for both paths
   secret:NAME@fs.write:path   a secret written to the file
 
+- A .. is cut from a path's text before links are followed, so link/.. is the
+  directory the link is in.
 - Only fs.mkdir makes a directory. Writing or moving into a directory that is
   not there fails with not_found.
 - fs.move replaces a file at to.
@@ -378,7 +382,8 @@ Needs these permissions, at the path's real location after links are followed:
   the old path and the new. If one is refused, nothing is removed or moved.
 - fs.list(path) is a read of path, and gives every entry in it but those a
   deny entry names. With deep, it goes only into the directories below that
-  the job may read, and each is a read of that directory.
+  the job may read, and each is a read of that directory. A directory's
+  entries follow it, and a link is not gone into.
 
 This script writes a blob to a file and reads the file as a blob.
 

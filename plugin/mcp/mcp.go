@@ -1003,9 +1003,9 @@ Options:
 - tools gives the server's tools. args is the tool's input schema as the
   server wrote it. Over the web, a tool whose schema puts an argument in a
   header where no header can carry it is left out.
-- call gives content as a list: text as text, an image, audio or a file as
-  a blob, and a link as { link, name }. data is the tool's structured
-  content, if it gave one.
+- call gives content as a list: text, and an embedded resource's text, as
+  text; an image, audio or an embedded resource's bytes as a blob; and a link
+  as { link, name }. data is the tool's structured content, if it gave one.
 - A server that needs input to finish a call gives { requests, state }. The
   same call made with { responses, state }, in this job or a later one,
   carries on. The plugin tells a server it takes requests made with a form,

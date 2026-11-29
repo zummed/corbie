@@ -64,7 +64,7 @@ Each model service is an extension, kept apart from the rest and from each other
 
 A model's part of a definition holds what its service's models hold, and nothing else. One of a service on the web has an address and may be held to a size of reply; one of a program has neither, and has tools of its own. A field its service's models do not hold is refused when the definition is checked.
 
-There are two kinds. A service **on the web** speaks one service's way of talking, and is reached with two things: an address and a key.
+There are two kinds. A service **on the web** speaks one service's way of talking, and is reached with two things: an address and a key. The address is the service's scheme, host and port, and the plugin adds the path. An address that starts `http://` sends the key over a connection that is not encrypted.
 
 Corbie comes with four ways of talking: Anthropic's, OpenAI's two, and the System One format. Each knows where its service usually lives, so a definition that names a `claude-…` or `gpt-…` model need say nothing more. A model anywhere else that speaks one of these ways, self-hosted or offered by a cloud, is named by the way it speaks and its own address.
 

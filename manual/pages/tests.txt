@@ -220,8 +220,9 @@ The fields of expect:
 
   status     done, failed, cancelled or running; done by default
   failure    error, timeout or denied
-  output     the output; "<any>" is any value, "<blob>" any blob, and { <contains>: text } a text that holds it
-  error      text the error holds, or a list of texts
+  output     the whole output, a map with no other key; "<any>" is any value, "<blob>" any blob,
+             and { <contains>: text } a text that holds it
+  error      text the error holds, or a list of texts; a denied job's error holds the permission
   refused    text the machine's refusal holds, when it is refused before it runs
   record     a list of what the records of the case's runs hold
 
@@ -233,11 +234,16 @@ Each item of record: is of the runs of one machine:
 
   { machine, event: <value> }    a run of it was given an event that holds the value
   { machine, ask: <value> }      a step of it asked for what holds the value, as { kind: script, name: paying }
-  { machine, emit: <value> }     a job of it emitted what holds the value
+  { machine, emit: <value> }     a job of it emitted what holds the value, as { name: fetched, data: { size: 5 } }
   { machine, status }            every run of it has the status
   { machine, order: [<name>] }   of the events so named, it was given these, in this order
   absent: true                   there is no such event, ask or emit
   not_before: <value>            with ask:, no step asked for it before an event that holds the value
   finding: <text>                the check fails, as the finding says
+
+A value is matched against an entry of the record, as `corbie manual runs`
+gives them: an event is { name, from, data }, an emit { job, name, data }, and
+an ask { kind, name, job }, whose kind is script, child or call and whose job
+holds the input the job was given, as { job: { input: { order: A1 } } }.
 
 Next: `corbie manual a-directory` puts machines in a tree, beside their test files.

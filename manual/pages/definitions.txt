@@ -109,6 +109,7 @@ The controller checks the input when the run starts.
 3. A run whose input does not fit fails, and the error names each place.
 
 A shape written with `type: object` is JSON Schema, which can give a `default`.
+It is JSON Schema 2020-12, or the dialect its `$schema` names.
 
     # look.yaml
     flow: look

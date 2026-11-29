@@ -86,7 +86,7 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 
 **C-perm-13** A deny entry that cannot be read refuses everything in its layer. It could have been meant to deny anything. *Test:* `perm_unreadable_deny_refuses_all`
 
-**C-perm-14** A scope is not filled from an input or a value that is missing, empty, not text or a number, or itself holds `${`. The job fails before anything is sent, naming the entry. An empty value turns `${input.dir}/**` into `/**`, the whole disk, and a value holding an expression would be read a second time. *Test:* `perm_filled_scope_refuses_missing_empty_nontext_nested`
+**C-perm-14** A scope is not filled from an input or a value that is missing, empty, not text or a number, or itself holds `${`, a `*` or a `..` part. The job fails before anything is sent, naming the entry. An empty value turns `${input.dir}/**` into `/**`, the whole disk, a value holding an expression would be read a second time, and a `*` or a `..` would widen the scope the definition wrote: with `dir` of `..`, `fs.read:/srv/${input.dir}/**` is `/**`. *Test:* `perm_filled_scope_refuses_missing_empty_nontext_nested`
 
 ## Where a run's authority comes from
 

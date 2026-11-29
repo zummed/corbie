@@ -17,8 +17,16 @@ through these eight kinds, and Corbie checks each use.
 
 A host of `*` alone, as in `net:*`, is every host.
 
+- A path in an entry is followed through links up to its first `*`, as the
+  path a job names is: `fs.read:/srv/latest`, a link to `/etc/passwd`, allows
+  `/etc/passwd`, and `fs.read:/srv/**` does not.
+- `dir/**` matches `dir` too, and `dir` alone does not allow what is in it.
+- A connection is checked by the host's name and by each address the name
+  resolves to, so `net:10.0.0.5` allows a name that resolves there.
+
 A secret goes to one of these places. Its entry allows the place too, so the
-job needs no `net:host` beside `secret:TOKEN@net:host`.
+job needs no `net:host` beside `secret:TOKEN@net:host`. A host is the one the
+script writes: a secret allowed to a name does not go to its address.
 
   secret:TOKEN@net:host                to that host, over an encrypted connection
   secret:TOKEN@net.unencrypted:host    to that host, encrypted or not
@@ -33,6 +41,9 @@ A group is an entry with no scope.
   exec       every exec scope
   env        every env scope
   all        everything, secrets, send and at included
+
+A job is sent only the secrets its `allow:` list names, so a job allowed `all`
+names each secret it uses: `allow: [all, "secret:TOKEN@*"]`.
 
 Layers
 ------
@@ -62,7 +73,8 @@ matches, allows what its allow list matches, and refuses everything else.
   See `corbie manual machines`.
 - In a definition, the scope of an `allow:` entry may read the run's input or
   a value, as in `fs.read:${input.dir}/**` or `net:${values.HUB}`. Every other
-  layer still applies, so an input cannot raise a limit.
+  layer still applies, so an input cannot raise a limit. A value that holds
+  `*` or `..` is refused.
 - A send or a call needs `send:` for the location in every layer of the
   sender but the runner's ceiling, and the receiver's `receive:` must accept
   the sender (`corbie manual definitions`). A client needs neither for the

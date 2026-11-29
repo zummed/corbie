@@ -69,7 +69,7 @@ A machine made while running is not its parent's author's words: a script or a m
 
 Which hooks run for a made machine's jobs, and what it may address, is under Words from outside (see [Machines](machine.md#words-from-outside)).
 
-The scope of a definition's allow entry may be filled from the machine's input, as in `fs.read:${input.dir}/**`. It reads nothing but the input, and since every layer above still applies, an input can choose a place within a limit and never move the limit. A value set at the run's location fills a scope the same way, as in `net:${values.HUB}` (see secret.md).
+The scope of a definition's allow entry may be filled from the machine's input, as in `fs.read:${input.dir}/**`. It reads nothing but the input, and since every layer above still applies, an input can choose a place within a limit and never move the limit. What fills a scope names one place: a value that holds `*` or a `..` part is refused. A value set at the run's location fills a scope the same way, as in `net:${values.HUB}` (see secret.md).
 
 ## Where a run's authority comes from
 

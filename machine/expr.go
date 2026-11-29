@@ -947,7 +947,8 @@ func (e *Evaluator) Duration(text string, scope Scope, place string) (Duration, 
 // Entry fills in a permission's scope from a scope's names. What fills it
 // must be there, and be text that is not empty or a number: an empty value
 // would turn ${input.dir}/** into /**, the whole disk, and a value that
-// itself holds ${ would be read a second time.
+// itself holds ${ would be read a second time. It names one place: a * or a
+// .. in it would widen the scope the definition wrote.
 func (e *Evaluator) Entry(entry string, scope Scope, place string) (string, error) {
 	if !HasExpr(entry) {
 		return entry, nil
@@ -977,6 +978,9 @@ func (e *Evaluator) Entry(entry string, scope Scope, place string) (string, erro
 		}
 		if text == "" || HasExpr(text) {
 			return "", fmt.Errorf("%s: the permission %s cannot be filled: ${%s} is empty, or itself holds an expression", place, entry, shown(p.text))
+		}
+		if strings.Contains(text, "*") || slices.Contains(strings.FieldsFunc(text, func(r rune) bool { return r == '/' || r == '\\' }), "..") {
+			return "", fmt.Errorf("%s: the permission %s cannot be filled: ${%s} holds * or .., which would widen the scope", place, entry, shown(p.text))
 		}
 		b.WriteString(text)
 	}

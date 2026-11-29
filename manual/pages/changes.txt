@@ -153,6 +153,11 @@ Change a job whose `files:` lists a file that is not UTF-8 text, such as an
 image. The definition is refused, naming the file, where the job failed as it
 started. A script reads such a file as a blob, with `blobs.file`.
 
+Change a run whose input or value fills the scope of an `allow:` entry with
+text that holds `*` or a `..` part, as `fs.read:/srv/${input.dir}/**` with
+`dir` of `..`. The job fails before it is sent. Write the wildcard in the
+definition.
+
 After 0.45.0
 ------------
 

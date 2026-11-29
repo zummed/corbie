@@ -277,14 +277,20 @@ func Test_flow_reference_spellings_draw_the_same_arrow(t *testing.T) {
 
 func Test_perm_filled_scope_refuses_missing_empty_nontext_nested(t *testing.T) {
 	e := eval(t)
-	scope := Scope{"input": map[string]any{"dir": "/srv/reports", "n": 5.0, "empty": "", "list": []any{"a"}, "nested": "${input.dir}"}}
+	scope := Scope{"input": map[string]any{"dir": "/srv/reports", "n": 5.0, "empty": "", "list": []any{"a"}, "nested": "${input.dir}",
+		"up": "..", "climb": "a/../..", "star": "*", "dots": "a..b"}}
+	// A name that only holds two dots is a name.
+	if got, err := e.Entry("fs.read:/srv/${input.dots}/**", scope, "allow[0]"); err != nil || got != "fs.read:/srv/a..b/**" {
+		t.Fatalf("a filled scope: %q %v", got, err)
+	}
 	if got, err := e.Entry("fs.read:${input.dir}/**", scope, "allow[0]"); err != nil || got != "fs.read:/srv/reports/**" {
 		t.Fatalf("a filled scope: %q %v", got, err)
 	}
 	if got, err := e.Entry("net:host:${input.n}", scope, "allow[0]"); err != nil || got != "net:host:5" {
 		t.Fatalf("a scope filled from a number: %q %v", got, err)
 	}
-	for _, entry := range []string{"fs.read:${input.missing}/**", "fs.read:${input.empty}/**", "fs.read:${input.list}/**", "fs.read:${input.nested}/**"} {
+	for _, entry := range []string{"fs.read:${input.missing}/**", "fs.read:${input.empty}/**", "fs.read:${input.list}/**", "fs.read:${input.nested}/**",
+		"fs.read:/srv/${input.up}/**", "fs.read:/srv/${input.climb}/**", "fs.read:/srv/${input.star}/**"} {
 		if got, err := e.Entry(entry, scope, "allow[0]"); err == nil || !strings.Contains(err.Error(), entry) {
 			t.Errorf("%s was filled as %q (%v)", entry, got, err)
 		}

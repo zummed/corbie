@@ -183,6 +183,47 @@ func Test_ctl_job_sent_again_keeps_name_and_due_time(t *testing.T) {
 	}
 }
 
+// A job a timer starts has its whole time from when it is sent, when the
+// controller takes the timer long after it came due.
+func TestJobOfALateTimerHasItsWholeTime(t *testing.T) {
+	const late = `
+		statechart: late
+		initial: waiting
+		states:
+		  waiting:
+		    timers: { an_hour: 1h }
+		    on: { an_hour: working }
+		  working:
+		    job: { script: ./work.js, timeout: 1m }
+		    on: { done: finished, failed: broken }
+		  finished: { end: done }
+		  broken: { end: failed }
+	`
+	w := newWorld(t)
+	r1 := w.party("r1", identity.Runner)
+	w.enrol(r1, permission.Layer{}, nil)
+	run := w.submit(late, map[string]string{"work.js": "return 1"}, nil)
+	w.settle()
+	// No controller runs for the hour and ten minutes after the run starts.
+	w.tick(70 * time.Minute)
+	w.settle()
+	jobs := w.list(store.Inbox("r1"))
+	if len(jobs) != 1 {
+		t.Fatalf("the jobs sent are %v", jobs)
+	}
+	job, _ := w.sent(r1, jobs[0])
+	if due := w.clock().Add(time.Minute + 30*time.Second); !job.Job.Due.Equal(due) {
+		t.Fatalf("the job is due at %s, and was sent at %s", job.Job.Due, w.clock())
+	}
+	// Its result, left a minute after it was sent, is taken.
+	w.tick(time.Minute)
+	w.result(r1, run, "working", instance.Result{Attempt: 1, Status: instance.Done, Output: 1})
+	w.settle()
+	if head := w.head(run); head.Status != instance.Done {
+		t.Fatalf("a minute after the job was sent, with its result, the run is %s", head.Status)
+	}
+}
+
 func Test_ctl_cancel_good_until_jobs_due_time(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)

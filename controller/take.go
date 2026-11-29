@@ -1202,12 +1202,22 @@ func (b *build) launch(job *instance.Going) {
 		return
 	}
 	job.Runner = runner
-	job.Due = b.time.Add(time.Duration(timeout(job)) + dueGrace)
+	job.Due = b.sendTime().Add(time.Duration(timeout(job)) + dueGrace)
 	job.Wake = b.wakeFor(wakeDue, full)
 	b.st.Scripts++
 	// The job, and then the wake for when its result is due.
 	b.ask(instance.Ask{Kind: instance.AskScript, Name: full, Job: &job.Job, Attempt: job.Attempt, Number: b.st.Scripts, Runner: runner, Card: card,
 		At: job.Due, What: job.Wake, Message: store.JobMessage(b.inst, full)})
+}
+
+// sendTime is when a job the step asks for is sent: the step's time, or the
+// controller's clock when that is later, so a step taken late does not use up
+// its job's time.
+func (b *build) sendTime() time.Time {
+	if b.p.now.After(b.time) {
+		return b.p.now
+	}
+	return b.time
 }
 
 // dueGrace is how long after a script's own time limit its result is

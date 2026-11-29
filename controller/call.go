@@ -176,7 +176,7 @@ func (b *build) callRun(job *instance.Going, at string, file *located) {
 		b.counted(at)
 	}
 	job.Answer = true
-	job.Due = b.time.Add(time.Duration(timeout(job)))
+	job.Due = b.sendTime().Add(time.Duration(timeout(job)))
 	job.Wake = b.wakeFor(wakeAnswer, job.Full())
 	ask := instance.Ask{Kind: instance.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Key: key, To: to,
 		Event: &machine.Event{Name: machine.Call, Data: job.Input}, Message: message}

@@ -36,7 +36,7 @@ func Test_run_source_map_named_in_script_is_never_read(t *testing.T) {
 	for name, at := range map[string]struct{ source, place string }{
 		"in the script":    {`throw new Error("as written")` + naming, "thrown at line 1,"},
 		"in a file":        {`require("./lib.js").fail()`, "thrown at lib.js line 1,"},
-		"in code it makes": {`try { ` + made + ` } catch (e) { throw new Error(e.stack) }`, "as written at anonymous (<eval>:3:"},
+		"in code it makes": {`try { ` + made + ` } catch (e) { throw new Error(e.stack) }`, "as written\n\tat anonymous (<eval>:3:"},
 	} {
 		r := run(t, l, `
 			flow: one

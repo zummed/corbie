@@ -235,7 +235,7 @@ func (e *engine) failure(err error) *instance.Result {
 				return failed(&machine.Error{Status: machine.StatusError, Error: err.Error()})
 			}
 		}
-		return failed(&machine.Error{Status: machine.StatusError, Error: oneLine(message)})
+		return failed(&machine.Error{Status: machine.StatusError, Error: message})
 	}
 	var overflow *goja.StackOverflowError
 	if errors.As(err, &overflow) {

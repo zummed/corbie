@@ -167,7 +167,7 @@ func TestThrownErrorGivesItsMessage(t *testing.T) {
 	if r.Error != "it: plain text" || len(logged(t, l, r.ID)) != 0 {
 		t.Fatalf("a thrown text gave the error %q and the log %q", r.Error, logged(t, l, r.ID))
 	}
-	wantThrown(t, l, script(t, l, `throw new Error("first\nsecond")`, "timeout: 5s"), "first second", "thrown at line 1, column 7")
+	wantThrown(t, l, script(t, l, `throw new Error("first\n  second")`, "timeout: 5s"), "first\n  second", "thrown at line 1, column 7")
 }
 
 // An error thrown in a file the script loads names that file and its line,

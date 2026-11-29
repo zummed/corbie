@@ -68,7 +68,7 @@ type placedJob struct {
 }
 
 // standIns puts each stand-in in place of the job it names, in every
-// machine of the tree and every machine those name by their file. A name
+// machine of the tree and every machine those run by their file. A name
 // no job has, and a name the jobs of two machines have, is a problem.
 func standIns(tree *Tree, jobs map[string]*StandIn) error {
 	if len(jobs) == 0 {
@@ -78,11 +78,18 @@ func standIns(tree *Tree, jobs map[string]*StandIn) error {
 	// twice, alone and as another's child, is one machine.
 	found := map[string][]placedJob{}
 	machines := map[string][]string{}
+	// A machine run by a job stood in for does not run.
+	seen := map[*machine.Draft]bool{}
 	var visit func(d *machine.Draft)
 	visit = func(d *machine.Draft) {
+		if d == nil || seen[d] {
+			return
+		}
+		seen[d] = true
 		for _, job := range machine.Jobs(d.Definition) {
 			name := jobNamed(job.Place)
 			if jobs[name] == nil {
+				visit(d.Children[job.Job.Machine])
 				continue
 			}
 			one := fmt.Sprintf("%s (%s)", d.Definition.Name, job.Place)
@@ -90,9 +97,6 @@ func standIns(tree *Tree, jobs map[string]*StandIn) error {
 				machines[name] = append(machines[name], one)
 			}
 			found[name] = append(found[name], placedJob{d, job.Place})
-		}
-		for _, name := range slices.Sorted(maps.Keys(d.Children)) {
-			visit(d.Children[name])
 		}
 	}
 	for _, m := range tree.Machines {

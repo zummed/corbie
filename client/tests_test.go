@@ -171,6 +171,28 @@ cases:
       lookup: { output: { sent: monday } }
     expect: { status: failed, error: no reply for turn 2 }
 `,
+		// An agent whose tool runs another agent by its file.
+		"boss.yaml": `agent: boss
+model: { name: claude-sonnet-5-5, secret: K }
+prompt: hi
+tools:
+  aide: { machine: ./aide.yaml }
+`,
+		"aide.yaml": `agent: aide
+description: helps
+model: { name: claude-sonnet-5-5, secret: K }
+prompt: help
+`,
+		"boss.test.yaml": `test: boss.yaml
+cases:
+  aide stood in:
+    jobs:
+      aide: { output: helped }
+      turn: { replies: [{ calls: [{ id: c1, name: aide, args: {} }] }, { text: fin }] }
+    expect: { output: { reply: fin, conversation: <any>, tokens: <any> } }
+  aide runs:
+    jobs: { turn: { replies: [{ text: fin }] } }
+`,
 	})
 	went(t, cases(t, filepath.Join(dir, "refund.test.yaml")), map[string][2]string{
 		"paid":         {client.CaseOK, ""},
@@ -187,6 +209,10 @@ cases:
 	went(t, cases(t, filepath.Join(dir, "agent.test.yaml")), map[string][2]string{
 		"looks up":        {client.CaseOK, ""},
 		"too few replies": {client.CaseOK, ""},
+	})
+	went(t, cases(t, filepath.Join(dir, "boss.test.yaml")), map[string][2]string{
+		"aide stood in": {client.CaseOK, ""},
+		"aide runs":     {client.CaseFails, "the machines boss (turn) and aide (turn) each have a job named turn"},
 	})
 }
 

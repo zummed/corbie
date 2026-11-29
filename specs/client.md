@@ -521,6 +521,7 @@ A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's mo
 | `{ replies: [<reply>] }` | for `turn`: gives the model's `text:` and `calls:` of each turn, in order |
 
 - A name no job has, and a name the jobs of two machines have, fail the case before it runs, naming them.
+- A machine that a stood-in job would run does not run, and its jobs are not counted.
 - The job keeps its `input:`, `approve:`, `meta:`, `restart:` and `timeout:`.
 - A model needs no key under a stand-in, since nothing reaches it.
 

@@ -311,8 +311,9 @@ func move(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			return nil, err
 		}
 	}
+	// The system may refuse either path, and does not say which.
 	if err := os.Rename(from, to); err != nil {
-		return nil, plugin.FileError(err, given)
+		return nil, plugin.FileError(err, given+" or "+wanted)
 	}
 	return nil, nil
 }

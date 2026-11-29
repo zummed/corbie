@@ -346,6 +346,10 @@ func TestOnlyMkdirMakesADirectory(t *testing.T) {
 		if !errors.As(err, &bad) || bad.Code != plugin.NotFound {
 			t.Errorf("%s %s gave %v", call.name, call.path, err)
 		}
+		// A move's error names both paths: either may be the one at fault.
+		if call.name == "move" && err.Error() != "a.txt or out/a.txt is not there" {
+			t.Errorf("the move gave %q", err)
+		}
 	}
 	for _, dir := range []string{"out", "locked"} {
 		if _, err := os.Lstat(filepath.Join(job.Scratch, dir)); err == nil {

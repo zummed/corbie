@@ -548,7 +548,7 @@ A step does one thing, on the run tested by default:
 A step is taken once its run can take it:
 
 - A reply waits until its run waits on its ticket.
-- A send and a wait wait until no job runs and nothing but a timer, a timeout, a call that waits for its answer or a ticket is outstanding.
+- A send and a wait wait until no job runs and nothing but a timer, a timeout, a restart's delay, a call that waits for its answer or a ticket is outstanding.
 - A step with `ticket:` or `status:` waits for that.
 - A step with none of `reply:`, `send:`, `cancel:`, `wait:`, `values:`, `secrets:`, `submit:` and `remove:` only waits.
 - A step that waits for what nothing in the case can bring fails the case at once, and the steps stop.

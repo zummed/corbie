@@ -334,6 +334,25 @@ states:
   over: { end: done, output: "${states.evening.output}" }
 `,
 		"now.js": "return new Date().getUTCFullYear()\n",
+		"retry.yaml": `statechart: retry
+initial: trying
+states:
+  trying:
+    job: { script: ./now.js, restart: { limit: 2, delay: 1h } }
+    on: { failed: broken }
+  broken: { end: failed }
+`,
+		"retry.test.yaml": `test: retry.yaml
+cases:
+  waits out the delays:
+    jobs: { trying: { error: not yet } }
+    steps: [{ wait: 1h }, { wait: 1h }]
+    expect: { status: failed }
+  still waiting:
+    jobs: { trying: { error: not yet } }
+    steps: [{ wait: 1h }]
+    expect: { status: running }
+`,
 		"night.test.yaml": `test: night.yaml
 cases:
   at ten:
@@ -353,6 +372,10 @@ cases:
 	went(t, cases(t, filepath.Join(dir, "night.test.yaml")), map[string][2]string{
 		"at ten":   {client.CaseOK, ""},
 		"too soon": {client.CaseOK, ""},
+	})
+	went(t, cases(t, filepath.Join(dir, "retry.test.yaml")), map[string][2]string{
+		"waits out the delays": {client.CaseOK, ""},
+		"still waiting":        {client.CaseOK, ""},
 	})
 }
 

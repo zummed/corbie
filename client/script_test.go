@@ -347,13 +347,22 @@ func Test_run_emitted_value_too_large_fails_the_job(t *testing.T) {
 func Test_run_value_that_is_not_data_fails_the_job(t *testing.T) {
 	l := local(t)
 	for source, holds := range map[string]string{
-		`return NaN`:                  "NaN is not data",
-		`return { a: [1, Infinity] }`: "Infinity is not data",
-		`return -1 / 0`:               "-Infinity is not data",
-		`emit("total", { n: NaN })`:   "NaN is not data",
-		`return 10n`:                  "a BigInt is not data",
-		`return Symbol("x")`:          "a Symbol is not data",
-		`return () => 1`:              "a function is not data",
+		`return NaN`:                                      "NaN is not data",
+		`return { a: [1, Infinity] }`:                     "Infinity is not data",
+		`return -1 / 0`:                                   "-Infinity is not data",
+		`emit("total", { n: NaN })`:                       "NaN is not data",
+		`return 10n`:                                      "a BigInt is not data",
+		`return Symbol("x")`:                              "a Symbol is not data",
+		`return () => 1`:                                  "a function is not data",
+		`return async () => 1`:                            "a function is not data",
+		`return new Map([["a", 1]])`:                      "a Map is not data",
+		`return { s: new Set([1]) }`:                      "a Set is not data",
+		`return [/abc/g]`:                                 "a RegExp is not data",
+		`return new Error("boom")`:                        "an Error is not data",
+		`return Promise.resolve(1)`: "a Promise is not data",
+		`return { n: new Number(5) }`:                     "a Number is not data",
+		`return { d: new Date(NaN) }`:                     "an invalid Date is not data",
+		`emit("a", new Map([[1, 2]]))`:                    "a Map is not data",
 	} {
 		wantError(t, script(t, l, source, "timeout: 10s"), "error", holds)
 	}
@@ -626,4 +635,16 @@ func TestAMapKeyProtoIsAKey(t *testing.T) {
 		}`}, map[string]any{"__proto__": map[string]any{"admin": true}, "name": "x"})
 	check(t, r.Status, r.Output, "done", `{"input": ["__proto__", "name"], "input_admin": true,
 		"parsed": ["__proto__", "name"], "parsed_admin": true, "again": true}`)
+}
+
+// An object is data when it is a plain object, as a class's instance is, a
+// list, a Date or bytes, a DataView among them.
+func TestObjectsThatAreData(t *testing.T) {
+	l := local(t)
+	r := script(t, l, `
+		class P { constructor() { this.x = 1 } }
+		const view = new DataView(new Uint8Array([7, 8, 9]).buffer, 1, 2)
+		return { p: new P(), bare: Object.assign(Object.create(null), { a: 1 }), at: new Date(0),
+			view: blobs.read(blobs.make(view), { as: "bytes" }).length }`, "timeout: 10s")
+	check(t, r.Status, r.Output, "done", `{"p": {"x": 1}, "bare": {"a": 1}, "at": "1970-01-01T00:00:00Z", "view": 2}`)
 }

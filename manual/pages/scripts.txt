@@ -121,7 +121,8 @@ What a script returns
 ---------------------
 
 The returned value is the job's output. It is plain data, and so is a value
-sent with `emit`.
+sent with `emit`. An object other than a plain object, a list, a Date or bytes
+is not data.
 
   no value                 null
   bytes                    a blob
@@ -129,6 +130,8 @@ sent with `emit`.
   NaN or Infinity          the job fails with status `error`
   a BigInt or a Symbol     the job fails with status `error`
   a function               the job fails with status `error`
+  an invalid Date          the job fails with status `error`
+  a Map, Set or Error      the job fails with status `error`
   nested over 200 levels   the job fails with status `error`, as does a value that holds itself
   a handle to a secret     the job fails with status `error`
   an error not caught      the job fails with status `error`, in a promise too; the error is its message and line

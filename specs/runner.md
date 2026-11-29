@@ -59,7 +59,7 @@ Besides plugins, a script has JavaScript's own objects, such as `Math`, `JSON`, 
 
 A job's input and output pass through the store as JSON, so their maps reach the next script with their keys sorted.
 
-A value a script returns, emits or gives a plugin is data: text, a number, `true` or `false`, `null`, a list, a map, bytes, or a handle a plugin gave. `undefined` becomes `null`, and a `Date` becomes text. `NaN`, `Infinity`, a BigInt, a Symbol and a function are not data: the job fails with status `error`, and the error names the value. A value nested more than 200 levels deep, or one that holds itself, fails the job the same way.
+A value a script returns, emits or gives a plugin is data: text, a number, `true` or `false`, `null`, a list, a map, bytes, or a handle a plugin gave. A map is a plain object, as an instance of a class is, and bytes are a buffer or a view of one. `undefined` becomes `null`, and a `Date` becomes text. `NaN`, `Infinity`, a BigInt, a Symbol, a function, an invalid `Date` and any other object, such as a `Map`, a `Set`, an `Error` or a `Promise`, are not data: the job fails with status `error`, and the error names the value, as `a Map is not data`. A value nested more than 200 levels deep, or one that holds itself, fails the job the same way.
 
 `Date` is the clock of the runner's computer, and its local time is UTC on every runner.
 

@@ -206,6 +206,10 @@ func Test_mach_expression_value_that_is_not_data_fails(t *testing.T) {
 		"${[Math.max]}":         "stages.total.job.input.total: ${[Math.max]}: a function is not data",
 		"${Symbol('x')}":        "stages.total.job.input.total: ${Symbol('x')}: a Symbol is not data",
 		"${ {s: Symbol()} }":    "stages.total.job.input.total: ${{s: Symbol()}}: a Symbol is not data",
+		"${new Map([[1, 2]])}":  "stages.total.job.input.total: ${new Map([[1, 2]])}: a Map is not data",
+		"${[new Set()]}":        "stages.total.job.input.total: ${[new Set()]}: a Set is not data",
+		"${ {e: new Error()} }": "stages.total.job.input.total: ${{e: new Error()}}: an Error is not data",
+		"${new Date(NaN)}":      "stages.total.job.input.total: ${new Date(NaN)}: an invalid Date is not data",
 	} {
 		if got, err := e.Fill(text, scope, "stages.total.job.input.total"); err == nil || err.Error() != want {
 			t.Errorf("%s gave %v (%v)\nwant: %s", text, got, err, want)

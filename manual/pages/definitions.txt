@@ -174,8 +174,10 @@ send that needs its result.
   `null`, and the map keeps its key.
 - Reading a field of `undefined` fails the expression. `?.` reads a field that
   may be absent, as `${input.user?.name}`.
-- A value that holds `NaN`, `Infinity`, a BigInt, a Symbol or a function fails
-  the expression, and the error names the value, as `NaN is not data`.
+- A value that holds `NaN`, `Infinity`, a BigInt, a Symbol, a function, an
+  invalid `Date` or an object other than a plain object or a list, such as a
+  `Map`, fails the expression, and the error names the value, as
+  `NaN is not data`.
   `${input.price * input.qty}` with no `qty` fails;
   `${input.price * (input.qty ?? 1)}` does not.
 - A step whose expressions fail reports every one, one to a line, each with

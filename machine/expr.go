@@ -499,14 +499,24 @@ func (e *Evaluator) run(program *goja.Program, args []goja.Value) (text string, 
 
 // data is the replacer an expression's value is written out with, as a
 // script's value is turned into data: undefined is null, and NaN,
-// Infinity, a BigInt, a Symbol and a function are refused.
+// Infinity, a BigInt, a Symbol, a function and any object other than a
+// plain object or a list are refused. A Date is given as its text before
+// the replacer sees it, and an invalid Date as null.
 func (e *Evaluator) data(call goja.FunctionCall) goja.Value {
 	v := call.Argument(1)
 	if _, isFunction := goja.AssertFunction(v); isFunction {
 		panic(e.vm.ToValue("a function is not data"))
 	}
-	if _, isObject := v.(*goja.Object); isObject {
+	if obj, isObject := v.(*goja.Object); isObject {
+		if kind := kindOf(obj); kind != "Object" && kind != "Array" {
+			panic(e.vm.ToValue(aOrAn(kind) + " is not data"))
+		}
 		return v
+	}
+	if goja.IsNull(v) {
+		if was, ok := call.This.ToObject(e.vm).Get(call.Argument(0).String()).(*goja.Object); ok && kindOf(was) == "Date" {
+			panic(e.vm.ToValue("an invalid Date is not data"))
+		}
 	}
 	if goja.IsUndefined(v) {
 		return goja.Null()
@@ -523,6 +533,25 @@ func (e *Evaluator) data(call goja.FunctionCall) goja.Value {
 		panic(e.vm.ToValue("a BigInt is not data"))
 	}
 	return v
+}
+
+// kindOf names what an object is, as Object.prototype.toString does: by
+// the tag it is given, such as Map or Promise, or else by its class.
+func kindOf(obj *goja.Object) string {
+	if tag := obj.GetSymbol(goja.SymToStringTag); tag != nil {
+		if name, ok := tag.Export().(string); ok {
+			return name
+		}
+	}
+	return obj.ClassName()
+}
+
+// aOrAn puts "a" or "an" before a name.
+func aOrAn(name string) string {
+	if name != "" && strings.ContainsRune("AEIOU", rune(name[0])) {
+		return "an " + name
+	}
+	return "a " + name
 }
 
 func scopeNames(scope Scope) []string {

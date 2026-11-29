@@ -655,14 +655,17 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 	if held, ok := e.behind[obj]; ok {
 		return held, nil
 	}
+	if _, isFunction := goja.AssertFunction(obj); isFunction {
+		return nil, plugin.Errorf(plugin.BadInput, "a function is not data")
+	}
 	// Bytes: a buffer, or any view of one, from its offset for its length.
-	kind := obj.ExportType()
+	kind, exported := kindOf(obj), obj.ExportType()
 	switch {
-	case kind == bufferType:
+	case exported == bufferType:
 		if buffer, ok := obj.Export().(goja.ArrayBuffer); ok {
 			return plugin.Bytes(slices.Clone(buffer.Bytes())), nil
 		}
-	case kind != nil && kind.Kind() == reflect.Slice && kind != listType, obj.ClassName() == "DataView":
+	case exported != nil && exported.Kind() == reflect.Slice && exported != listType, kind == "DataView":
 		if buffer, ok := obj.Get("buffer").(*goja.Object); ok && buffer.ExportType() == bufferType {
 			all := buffer.Export().(goja.ArrayBuffer).Bytes()
 			offset, length := int(obj.Get("byteOffset").ToInteger()), int(obj.Get("byteLength").ToInteger())
@@ -672,14 +675,15 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 			return plugin.Bytes(slices.Clone(all[offset : offset+length])), nil
 		}
 	}
-	switch class := obj.ClassName(); {
-	case class == "Function":
-		return nil, plugin.Errorf(plugin.BadInput, "a function is not data")
-	case class == "Date":
-		if at, ok := obj.Export().(time.Time); ok {
-			return at.UTC().Format(time.RFC3339Nano), nil
+	switch kind {
+	case "Object":
+	case "Date":
+		at, ok := obj.Export().(time.Time)
+		if !ok {
+			return nil, plugin.Errorf(plugin.BadInput, "an invalid Date is not data")
 		}
-	case class == "Array":
+		return at.UTC().Format(time.RFC3339Nano), nil
+	case "Array":
 		length := int(obj.Get("length").ToInteger())
 		list := make([]any, 0, min(length, 1024))
 		for i := range length {
@@ -695,6 +699,8 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 			list = append(list, item)
 		}
 		return list, nil
+	default:
+		return nil, plugin.Errorf(plugin.BadInput, "%s is not data", aOrAn(kind))
 	}
 	out := map[string]any{}
 	for _, key := range obj.Keys() {
@@ -705,6 +711,25 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 		out[key] = item
 	}
 	return out, nil
+}
+
+// kindOf names what an object is, as Object.prototype.toString does: by
+// the tag it is given, such as Map or Promise, or else by its class.
+func kindOf(obj *goja.Object) string {
+	if tag := obj.GetSymbol(goja.SymToStringTag); tag != nil {
+		if name, ok := tag.Export().(string); ok {
+			return name
+		}
+	}
+	return obj.ClassName()
+}
+
+// aOrAn puts "a" or "an" before a name.
+func aOrAn(name string) string {
+	if name != "" && strings.ContainsRune("AEIOU", rune(name[0])) {
+		return "an " + name
+	}
+	return "a " + name
 }
 
 // holding makes a script's value that stands for something the script

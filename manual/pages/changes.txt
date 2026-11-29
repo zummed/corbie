@@ -44,6 +44,15 @@ is written with its quotes.
   crypto.hash({ a: 1 })        crypto.hash(JSON.stringify({ a: 1 }))
   fs.write("a", { json: s })   fs.write("a", { text: s })
 
+Change a script that returns, emits or gives a plugin an object other than a
+plain object, a list, a Date or bytes, such as a `Map`, a `Set`, an `Error`
+or a `Promise`, or an invalid `Date`: the job fails with status `error`, as
+`a Map is not data`, where such a value gave an empty map. An expression's
+value is refused the same way.
+
+  return new Map(pairs)   return Object.fromEntries(pairs)
+  return { error: e }     return { error: e.message }
+
 After 0.45.0
 ------------
 

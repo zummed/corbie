@@ -1036,6 +1036,9 @@ func runText(run *client.Run, script bool) string {
 	if run.Error != "" && run.Refused == "" {
 		fmt.Fprintf(&b, "  error: %s\n", run.Error)
 	}
+	if run.Thrown != "" {
+		fmt.Fprintf(&b, "  thrown at: %s\n", run.Thrown)
+	}
 	if run.Refused != "" {
 		fmt.Fprintf(&b, "  refused: %s\n  by: %s\n  fix: %s\n", run.Refused, run.Layer, run.Fix)
 		if script && strings.HasPrefix(run.Layer, wrapped) {

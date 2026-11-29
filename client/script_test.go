@@ -61,6 +61,9 @@ func wantThrown(t *testing.T, l *client.Local, r *client.Run, message, place str
 	if lines := logged(t, l, r.ID); !slices.Contains(lines, place) {
 		t.Fatalf("the job logged %q; want the line %q", lines, place)
 	}
+	if want := strings.TrimPrefix(place, "thrown at "); r.Thrown != want {
+		t.Fatalf("the run shows it thrown at %q; want %q", r.Thrown, want)
+	}
 }
 
 // A script given to the package is wrapped in a flow of one stage, whose

@@ -61,8 +61,9 @@ name is a place in the input, as a run shows a blob's place: `a.b` is the name
 
 Change a machine or a script that cuts `at line 2, column 9` from a job's
 error. The error is the message the script threw, and the job logs where it
-was thrown, which `--watch` and the record print. A script that cannot be
-read keeps the position in its error.
+was thrown. A run that job failed prints the place as `thrown at:` below its
+`error:`, and gives it as `thrown` in JSON. A script that cannot be read keeps
+the position in its error.
 
   stages.find.error   no car in Oslo
   the job's log       thrown at line 2, column 9

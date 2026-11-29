@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/zummed/corbie/blob"
@@ -25,6 +26,10 @@ type Run struct {
 	// Failure says why a failed run failed: error, timeout or denied.
 	Failure string `json:"failure,omitzero"`
 	Error   string `json:"error,omitzero"`
+	// Thrown is where the script of the job that failed the run threw its
+	// error, as the job logged it: line 2, column 7, or lib.js line 2,
+	// column 9 in a file the script loads.
+	Thrown string `json:"thrown,omitzero"`
 	// A denial says what was refused, which layer refused it and what
 	// would fix it.
 	Refused string `json:"refused,omitzero"`
@@ -206,8 +211,54 @@ func (c *Client) Show(ctx context.Context, id string) (*Run, error) {
 		if st.Status == instance.Failed {
 			run.Failure = st.Error.Status
 		}
+		if st.Status == instance.Failed && st.Error.Status == machine.StatusError {
+			if run.Thrown, err = c.thrown(ctx, id, latest); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return run, nil
+}
+
+// thrown gives where the script of the job whose failure ended a run threw
+// its error, as the job's last log line gives it, or "" where it logged none.
+func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (string, error) {
+	job := ""
+	for _, event := range latest.Events {
+		if event.Name == machine.Failed && event.From != "" {
+			job = event.From
+		}
+	}
+	if job == "" {
+		return "", nil
+	}
+	sent, number, err := c.sentAs(ctx, id, job, latest.Number)
+	if err != nil || sent.name == "" {
+		return "", err
+	}
+	names, err := store.Names(c.Store.List(ctx, store.Emits(c.ctl(), id)))
+	if err != nil {
+		return "", err
+	}
+	last := 0
+	for _, name := range names {
+		if j, n, ok := store.EmitOf(c.ctl(), id, name); ok && j == number {
+			last = max(last, n)
+		}
+	}
+	if last == 0 {
+		return "", nil
+	}
+	emit, err := c.emit(ctx, id, sent, number, last)
+	if err != nil || emit == nil || len(emit.Values) == 0 {
+		return "", err
+	}
+	logged := emit.Values[len(emit.Values)-1]
+	text, _ := logged.Data.(string)
+	if place, ok := strings.CutPrefix(text, "thrown at "); ok && logged.Name == instance.EmitLog {
+		return place, nil
+	}
+	return "", nil
 }
 
 // unstarted says where a run with no head and no step stands: refused

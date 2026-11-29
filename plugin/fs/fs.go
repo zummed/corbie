@@ -112,9 +112,6 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
-		return nil, plugin.FileError(err, given)
-	}
 	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 	if appending {
 		flags = os.O_WRONLY | os.O_CREATE | os.O_APPEND
@@ -314,9 +311,6 @@ func move(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			return nil, err
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		return nil, plugin.FileError(err, given)
-	}
 	if err := os.Rename(from, to); err != nil {
 		return nil, plugin.FileError(err, given)
 	}
@@ -363,6 +357,9 @@ Needs these permissions, at the path's real location after links are followed:
   fs.write:path               write, mkdir, remove, and move for both paths
   secret:NAME@fs.write:path   a secret written to the file
 
+- Only fs.mkdir makes a directory. Writing or moving into a directory that is
+  not there fails with not_found.
+- fs.move replaces a file at to.
 - fs.remove and fs.move act on the name: a link is removed or moved, not what
   it points to. fs.write:path for the link's own path allows it.
 - A directory removed or moved needs fs.write:path for every entry inside, at
@@ -384,6 +381,7 @@ This script makes the other calls.
     allow: [fs.read:/srv/reports/**, fs.read:out/**, fs.write:out/**]
 
     const text = fs.read("/srv/reports/latest.md")
+    fs.mkdir("out")
     fs.write("out/summary.txt", { text: text.slice(0, 200) })    // gives 52
     fs.exists("out/summary.txt")                                 // gives true
     fs.stat("out/summary.txt").size                              // gives 52

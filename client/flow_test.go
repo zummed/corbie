@@ -237,6 +237,7 @@ func TestFlowRunsAChildWrittenInPlace(t *testing.T) {
 func TestFilesAndPermissions(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "in.txt"), []byte("hello\n"), 0o600)
+	os.Mkdir(filepath.Join(dir, "out"), 0o755)
 	const def = `
 		flow: files
 		input: { dir: any }

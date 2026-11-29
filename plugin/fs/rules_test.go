@@ -199,6 +199,7 @@ func TestMoveOfADirectoryChecksEveryEntry(t *testing.T) {
 // the next, whose directory has another name.
 func TestUsedEntryForAScratchPathWorksInTheNextJob(t *testing.T) {
 	first := newJob(t, []string{"all"}, nil)
+	os.Mkdir(filepath.Join(first.Scratch, "out"), 0o755)
 	if _, err := do(first, "write", "out/note.txt", plugin.Options{"text": "noted"}); err != nil {
 		t.Fatal(err)
 	}
@@ -207,6 +208,7 @@ func TestUsedEntryForAScratchPathWorksInTheNextJob(t *testing.T) {
 		t.Fatalf("a write into the scratch directory is noted as %v", used)
 	}
 	next := newJob(t, used, nil)
+	os.Mkdir(filepath.Join(next.Scratch, "out"), 0o755)
 	if _, err := do(next, "write", "out/note.txt", plugin.Options{"text": "noted"}); err != nil {
 		t.Fatalf("with the entries the first job used, the next was refused: %v", err)
 	}
@@ -314,12 +316,49 @@ func TestMoveMovesTheLinkAndNotItsTarget(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(job.Scratch, "link")); err == nil || kept() != "file.txt other.txt" {
 		t.Fatalf("after the move the link is still there, or what it pointed to is not: %s", kept())
 	}
-	// A file is moved as before, into a directory that is made for it.
-	tree(t, job.Scratch, "a.txt")
-	if _, err := do(job, "move", "a.txt", plugin.Options{"to": "made/b.txt"}); err != nil {
+	// A file is moved as before, and replaces a file at to.
+	tree(t, job.Scratch, "a.txt", "b.txt")
+	if _, err := do(job, "move", "a.txt", plugin.Options{"to": "b.txt"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(filepath.Join(job.Scratch, "made", "b.txt")); string(got) != "a.txt" {
+	if got, _ := os.ReadFile(filepath.Join(job.Scratch, "b.txt")); string(got) != "a.txt" {
 		t.Fatalf("the moved file holds %q", got)
+	}
+}
+
+// Only fs.mkdir makes a directory, and only where fs.write allows it:
+// writing or moving into a directory that is not there fails, and makes
+// nothing.
+func TestOnlyMkdirMakesADirectory(t *testing.T) {
+	job := newJob(t, []string{"fs.write:**"}, []string{"fs.write:locked"})
+	tree(t, job.Scratch, "a.txt")
+	var bad *plugin.Error
+	for _, call := range []struct {
+		name string
+		path string
+		opt  plugin.Options
+	}{
+		{"write", "out/x", plugin.Options{"text": "1"}},
+		{"write", "locked/x", plugin.Options{"text": "1"}},
+		{"move", "a.txt", plugin.Options{"to": "out/a.txt"}},
+	} {
+		_, err := do(job, call.name, call.path, call.opt)
+		if !errors.As(err, &bad) || bad.Code != plugin.NotFound {
+			t.Errorf("%s %s gave %v", call.name, call.path, err)
+		}
+	}
+	for _, dir := range []string{"out", "locked"} {
+		if _, err := os.Lstat(filepath.Join(job.Scratch, dir)); err == nil {
+			t.Errorf("%s was made", dir)
+		}
+	}
+	if _, err := do(job, "mkdir", "locked", nil); err == nil {
+		t.Error("fs.mkdir made a directory a deny entry names")
+	}
+	if _, err := do(job, "mkdir", "out", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do(job, "write", "out/x", plugin.Options{"text": "1"}); err != nil {
+		t.Fatal(err)
 	}
 }

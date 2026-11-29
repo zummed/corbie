@@ -504,6 +504,7 @@ func Test_run_stray_print_cannot_corrupt_result(t *testing.T) {
 func TestScratchDirectoryIsMadeAndRemoved(t *testing.T) {
 	l := local(t, "all")
 	r := script(t, l, `
+		fs.mkdir("notes")
 		fs.write("notes/a.txt", { text: "kept for the job" })
 		return { read: fs.read("notes/a.txt"), where: exec.run("pwd").out.trim() }
 	`, `timeout: 10s, allow: ["fs.read:**", "fs.write:**", "exec:pwd"]`)

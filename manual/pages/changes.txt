@@ -74,6 +74,12 @@ text or passed over the declaration.
 Change a script that writes an XML name with more than one colon, such as
 `a:b:c`. `xml.write` refuses it, as `xml.parse` does.
 
+Change a script that writes or moves a file into a directory that is not
+there. `fs.write` and `fs.move` no longer make it, and fail as `not_found`;
+make it first with `fs.mkdir`, which needs `fs.write` for the directory.
+
+  fs.write("out/a.txt", { text: s })   fs.mkdir("out"); fs.write("out/a.txt", { text: s })
+
 After 0.45.0
 ------------
 

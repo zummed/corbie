@@ -195,6 +195,7 @@ func position(text, name, head, source string) string {
 	// first and what after.
 	what := strings.TrimSuffix(strings.TrimSpace(text[:m[0]]), ":")
 	what = strings.TrimSuffix(strings.TrimSpace(strings.TrimSuffix(what, name)), " at")
+	what = strings.TrimPrefix(what, "SyntaxError: ")
 	if what == "" {
 		what, _, _ = strings.Cut(strings.TrimSpace(text[m[1]:]), " (and ")
 	}

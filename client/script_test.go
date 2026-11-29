@@ -124,7 +124,7 @@ func Test_run_error_position_matches_script_as_written(t *testing.T) {
 	wantError(t, script(t, l, "const b = (1 +\nreturn b", "timeout: 5s"), "error", "the script cannot be read: Unexpected token return at line 2, column 1")
 	wantError(t, script(t, l, "return (\n", "timeout: 5s"), "error", "the script cannot be read: Unexpected end at line 1, column 9")
 	wantError(t, script(t, l, "return 1\n}\n", "timeout: 5s"), "error", "the script cannot be read: Unexpected end at line 2, column 2")
-	wantError(t, script(t, l, "let a = 1\nlet a = 2", "timeout: 5s"), "error", "the script cannot be read: SyntaxError: Identifier 'a' has already been declared at line 2, column 5")
+	wantError(t, script(t, l, "let a = 1\nlet a = 2", "timeout: 5s"), "error", "the script cannot be read: Identifier 'a' has already been declared at line 2, column 5")
 	loads := "flow: one\nstages:\n  it: { job: { script: ./it.js, files: [./top.js] } }\n"
 	files := map[string]string{"it.js": `require("./top.js")`, "top.js": `exports.one = 1; throw new Error("first line")`}
 	wantThrown(t, l, run(t, l, loads, files, nil), "first line", "thrown at top.js line 1, column 24")
@@ -315,6 +315,10 @@ func Test_run_result_too_large_is_an_error_result(t *testing.T) {
 	l := local(t)
 	r := script(t, l, `return "x".repeat(400000)`, "timeout: 10s")
 	wantError(t, r, "error", "too large to send; put large output in a blob")
+	// One too large for the job's process to send is refused in the same words.
+	r = script(t, l, `return "x".repeat(70 * 1024 * 1024)`, "timeout: 30s")
+	wantError(t, r, "error", "the job's result cannot be sent: it is 73400")
+	wantError(t, r, "error", "too large to send; put large values in a blob")
 	// In a blob it goes.
 	r = script(t, l, `return blobs.make("x".repeat(400000))`, "timeout: 10s")
 	if r.Status != "done" {
@@ -760,4 +764,27 @@ func TestAScriptHasURL(t *testing.T) {
 		"next": "https://example.com/news/a.html?page=3", "port8": "h:8080", "root": "/",
 		"bad": "TypeError: Invalid URL: /only/a/path", "can": [false, true],
 		"fixed": "TypeError: Cannot assign to read only property 'search'", "mail": "a@b.example"}`)
+}
+
+// A problem of a script given alone names the field of its job, with no
+// line and no name of the flow Corbie wraps it in; a file is named by its
+// path from the context, and one that is not text is refused.
+func TestAScriptsProblemNamesTheJobsField(t *testing.T) {
+	files := map[string]string{"main.js": "return 1", "bin.dat": "\x00\xff\xfe"}
+	load := func(path string) ([]byte, error) {
+		if text, ok := files[path]; ok {
+			return []byte(text), nil
+		}
+		return nil, os.ErrNotExist
+	}
+	for want, job := range map[string]client.ScriptJob{
+		`"lib/gone.js" cannot be read: file does not exist`: {Files: []string{"lib/gone.js"}},
+		`"bin.dat" is not UTF-8 text`:                       {Files: []string{"./bin.dat"}},
+		`allow[0]: "bogus" is not a permission`:             {Allow: []string{"bogus"}},
+	} {
+		_, err := client.Script("main.js", load, job)
+		if err == nil || !strings.HasPrefix(err.Error(), want) || strings.Contains(err.Error(), "stages.script") {
+			t.Errorf("want %s, got %v", want, err)
+		}
+	}
 }

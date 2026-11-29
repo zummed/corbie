@@ -71,6 +71,9 @@ the top element, or an XML declaration after its start. `xml.parse` refuses
 such a document with `bad_input`, where it took the last value, dropped the
 text or passed over the declaration.
 
+Change a script that writes an XML name with more than one colon, such as
+`a:b:c`. `xml.write` refuses it, as `xml.parse` does.
+
 After 0.45.0
 ------------
 

@@ -124,7 +124,7 @@ func Test_xml_write(t *testing.T) {
 }
 
 func Test_xml_written_reads_back_the_same(t *testing.T) {
-	first, err := call(t, "parse", `<a x="1&amp;2"><b>one &lt; two</b><c><d k="v"/></c></a>`, nil)
+	first, err := call(t, "parse", `<a x="1&amp;2"><b>one &lt; two</b><c><d k="v"/></c><:e f·g="1"/><g·h/></a>`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +144,8 @@ func Test_xml_write_refuses_names_that_are_markup(t *testing.T) {
 		map[string]any{"text": "no tag"},
 		map[string]any{"tag": "a><script"},
 		map[string]any{"tag": "1st"},
+		map[string]any{"tag": "a:b:c"},
+		map[string]any{"tag": "a", "attrs": map[string]any{"a::b": "1"}},
 		map[string]any{"tag": "a", "attrs": map[string]any{`x="1" y`: "2"}},
 		map[string]any{"tag": "a", "attrs": map[string]any{"x": []any{}}},
 		map[string]any{"tag": "a", "text": map[string]any{}},

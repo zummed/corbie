@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"golang.org/x/net/html/charset"
 
@@ -176,18 +175,12 @@ func element(enc *xml.Encoder, v any) error {
 	return enc.EncodeToken(start.End())
 }
 
-// isName says whether a name is one XML allows, so that a name taken from
-// data writes no markup of its own.
-func isName(name string) bool {
-	for i, r := range name {
-		switch {
-		case unicode.IsLetter(r) || r == '_':
-		case i > 0 && (unicode.IsDigit(r) || r == '-' || r == '.' || r == ':'):
-		default:
-			return false
-		}
-	}
-	return name != ""
+// isName says whether parse reads a name as it is, so that a name taken
+// from data writes no markup of its own and reads back the same.
+func isName(n string) bool {
+	token, err := xml.NewDecoder(strings.NewReader("<" + n + "/>")).RawToken()
+	start, isStart := token.(xml.StartElement)
+	return err == nil && isStart && name(start.Name) == n
 }
 
 func textOf(v any) (string, error) {

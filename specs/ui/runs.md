@@ -138,7 +138,7 @@ A failed run's line is the row that failed it: a job's failure before a run's ow
 
 ```
 failed (error) at stage check
-  error     no such person: ada at line 1, column 7
+  error     no such person: ada
 
 failed (denied) at stage read
   refused   fs.read:/etc/hostname

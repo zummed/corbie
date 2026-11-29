@@ -196,7 +196,7 @@ func (e *engine) thrownAt(stack string) string {
 		if line == 1 {
 			column -= len(head)
 		}
-		return fmt.Sprintf(" at %sline %d, column %d", named, line, max(column, 1))
+		return fmt.Sprintf("thrown at %sline %d, column %d", named, line, max(column, 1))
 	}
 	return ""
 }
@@ -228,8 +228,14 @@ func (e *engine) failure(err error) *instance.Result {
 			}
 		}
 		message = e.job.Mask(message)
-		place := e.thrownAt(strings.TrimPrefix(text, thrown.Value().String()))
-		return failed(&machine.Error{Status: machine.StatusError, Error: oneLine(message) + place})
+		// Where it was thrown is a line of the job's log, for a person: the
+		// error is what a machine reads, and is the message alone.
+		if place := e.thrownAt(strings.TrimPrefix(text, thrown.Value().String())); place != "" {
+			if err := e.ch.Emit(instance.EmitLog, place); err != nil {
+				return failed(&machine.Error{Status: machine.StatusError, Error: err.Error()})
+			}
+		}
+		return failed(&machine.Error{Status: machine.StatusError, Error: oneLine(message)})
 	}
 	var overflow *goja.StackOverflowError
 	if errors.As(err, &overflow) {

@@ -59,6 +59,15 @@ Change an `--input-file` or an `input:` part whose name holds `.` or `[`. The
 name is a place in the input, as a run shows a blob's place: `a.b` is the name
 `b` inside `a`.
 
+Change a machine or a script that cuts `at line 2, column 9` from a job's
+error. The error is the message the script threw, and the job logs where it
+was thrown, which `--watch` and the record print. A script that cannot be
+read keeps the position in its error.
+
+  stages.find.error   no car in Oslo
+  the job's log       thrown at line 2, column 9
+  in a loaded file    thrown at lib.js line 2, column 9
+
 Change a job's `call:` written as a mapping with `at`, which is refused. A
 job writes `call:` as the location, as an agent's or a toolkit's entry does.
 
@@ -97,9 +106,6 @@ These are new.
   `--files <path>`, repeatable: a file the script loads, its path as a job's
   `files:` writes it. A script that requires `./lib.js` runs alone with
   `--files ./lib.js`.
-- An error thrown in a file a script loads names the file, as
-  `no at lib.js line 2, column 9`. It gave a line of that file as the
-  script's before. An error in the script gives `at line 2, column 9`.
 - `corbie test <file> --in <directory>` refuses a tree in which a file has a
   problem, and prints each one, as `corbie up` does. Correct the file, or list
   it in `.corbieignore`.

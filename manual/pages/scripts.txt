@@ -69,8 +69,12 @@ tested from that directory, the file's path given from there:
 
 A path given to `require` is read from the directory of the file that calls
 it. A loaded file has the plugins and `require`, and not `input`, `job`,
-`emit`, `log` or `progress`. An error thrown in a loaded file names it, as
-`no at lib.js line 2, column 9`.
+`emit`, `log` or `progress`.
+
+A job's error is the message its script threw, unchanged. The job logs where:
+`thrown at line 2, column 9` in the script, and
+`thrown at lib.js line 2, column 9` in a loaded file. `--watch` prints the
+line, and the record holds it.
 
 A file whose path ends in `.yaml`, `.yml` or `.json` gives its data, read as
 `corbie manual yaml` says. It needs no permission.

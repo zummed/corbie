@@ -19,6 +19,9 @@ Change a script that catches a failed `require` of a `.js` file and requires
 it again. The second `require` throws the same error, where it gave the
 file's half-filled `exports`.
 
+Change a script that calls `emit` with a name that is not text, or with a
+third argument, which is refused. A name is text that is not empty.
+
 After 0.45.0
 ------------
 

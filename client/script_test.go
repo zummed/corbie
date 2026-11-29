@@ -335,6 +335,16 @@ func Test_run_value_that_is_not_data_fails_the_job(t *testing.T) {
 	}
 }
 
+// emit takes a name that is text and not empty, and at most one value.
+func TestEmitTakesATextNameAndOneValue(t *testing.T) {
+	l := local(t)
+	for _, source := range []string{`emit(null, 1)`, `emit({}, 1)`, `emit(5, 1)`, `emit("", 1)`, `emit()`, `emit("a", 1, 2)`} {
+		wantError(t, script(t, l, source, "timeout: 5s"), "error", "emit takes a name, which is text and not empty, and at most one value")
+	}
+	r := script(t, l, `emit("has space"); return 1`, "timeout: 5s")
+	check(t, r.Status, r.Output, "done", "1")
+}
+
 func Test_run_script_cannot_swap_what_corbie_uses_of_the_language(t *testing.T) {
 	l := local(t)
 	r := script(t, l, `

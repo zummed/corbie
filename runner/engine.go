@@ -478,9 +478,10 @@ func (e *engine) wrap(module, name string, c *plugin.Call) func(goja.FunctionCal
 
 // emit sends a named value up while the script runs.
 func (e *engine) emit(call goja.FunctionCall) goja.Value {
+	_, isText := call.Argument(0).(goja.String)
 	name := call.Argument(0).String()
-	if goja.IsUndefined(call.Argument(0)) || name == "" {
-		e.throw(plugin.Errorf(plugin.BadInput, "emit takes a name and a value"))
+	if !isText || name == "" || len(call.Arguments) > 2 {
+		e.throw(plugin.Errorf(plugin.BadInput, "emit takes a name, which is text and not empty, and at most one value"))
 	}
 	if machine.Reserved(name) {
 		e.throw(plugin.Errorf(plugin.BadInput, "no event can be emitted under the name %q, which Corbie gives a machine itself", name))

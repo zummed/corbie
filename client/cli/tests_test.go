@@ -99,12 +99,13 @@ func TestTestFileRunsItsCases(t *testing.T) {
 	if want := filepath.Join(bad, "x.test.yaml") + "\n    line 7: did not find expected node content\n"; status != 1 || out != want {
 		t.Errorf("corbie test of a test file that is not YAML ended %d and printed:\n%s", status, out)
 	}
-	bad = files(t, map[string]string{"x.test.yaml": "test: refund.yaml\ncases:\n  one:\n    clock: { at: 1 }\n    steps: [{ wait: [1] }]\n    nope: 1\n"})
+	bad = files(t, map[string]string{"x.test.yaml": "test: refund.yaml\ncases:\n  one:\n    clock: { at: 1 }\n    steps: [{ wait: [1] }]\n    nope: 1\n    jobs: { turn: { replies: [{ txt: hi }] } }\n"})
 	status, out, _ = m.run("", "test", filepath.Join(bad, "x.test.yaml"))
 	want = filepath.Join(bad, "x.test.yaml") + `
     line 4: cases.one.clock: takes one value, and a mapping is written
     line 5: cases.one.steps[0].wait: takes one value, and a list is written
     line 6: cases.one.nope: no field has this name
+    line 7: cases.one.jobs.turn.replies[0].txt: no field has this name
 `
 	if status != 1 || out != want {
 		t.Errorf("corbie test of a test file with fields of the wrong kind ended %d and printed:\n%s", status, out)

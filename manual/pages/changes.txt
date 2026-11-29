@@ -112,6 +112,11 @@ answer. Such a call fails as `refused`, where it gave `stop: "end"` or
 `"length"`, and so does a call where the model gave a tool arguments that
 are not a JSON object, where it gave `args: {}`.
 
+Change a test file whose reply under `replies:` writes a field other than
+`text:` and `calls:`, or whose call writes one other than `id:`, `name:` and
+`args:`. The test file is refused, naming the field, where the field was
+ignored.
+
 After 0.45.0
 ------------
 

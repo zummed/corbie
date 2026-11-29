@@ -52,7 +52,20 @@ type Case struct {
 type StandIn struct {
 	Output  yaml.Node `yaml:"output"`
 	Error   *string   `yaml:"error"`
-	Replies []any     `yaml:"replies"`
+	Replies []Reply   `yaml:"replies"`
+}
+
+// A Reply is the model's reply for one turn: its text and the tools it calls.
+type Reply struct {
+	Text  string `yaml:"text" json:"text,omitzero"`
+	Calls []Call `yaml:"calls" json:"calls,omitzero"`
+}
+
+// A Call is one call of a tool in a reply, as a model writes it.
+type Call struct {
+	ID   string `yaml:"id" json:"id,omitzero"`
+	Name string `yaml:"name" json:"name,omitzero"`
+	Args any    `yaml:"args" json:"args,omitzero"`
 }
 
 // A Step is one thing a client does while the case runs, taken once it can

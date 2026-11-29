@@ -60,18 +60,19 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			length, err := opt.Int("length", int(b.Size))
+			start := min(int64(from), b.Size)
+			length, err := opt.Int("length", int(b.Size-start))
 			if err != nil {
 				return nil, err
 			}
-			if int64(length) > maxWhole {
-				return nil, plugin.Errorf(plugin.BadInput, "that is %d bytes, too much to hold at once: read it a part at a time with from and length", length)
+			if from < 0 || length < 0 {
+				return nil, plugin.Errorf(plugin.BadInput, "from and length are 0 or more")
 			}
-			data, err := b.Read(job, int64(from), int64(length))
-			if err != nil {
-				return nil, err
-			}
-			return job.As(data, form, b.Type)
+			part := io.NewSectionReader(b.Source(job), start, min(int64(length), b.Size-start))
+			return job.Give(form, b.Type, "the part read", func(w io.Writer) error {
+				_, err := io.Copy(w, part)
+				return err
+			})
 		}},
 		"count": {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			next, err := items(job, first)
@@ -123,9 +124,6 @@ func init() {
 		}},
 	}})
 }
-
-// maxWhole is the most of a blob that is held whole.
-const maxWhole = plugin.MaxWhole
 
 func one(first any) (*plugin.Blob, error) {
 	b, ok := first.(*plugin.Blob)
@@ -307,7 +305,7 @@ script emits or returns it.
 Options:
   type     the media type; default text/plain for text, application/octet-stream for bytes,
            application/json for data, and by its extension for a file
-  as       "text", "bytes" or "json"; default "text"
+  as       "text", "bytes", "json" or "blob"; default "text"
   from     the first byte to read, or the number of items to skip; default 0
   length   the number of bytes to read; default to the end
   count    the number of items; default all
@@ -332,7 +330,8 @@ whole blob.
 
 Errors:
   bad_input       an argument that is not a blob, a type with no items, contents that do not
-                  parse as the type, or a read or an item over 64 MiB
+                  parse as the type, a read over 64 MiB that is not a blob, or an item over
+                  64 MiB
   not_found       blobs.file: the file does not exist
   not_permitted   blobs.file: the operating system refuses the runner
 

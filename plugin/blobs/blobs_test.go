@@ -169,3 +169,30 @@ func TestMakeWritesDataThatIsNotTextAsJSON(t *testing.T) {
 		}
 	}
 }
+
+// A read is held whole only up to 64 MiB, and that size is of the part
+// read; a part read as a blob may be any size.
+func TestReadHoldsOnlyThePartRead(t *testing.T) {
+	const size = 70_000_000
+	job := newJob(&kept{contents: strings.Repeat("x", size)})
+	job.Scratch = t.TempDir()
+	t.Cleanup(job.End)
+	module, _ := plugin.Find("blobs")
+	large := plugin.StoredBlob(blob.Ref{Type: "text/plain", Size: size})
+	read := func(opt plugin.Options) (any, error) {
+		return module.Calls["read"].Invoke(job, "blobs", "read", large, opt)
+	}
+	if got, err := read(plugin.Options{"from": float64(size - 10)}); err != nil || got != "xxxxxxxxxx" {
+		t.Errorf("the last ten bytes are %v, %v", got, err)
+	}
+	got, err := read(plugin.Options{"as": "blob", "from": 1.0, "length": float64(size - 1)})
+	if err != nil || got.(*plugin.Blob).Size != size-1 {
+		t.Errorf("all but the first byte, as a blob, is %v, %v", got, err)
+	}
+	if _, err := read(nil); err == nil || err.(*plugin.Error).Code != plugin.BadInput {
+		t.Errorf("the whole blob, held whole, gave %v", err)
+	}
+	if _, err := read(plugin.Options{"from": -1.0}); err == nil {
+		t.Error("a part from -1 was read")
+	}
+}

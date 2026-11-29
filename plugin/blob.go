@@ -37,6 +37,23 @@ func StoredBlob(ref blob.Ref) *Blob {
 	return &Blob{Type: ref.Type, Size: ref.Size, Ref: &ref}
 }
 
+// Typed gives the same contents as a blob of another type. Nothing is
+// read or copied: a blob in the store is the same blob under a reference
+// that gives the type.
+func (b *Blob) Typed(typ string) *Blob {
+	if typ = blob.Media(typ); typ == "" {
+		typ = b.Type
+	}
+	other := *b
+	other.Type = typ
+	if b.Ref != nil {
+		ref := *b.Ref
+		ref.Type = typ
+		other.Ref = &ref
+	}
+	return &other
+}
+
 // TypeOf is the type contents have that come from a file of a name.
 func TypeOf(name string) string { return blob.TypeOf(name) }
 

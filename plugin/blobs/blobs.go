@@ -13,12 +13,12 @@ import (
 	"github.com/zummed/corbie/plugin"
 )
 
-// made gives the contents of a blob that blobs.make makes: text, bytes or a
-// blob as they are, and any other data as JSON, written as data that leaves
+// made gives the contents of a blob that blobs.make makes: text or bytes as
+// they are, and any other data as JSON, written as data that leaves
 // the job is.
 func made(job *plugin.Job, v any) ([]byte, string, error) {
 	switch v.(type) {
-	case string, plugin.Bytes, *plugin.Blob, *plugin.Secret:
+	case string, plugin.Bytes, *plugin.Secret:
 		return job.Contents(v)
 	}
 	leaving, err := job.Leaving(v)
@@ -32,6 +32,11 @@ func made(job *plugin.Job, v any) ([]byte, string, error) {
 func init() {
 	plugin.Register(&plugin.Module{Name: "blobs", Page: page, Calls: map[string]*plugin.Call{
 		"make": {Options: []string{"type"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
+			if b, ok := first.(*plugin.Blob); ok {
+				// A blob is given its type with nothing of it read.
+				typ, err := opt.Text("type", b.Type)
+				return b.Typed(typ), err
+			}
 			data, typ, err := made(job, first)
 			if err != nil {
 				return nil, err
@@ -301,7 +306,7 @@ A blob is a large value: a file, a long text, an image. In a script it is an
 object with type and size. A blob that a job makes is stored only when the
 script emits or returns it.
 
-  blobs.make(contents, { type })           a blob of text, bytes or data
+  blobs.make(contents, { type })           a blob of text, bytes or data, or a blob given another type
   blobs.file(path, { type })               a blob of a file, read only when the blob is read
   blobs.read(blob, { as, from, length })   the contents, or a part of them
   blobs.count(blob)                        the number of items
@@ -323,6 +328,9 @@ A blob's items depend on its type.
   application/jsonl                     the values, one on each line
   any other text/* type                 the lines
   any other type                        none
+
+blobs.make gives a blob another type without reading it, so that a blob
+compress.gunzip or http gave has items: blobs.make(blob, { type: "text/plain" }).
 
 Sizes:
   a blob                         any size

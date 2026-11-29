@@ -203,3 +203,20 @@ func TestReadHoldsOnlyThePartRead(t *testing.T) {
 		t.Error("a part from -1 was read")
 	}
 }
+
+// blobs.make gives a blob another type and reads nothing of it, whatever
+// its size.
+func TestMakeGivesABlobAnotherTypeWithoutReadingIt(t *testing.T) {
+	store := &kept{contents: "a\nb\n"}
+	job := newJob(store)
+	module, _ := plugin.Find("blobs")
+	large := plugin.StoredBlob(blob.Ref{At: "x", Type: "application/octet-stream", Size: plugin.MaxWhole + 1, Key: "k"})
+	made, err := module.Calls["make"].Invoke(job, "blobs", "make", large, plugin.Options{"type": "Text/Plain; charset=utf-8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := made.(*plugin.Blob)
+	if b.Type != "text/plain" || b.Size != large.Size || b.Ref.At != "x" || b.Ref.Type != "text/plain" || store.fetched != 0 || large.Type != "application/octet-stream" {
+		t.Fatalf("the blob is %+v with reference %+v, and %d bytes were fetched", b, b.Ref, store.fetched)
+	}
+}

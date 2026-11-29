@@ -125,6 +125,9 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		mode = 0o600
 	}
 	file, err := os.OpenFile(real, flags, fs.FileMode(mode))
+	if os.IsNotExist(err) {
+		return nil, plugin.Errorf(plugin.NotFound, "the directory to write %s in is not there: fs.mkdir makes it", given)
+	}
 	if err != nil {
 		return nil, plugin.FileError(err, given)
 	}

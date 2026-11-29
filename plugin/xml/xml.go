@@ -204,7 +204,8 @@ const page = `xml: this plugin parses an XML document into a tree of elements an
   xml.write(element, { indent })    returns the element and all inside it as text
 
 document is text, bytes or a blob. Text is read as it is. Bytes and a blob are
-decoded from the character set that their XML declaration names.
+decoded from the character set that their XML declaration names, such as
+ISO-8859-1; a document in UTF-16 is refused.
 
 Options:
   indent   spaces of indent for each level; default 0, which writes one line
@@ -216,9 +217,12 @@ An element is plain data with these fields.
   text       all the text inside it, its children's included, with entities decoded
   children   the elements directly inside it
 
-- parse leaves comments out.
+- parse leaves comments out. It decodes the five entities of XML, such as
+  &amp;, and character references, such as &#160;, and refuses any other
+  entity, &nbsp; and one a DOCTYPE declares included.
 - write takes the same fields, and attrs, text and children may be omitted.
-- write writes an element's children, or its text when it has none.
+- write writes an element's children, or its text when it has none, so
+  '<p>a <b>b</b></p>' parsed and written gives '<p><b>b</b></p>'.
 - write escapes text and attribute values, each of which is text, a number,
   true or false. It writes a character XML cannot hold as U+FFFD, and null
   as empty text, and it writes attributes sorted by name.

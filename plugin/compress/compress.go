@@ -296,7 +296,7 @@ detected from its first bytes.
 
 Options:
   as       "bytes", "text", "json" or "blob"; default "bytes"
-  entry    the name of the file to read; required
+  entry    the name of the file to read, exactly as list gives it, as ./a.txt; required
   format   "zip", "tar" or "tar.gz"; default "zip"
 
 Only files are entries: directories and links are skipped. compress.archive

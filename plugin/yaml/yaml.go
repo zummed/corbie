@@ -164,6 +164,8 @@ document is text, bytes or a blob, and holds one YAML document.
 - parse gives maps, lists, text, numbers, true or false, and null. A map's
   keys are in the order the document writes them.
 - A value YAML would read as a date or a time stays the text written.
+- A tag other than !!str, !!int, !!float, !!bool and !!null is ignored, and so
+  is one that does not fit its value: "!!int abc" gives "abc".
 - An alias gives a copy of the value its anchor names. A merge key, <<, is an
   ordinary key.
 - A number with a leading 0 is octal, and a _ in a number is dropped: 010

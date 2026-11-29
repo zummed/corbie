@@ -120,10 +120,12 @@ is { date, time }, as time.clock gives it.
   time   HH:MM:SS from time.clock; HH:MM or HH:MM:SS to time.instant
 
 Options:
-  zone   a time zone, such as Europe/London; default UTC
+  zone   a name of the IANA time zone database, with its capitals, such as
+         Europe/London; default UTC
 
 - A time the zone's clock skips on a day is the moment the clock jumps past
   it, and a time the clock shows twice is the first, as timers have it.
+  time.clock does not say which of the two times it shows.
 - A day in a zone is not always 24 hours long, so a script steps a day on
   date, as the second example does, and never adds 86400000 to ms.
 - A script reads a clock's fields as clock.date and clock.time, since a

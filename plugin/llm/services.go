@@ -583,7 +583,7 @@ const page = `llm: this plugin holds a conversation with a model, or puts questi
       gives { text, calls, stop, usage, kept, offered }
   llm.decide(state, { service, model, address, key, questions, timeout })
       gives { answers, model, usage }
-  llm.takes(blob, { service })    returns true when the service accepts the blob in files
+  llm.takes(blob, { service })    returns true when the service, by default anthropic, accepts the blob in files
 
 chat holds a conversation with a model. decide puts questions with fixed
 answers to a System One model, which answers them all at once with

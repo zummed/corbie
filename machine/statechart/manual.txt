@@ -249,7 +249,9 @@ first one whose `when:` is true is taken.
 
 A transition to the state that has the rule, or to a state holding it,
 leaves that state and enters it again: its jobs and timers start afresh,
-and it has a new ticket.
+it has a new ticket, and its `output:` is given again. A last branch that
+names the state it is in does this. To stay, give the last branch a `send:`
+and no `go:`, or leave it out: an event no branch takes is dropped.
 
 An address names a run at a location, as in `corbie manual
 machines-together`.

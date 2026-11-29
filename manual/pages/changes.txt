@@ -149,6 +149,10 @@ one whose status is not 2xx gives the body's text; test `status` first.
 Change a script that depends on the order of the parts of an http `upload:`.
 The text parts are sent first and the files after them, each by name.
 
+Change a job whose `files:` lists a file that is not UTF-8 text, such as an
+image. The definition is refused, naming the file, where the job failed as it
+started. A script reads such a file as a blob, with `blobs.file`.
+
 After 0.45.0
 ------------
 

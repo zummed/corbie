@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"path"
 	"strings"
 
@@ -34,7 +35,17 @@ func Script(file string, load func(path string) ([]byte, error), job ScriptJob) 
 	if err != nil {
 		return nil, err
 	}
-	return machine.ParseIn(strings.TrimSuffix(file, ".js")+".yaml", src, load)
+	draft, err := machine.ParseIn(strings.TrimSuffix(file, ".js")+".yaml", src, load)
+	// The flow is Corbie's own: a problem names the field of the job, which
+	// the person gave as a flag or in a test file, and no line.
+	var problems machine.Problems
+	if errors.As(err, &problems) {
+		for i := range problems {
+			problems[i].Line = 0
+			problems[i].Place = strings.TrimPrefix(strings.TrimPrefix(problems[i].Place, "stages."+ScriptStage+".job"), ".")
+		}
+	}
+	return draft, err
 }
 
 // scriptFlow writes the flow a script is wrapped in. It is JSON, which is

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -122,6 +123,9 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if indent < 0 {
+		return nil, plugin.Errorf(plugin.BadInput, "the option \"indent\" is 0 or more, and is %d", indent)
+	}
 	var out bytes.Buffer
 	enc := xml.NewEncoder(&out)
 	if indent > 0 {
@@ -136,16 +140,34 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	return out.String(), nil
 }
 
+// fields are the fields of an element.
+var fields = []string{"tag", "attrs", "text", "children"}
+
 // element writes an element and what is inside it: its children, or, when
 // it has none, its text.
 func element(enc *xml.Encoder, v any) error {
-	node, _ := v.(map[string]any)
+	node, ok := v.(map[string]any)
+	if !ok {
+		return plugin.Errorf(plugin.BadInput, "an element is { tag, attrs, text, children }, and this is %s", plugin.KindOf(v))
+	}
 	tag, _ := node["tag"].(string)
 	if !isName(tag) {
 		return plugin.Errorf(plugin.BadInput, "an element is { tag, attrs, text, children }, and its tag a name an element can have, not %q", tag)
 	}
+	for field := range node {
+		if !slices.Contains(fields, field) {
+			return plugin.Errorf(plugin.BadInput, "<%s>: an element is { tag, attrs, text, children }, and has no field %q", tag, field)
+		}
+	}
+	attrs, isMap := node["attrs"].(map[string]any)
+	if !isMap && node["attrs"] != nil {
+		return plugin.Errorf(plugin.BadInput, "<%s>: attrs is a map, and this is %s", tag, plugin.KindOf(node["attrs"]))
+	}
+	children, isList := node["children"].([]any)
+	if !isList && node["children"] != nil {
+		return plugin.Errorf(plugin.BadInput, "<%s>: children is a list, and this is %s", tag, plugin.KindOf(node["children"]))
+	}
 	start := xml.StartElement{Name: xml.Name{Local: tag}}
-	attrs, _ := node["attrs"].(map[string]any)
 	names := make([]string, 0, len(attrs))
 	for name := range attrs {
 		names = append(names, name)
@@ -159,7 +181,6 @@ func element(enc *xml.Encoder, v any) error {
 		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: name}, Value: value})
 	}
 	enc.EncodeToken(start)
-	children, _ := node["children"].([]any)
 	if len(children) == 0 {
 		text, err := textOf(node["text"])
 		if err != nil {
@@ -221,6 +242,7 @@ An element is plain data with these fields.
   &amp;, and character references, such as &#160;, and refuses any other
   entity, &nbsp; and one a DOCTYPE declares included.
 - write takes the same fields, and attrs, text and children may be omitted.
+  It refuses any other field.
 - write writes an element's children, or its text when it has none, so
   '<p>a <b>b</b></p>' parsed and written gives '<p><b>b</b></p>'.
 - write escapes text and attribute values, each of which is text, a number,
@@ -229,7 +251,8 @@ An element is plain data with these fields.
 
 Errors:
   bad_input   the document is not well formed (the message gives the line), or
-              a tag or an attribute has a name that XML does not allow
+              a tag or an attribute has a name that XML does not allow, or
+              an element to write has a field or a value that is not as above
 
 Needs nothing.
 

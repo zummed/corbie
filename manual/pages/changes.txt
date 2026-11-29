@@ -76,6 +76,11 @@ text or passed over the declaration.
 Change a script that writes an XML name with more than one colon, such as
 `a:b:c`. `xml.write` refuses it, as `xml.parse` does.
 
+Change a script that gives `xml.write` an element with a field other than
+`tag`, `attrs`, `text` and `children`, an `attrs` that is not a map, a
+`children` that is not a list, or an `indent` below 0. Each is `bad_input`,
+where `xml.write` wrote the element without it.
+
 Change a script that writes or moves a file into a directory that is not
 there. `fs.write` and `fs.move` no longer make it, and fail as `not_found`;
 make it first with `fs.mkdir`, which needs `fs.write` for the directory.

@@ -160,3 +160,26 @@ func Test_xml_write_refuses_names_that_are_markup(t *testing.T) {
 		t.Fatalf("an unknown option gave %v", err)
 	}
 }
+
+// write refuses an element with a field it does not know, attrs that is not
+// a map and children that is not a list, where it wrote the element without
+// them.
+func Test_xml_write_refuses_an_unknown_field_and_a_wrong_value(t *testing.T) {
+	for want, tree := range map[string]any{
+		`<a>: an element is { tag, attrs, text, children }, and has no field "attr"`: map[string]any{"tag": "a", "attr": map[string]any{"x": 1.0}},
+		`<a>: children is a list, and this is text`:                                  map[string]any{"tag": "a", "children": "x"},
+		`<a>: attrs is a map, and this is a list`:                                    map[string]any{"tag": "a", "attrs": []any{1.0}},
+		`an element is { tag, attrs, text, children }, and this is text`:             "a",
+	} {
+		if got, err := call(t, "write", tree, nil); code(err) != plugin.BadInput || !strings.Contains(err.Error(), want) {
+			t.Errorf("writing %v gave %v, %v", tree, got, err)
+		}
+	}
+	if got, err := call(t, "write", map[string]any{"tag": "a", "attrs": nil, "children": nil}, nil); err != nil || got != "<a></a>" {
+		t.Errorf("attrs and children of null gave %v, %v", got, err)
+	}
+	_, err := call(t, "write", map[string]any{"tag": "a"}, plugin.Options{"indent": -1.0})
+	if code(err) != plugin.BadInput || !strings.Contains(err.Error(), `"indent"`) {
+		t.Errorf("an indent of -1 gave %v", err)
+	}
+}

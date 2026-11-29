@@ -217,9 +217,14 @@ func Test_net_encrypted_checks_the_name(t *testing.T) {
 	if line, err := call(job, c, "readLine", nil, nil); err != nil || line != "hunter22" {
 		t.Fatalf("readLine gave %v, %v", line, err)
 	}
+	// The connection gives the certificate the other side showed.
+	shown, err := call(job, c, "certificate", nil, nil)
+	if cert, _ := shown.(map[string]any); err != nil || cert["not_after"].(float64) < float64(time.Now().UnixMilli()) {
+		t.Fatalf("the certificate is %v, %v", shown, err)
+	}
 
 	module, _ := plugin.Find("net")
-	_, err := module.Calls["connect"].Invoke(job, "net", "connect", secure(wrong), plugin.Options{"tls": true, "trust": wrongPEM})
+	_, err = module.Calls["connect"].Invoke(job, "net", "connect", secure(wrong), plugin.Options{"tls": true, "trust": wrongPEM})
 	if code(err) != plugin.Refused {
 		t.Fatalf("a certificate for another name gave %v", err)
 	}

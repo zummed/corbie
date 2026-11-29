@@ -29,7 +29,7 @@ var wait = time.Minute
 
 func init() {
 	plugin.Register(&plugin.Module{Name: "mcp", Page: page, Calls: map[string]*plugin.Call{
-		"connect": {Options: []string{"headers", "client", "timeout"}, Do: connect},
+		"connect": {Options: []string{"headers", "client", "trust", "timeout"}, Do: connect},
 		"start":   {Options: []string{"args", "env", "dir", "timeout"}, Do: start},
 	}})
 }
@@ -975,12 +975,12 @@ func token(name string) bool {
 
 const page = `mcp: this plugin is a client of an MCP server: it lists the server's tools and calls them.
 
-  mcp.connect(address, { headers, client, timeout })   returns a server, over the web
-  mcp.start(program, { args, env, dir, timeout })       returns a server, a program it starts
-  server.tools()                                        returns [{ name, description, args }]
-  server.call(name, { args, responses, state })         returns { content, data }, or { requests, state }
-  server.toolkit(request)                               returns the answer to a toolkit's request
-  server.close()                                        closes the connection, or stops the program
+  mcp.connect(address, { headers, client, trust, timeout })   returns a server, over the web
+  mcp.start(program, { args, env, dir, timeout })             returns a server, a program it starts
+  server.tools()                                              returns [{ name, description, args }]
+  server.call(name, { args, responses, state })               returns { content, data }, or { requests, state }
+  server.toolkit(request)                                     returns the answer to a toolkit's request
+  server.close()                                              closes the connection, or stops the program
 
 address is a URL that starts https:// or http://. program is as for exec.run
 (` + "`corbie manual exec`" + `).
@@ -990,6 +990,7 @@ Options:
   client      { id, secret } or { id, key }: signs in with these OAuth client
               credentials, id as text and secret or key a handle; and scope,
               if the server wants one
+  trust       certificates in PEM, the only ones then trusted, for every request
   args, env, dir   as for exec.run
   timeout     seconds, or text such as "5m", for connecting and for each call;
               default 1m

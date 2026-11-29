@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -79,7 +80,11 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if signIn != nil && headers.Get("Authorization") != "" {
 		return nil, plugin.Errorf(plugin.BadInput, "a sign-in is given as a header or as client, not both")
 	}
-	w := &web{job: job, to: to, headers: headers, signIn: signIn}
+	trusted, err := job.Trust(opt)
+	if err != nil {
+		return nil, err
+	}
+	w := &web{job: job, to: to, headers: headers, signIn: signIn, trusted: trusted}
 	s := &server{way: w, name: to.Host, web: true, limit: limit}
 	job.OnEnd(func() { s.close() })
 	ctx, cancel := context.WithTimeout(job.Context, limit)
@@ -98,6 +103,7 @@ type web struct {
 	to      *url.URL
 	headers http.Header // the script's, with any secret in them revealed
 	signIn  *client
+	trusted *tls.Config // how a certificate is checked: against the script's own, if it gave any
 	// token is what the sign-in gave, which goes to this server and to no
 	// other.
 	token string
@@ -125,6 +131,7 @@ func (w *web) do(req *http.Request) (int, http.Header, io.ReadCloser, error) {
 			// A connection is the outcome of one check, so each request opens
 			// its own and none is kept for another.
 			DisableKeepAlives: true,
+			TLSClientConfig:   w.trusted,
 			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 				return job.Dial(ctx, address)
 			},

@@ -112,7 +112,7 @@ The detailed rules behind the [Plugins overview](../plugin.md). Requirements are
 
 **C-plug-11** A host that has not answered an `http` request in ten seconds fails as timed out, unless the script gives another time, and the limit covers the whole of the request, the body included. A request with no limit of its own waits until the job's, and a server that sends its headers at once and its body a byte a minute would hold the job. *Test:* `plug_http_default_time_limit`
 
-**C-plug-13** Where a script gives `http` the certificates to trust, only those are trusted, at every place the call is redirected to, the name on a certificate is still checked, and a certificate that cannot be read is refused, not passed over. A redirect that fell back to the computer's own certificates would undo the script's choice, and a call that went ahead trusting fewer certificates than were written would hide the mistake. *Test:* `plug_http_given_certificates_every_hop`
+**C-plug-13** Where a script gives `http`, `net`, `websocket` or `mcp` the certificates to trust, only those are trusted, at every place an `http` call is redirected to, the name on a certificate is still checked, and a certificate that cannot be read is refused, not passed over. A redirect that fell back to the computer's own certificates would undo the script's choice, and a call that went ahead trusting fewer certificates than were written would hide the mistake. *Test:* `plug_http_given_certificates_every_hop`
 
 **C-plug-17** A body on a request that only fetches (`GET`, `HEAD`) is refused. Servers and what stands in front of them drop it or turn the request away, and nothing tells the script. *Test:* `plug_http_no_body_on_fetch`
 

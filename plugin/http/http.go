@@ -119,19 +119,11 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		// itself.
 		DisableCompression: given("Accept-Encoding") || given("Range"),
 	}
-	if opt.Has("trust") {
-		// Only the certificates the script gives are trusted, at every
-		// place the call goes.
-		pem, _, err := job.Contents(opt["trust"])
-		if err != nil {
-			return nil, err
-		}
-		pool, err := plugin.Certificates(pem)
-		if err != nil {
-			return nil, err
-		}
-		transport.TLSClientConfig = &tls.Config{RootCAs: pool}
+	trusted, err := job.Trust(opt)
+	if err != nil {
+		return nil, err
 	}
+	transport.TLSClientConfig = trusted
 	client := &nethttp.Client{Transport: transport, CheckRedirect: func(*nethttp.Request, []*nethttp.Request) error {
 		return nethttp.ErrUseLastResponse // each redirect is followed here, one at a time
 	}}

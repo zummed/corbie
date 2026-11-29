@@ -700,3 +700,21 @@ func TestCallAnsweredWithATaskFails(t *testing.T) {
 		job.End()
 	}
 }
+
+// trust: gives the certificates an https:// server is checked against.
+func TestTrustIsTheOnlyCertificatesTrusted(t *testing.T) {
+	web := httptest.NewTLSServer(&standin.Server{})
+	t.Cleanup(web.Close)
+	job := newJob(t, nil, "all")
+	if _, err := mcp(job, "connect", web.URL+"/mcp", nil); err == nil {
+		t.Fatal("a certificate the computer does not trust was taken")
+	}
+	trust := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: web.Certificate().Raw}))
+	server, err := mcp(job, "connect", web.URL+"/mcp", plugin.Options{"trust": trust})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tools, err := on(job, server, "tools", nil, nil); err != nil || len(names(tools)) == 0 {
+		t.Fatalf("over a trusted connection the tools are %v, %v", tools, err)
+	}
+}

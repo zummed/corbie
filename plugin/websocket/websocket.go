@@ -31,7 +31,7 @@ const (
 
 func init() {
 	plugin.Register(&plugin.Module{Name: "websocket", Page: page, Calls: map[string]*plugin.Call{
-		"connect": {Options: []string{"headers", "timeout"}, Do: connect},
+		"connect": {Options: []string{"headers", "trust", "timeout"}, Do: connect},
 	}})
 }
 
@@ -96,10 +96,15 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	trusted, err := job.Trust(opt)
+	if err != nil {
+		return nil, err
+	}
 	client := &http.Client{
 		Transport: &http.Transport{
 			Proxy:             nil, // nothing of the machine's own settings is used
 			DisableKeepAlives: true,
+			TLSClientConfig:   trusted,
 			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 				return job.Dial(ctx, address)
 			},
@@ -283,10 +288,10 @@ func (s *socket) close() error {
 
 const page = `websocket: this plugin opens a WebSocket connection, which carries messages in both directions.
 
-  websocket.connect(address, { headers, timeout })    returns a connection, ws
-  ws.send(message, { timeout })                       sends text or a handle as text, bytes or a blob as binary
-  ws.receive({ timeout })                             returns the next message as text or bytes, or null
-  ws.close()                                          closes the connection
+  websocket.connect(address, { headers, trust, timeout })   returns a connection, ws
+  ws.send(message, { timeout })                             sends text or a handle as text, bytes or a blob as binary
+  ws.receive({ timeout })                                   returns the next message as text or bytes, or null
+  ws.close()                                                closes the connection
 
 address is a URL that starts ws:// or wss://. The plugin percent-encodes its
 spaces, its non-ASCII characters and the characters a path cannot contain, and
@@ -295,6 +300,7 @@ keeps an escape already in it, such as %2F.
 Options:
   headers   headers for the request that opens the connection, sent as written;
             a value may be a handle to a secret
+  trust     certificates in PEM, the only ones then trusted
   timeout   seconds, or text such as "5m"; default 30s
 
 - A script cannot set Host, Connection, Content-Length, Transfer-Encoding,

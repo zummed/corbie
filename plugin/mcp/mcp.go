@@ -988,7 +988,8 @@ address is a URL that starts https:// or http://. program is as for exec.run
 Options:
   headers     headers sent with every request, as written; a value may be a handle
   client      { id, secret } or { id, key }: signs in with these OAuth client
-              credentials, each a handle; and scope, if the server wants one
+              credentials, id as text and secret or key a handle; and scope,
+              if the server wants one
   args, env, dir   as for exec.run
   timeout     seconds, or text such as "5m", for connecting and for each call;
               default 1m

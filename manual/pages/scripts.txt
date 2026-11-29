@@ -74,7 +74,8 @@ it. A loaded file has the plugins and `require`, and not `input`, `job`,
 A job's error is the message its script threw, unchanged. The job logs where:
 `thrown at line 2, column 9` in the script, and
 `thrown at lib.js line 2, column 9` in a loaded file. A run that job failed
-prints the place as `thrown at:` below its `error:`.
+prints the place as `thrown at:` below its `error:`, as does a run whose
+`machine:` or `call:` job started that run.
 
 A file whose path ends in `.yaml`, `.yml` or `.json` gives its data, read as
 `corbie manual yaml` says. It needs no permission.

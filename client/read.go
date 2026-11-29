@@ -221,7 +221,9 @@ func (c *Client) Show(ctx context.Context, id string) (*Run, error) {
 }
 
 // thrown gives where the script of the job whose failure ended a run threw
-// its error, as the job's last log line gives it, or "" where it logged none.
+// its error, as the job's last log line gives it, or "" where it logged
+// none. Where the job is a machine or a call, it is where the run the job
+// started gives it, when this client may read that run.
 func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (string, error) {
 	job := ""
 	for _, event := range latest.Events {
@@ -232,9 +234,30 @@ func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (
 	if job == "" {
 		return "", nil
 	}
-	sent, number, err := c.sentAs(ctx, id, job, latest.Number)
-	if err != nil || sent.name == "" {
+	sent, number, started, err := c.sentAs(ctx, id, job, latest.Number)
+	if err != nil {
 		return "", err
+	}
+	if started != "" {
+		// A run in another client's tree that this client may not read
+		// gives nothing.
+		if err := c.readable(ctx, started); err != nil {
+			if errors.Is(err, ErrOthers) {
+				err = nil
+			}
+			return "", err
+		}
+		below, err := instance.Latest(ctx, c.Store, c.Controller, c.ID, started, 1)
+		if err != nil || below == nil {
+			if errors.Is(err, identity.ErrNotForUs) {
+				err = nil
+			}
+			return "", err
+		}
+		return c.thrown(ctx, started, below)
+	}
+	if sent.name == "" {
+		return "", nil
 	}
 	names, err := store.Names(c.Store.List(ctx, store.Emits(c.ctl(), id)))
 	if err != nil {

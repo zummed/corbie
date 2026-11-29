@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -124,6 +125,35 @@ func Test_run_error_position_matches_script_as_written(t *testing.T) {
 	loads := "flow: one\nstages:\n  it: { job: { script: ./it.js, files: [./top.js] } }\n"
 	files := map[string]string{"it.js": `require("./top.js")`, "top.js": `exports.one = 1; throw new Error("first line")`}
 	wantThrown(t, l, run(t, l, loads, files, nil), "first line", "thrown at top.js line 1, column 24")
+}
+
+// A run failed by a job that is a machine or a call shows where the script
+// threw in the run the job started. A call into a tree of another client,
+// which this client cannot read, shows no place.
+func TestShowFollowsAThrownErrorToTheRunThatThrew(t *testing.T) {
+	l := local(t, "all")
+	inner := map[string]string{
+		"inner.yaml": "flow: inner\nreceive: [/x/calls, /x/far]\nstages:\n  book: { job: ./book.js }\n",
+		"book.js":    "const a = 1\nthrow new Error(\"no car\")",
+	}
+	ops := enrolled(t, l, "netops", "at:/netops")
+	submitted(t, ops, house(t, inner), "/netops")
+	files := map[string]string{
+		"child.yaml": "flow: child\nstages:\n  it: { job: { machine: ./inner.yaml } }\n",
+		"calls.yaml": "flow: calls\nallow: [send:inner]\nstages:\n  it: { job: { call: inner } }\n",
+		"far.yaml":   "flow: far\nallow: [send:/netops/inner]\nstages:\n  it: { job: { call: /netops/inner } }\n",
+	}
+	maps.Copy(files, inner)
+	submitTree(t, l, house(t, files), "/x")
+	for at, place := range map[string]string{"/x/child": "line 2, column 7", "/x/calls": "line 2, column 7", "/x/far": ""} {
+		id, err := l.Start(ctx, client.Start{At: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := wait(t, l, id); r.Status != "failed" || r.Error != "it: book: no car" || r.Thrown != place {
+			t.Errorf("the run at %s ended %s with %q, thrown at %q; want it thrown at %q", at, r.Status, r.Error, r.Thrown, place)
+		}
+	}
 }
 
 // A thrown error gives its message, with no "Error: " before it, so a

@@ -648,3 +648,15 @@ func TestObjectsThatAreData(t *testing.T) {
 			view: blobs.read(blobs.make(view), { as: "bytes" }).length }`, "timeout: 10s")
 	check(t, r.Status, r.Output, "done", `{"p": {"x": 1}, "bare": {"a": 1}, "at": "1970-01-01T00:00:00Z", "view": 2}`)
 }
+
+func Test_plug_text_given_to_a_script_is_utf8(t *testing.T) {
+	t.Setenv("CORBIE_TEST_BYTES", "a\xffb")
+	l := local(t, "all")
+	r := script(t, l, `
+		const s = blobs.read(blobs.make(new Uint8Array([97, 255, 98])))
+		const copy = (s + "x").slice(0, -1)
+		return { s, code: s.charCodeAt(1), same: crypto.hash(s) === crypto.hash(copy),
+			env: env.get("CORBIE_TEST_BYTES"), bytes: blobs.read(blobs.make(s), { as: "bytes" }).length }
+	`, `timeout: 10s, allow: ["env:*"]`)
+	check(t, r.Status, r.Output, "done", `{"s": "a�b", "code": 65533, "same": true, "env": "a�b", "bytes": 5}`)
+}

@@ -56,6 +56,8 @@ The detailed rules behind the [Plugins overview](../plugin.md). Requirements are
 **R-plug-18** What goes into a call and comes out of it is plain data: text, numbers, lists, maps, bytes, handles to secrets, references to blobs; and bytes are one type everywhere.
 *Accept:* the result of a web request, returned as the job's output, arrives in the result with every value in it intact. Bytes read from a file are given as they are to `crypto` for a hash, to `compress`, to `http` as a body, to `net` to write and to `blobs`, and each takes them; bytes that any of these hand back are the same type.
 
+**C-plug-33** In a text given to a script, each byte sequence that is not UTF-8 is given as U+FFFD. Given as it is, the script reads U+FFFD but hands a plugin or its result the bytes it did not read, so two texts it compares as equal hash differently, and a result holding them cannot be sent. *Test:* `plug_text_given_to_a_script_is_utf8`
+
 **R-plug-20** Something that stays open, such as a connection, is an object with its calls and a `close`.
 *Accept:* a raw connection and a `websocket` connection each have `close`. After `close`, the other end sees the connection closed and a further call on the object fails.
 

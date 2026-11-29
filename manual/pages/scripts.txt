@@ -96,6 +96,8 @@ one value, then named options.
 - A call refuses an option it does not know.
 - Arguments and results are plain data: text, numbers, lists, maps, bytes (a
   `Uint8Array`), blobs and handles to secrets.
+- Text is UTF-8: a byte sequence that is not UTF-8 reads as U+FFFD. A call
+  that gives bytes gives them exactly.
 - A map read from YAML, JSON or a table keeps its keys in the order written.
 - A call that fails throws an error with a `code`.
 

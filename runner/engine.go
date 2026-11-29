@@ -746,12 +746,14 @@ func asItIs(text string) string { return text }
 
 // toJS turns data into a script's value. Each text in it is given as text
 // says: what a plugin hands back is searched for secrets on its way in.
+// Bytes in a text that are not UTF-8 are given as U+FFFD, as the script
+// reads them, so that what it hands on is what it read.
 func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 	switch v := v.(type) {
 	case nil:
 		return goja.Null(), nil
 	case string:
-		return e.vm.ToValue(text(v)), nil
+		return e.vm.ToValue(strings.ToValidUTF8(text(v), "\uFFFD")), nil
 	case bool, float64, int, int64:
 		return e.vm.ToValue(v), nil
 	case plugin.Bytes:

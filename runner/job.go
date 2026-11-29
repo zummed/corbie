@@ -194,7 +194,7 @@ func (j *supervised) serve(w wire, p *piece) error {
 		return j.emits.add(j, instance.Emitted{Name: p.Name, Data: p.Data, At: j.r.Now().UTC()})
 	case opEnv:
 		value, set := os.LookupEnv(p.Name)
-		return w.send(&piece{Op: opAnswer, Value: value, Set: set}, nil)
+		return w.send(&piece{Op: opAnswer, Value: strings.ToValidUTF8(value, "\uFFFD"), Set: set}, nil)
 	case opRead:
 		if p.Ref == nil || p.Length < 0 || p.Length > maxPiece {
 			return fail(fmt.Errorf("that is not a part of a blob that can be read"))

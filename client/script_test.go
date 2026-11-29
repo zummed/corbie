@@ -680,3 +680,10 @@ func TestLogWritesDataAsJSONAndAnyOtherValueAsJavaScriptDoes(t *testing.T) {
 		t.Fatalf("the log is %q; want %q", lines, want)
 	}
 }
+
+func TestAPathBelowAFileIsNotThere(t *testing.T) {
+	l := local(t, "all")
+	r := script(t, l, `fs.write("f.txt", { text: "a" }); return fs.exists("f.txt/x")`,
+		`allow: ["fs.write:**", "fs.read:**"], timeout: 5s`)
+	check(t, r.Status, r.Output, "done", "false")
+}

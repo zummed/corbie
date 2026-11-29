@@ -836,7 +836,7 @@ func TestAReplyTheModelRefusedFails(t *testing.T) {
 			`{"type":"message_stop"}`,
 		},
 		"openai-chat": {`{"choices":[{"index":0,"delta":{},"finish_reason":"content_filter"}]}`},
-		"openai": {`{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}}`},
+		"openai":      {`{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}}`},
 	} {
 		_, err := newStandIn(t, events...).ask(t, service, nil)
 		if codeOf(err) != plugin.Refused || err.Error() != "the model refused to answer" {

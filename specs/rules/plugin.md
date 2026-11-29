@@ -62,7 +62,7 @@ The detailed rules behind the [Plugins overview](../plugin.md). Requirements are
 *Accept:* a raw connection and a `websocket` connection each have `close`. After `close`, the other end sees the connection closed and a further call on the object fails.
 
 **R-plug-21** An error is one shape, with a short code from a short list: not found, refused by the other side, timed out, not permitted, bad input, and failed for anything else.
-*Accept:* reading a file that is not there gives not found; a server that turns a connection away gives refused by the other side; a server that never answers gives timed out; a file the runner's user may not read gives not permitted; an unknown option gives bad input. Every error any plugin that comes with Corbie throws has the same fields and one of the six codes.
+*Accept:* reading a file that is not there gives not found; a server that turns a connection away gives refused by the other side, and one that cuts an `http` answer short gives failed; a server that never answers gives timed out; a file the runner's user may not read gives not permitted; an unknown option gives bad input. Every error any plugin that comes with Corbie throws has the same fields and one of the six codes.
 
 **C-plug-06** Every call that waits on the outside has a time by which it gives up, a default where the script gives none, and then fails as timed out. A script has one thread, so a wait with no end holds the job to its time limit and leaves nothing to say what it was waiting for. *Test:* `plug_every_wait_has_a_deadline`
 

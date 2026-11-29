@@ -762,3 +762,31 @@ func TestOneBodyOption(t *testing.T) {
 		t.Fatalf("%d requests were sent", asked)
 	}
 }
+
+// A server that cuts its answer short has broken it, and has not refused
+// the request: that is one that cannot be connected to.
+func TestCutShortAnswerFails(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			conn.Read(make([]byte, 4096))
+			io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc")
+			conn.Close()
+		}
+	}()
+	job := newJob(t, nil, "network")
+	if _, err := call(job, "get", "http://"+l.Addr().String()+"/", nil); codeOf(err) != plugin.Failed {
+		t.Errorf("an answer cut short gave %v", err)
+	}
+	l.Close()
+	if _, err := call(job, "get", "http://"+l.Addr().String()+"/", nil); codeOf(err) != plugin.Refused {
+		t.Errorf("a port where nothing listens gave %v", err)
+	}
+}

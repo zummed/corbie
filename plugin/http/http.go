@@ -338,7 +338,7 @@ func headersOf(h nethttp.Header) map[string]any {
 }
 
 // failure gives a failed request the one shape of error. A refusal passes
-// through as it is.
+// through as it is, and so does a connection that could not be opened.
 func failure(err error, target *url.URL, limit time.Duration) error {
 	if refusal := plugin.Refusal(err); refusal != nil {
 		return refusal
@@ -350,7 +350,11 @@ func failure(err error, target *url.URL, limit time.Duration) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return plugin.Errorf(plugin.TimedOut, "%s did not answer within %s", target.Host, limit)
 	}
-	return plugin.Errorf(plugin.Refused, "the request to %s failed: %v", target.Host, unwrap(err))
+	var untrusted *tls.CertificateVerificationError
+	if errors.As(err, &untrusted) {
+		return plugin.Errorf(plugin.Refused, "the request to %s failed: %v", target.Host, unwrap(err))
+	}
+	return plugin.Errorf(plugin.Failed, "the request to %s failed: %v", target.Host, unwrap(err))
 }
 
 func unwrap(err error) error {
@@ -418,6 +422,7 @@ Errors:
   refused     no connection, a certificate that is not trusted, a redirect that is not to
               http or https, or a 21st redirect
   timeout     no whole response within timeout
+  failed      anything else, such as a response cut short or a connection reset
   not_found   the host's name does not resolve
   bad_input   a call written wrongly, such as a body on GET or HEAD, or a body over 64 MiB
               that is not a blob; a body read as "json" that is not JSON, such as

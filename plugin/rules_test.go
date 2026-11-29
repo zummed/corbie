@@ -288,8 +288,9 @@ func Test_sec_handle_never_the_data(t *testing.T) {
 	}
 }
 
-// Bytes and a blob in data are not written as JSON: neither has a JSON
-// form, and a stored blob's would carry its key.
+// Bytes in data are not written as JSON, which has no form for them, and
+// a blob is not written out of the store, where its reference would carry
+// its key.
 func TestBytesAndBlobsAreNotWrittenAsJSON(t *testing.T) {
 	asked := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked++ }))
@@ -299,15 +300,17 @@ func TestBytesAndBlobsAreNotWrittenAsJSON(t *testing.T) {
 	for _, value := range []any{plugin.Bytes{1, 2}, plugin.Bytes{0xda, 0xff}, stored, plugin.NewBlob("text/csv", []byte("a,b"))} {
 		data := map[string]any{"d": []any{value}}
 		for what, do := range map[string]func() (any, error){
-			"sent":        func() (any, error) { return call(job, "http", "post", server.URL, plugin.Options{"json": data}) },
-			"written":     func() (any, error) { return call(job, "fs", "write", "out.json", plugin.Options{"json": data}) },
-			"made a blob": func() (any, error) { return call(job, "blobs", "make", data, nil) },
+			"sent":    func() (any, error) { return call(job, "http", "post", server.URL, plugin.Options{"json": data}) },
+			"written": func() (any, error) { return call(job, "fs", "write", "out.json", plugin.Options{"json": data}) },
 		} {
 			_, err := do()
 			if codeOf(err) != plugin.BadInput || !strings.Contains(err.Error(), " at /d/0 cannot be written as JSON") {
 				t.Errorf("data holding %T was %s: %v", value, what, err)
 			}
 		}
+	}
+	if _, err := call(job, "blobs", "make", map[string]any{"d": plugin.Bytes{1}}, nil); codeOf(err) != plugin.BadInput {
+		t.Errorf("bytes in data made a blob: %v", err)
 	}
 	if files, _ := os.ReadDir(job.Scratch); asked != 0 || len(files) != 0 {
 		t.Errorf("%d requests were sent and %d files made", asked, len(files))

@@ -96,6 +96,12 @@ was cut short, was not the gzip it said, was reset or was not HTTP. Such a
 request fails as `failed`. `refused` is for a connection that cannot be
 opened, a certificate that is not trusted, and a redirect that is refused.
 
+Change a script that puts bytes inside data given to http's `json:`,
+`fs.write`'s `json:` or `blobs.make`, or a blob inside data given to http's
+`json:` or `fs.write`'s `json:`: the call is refused as `bad_input`. Make
+bytes text with `crypto.encode`, and read a blob's contents with
+`blobs.read`.
+
 After 0.45.0
 ------------
 

@@ -11,7 +11,7 @@ The detailed rules behind the [Blobs overview](../blob.md).
 *Accept:* a script handed a blob in its input reads the blob's type and size, and the store shows no read of the blob's value. A party that holds a reference and can read the stored bytes reads the blob's contents with nothing else; a party that can read the stored bytes and holds no reference reads nothing of the contents, and the bytes hold nothing of them in the clear.
 
 **R-blob-05** References travel only inside things that are sealed.
-*Accept:* run machines that pass blobs through inputs, outputs, emits, events and children, then read the whole store raw. No blob's key appears in the clear in any value or any name, and no head holds a reference. A script that puts a blob inside data written as JSON, by http's `json:`, `fs.write`'s `json:` or `blobs.make`, is refused as `bad_input`, and nothing is sent or written.
+*Accept:* run machines that pass blobs through inputs, outputs, emits, events and children, then read the whole store raw. No blob's key appears in the clear in any value or any name, and no head holds a reference. A script that puts a blob inside data written as JSON by http's `json:` or `fs.write`'s `json:` is refused as `bad_input`, and nothing is sent or written.
 
 **R-blob-06** Wherever a value is displayed to a person or handed to a model, a blob in it appears as its type, its size and a name to ask for it by, and its key is never shown.
 *Accept:* a result holding a file is shown by `corbie run show` as text and as JSON, by the gateway's route and its streams, and by `corbie mcp`, and the same result is handed to an agent's model. Each shows the file's type, its size and the path to ask for it by, and the blob's key appears nowhere, in any encoding.

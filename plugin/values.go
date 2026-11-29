@@ -57,39 +57,57 @@ func KindOf(v any) string {
 	return "a handle"
 }
 
-// JSON writes data as JSON. Bytes, a blob or a handle anywhere in it is
-// refused, with its place in the data.
-func JSON(v any) ([]byte, error) {
-	if err := plain(v, ""); err != nil {
+// JSON writes data as JSON to go out of the store. Bytes, a blob or a
+// handle anywhere in it is refused, with its place in the data.
+func JSON(v any) ([]byte, error) { return written(v, false) }
+
+// SealedJSON writes data as JSON to go into a blob, which is sealed: a blob
+// in it is written as its reference.
+func SealedJSON(v any) ([]byte, error) { return written(v, true) }
+
+func written(v any, sealed bool) ([]byte, error) {
+	plain, err := plainOf(v, "", sealed)
+	if err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(v, json.Deterministic(true))
+	data, err := json.Marshal(plain, json.Deterministic(true))
 	if err != nil {
 		return nil, Errorf(BadInput, "this cannot be written as data: %v", err)
 	}
 	return data, nil
 }
 
-// plain refuses what in data cannot be written as JSON. at is the place
-// in the data, as a JSON pointer.
-func plain(v any, at string) error {
+// plainOf gives data as it is written as JSON, and refuses what cannot be.
+// at is the place in the data, as a JSON pointer.
+func plainOf(v any, at string, sealed bool) (any, error) {
 	switch v := v.(type) {
 	case nil, string, float64, bool:
-		return nil
+		return v, nil
 	case map[string]any:
+		out := make(map[string]any, len(v))
 		for k, item := range v {
-			if err := plain(item, at+"/"+k); err != nil {
-				return err
+			var err error
+			if out[k], err = plainOf(item, at+"/"+k, sealed); err != nil {
+				return nil, err
 			}
 		}
-		return nil
+		return out, nil
 	case []any:
+		out := make([]any, len(v))
 		for i, item := range v {
-			if err := plain(item, at+"/"+strconv.Itoa(i)); err != nil {
-				return err
+			var err error
+			if out[i], err = plainOf(item, at+"/"+strconv.Itoa(i), sealed); err != nil {
+				return nil, err
 			}
 		}
-		return nil
+		return out, nil
+	case *Blob:
+		if sealed && v.Ref != nil {
+			return v.Ref.Value(), nil
+		}
+		if sealed {
+			return map[string]any{"type": v.Type, "size": v.Size}, nil
+		}
 	}
 	place := ""
 	if at != "" {
@@ -97,13 +115,13 @@ func plain(v any, at string) error {
 	}
 	switch v.(type) {
 	case Bytes:
-		return Errorf(BadInput, "bytes%s cannot be written as JSON: crypto.encode makes them text", place)
+		return nil, Errorf(BadInput, "bytes%s cannot be written as JSON: crypto.encode makes them text", place)
 	case *Blob:
-		return Errorf(BadInput, "a blob%s cannot be written as JSON: blobs.read gives its contents", place)
+		return nil, Errorf(BadInput, "a blob%s cannot be written as JSON: blobs.read gives its contents", place)
 	case *Secret:
-		return Errorf(BadInput, "a secret%s cannot be written as JSON: a handle can go only where a plugin's page says a secret may", place)
+		return nil, Errorf(BadInput, "a secret%s cannot be written as JSON: a handle can go only where a plugin's page says a secret may", place)
 	}
-	return Errorf(BadInput, "%s%s cannot be written as JSON", KindOf(v), place)
+	return nil, Errorf(BadInput, "%s%s cannot be written as JSON", KindOf(v), place)
 }
 
 // TextOf reads a value of a place that takes text or a handle, where a

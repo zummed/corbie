@@ -163,8 +163,8 @@ A skill is a toolkit whose instructions are its `SKILL.md`, with one tool,
 - With `files:`, the toolkit has the tool `read`, which takes `path`: one of
   the files, written from the toolkit's directory, as
   `references/checklist.md`. No tool of the toolkit is named `read`.
-- `read` is a script of Corbie's own. It is sent the files, and is allowed
-  nothing.
+- `read` is a script of Corbie's own. It holds the files' text, and is
+  allowed nothing.
 - Corbie runs no script that a skill holds. A script is a file `read` gives
   as text.
 - A skill of an MCP server is a toolkit inside the server's, as

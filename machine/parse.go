@@ -511,8 +511,11 @@ func (p *Parser) MachineType(name string) string {
 func (p *Parser) CleanPath(name string) string { return p.cleanPath(name) }
 
 // File loads a file a type's definition names beside its jobs, from the
-// context, as a job's files are loaded.
-func (p *Parser) File(place, name string) { p.file(place, name) }
+// context, as a job's files are loaded, and gives its text.
+func (p *Parser) File(place, name string) string {
+	p.file(place, name)
+	return string(p.draft.Files[name])
+}
 
 // MachineNamed gives the definition of a machine the definition names, as
 // a job names it, or nothing for one that is not known until it runs.

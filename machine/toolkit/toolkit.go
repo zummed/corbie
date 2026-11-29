@@ -80,12 +80,11 @@ const (
 	KindToolkit = "toolkit"
 )
 
-// The tool a toolkit with files: has, and its script.
+// The tool a toolkit with files: has, and its script, which holds the
+// files' text.
 const (
 	readTool   = "read"
 	readScript = "corbie:read.js"
-	readSource = `return require(input.files[input.path])
-`
 )
 
 // answerJob is the name of the job that answers every request.
@@ -141,17 +140,15 @@ func (toolkitType) Fill(p *machine.Parser, f *machine.Fields) any {
 		t.Job = p.Job("job", job)
 	}
 	// With files:, the toolkit has a tool that reads one of them: a script
-	// of Corbie's own, which is sent the files and nothing else.
+	// of Corbie's own, which holds their text and is given nothing else. A
+	// script among them is text, and never runs.
 	files := map[string]any{}
-	var sent []string
 	for _, written := range f.Strings("files") {
-		clean := p.CleanPath(written)
-		p.File("files", clean)
-		files[strings.TrimPrefix(written, "./")] = clean
-		sent = append(sent, clean)
+		files[strings.TrimPrefix(written, "./")] = p.File("files", p.CleanPath(written))
 	}
 	if len(files) > 0 {
-		p.Builtin(readScript, readSource)
+		texts, _ := json.Marshal(files, jsontext.AllowInvalidUTF8(true), jsontext.EscapeForJS(true), json.Deterministic(true))
+		p.Builtin(readScript, "const files = "+string(texts)+"\nreturn files[input.path]\n")
 		paths := []any{}
 		for _, name := range sortedNames(files) {
 			paths = append(paths, name)
@@ -159,7 +156,7 @@ func (toolkitType) Fill(p *machine.Parser, f *machine.Fields) any {
 		t.Tools = map[string]*Tool{readTool: {Description: "Read one of the toolkit's files.",
 			Args: map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string", "enum": paths}},
 				"required": []any{"path"}, "additionalProperties": false},
-			Job: &machine.JobSpec{Script: readScript, Files: sent, Alone: true, Input: map[string]any{"path": "${args.path}", "files": files}}}}
+			Job: &machine.JobSpec{Script: readScript, Alone: true, Input: map[string]any{"path": "${args.path}"}}}}
 	}
 	tools, order := f.Map("tools")
 	for _, name := range order {

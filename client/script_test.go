@@ -660,3 +660,20 @@ func Test_plug_text_given_to_a_script_is_utf8(t *testing.T) {
 	`, `timeout: 10s, allow: ["env:*"]`)
 	check(t, r.Status, r.Output, "done", `{"s": "a�b", "code": 65533, "same": true, "env": "a�b", "bytes": 5}`)
 }
+
+func TestLogWritesDataAsJSONAndAnyOtherValueAsJavaScriptDoes(t *testing.T) {
+	l := local(t)
+	r := script(t, l, `
+		log("text", { a: 1, b: [1, "x"] }, 2, null, undefined, NaN)
+		log("failed:", new Error("boom"), new Map(), blobs.make("hi"))
+		return 1
+	`, "timeout: 5s")
+	check(t, r.Status, r.Output, "done", "1")
+	want := []string{
+		`text {"a":1,"b":[1,"x"]} 2 null undefined NaN`,
+		`failed: Error: boom [object Map] blob(text/plain, 2 bytes)`,
+	}
+	if lines := logged(t, l, r.ID); !slices.Equal(lines, want) {
+		t.Fatalf("the log is %q; want %q", lines, want)
+	}
+}

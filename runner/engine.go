@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -502,20 +503,33 @@ func (e *engine) emit(call goja.FunctionCall) goja.Value {
 func (e *engine) log(call goja.FunctionCall) goja.Value {
 	var parts []string
 	for _, arg := range call.Arguments {
-		if _, isText := arg.(goja.String); isText {
-			parts = append(parts, arg.String())
-			continue
-		}
-		v, err := e.toGo(arg, 0)
-		if err != nil {
-			e.throw(err)
-		}
-		parts = append(parts, fmt.Sprint(show(v)))
+		parts = append(parts, e.logged(arg))
 	}
 	if err := e.ch.Emit(instance.EmitLog, e.job.Mask(strings.Join(parts, " "))); err != nil {
 		e.throw(err)
 	}
 	return goja.Undefined()
+}
+
+// logged writes one argument of log as text: text as it is, data as JSON,
+// and anything else, such as an Error or a Map, as JavaScript writes it.
+func (e *engine) logged(arg goja.Value) string {
+	if _, isText := arg.(goja.String); isText || goja.IsUndefined(arg) {
+		return arg.String()
+	}
+	v, err := e.toGo(arg, 0)
+	if err != nil {
+		return arg.String()
+	}
+	shown := show(v)
+	if text, isText := shown.(string); isText {
+		return text
+	}
+	data, err := json.Marshal(shown, json.Deterministic(true))
+	if err != nil {
+		return arg.String()
+	}
+	return string(data)
 }
 
 func (e *engine) progress(call goja.FunctionCall) goja.Value {

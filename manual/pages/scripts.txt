@@ -24,7 +24,7 @@ What a script has
   job.request              the run's ID and the job's name, the same in every attempt
   job.instance             the run's ID
   emit(name, value)        sends the machine a named value while the script runs
-  log(text, ...)           writes a line to the run's record, which `--watch` prints
+  log(text, ...)           writes a line to the run's record, which `--watch` prints; data as JSON
   progress(done, total)    writes { done, total } to the run's record; total is optional
   http, fs, html, ...      every plugin and library is a global name
   require("http")          the same plugin or library, by name

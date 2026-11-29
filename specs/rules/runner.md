@@ -118,7 +118,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 *Accept:* the script `return input.a + 1` with the input `{ "a": 1 }` gives the output 2.
 
 **R-run-37** `emit(name, value)` sends a named value up while the script runs; `log(text)` and `progress(done, total)` are emits for a watcher's benefit.
-*Accept:* a script emits `a`, logs `half way`, reports `progress(5, 10)` and then waits a minute inside a call: a watcher of the record sees the value, the log line and the note of progress in that order while the job is still running, and no message goes to the controller for the log or the progress.
+*Accept:* a script emits `a`, logs `half way`, reports `progress(5, 10)` and then waits a minute inside a call: a watcher of the record sees the value, the log line and the note of progress in that order while the job is still running, and no message goes to the controller for the log or the progress. `log("failed:", { a: 1 }, new Error("boom"))` writes `failed: {"a":1} Error: boom` and the job goes on. *Test:* `LogWritesDataAsJSONAndAnyOtherValueAsJavaScriptDoes`
 
 **R-run-41** `job` says which request this is, and every attempt at one job is told the same request name. A restart after a job ended well is a new job, and has a new one.
 *Accept:* a script returns what `job` says, in a job that takes two attempts: both attempts see the same request name, and another job sees a different one. A job with `{ after: always, limit: 2 }` sees a new name each time.

@@ -294,14 +294,15 @@ Options:
 - readLine returns a last line that has no line end.
 - TLS always checks the other side's certificate against the host in address.
 - For a protocol that starts plain and then upgrades, the script sends the
-  protocol's request, reads the whole answer and calls startTLS.
+  protocol's request, reads the whole answer and calls startTLS. An answer
+  left unread makes startTLS fail.
 
 Errors:
   timeout     the call waited past its timeout; after a read the connection
               stays open and no bytes are lost
   refused     the connection could not be opened or failed, or the certificate was rejected
   not_found   the host's name could not be resolved
-  bad_input   startTLS was called while bytes that arrived unencrypted are unread
+  bad_input   startTLS was called while bytes a read or readLine received are unread
   failed      readLine read more than 1 MiB with no line end
 
 Needs net:host for the host connected to. To write a handle, the job needs one

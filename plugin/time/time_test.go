@@ -60,8 +60,10 @@ func TestBadInput(t *testing.T) {
 		"a clock with another field": func() (any, error) {
 			return call(t, "instant", map[string]any{"date": "2026-02-27", "time": "07:30", "day": "fri"}, nil)
 		},
-		"a clock with no time": func() (any, error) { return call(t, "instant", map[string]any{"date": "2026-02-27"}, nil) },
-		"an unknown zone":      func() (any, error) { return call(t, "clock", 0.0, plugin.Options{"zone": "Nowhere/Atall"}) },
+		"a clock that is a text": func() (any, error) { return call(t, "instant", "2026-02-27 07:30", nil) },
+		"no clock":               func() (any, error) { return call(t, "instant", nil, nil) },
+		"a clock with no time":   func() (any, error) { return call(t, "instant", map[string]any{"date": "2026-02-27"}, nil) },
+		"an unknown zone":        func() (any, error) { return call(t, "clock", 0.0, plugin.Options{"zone": "Nowhere/Atall"}) },
 		"Local": func() (any, error) {
 			return call(t, "instant", clock("2026-02-27", "07:30"), plugin.Options{"zone": "Local"})
 		},

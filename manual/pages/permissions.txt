@@ -15,6 +15,8 @@ through these eight kinds, and Corbie checks each use.
   *     any characters in one part of a path or location, between two /, or of a host, between two dots
   **    any number of parts of a path or location
 
+A host of `*` alone, as in `net:*`, is every host.
+
 A secret goes to one of these places. Its entry allows the place too, so the
 job needs no `net:host` beside `secret:TOKEN@net:host`.
 

@@ -375,6 +375,21 @@ func Test_perm_address_scope_matches_only_an_address(t *testing.T) {
 			t.Fatalf("a secret bound to an address pattern was sent to the name %s", value)
 		}
 	}
+	// A * in an address stays inside one part, as it does in a name. An
+	// IPv6 address is one part.
+	for scope, want := range map[string]bool{"127.*.*.*": true, "127.0.*.1": true, "127.*": false, "*.*": false,
+		"*.*.*": false, "**": false, "1*": false, "127.*.1": false} {
+		s := set(allow("net:"+scope, "secret:K@net:"+scope))
+		if got := s.Check(Net, "127.0.0.1:1") == nil; got != want {
+			t.Errorf("net:%s passes 127.0.0.1: %v, want %v", scope, got, want)
+		}
+		if got := s.Check(Secret, "K@net:127.0.0.1:1") == nil; got != want {
+			t.Errorf("secret:K@net:%s passes 127.0.0.1: %v, want %v", scope, got, want)
+		}
+	}
+	if r := set(allow("net:fe80::*")).Check(Net, "[fe80::1]:443"); r != nil {
+		t.Fatalf("net:fe80::* refused fe80::1: %v", r)
+	}
 	// * alone is not an address: it is every host.
 	s = set(allow("net:*:443", "secret:K@net:*:443"))
 	for _, value := range []string{"a.b.example.com:443", "10.0.3.7:443"} {

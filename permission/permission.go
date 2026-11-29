@@ -682,7 +682,8 @@ func matchParts(pattern, parts []string) bool {
 
 // matchHost matches a host, with a port if the scope names one: a scope
 // with no port means every port, * alone means every host, and otherwise *
-// stays inside one part of a name.
+// stays inside one part of a name or an IPv4 address. An IPv6 address is
+// one part.
 func matchHost(scope, value string) bool {
 	host, port := splitHost(scope)
 	gotHost, gotPort := splitHost(value)
@@ -693,10 +694,10 @@ func matchHost(scope, value string) bool {
 	if host == "*" {
 		return true
 	}
-	if addressScope(host) || net.ParseIP(gotHost) != nil {
-		// An address is one part, and a scope written as an address
-		// matches no name: 10.x.example.com has the parts of 10.*.*.*.
-		return net.ParseIP(gotHost) != nil && matchPart(host, gotHost)
+	if addressScope(host) && net.ParseIP(gotHost) == nil {
+		// A scope written as an address matches no name:
+		// 10.x.example.com has the parts of 10.*.*.*.
+		return false
 	}
 	a, b := strings.Split(host, "."), strings.Split(gotHost, ".")
 	if len(a) != len(b) {

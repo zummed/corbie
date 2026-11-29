@@ -28,6 +28,13 @@ or reads, or that `emit:` names. Such a value fails the job with status
 `error`, as a job's output over 256 KiB does; emit a blob made with
 `blobs.make` instead.
 
+Change a `net:` entry written as an address whose `*` stood for more than one
+part of it. A `*` in an address matches one part between two dots, as in a
+name, so `net:10.*` no longer passes `10.0.0.5`, and `net:*.*` and `net:**`
+no longer pass every address.
+
+  allow: [net:10.*]   allow: [net:10.*.*.*]
+
 After 0.45.0
 ------------
 

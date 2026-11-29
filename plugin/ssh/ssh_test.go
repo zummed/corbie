@@ -167,7 +167,7 @@ func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Jo
 
 func runOn(job *plugin.Job, address string, opt plugin.Options) (any, error) {
 	module, _ := plugin.Find("ssh")
-	return module.Calls["run"].Invoke(job, "ssh", "run", address, opt)
+	return module.Calls["run"].Scripted(job, "ssh", "run", address, opt)
 }
 
 func code(err error) string {

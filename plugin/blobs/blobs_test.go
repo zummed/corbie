@@ -40,7 +40,7 @@ func walk(t *testing.T, typ, contents string, opt plugin.Options) ([]string, err
 	t.Helper()
 	module, _ := plugin.Find("blobs")
 	job := newJob(nil)
-	walked, err := module.Calls["items"].Invoke(job, "blobs", "items", plugin.NewBlob(typ, []byte(contents)), opt)
+	walked, err := module.Calls["items"].Scripted(job, "blobs", "items", plugin.NewBlob(typ, []byte(contents)), opt)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func TestItemsAreWalkedAPartAtATime(t *testing.T) {
 	module, _ := plugin.Find("blobs")
 	large := plugin.StoredBlob(blob.Ref{Type: "text/csv", Size: int64(size)})
 
-	walked, err := module.Calls["items"].Invoke(job, "blobs", "items", large, plugin.Options{"count": 3.0})
+	walked, err := module.Calls["items"].Scripted(job, "blobs", "items", large, plugin.Options{"count": 3.0})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestItemsAreWalkedAPartAtATime(t *testing.T) {
 		t.Fatalf("three items of a blob of %d bytes were read by fetching %d", size, store.fetched)
 	}
 	store.fetched = 0
-	n, err := module.Calls["count"].Invoke(job, "blobs", "count", large, nil)
+	n, err := module.Calls["count"].Scripted(job, "blobs", "count", large, nil)
 	if err != nil || n != 1_500_000.0 || store.fetched != size {
 		t.Fatalf("counting gave %v, %v, having fetched %d of %d bytes", n, err, store.fetched, size)
 	}
@@ -161,7 +161,7 @@ func TestMakeWritesDataThatIsNotTextAsJSON(t *testing.T) {
 		value      any
 		data, kind string
 	}{{"hi", "hi", "text/plain"}, {nil, "null", "application/json"}, {[]any{1.0}, "[1]", "application/json"}} {
-		made, err := module.Calls["make"].Invoke(job, "blobs", "make", c.value, nil)
+		made, err := module.Calls["make"].Scripted(job, "blobs", "make", c.value, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -183,7 +183,7 @@ func TestReadHoldsOnlyThePartRead(t *testing.T) {
 	module, _ := plugin.Find("blobs")
 	large := plugin.StoredBlob(blob.Ref{Type: "text/plain", Size: size})
 	read := func(opt plugin.Options) (any, error) {
-		return module.Calls["read"].Invoke(job, "blobs", "read", large, opt)
+		return module.Calls["read"].Scripted(job, "blobs", "read", large, opt)
 	}
 	if got, err := read(plugin.Options{"from": float64(size - 10)}); err != nil || got != "xxxxxxxxxx" {
 		t.Errorf("the last ten bytes are %v, %v", got, err)
@@ -211,7 +211,7 @@ func TestMakeGivesABlobAnotherTypeWithoutReadingIt(t *testing.T) {
 	job := newJob(store)
 	module, _ := plugin.Find("blobs")
 	large := plugin.StoredBlob(blob.Ref{At: "x", Type: "application/octet-stream", Size: plugin.MaxWhole + 1, Key: "k"})
-	made, err := module.Calls["make"].Invoke(job, "blobs", "make", large, plugin.Options{"type": "Text/Plain; charset=utf-8"})
+	made, err := module.Calls["make"].Scripted(job, "blobs", "make", large, plugin.Options{"type": "Text/Plain; charset=utf-8"})
 	if err != nil {
 		t.Fatal(err)
 	}

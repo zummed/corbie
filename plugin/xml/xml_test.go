@@ -20,7 +20,7 @@ func call(t *testing.T, name string, first any, opt plugin.Options) (any, error)
 		Scratch: t.TempDir(),
 	}
 	module, _ := plugin.Find("xml")
-	return module.Calls[name].Invoke(job, "xml", name, first, opt)
+	return module.Calls[name].Scripted(job, "xml", name, first, opt)
 }
 
 func code(err error) string {

@@ -455,11 +455,11 @@ func (e *engine) wrap(module, name string, c *plugin.Call) func(goja.FunctionCal
 			if err != nil {
 				e.throw(err)
 			}
-			named, ok := given.(map[string]any)
+			named, ok := given.(*plugin.Ordered)
 			if !ok {
 				e.throw(plugin.Errorf(plugin.BadInput, "%s.%s takes one thing and then named options, as %s.%s(thing, { option: value })", module, name, module, name))
 			}
-			options = named
+			options = named.Values
 		}
 		if len(call.Arguments) > 2 {
 			e.throw(plugin.Errorf(plugin.BadInput, "%s.%s takes one thing and then named options", module, name))
@@ -574,10 +574,10 @@ func show(v any) any {
 		return v.String()
 	case plugin.Bytes:
 		return fmt.Sprintf("bytes(%d)", len(v))
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for k, item := range v {
-			out[k] = show(item)
+	case *plugin.Ordered:
+		out := plugin.NewOrdered()
+		for k, item := range v.All() {
+			out.Set(k, show(item))
 		}
 		return out
 	case []any:
@@ -599,7 +599,8 @@ var (
 const maxDepth = 200
 
 // toGo turns a script's value into data: text, numbers, lists, maps, bytes,
-// handles to secrets and blobs. The job's time limit is checked as it goes.
+// handles to secrets and blobs. A map keeps its keys in the script's order.
+// The job's time limit is checked as it goes.
 // at is the value's place in the whole value, as a.b[1], for its errors.
 func (e *engine) toGo(v goja.Value, at string, depth int) (any, error) {
 	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
@@ -685,13 +686,13 @@ func (e *engine) toGo(v goja.Value, at string, depth int) (any, error) {
 	default:
 		return nil, notData(at, aOrAn(kind))
 	}
-	out := map[string]any{}
+	out := plugin.NewOrdered()
 	for _, key := range obj.Keys() {
 		item, err := e.toGo(obj.Get(key), keyAt(at, key), depth+1)
 		if err != nil {
 			return nil, err
 		}
-		out[key] = item
+		out.Set(key, item)
 	}
 	return out, nil
 }
@@ -826,12 +827,15 @@ func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 		slices.Sort(keys)
 		return e.toJS(&plugin.Ordered{Keys: keys, Values: v}, text)
 	case *plugin.Ordered:
+		if v == nil {
+			return e.vm.NewObject(), nil
+		}
 		if ref, ok := blob.AsRef(v.Values); ok {
 			return e.toJS(plugin.StoredBlob(ref), text)
 		}
 		obj := e.vm.NewObject()
-		for _, k := range v.Keys {
-			value, err := e.toJS(v.Values[k], text)
+		for k, item := range v.All() {
+			value, err := e.toJS(item, text)
 			if err != nil {
 				return nil, err
 			}

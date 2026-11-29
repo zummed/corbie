@@ -117,6 +117,8 @@ The detailed rules behind the [Runner overview](../runner.md).
 **R-run-33** A script is JavaScript and is the body of a function: its `input` is the job's input, and what it returns is the job's output.
 *Accept:* the script `return input.a + 1` with the input `{ "a": 1 }` gives the output 2.
 
+**C-run-62** A map a script gives a plugin reaches the plugin with its keys in the order the script wrote them, at every depth and in the options. A plugin that writes the map out, as the entries of an archive or the fields of a form, would otherwise write them in an order the script did not choose. *Test:* `run_script_map_reaches_a_plugin_in_its_order`
+
 **R-run-37** `emit(name, value)` sends a named value up while the script runs; `log(text)` and `progress(done, total)` are emits for a watcher's benefit.
 *Accept:* a script emits `a`, logs `half way`, reports `progress(5, 10)` and then waits a minute inside a call: a watcher of the record sees the value, the log line and the note of progress in that order while the job is still running, and no message goes to the controller for the log or the progress. `log("failed:", { a: 1 }, new Error("boom"))` writes `failed: {"a":1} Error: boom` and the job goes on. *Test:* `LogWritesDataAsJSONAndAnyOtherValueAsJavaScriptDoes`
 

@@ -36,7 +36,7 @@ func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Jo
 
 func do(job *plugin.Job, name string, first any, opt plugin.Options) (any, error) {
 	module, _ := plugin.Find("crypto")
-	return module.Calls[name].Invoke(job, "crypto", name, first, opt)
+	return module.Calls[name].Scripted(job, "crypto", name, first, opt)
 }
 
 func codeOf(err error) string {

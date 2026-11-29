@@ -7,7 +7,6 @@ import (
 	"encoding/xml"
 	"io"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -146,35 +145,30 @@ var fields = []string{"tag", "attrs", "text", "children"}
 // element writes an element and what is inside it: its children, or, when
 // it has none, its text.
 func element(enc *xml.Encoder, v any) error {
-	node, ok := v.(map[string]any)
+	node, ok := v.(*plugin.Ordered)
 	if !ok {
 		return plugin.Errorf(plugin.BadInput, "an element is { tag, attrs, text, children }, and this is %s", plugin.KindOf(v))
 	}
-	tag, _ := node["tag"].(string)
+	tag, _ := node.Get("tag").(string)
 	if !isName(tag) {
 		return plugin.Errorf(plugin.BadInput, "an element is { tag, attrs, text, children }, and its tag a name an element can have, not %q", tag)
 	}
-	for field := range node {
+	for field := range node.All() {
 		if !slices.Contains(fields, field) {
 			return plugin.Errorf(plugin.BadInput, "<%s>: an element is { tag, attrs, text, children }, and has no field %q", tag, field)
 		}
 	}
-	attrs, isMap := node["attrs"].(map[string]any)
-	if !isMap && node["attrs"] != nil {
-		return plugin.Errorf(plugin.BadInput, "<%s>: attrs is a map, and this is %s", tag, plugin.KindOf(node["attrs"]))
+	attrs, isMap := node.Get("attrs").(*plugin.Ordered)
+	if !isMap && node.Get("attrs") != nil {
+		return plugin.Errorf(plugin.BadInput, "<%s>: attrs is a map, and this is %s", tag, plugin.KindOf(node.Get("attrs")))
 	}
-	children, isList := node["children"].([]any)
-	if !isList && node["children"] != nil {
-		return plugin.Errorf(plugin.BadInput, "<%s>: children is a list, and this is %s", tag, plugin.KindOf(node["children"]))
+	children, isList := node.Get("children").([]any)
+	if !isList && node.Get("children") != nil {
+		return plugin.Errorf(plugin.BadInput, "<%s>: children is a list, and this is %s", tag, plugin.KindOf(node.Get("children")))
 	}
 	start := xml.StartElement{Name: xml.Name{Local: tag}}
-	names := make([]string, 0, len(attrs))
-	for name := range attrs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		value, err := textOf(attrs[name])
+	for name, written := range attrs.All() {
+		value, err := textOf(written)
 		if err != nil || !isName(name) {
 			return plugin.Errorf(plugin.BadInput, "<%s>: an attribute has a name an attribute can have, not %q, and its value is text, a number or true or false", tag, name)
 		}
@@ -182,7 +176,7 @@ func element(enc *xml.Encoder, v any) error {
 	}
 	enc.EncodeToken(start)
 	if len(children) == 0 {
-		text, err := textOf(node["text"])
+		text, err := textOf(node.Get("text"))
 		if err != nil {
 			return plugin.Errorf(plugin.BadInput, "<%s>: an element's text is text, a number or true or false", tag)
 		}

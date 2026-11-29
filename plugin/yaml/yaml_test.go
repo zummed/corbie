@@ -21,7 +21,7 @@ func call(t *testing.T, name string, first any) (any, error) {
 		Scratch: t.TempDir(),
 	}
 	module, _ := plugin.Find("yaml")
-	return module.Calls[name].Invoke(job, "yaml", name, first, nil)
+	return module.Calls[name].Scripted(job, "yaml", name, first, nil)
 }
 
 // unordered gives data with each map as a Go map, to compare whole.

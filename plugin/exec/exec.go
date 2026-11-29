@@ -54,7 +54,7 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		return nil, err
 	}
 	var env []string
-	for name, value := range vars {
+	for name, value := range vars.All() {
 		if value == nil {
 			return nil, plugin.Errorf(plugin.BadInput, "env %s is null: a variable is text or a handle to a secret", name)
 		}

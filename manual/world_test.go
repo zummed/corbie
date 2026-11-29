@@ -521,7 +521,7 @@ func anthropic(c llmstandin.Call) llmstandin.Reply {
 		return llmstandin.Reply{Text: "It holds " + strings.Join(results, " and ") + "."}
 	case picture != "":
 		return llmstandin.Reply{Text: "A picture, named " + picture + "."}
-	case strings.Contains(c.System, `as JSON only, fitting this JSON Schema: {"properties":{"greeting":{"type":"string"}},"type":"object"}`):
+	case strings.Contains(c.System, `as JSON only, fitting this JSON Schema: {"type":"object","properties":{"greeting":{"type":"string"}}}`):
 		return llmstandin.Reply{Text: fmt.Sprintf(`{"greeting": %q}`, modelSays)}
 	}
 	for _, tool := range c.Tools {

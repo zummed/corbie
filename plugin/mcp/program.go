@@ -48,7 +48,7 @@ func start(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		return nil, err
 	}
 	var env []string
-	for name, value := range vars {
+	for name, value := range vars.All() {
 		text, err := reveal(value)
 		if err != nil {
 			return nil, err

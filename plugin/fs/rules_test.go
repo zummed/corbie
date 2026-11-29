@@ -23,7 +23,7 @@ func newJob(t *testing.T, allow, deny []string) *plugin.Job {
 
 func do(job *plugin.Job, name string, first any, opt plugin.Options) (any, error) {
 	module, _ := plugin.Find("fs")
-	return module.Calls[name].Invoke(job, "fs", name, first, opt)
+	return module.Calls[name].Scripted(job, "fs", name, first, opt)
 }
 
 // tree makes files, each holding its own name, and gives a func that says

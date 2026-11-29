@@ -213,7 +213,7 @@ func read(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 }
 
 func archive(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-	files, ok := first.(map[string]any)
+	files, ok := first.(*plugin.Ordered)
 	if !ok {
 		return nil, plugin.Errorf(plugin.BadInput, "compress.archive takes a map first: each file's name and its contents")
 	}
@@ -229,8 +229,8 @@ func archive(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if !ok {
 		return nil, plugin.Errorf(plugin.BadInput, "format: is \"zip\", \"tar\" or \"tar.gz\", not %q", format)
 	}
-	names := make([]string, 0, len(files))
-	for name := range files {
+	names := make([]string, 0, files.Len())
+	for name := range files.All() {
 		if err := checkName(name); err != nil {
 			return nil, err
 		}
@@ -253,7 +253,7 @@ func archive(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			t = tar.NewWriter(w)
 		}
 		for _, name := range names {
-			from, size, _, err := job.Reading(files[name])
+			from, size, _, err := job.Reading(files.Get(name))
 			if err != nil {
 				return err
 			}

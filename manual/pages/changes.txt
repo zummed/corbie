@@ -8,6 +8,36 @@ refused.
 After 0.46.0
 ------------
 
+Change a script that depends on the order a plugin writes a map's keys in. A
+map a script gives a call keeps the order its keys were written in, where it
+arrived sorted by name. These write a map in the script's order:
+
+  yaml.write           a map's keys
+  xml.write            an element's attributes
+  http                 the fields of `query:` and the keys of `json:`
+  fs.write             the keys of `json:`
+  exec.run, mcp        the variables of `env:`
+  llm.chat             the keys of `shape:` and of a tool's `args`
+  llm.decide           the questions
+  mcp                  the keys of a tool's `args` and `responses`
+  log                  the keys of data
+
+A job's input and output still reach the next job with their keys sorted.
+
+Change an extension's plugin that reads a map a script gave it as a Go
+`map[string]any`. The map is a `*plugin.Ordered`:
+
+  opt.Map(name)        returns a `*plugin.Ordered`, nil where not given
+  m.Get(key)           a key's value
+  m.All()              each key and its value, in the order written
+  m.Len()              how many keys
+  m.Values             the Go map
+  job.Headers          takes a `*plugin.Ordered`
+  call.Scripted        calls a plugin in a test, each Go map given as a script gives it
+
+A plugin still gives a script a `*plugin.Ordered` or a Go map, whose keys the
+script holds sorted.
+
 Change a machine that reads a job's `error` as one line. The error is the
 message as the script threw it, with its line breaks and spaces.
 

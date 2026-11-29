@@ -87,7 +87,7 @@ func (s *standIn) ask(t *testing.T, service string, more plugin.Options) (map[st
 	for name, value := range more {
 		opt[name] = value
 	}
-	out, err := chat(s.job, []any{map[string]any{"role": "user", "content": "Say hello."}}, opt)
+	out, err := call("chat")(s.job, []any{map[string]any{"role": "user", "content": "Say hello."}}, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func TestConversationToolsAndShapeReachEachService(t *testing.T) {
 	}
 	shape := map[string]any{"type": "object", "required": []any{"title", "pages"}, "properties": map[string]any{
 		"title": map[string]any{"type": "string"}, "pages": map[string]any{"type": "number"}, "cover": map[string]any{"type": "string", "format": "blob"}}}
-	const wanted = `Give your final reply as JSON only, fitting this JSON Schema: {"properties":{"cover":{"description":"the name of a blob, as it was shown: blob1, blob2, …","format":"blob","type":"string"},"pages":{"type":"number"},"title":{"type":"string"}},"required":["title","pages"],"type":"object"}`
+	const wanted = `Give your final reply as JSON only, fitting this JSON Schema: {"properties":{"cover":{"format":"blob","type":"string","description":"the name of a blob, as it was shown: blob1, blob2, …"},"pages":{"type":"number"},"title":{"type":"string"}},"required":["title","pages"],"type":"object"}`
 	for service, where := range map[string]string{"anthropic": "system", "openai": "instructions", "openai-chat": "messages"} {
 		s := newStandIn(t, arriving3[service]...)
 		ask := func(more plugin.Options) map[string]any {
@@ -275,7 +275,7 @@ func TestConversationToolsAndShapeReachEachService(t *testing.T) {
 			for name, value := range more {
 				opt[name] = value
 			}
-			if _, err := chat(s.job, said, opt); err != nil {
+			if _, err := call("chat")(s.job, said, opt); err != nil {
 				t.Fatal(err)
 			}
 			return s.sent[len(s.sent)-1]
@@ -366,8 +366,8 @@ func Test_model_openai_tools_not_strict(t *testing.T) {
 func Test_model_address_with_login_refused(t *testing.T) {
 	job := &plugin.Job{Context: context.Background(), Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
 	for call, err := range map[string]error{
-		"chat":   second(chat(job, []any{}, plugin.Options{"model": "m", "service": "anthropic", "address": "https://user:hunter2@models.example"})),
-		"decide": second(decide(job, "a state", plugin.Options{"model": "m", "address": "https://user:hunter2@models.example", "questions": urgent})),
+		"chat":   second(call("chat")(job, []any{}, plugin.Options{"model": "m", "service": "anthropic", "address": "https://user:hunter2@models.example"})),
+		"decide": second(call("decide")(job, "a state", plugin.Options{"model": "m", "address": "https://user:hunter2@models.example", "questions": urgent})),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "may not hold a user name or a password") || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "models.example") {
 			t.Fatalf("%s: an address with a login gave %v", call, err)
@@ -391,7 +391,7 @@ func Test_model_no_redirect_followed(t *testing.T) {
 	if _, err := s.ask(t, "anthropic", nil); err == nil || !strings.Contains(err.Error(), "answered 307") || reached {
 		t.Fatalf("a redirect gave %v, and the other place was reached: %v", err, reached)
 	}
-	_, err := decide(s.job, "a state", plugin.Options{"model": "jev-latest", "address": s.URL, "questions": urgent})
+	_, err := call("decide")(s.job, "a state", plugin.Options{"model": "jev-latest", "address": s.URL, "questions": urgent})
 	if err == nil || !strings.Contains(err.Error(), "answered 307") || reached {
 		t.Fatalf("decide: a redirect gave %v, and the other place was reached: %v", err, reached)
 	}
@@ -435,7 +435,7 @@ func (d *decisions) ask(more plugin.Options) (map[string]any, error) {
 	for name, value := range more {
 		opt[name] = value
 	}
-	out, err := decide(d.job, "Checkout has been failing for every customer for the last hour.", opt)
+	out, err := call("decide")(d.job, "Checkout has been failing for every customer for the last hour.", opt)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +500,7 @@ func TestAJevModelIsOfSystemOne(t *testing.T) {
 func TestEachCallNeedsAServiceThatMakesIt(t *testing.T) {
 	d := newDecisions(t, answered)
 	for what, err := range map[string]error{
-		"chat with systemone":   second(chat(d.job, []any{}, plugin.Options{"service": "systemone", "model": "jev-latest", "address": d.URL})),
+		"chat with systemone":   second(call("chat")(d.job, []any{}, plugin.Options{"service": "systemone", "model": "jev-latest", "address": d.URL})),
 		"decide with anthropic": second(d.ask(plugin.Options{"service": "anthropic"})),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "service: is one of") || len(d.sent) != 0 {
@@ -510,7 +510,7 @@ func TestEachCallNeedsAServiceThatMakesIt(t *testing.T) {
 	if _, err := d.ask(plugin.Options{"questions": nil}); err == nil || !strings.Contains(err.Error(), "needs questions:") {
 		t.Errorf("decide with no questions gave %v", err)
 	}
-	if _, err := decide(d.job, nil, plugin.Options{"model": "jev-latest", "address": d.URL, "questions": urgent}); err == nil || !strings.Contains(err.Error(), "takes the state first") {
+	if _, err := call("decide")(d.job, nil, plugin.Options{"model": "jev-latest", "address": d.URL, "questions": urgent}); err == nil || !strings.Contains(err.Error(), "takes the state first") {
 		t.Errorf("decide with no state gave %v", err)
 	}
 }
@@ -542,7 +542,7 @@ func shows(picture, document *plugin.Blob) []any {
 }
 
 func (s *standIn) send(service string, said []any) (string, error) {
-	_, err := chat(s.job, said, plugin.Options{"service": service, "model": "test-model", "address": s.URL, "key": "sk-test"})
+	_, err := call("chat")(s.job, said, plugin.Options{"service": service, "model": "test-model", "address": s.URL, "key": "sk-test"})
 	if len(s.sent) == 0 {
 		return "", err
 	}
@@ -729,10 +729,10 @@ func TestChatTakesItsServiceFromTheModelsName(t *testing.T) {
 	job := &plugin.Job{Context: context.Background(), Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"net:api.anthropic.com"}}}}}
 	// A gpt model is of openai: the call is refused for its host, not sent
 	// to Anthropic's, which is allowed.
-	if err := second(chat(job, []any{}, plugin.Options{"model": "gpt-5"})); err == nil || !strings.Contains(err.Error(), "api.openai.com") {
+	if err := second(call("chat")(job, []any{}, plugin.Options{"model": "gpt-5"})); err == nil || !strings.Contains(err.Error(), "api.openai.com") {
 		t.Errorf("a gpt model with no service gave %v, want a refusal of api.openai.com", err)
 	}
-	if err := second(chat(job, []any{}, plugin.Options{"model": "my-model"})); err == nil || !strings.Contains(err.Error(), `which service the model "my-model" is of`) {
+	if err := second(call("chat")(job, []any{}, plugin.Options{"model": "my-model"})); err == nil || !strings.Contains(err.Error(), `which service the model "my-model" is of`) {
 		t.Errorf("a model no service claims gave %v", err)
 	}
 }
@@ -878,5 +878,13 @@ func TestAnAnswerThatIsNoEventStreamIsRefused(t *testing.T) {
 	_, err := s.ask(t, "openai", nil)
 	if codeOf(err) != plugin.Refused || err.Error() != "the model service's answer is not an event stream" {
 		t.Fatalf("a whole JSON answer gave %v", err)
+	}
+}
+
+// call gives a call of the plugin as a script makes it.
+func call(name string) func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
+	module, _ := plugin.Find("llm")
+	return func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
+		return module.Calls[name].Scripted(job, "llm", name, first, opt)
 	}
 }

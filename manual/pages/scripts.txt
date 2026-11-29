@@ -111,10 +111,12 @@ one value, then named options.
 - Text is UTF-8: a byte sequence that is not UTF-8 reads as U+FFFD, and a
   byte order mark at the start is dropped. A call that gives bytes gives them
   exactly.
-- A map a plugin reads from YAML, JSON or a table keeps its keys in the order
-  written, as `JSON.parse` does: keys that are whole numbers come first.
-- A map a script gives a plugin, returns or emits arrives with its keys
-  sorted by name.
+- Inside a job a map keeps its keys in the order they were written, as
+  `JSON.parse` does: keys that are whole numbers come first. A plugin gives a
+  map it read from YAML, JSON or a table in the document's order, and writes
+  out a map a script gave it in the script's order.
+- A job's input and output pass through the store as JSON, so their maps
+  reach the next job with their keys sorted by name.
 - A call that fails throws an error with a `code`.
 
   not_found        what the call asked for does not exist

@@ -60,7 +60,7 @@ func echo(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 
 func connectTo(job *plugin.Job, address string, opt plugin.Options) (any, error) {
 	module, _ := plugin.Find("websocket")
-	return module.Calls["connect"].Invoke(job, "websocket", "connect", address, opt)
+	return module.Calls["connect"].Scripted(job, "websocket", "connect", address, opt)
 }
 
 func open(t *testing.T, job *plugin.Job, address string, opt plugin.Options) *plugin.Object {
@@ -73,7 +73,7 @@ func open(t *testing.T, job *plugin.Job, address string, opt plugin.Options) *pl
 }
 
 func call(job *plugin.Job, ws *plugin.Object, name string, first any) (any, error) {
-	return ws.Calls[name].Invoke(job, "object", name, first, nil)
+	return ws.Calls[name].Scripted(job, "object", name, first, nil)
 }
 
 func code(err error) string {

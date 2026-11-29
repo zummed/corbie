@@ -14,7 +14,7 @@ import (
 
 func start(t *testing.T, job *plugin.Job, program string, opt plugin.Options) (map[string]any, error) {
 	module, _ := plugin.Find("exec")
-	out, err := module.Calls["run"].Invoke(job, "exec", "run", program, opt)
+	out, err := module.Calls["run"].Scripted(job, "exec", "run", program, opt)
 	if err != nil {
 		return nil, err
 	}

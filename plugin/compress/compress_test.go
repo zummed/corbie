@@ -33,7 +33,7 @@ func newJob(t *testing.T) *plugin.Job {
 func call(t *testing.T, name string, first any, opt plugin.Options) (any, error) {
 	t.Helper()
 	module, _ := plugin.Find("compress")
-	return module.Calls[name].Invoke(newJob(t), "compress", name, first, opt)
+	return module.Calls[name].Scripted(newJob(t), "compress", name, first, opt)
 }
 
 func must(t *testing.T, name string, first any, opt plugin.Options) any {
@@ -250,12 +250,12 @@ func Test_blob_item_read_on_demand(t *testing.T) {
 
 	// Listing it fetches its list of contents, and one file its own bytes:
 	// neither fetches the archive.
-	listed, err := module.Calls["list"].Invoke(job, "compress", "list", archive, nil)
+	listed, err := module.Calls["list"].Scripted(job, "compress", "list", archive, nil)
 	if err != nil || len(listed.([]any)) != 10 || store.fetched > 5<<20 {
 		t.Fatalf("listing gave %v, %v, and fetched %d bytes of %d", listed, err, store.fetched, packed.Len())
 	}
 	store.fetched = 0
-	got, err := module.Calls["read"].Invoke(job, "compress", "read", archive, plugin.Options{"entry": "part3.bin"})
+	got, err := module.Calls["read"].Scripted(job, "compress", "read", archive, plugin.Options{"entry": "part3.bin"})
 	if err != nil || !bytes.Equal(got.(plugin.Bytes), want) {
 		t.Fatalf("reading one file: %v", err)
 	}
@@ -277,11 +277,11 @@ func TestLargeAnswerGoesIntoABlobAsItIsMade(t *testing.T) {
 	job := newJob(t)
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("compress")
-	_, err := module.Calls["gunzip"].Invoke(job, "compress", "gunzip", plugin.Bytes(packed.Bytes()), nil)
+	_, err := module.Calls["gunzip"].Scripted(job, "compress", "gunzip", plugin.Bytes(packed.Bytes()), nil)
 	if err == nil || !strings.Contains(err.Error(), `ask for it as a blob, with { as: "blob" }`) {
 		t.Fatalf("seventy megabytes held whole gave %v", err)
 	}
-	got, err := module.Calls["gunzip"].Invoke(job, "compress", "gunzip", plugin.Bytes(packed.Bytes()), plugin.Options{"as": "blob"})
+	got, err := module.Calls["gunzip"].Scripted(job, "compress", "gunzip", plugin.Bytes(packed.Bytes()), plugin.Options{"as": "blob"})
 	if err != nil {
 		t.Fatal(err)
 	}

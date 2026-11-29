@@ -22,7 +22,7 @@ func call(t *testing.T, name string, first any, opt plugin.Options) (any, error)
 		Scratch: t.TempDir(),
 	}
 	module, _ := plugin.Find("time")
-	return module.Calls[name].Invoke(job, "time", name, first, opt)
+	return module.Calls[name].Scripted(job, "time", name, first, opt)
 }
 
 func ms(at time.Time) float64 { return float64(at.UnixMilli()) }

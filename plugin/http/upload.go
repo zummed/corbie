@@ -15,7 +15,7 @@ import (
 // the text fields in the order of their names, then the files in theirs. A field is text, or a file: bytes, a blob,
 // or { data, name, type }. A blob in it is sent as it is read, so a form
 // has no largest size, and its length is known before it is sent.
-func upload(job *plugin.Job, fields map[string]any, reveal func(any) (string, error)) (io.Reader, int64, string, error) {
+func upload(job *plugin.Job, fields *plugin.Ordered, reveal func(any) (string, error)) (io.Reader, int64, string, error) {
 	var raw [15]byte
 	rand.Read(raw[:])
 	boundary := "corbie-" + hex.EncodeToString(raw[:])
@@ -25,16 +25,13 @@ func upload(job *plugin.Job, fields map[string]any, reveal func(any) (string, er
 		parts = append(parts, strings.NewReader(head), data, strings.NewReader("\r\n"))
 		size += int64(len(head)) + length + 2
 	}
-	names := make([]string, 0, len(fields))
-	for name := range fields {
-		names = append(names, name)
-	}
+	names := slices.Clone(fields.Keys)
 	// Text fields go before files, as a service that reads the form as it
 	// arrives asks, each in the order of their names.
 	slices.Sort(names)
 	isFile := func(name string) bool {
-		switch fields[name].(type) {
-		case plugin.Bytes, *plugin.Blob, map[string]any:
+		switch fields.Get(name).(type) {
+		case plugin.Bytes, *plugin.Blob, *plugin.Ordered:
 			return true
 		}
 		return false
@@ -50,16 +47,16 @@ func upload(job *plugin.Job, fields map[string]any, reveal func(any) (string, er
 	})
 	for _, name := range names {
 		head := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + quoted(name) + "\""
-		value, file, typ := fields[name], "", ""
-		if m, ok := value.(map[string]any); ok {
-			for key := range m {
+		value, file, typ := fields.Get(name), "", ""
+		if m, ok := value.(*plugin.Ordered); ok {
+			for key := range m.All() {
 				if key != "data" && key != "name" && key != "type" {
 					return nil, 0, "", plugin.Errorf(plugin.BadInput, "upload: the file %q has the field %q, and a file is { data, name, type }", name, key)
 				}
 			}
-			value = m["data"]
-			file, _ = m["name"].(string)
-			typ, _ = m["type"].(string)
+			value = m.Get("data")
+			file, _ = m.Get("name").(string)
+			typ, _ = m.Get("type").(string)
 			if file == "" {
 				return nil, 0, "", plugin.Errorf(plugin.BadInput, "upload: the file %q has no name", name)
 			}

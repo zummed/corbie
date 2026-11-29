@@ -509,7 +509,7 @@ func taken(job *plugin.Job, call *plugin.Call, inPlace bool) (takes []string, re
 	if len(call.Options) > 0 || !inPlace {
 		return call.Options, refuses
 	}
-	said := knows.FindStringSubmatch(refusal(map[string]any{stray: true}, nil))
+	said := knows.FindStringSubmatch(refusal(&plugin.Ordered{Keys: []string{stray}, Values: map[string]any{stray: true}}, nil))
 	if said == nil {
 		return []string{stray}, false
 	}

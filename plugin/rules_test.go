@@ -29,7 +29,7 @@ func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Jo
 
 func call(job *plugin.Job, module, name string, first any, opt plugin.Options) (any, error) {
 	m, _ := plugin.Find(module)
-	return m.Calls[name].Invoke(job, module, name, first, opt)
+	return m.Calls[name].Scripted(job, module, name, first, opt)
 }
 
 func codeOf(err error) string {
@@ -358,7 +358,7 @@ func Test_sec_handle_only_where_sent_as_written(t *testing.T) {
 		t.Fatalf("a value was taken for a call that was refused: %v was used", used)
 	}
 	// In a header of the script's own a handle is in its place.
-	headers, err := job.Headers(map[string]any{"X-Api-Key": handle, "authorization": joined}, server.address, false, opening...)
+	headers, err := job.Headers(&plugin.Ordered{Keys: []string{"X-Api-Key", "authorization"}, Values: map[string]any{"X-Api-Key": handle, "authorization": joined}}, server.address, false, opening...)
 	if err != nil || headers["X-Api-Key"][0] != value || headers["authorization"][0] != "x-"+value {
 		t.Fatalf("a script's own headers gave %v, %v", headers, err)
 	}

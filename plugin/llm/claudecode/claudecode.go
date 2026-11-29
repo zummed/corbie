@@ -409,7 +409,7 @@ func shape(c *llm.Call) map[string]any {
 	// Where a shape of answer is wanted, the final reply has a place of its
 	// own, which the program holds to that shape.
 	with := func(properties map[string]any) map[string]any {
-		if len(c.Shape) > 0 {
+		if c.Shape.Len() > 0 {
 			properties["answer"] = llm.Schema(c.Shape)
 		}
 		return properties
@@ -437,12 +437,9 @@ func shape(c *llm.Call) map[string]any {
 // refers is whether a shape holds a $ref.
 func refers(v any) bool {
 	switch v := v.(type) {
-	case map[string]any:
-		if _, ok := v["$ref"]; ok {
-			return true
-		}
-		for _, item := range v {
-			if refers(item) {
+	case *plugin.Ordered:
+		for name, item := range v.All() {
+			if name == "$ref" || refers(item) {
 				return true
 			}
 		}
@@ -456,7 +453,7 @@ func refers(v any) bool {
 // answer wanted, which sits inside it: a $ref to #/$defs/… then names the
 // same part as it did.
 func defs(outer map[string]any, c *llm.Call) map[string]any {
-	if held, ok := c.Shape["$defs"]; ok {
+	if held := c.Shape.Get("$defs"); held != nil {
 		outer["$defs"] = held
 	}
 	return outer
@@ -471,7 +468,7 @@ func system(c *llm.Call) string {
 	if c.System == "" {
 		b.WriteString("You are a helpful assistant.")
 	}
-	if len(c.Shape) > 0 {
+	if c.Shape.Len() > 0 {
 		b.WriteString("\n\n# Your final reply\n\n")
 		b.WriteString("Your final reply is data, not prose. Put it in the `answer` field of your structured output, in the shape that field's schema gives. ")
 		b.WriteString("A reply without `answer` is not final. Leave `answer` out for as long as you are still asking for tools.\n")
@@ -560,9 +557,14 @@ func must(v any) string {
 	return string(data)
 }
 
+// field reads a field of a map: one a script gave, or one the program
+// wrote.
 func field(m any, name string) any {
-	if mm, ok := m.(map[string]any); ok {
-		return mm[name]
+	switch m := m.(type) {
+	case *plugin.Ordered:
+		return m.Get(name)
+	case map[string]any:
+		return m[name]
 	}
 	return nil
 }

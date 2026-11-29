@@ -25,12 +25,12 @@ func parsed(t *testing.T, page any) func(name string, first any) (any, error) {
 	t.Helper()
 	job := newJob(t)
 	module, _ := plugin.Find("html")
-	doc, err := module.Calls["parse"].Invoke(job, "html", "parse", page, nil)
+	doc, err := module.Calls["parse"].Scripted(job, "html", "parse", page, nil)
 	if err != nil {
 		t.Fatalf("html.parse: %v", err)
 	}
 	return func(name string, first any) (any, error) {
-		return doc.(*plugin.Object).Calls[name].Invoke(job, "object", name, first, nil)
+		return doc.(*plugin.Object).Calls[name].Scripted(job, "object", name, first, nil)
 	}
 }
 
@@ -145,7 +145,7 @@ func Test_html_bytes_in_another_character_set(t *testing.T) {
 func Test_html_type_gives_the_character_set(t *testing.T) {
 	module, _ := plugin.Find("html")
 	page := plugin.Bytes("<p>\x8a\xbf\x8e\x9a</p>")
-	got, err := module.Calls["text"].Invoke(newJob(t), "html", "text", page, plugin.Options{"type": "text/html; charset=Shift_JIS"})
+	got, err := module.Calls["text"].Scripted(newJob(t), "html", "text", page, plugin.Options{"type": "text/html; charset=Shift_JIS"})
 	if err != nil || got != "漢字" {
 		t.Fatalf("the text is %q, %v", got, err)
 	}
@@ -154,7 +154,7 @@ func Test_html_type_gives_the_character_set(t *testing.T) {
 func Test_html_empty_page(t *testing.T) {
 	module, _ := plugin.Find("html")
 	for _, page := range []any{"", plugin.Bytes{}, plugin.NewBlob("text/html", nil)} {
-		if got, err := module.Calls["text"].Invoke(newJob(t), "html", "text", page, nil); err != nil || got != "" {
+		if got, err := module.Calls["text"].Scripted(newJob(t), "html", "text", page, nil); err != nil || got != "" {
 			t.Fatalf("an empty page %#v gave %q, %v", page, got, err)
 		}
 	}
@@ -162,7 +162,7 @@ func Test_html_empty_page(t *testing.T) {
 
 func Test_html_text_as_a_reader_sees_it(t *testing.T) {
 	module, _ := plugin.Find("html")
-	got, err := module.Calls["text"].Invoke(newJob(t), "html", "text", news, nil)
+	got, err := module.Calls["text"].Scripted(newJob(t), "html", "text", news, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func Test_html_text_as_a_reader_sees_it(t *testing.T) {
 
 func Test_html_unknown_option(t *testing.T) {
 	module, _ := plugin.Find("html")
-	_, err := module.Calls["parse"].Invoke(newJob(t), "html", "parse", news, plugin.Options{"strict": true})
+	_, err := module.Calls["parse"].Scripted(newJob(t), "html", "parse", news, plugin.Options{"strict": true})
 	if code(err) != plugin.BadInput || !strings.Contains(err.Error(), `"strict"`) {
 		t.Fatalf("an unknown option gave %v", err)
 	}

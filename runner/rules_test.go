@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/plugin"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 )
@@ -549,5 +551,41 @@ func Test_run_long_inbox_read_only_where_a_job_can_be_taken(t *testing.T) {
 	}
 	if left := w.inbox(); len(left) != 39 {
 		t.Fatalf("the inbox holds %d jobs", len(left))
+	}
+}
+
+// A stand-in plugin that gives the keys of the maps a script gave it, in
+// the order it was given them: of the first thing, of a map inside it, of a
+// map in a list inside it, and of a map among the options.
+func init() {
+	keys := func(v any) []any {
+		var out []any
+		for k := range v.(*plugin.Ordered).All() {
+			out = append(out, k)
+		}
+		return out
+	}
+	plugin.Register(&plugin.Module{Name: "ordering", Calls: map[string]*plugin.Call{
+		"keys": {Options: []string{"with"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
+			given := first.(*plugin.Ordered)
+			with, err := opt.Map("with")
+			return []any{keys(given), keys(given.Get("inner")), keys(given.Get("list").([]any)[0]), keys(with)}, err
+		}},
+	}})
+}
+
+func Test_run_script_map_reaches_a_plugin_in_its_order(t *testing.T) {
+	w := newWorld(t)
+	w.job(w.ctl, "work", `const first = { zeta: 1, inner: { m: 1, b: 2 }, list: [{ y: 1, x: 2 }] }
+		first.added = true
+		return { keys: ordering.keys(first, { with: { q: 1, a: 2 } }) }`, nil)
+	pass(t, w.runner("all"))
+	got := w.results()["work"]
+	if got == nil || got.Status != instance.Done {
+		t.Fatalf("the result is %+v", got)
+	}
+	want := []any{[]any{"zeta", "inner", "list", "added"}, []any{"m", "b"}, []any{"y", "x"}, []any{"q", "a"}}
+	if keys := got.Output.(map[string]any)["keys"]; !reflect.DeepEqual(keys, want) {
+		t.Fatalf("the plugin was given the keys %v, and the script wrote %v", keys, want)
 	}
 }

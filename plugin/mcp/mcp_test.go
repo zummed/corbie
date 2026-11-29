@@ -53,7 +53,7 @@ func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Jo
 
 func mcp(job *plugin.Job, name string, first any, opt plugin.Options) (*plugin.Object, error) {
 	m, _ := plugin.Find("mcp")
-	out, err := m.Calls[name].Invoke(job, "mcp", name, first, opt)
+	out, err := m.Calls[name].Scripted(job, "mcp", name, first, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +61,7 @@ func mcp(job *plugin.Job, name string, first any, opt plugin.Options) (*plugin.O
 }
 
 func on(job *plugin.Job, server *plugin.Object, name string, first any, opt plugin.Options) (any, error) {
-	return server.Calls[name].Invoke(job, "server", name, first, opt)
+	return server.Calls[name].Scripted(job, "server", name, first, opt)
 }
 
 func codeOf(err error) string {

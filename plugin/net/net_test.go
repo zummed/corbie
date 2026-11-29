@@ -88,7 +88,7 @@ func certificate(t *testing.T, name string) (tls.Certificate, string) {
 func open(t *testing.T, job *plugin.Job, address string, opt plugin.Options) *plugin.Object {
 	t.Helper()
 	module, _ := plugin.Find("net")
-	c, err := module.Calls["connect"].Invoke(job, "net", "connect", address, opt)
+	c, err := module.Calls["connect"].Scripted(job, "net", "connect", address, opt)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -96,7 +96,7 @@ func open(t *testing.T, job *plugin.Job, address string, opt plugin.Options) *pl
 }
 
 func call(job *plugin.Job, c *plugin.Object, name string, first any, opt plugin.Options) (any, error) {
-	return c.Calls[name].Invoke(job, "object", name, first, opt)
+	return c.Calls[name].Scripted(job, "object", name, first, opt)
 }
 
 func code(err error) string {
@@ -174,7 +174,7 @@ func Test_net_unknown_option(t *testing.T) {
 		t.Fatalf("an unknown option gave %v", err)
 	}
 	module, _ := plugin.Find("net")
-	_, err = module.Calls["connect"].Invoke(job, "net", "connect", "127.0.0.1:1", plugin.Options{"tsl": true})
+	_, err = module.Calls["connect"].Scripted(job, "net", "connect", "127.0.0.1:1", plugin.Options{"tsl": true})
 	if code(err) != plugin.BadInput || !strings.Contains(err.Error(), `"tsl"`) {
 		t.Fatalf("an unknown option gave %v", err)
 	}
@@ -185,7 +185,7 @@ func Test_net_refused_without_permission(t *testing.T) {
 	address := serve(t, func(gonet.Conn) { seen <- true })
 	job := newJob(t)
 	module, _ := plugin.Find("net")
-	_, err := module.Calls["connect"].Invoke(job, "net", "connect", address, nil)
+	_, err := module.Calls["connect"].Scripted(job, "net", "connect", address, nil)
 	var refusal *permission.Refusal
 	if !errors.As(err, &refusal) || refusal.What != "net:"+address {
 		t.Fatalf("connect gave %v, not a refusal naming net:%s", err, address)
@@ -224,16 +224,16 @@ func Test_net_encrypted_checks_the_name(t *testing.T) {
 	}
 
 	module, _ := plugin.Find("net")
-	_, err = module.Calls["connect"].Invoke(job, "net", "connect", secure(wrong), plugin.Options{"tls": true, "trust": wrongPEM})
+	_, err = module.Calls["connect"].Scripted(job, "net", "connect", secure(wrong), plugin.Options{"tls": true, "trust": wrongPEM})
 	if code(err) != plugin.Refused {
 		t.Fatalf("a certificate for another name gave %v", err)
 	}
 	// A certificate nobody the script trusts signed is turned down too.
-	_, err = module.Calls["connect"].Invoke(job, "net", "connect", secure(right), plugin.Options{"tls": true, "trust": wrongPEM})
+	_, err = module.Calls["connect"].Scripted(job, "net", "connect", secure(right), plugin.Options{"tls": true, "trust": wrongPEM})
 	if code(err) != plugin.Refused {
 		t.Fatalf("a certificate signed by no one trusted gave %v", err)
 	}
-	_, err = module.Calls["connect"].Invoke(job, "net", "connect", secure(right), plugin.Options{"tls": true, "trust": "not a certificate"})
+	_, err = module.Calls["connect"].Scripted(job, "net", "connect", secure(right), plugin.Options{"tls": true, "trust": "not a certificate"})
 	if code(err) != plugin.BadInput {
 		t.Fatalf("trust that cannot be read gave %v", err)
 	}
@@ -382,7 +382,7 @@ func Test_plug_every_wait_has_a_deadline(t *testing.T) {
 		}
 	}
 	module, _ := plugin.Find("net")
-	_, err := module.Calls["connect"].Invoke(job, "net", "connect", silent, plugin.Options{"tls": true})
+	_, err := module.Calls["connect"].Scripted(job, "net", "connect", silent, plugin.Options{"tls": true})
 	if code(err) != plugin.TimedOut {
 		t.Fatalf("connecting, with no time given, to a server that says nothing gave %v", err)
 	}

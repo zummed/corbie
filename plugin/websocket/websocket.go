@@ -142,11 +142,14 @@ func named(name string, options []string, do func(*plugin.Job, plugin.Options) (
 		return do(job, opt)
 	}}
 	return &plugin.Call{Do: func(job *plugin.Job, first any, _ plugin.Options) (any, error) {
-		opt, ok := first.(map[string]any)
+		opt, ok := first.(*plugin.Ordered)
 		if first != nil && !ok {
 			return nil, plugin.Errorf(plugin.BadInput, "%s takes only named options, as %s({ timeout: 5 })", name, name)
 		}
-		return inner.Invoke(job, "ws", name, nil, opt)
+		if opt == nil {
+			opt = plugin.NewOrdered()
+		}
+		return inner.Invoke(job, "ws", name, nil, opt.Values)
 	}}
 }
 

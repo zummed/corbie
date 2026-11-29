@@ -23,22 +23,19 @@ var framing = []string{"Host", "Content-Length", "Transfer-Encoding", "Trailer",
 // ones, and those the plugin says are its own to write. So is a value that
 // holds a line break or a zero byte, which would start a header of its
 // own.
-func (j *Job) Headers(given map[string]any, address string, encrypted bool, own ...string) (http.Header, error) {
+func (j *Job) Headers(given *Ordered, address string, encrypted bool, own ...string) (http.Header, error) {
 	notAScripts := slices.Concat(framing, own)
-	names := make([]string, 0, len(given))
-	for name := range given {
+	for name := range given.All() {
 		if !httpguts.ValidHeaderFieldName(name) {
 			return nil, Errorf(BadInput, "%q cannot be the name of a header", name)
 		}
 		if slices.ContainsFunc(notAScripts, func(written string) bool { return strings.EqualFold(written, name) }) {
 			return nil, Errorf(BadInput, "the header %s is not a script's to set: the plugin writes it as the request is sent", name)
 		}
-		names = append(names, name)
 	}
-	slices.Sort(names)
 	headers := http.Header{}
-	for _, name := range names {
-		value, err := TextOf(given[name], "the header "+name)
+	for name, written := range given.All() {
+		value, err := TextOf(written, "the header "+name)
 		if err != nil {
 			return nil, err
 		}

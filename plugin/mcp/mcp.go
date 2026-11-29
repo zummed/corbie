@@ -233,7 +233,7 @@ func (s *server) message(method string, params map[string]any) *message {
 
 // send sends a request. In latest, every request says its version, who the
 // plugin is and what it can do; name is the tool a call is to.
-func (s *server) send(ctx context.Context, method string, params map[string]any, name string, args map[string]any) (*message, error) {
+func (s *server) send(ctx context.Context, method string, params map[string]any, name string, args *plugin.Ordered) (*message, error) {
 	if s.legacy == "" {
 		can := capabilities
 		if s.tasks {
@@ -249,7 +249,7 @@ func (s *server) send(ctx context.Context, method string, params map[string]any,
 }
 
 // headers are the parts of a request the web carries in headers as well.
-func (s *server) headers(method, name string, args map[string]any) map[string]string {
+func (s *server) headers(method, name string, args *plugin.Ordered) map[string]string {
 	if s.legacy != "" {
 		return map[string]string{"MCP-Protocol-Version": s.legacy}
 	}
@@ -264,7 +264,7 @@ func (s *server) headers(method, name string, args map[string]any) map[string]st
 }
 
 // request sends a request and gives its result.
-func (s *server) request(ctx context.Context, method string, params map[string]any, name string, args map[string]any) (map[string]any, error) {
+func (s *server) request(ctx context.Context, method string, params map[string]any, name string, args *plugin.Ordered) (map[string]any, error) {
 	answer, err := s.send(ctx, method, params, name, args)
 	if err != nil {
 		return nil, s.failure(ctx, err)
@@ -367,7 +367,7 @@ func (s *server) call(job *plugin.Job, first any, opt plugin.Options) (any, erro
 		return nil, err
 	}
 	if args == nil {
-		args = map[string]any{}
+		args = plugin.NewOrdered()
 	}
 	responses, err := opt.Map("responses")
 	if err != nil {
@@ -405,7 +405,7 @@ func (s *server) call(job *plugin.Job, first any, opt plugin.Options) (any, erro
 }
 
 // invoke sends a call to a tool and gives the server's result as it is.
-func (s *server) invoke(ctx context.Context, name string, args, responses map[string]any, state string) (map[string]any, error) {
+func (s *server) invoke(ctx context.Context, name string, args, responses *plugin.Ordered, state string) (map[string]any, error) {
 	params := func() map[string]any {
 		p := map[string]any{"name": name, "arguments": args}
 		if responses != nil {
@@ -472,14 +472,14 @@ func (s *server) given(result map[string]any) (map[string]any, error) {
 // toolkit answers a request to the server as a toolkit: to open it, to
 // call a tool, or to resume or cancel a call that has not ended.
 func (s *server) toolkit(job *plugin.Job, first any, _ plugin.Options) (any, error) {
-	request, ok := first.(map[string]any)
+	request, ok := first.(*plugin.Ordered)
 	if !ok {
 		return nil, plugin.Errorf(plugin.BadInput, "toolkit takes a request: { do, tool, args, state, responses }")
 	}
 	if err := s.isOpen(); err != nil {
 		return nil, err
 	}
-	for key := range request {
+	for key := range request.All() {
 		// said is for the toolkit's hooks, and the server is not sent it.
 		if !slices.Contains([]string{"do", "toolkit", "tool", "args", "state", "responses", "said"}, key) {
 			return nil, plugin.Errorf(plugin.BadInput, "a request to a toolkit has no %s", key)
@@ -490,7 +490,7 @@ func (s *server) toolkit(job *plugin.Job, first any, _ plugin.Options) (any, err
 	}
 	// A skill is a toolkit inside the server's: the request names it.
 	skill := ""
-	if inner, ok := request["toolkit"]; ok && inner != nil {
+	if inner := request.Get("toolkit"); inner != nil {
 		path, _ := inner.([]any)
 		if len(path) == 1 {
 			skill, _ = path[0].(string)
@@ -499,12 +499,12 @@ func (s *server) toolkit(job *plugin.Job, first any, _ plugin.Options) (any, err
 			return nil, plugin.Errorf(plugin.BadInput, "the server %s has no toolkit %v inside it", s.name, inner)
 		}
 	}
-	do, _ := request["do"].(string)
-	tool, _ := request["tool"].(string)
-	args, _ := request["args"].(map[string]any)
-	state, _ := request["state"].(map[string]any)
-	responses, _ := request["responses"].(map[string]any)
-	task, _ := state["task"].(string)
+	do, _ := request.Get("do").(string)
+	tool, _ := request.Get("tool").(string)
+	args, _ := request.Get("args").(*plugin.Ordered)
+	state, _ := request.Get("state").(*plugin.Ordered)
+	responses, _ := request.Get("responses").(*plugin.Ordered)
+	task, _ := state.Get("task").(string)
 	switch {
 	case do != "open" && do != "call" && do != "resume" && do != "cancel":
 		return nil, plugin.Errorf(plugin.BadInput, "a toolkit's request has do: open, call, resume or cancel, and not %q", do)
@@ -516,7 +516,7 @@ func (s *server) toolkit(job *plugin.Job, first any, _ plugin.Options) (any, err
 		return nil, plugin.Errorf(plugin.BadInput, "the server %s speaks MCP %s, which has no call to %s", s.name, s.legacy, do)
 	}
 	if args == nil {
-		args = map[string]any{}
+		args = plugin.NewOrdered()
 	}
 	s.tasks = true
 	defer func() { s.tasks = false }()
@@ -557,8 +557,10 @@ func (s *server) toolkit(job *plugin.Job, first any, _ plugin.Options) (any, err
 		if task == "" {
 			// The call asked for input before it began a task: the same
 			// call, with the responses, carries it on.
-			args, _ = state["args"].(map[string]any)
-			asked, _ := state["request"].(string)
+			if args, _ = state.Get("args").(*plugin.Ordered); args == nil {
+				args = plugin.NewOrdered()
+			}
+			asked, _ := state.Get("request").(string)
 			result, err := s.invoke(ctx, tool, args, responses, asked)
 			if err != nil {
 				return nil, err
@@ -641,7 +643,7 @@ func (s *server) skills(ctx context.Context) ([]*skill, error) {
 // inSkill answers a request for one of the server's skills, as a toolkit:
 // an open gives its SKILL.md as the instructions and one tool, read, and a
 // call of read gives one of the files the skill lists.
-func (s *server) inSkill(ctx context.Context, name, do, tool string, args map[string]any) (any, error) {
+func (s *server) inSkill(ctx context.Context, name, do, tool string, args *plugin.Ordered) (any, error) {
 	skills, err := s.skills(ctx)
 	if err != nil {
 		return nil, err
@@ -676,7 +678,7 @@ func (s *server) inSkill(ctx context.Context, name, do, tool string, args map[st
 		}
 		return map[string]any{"instructions": instructions, "entries": entries}, nil
 	case do == "call" && tool == "read":
-		path, _ := args["path"].(string)
+		path, _ := args.Get("path").(string)
 		if !slices.Contains(paths, any(path)) {
 			return nil, plugin.Errorf(plugin.BadInput, "the skill %q lists no file %q", name, path)
 		}
@@ -729,7 +731,7 @@ func (s *server) file(ctx context.Context, k *skill, uri string) (any, error) {
 // answer gives a call's result as a toolkit answers: { result }, or
 // { requests, state } for a call that asks for input, or what a task has
 // come to.
-func (s *server) answer(ctx context.Context, args, result map[string]any) (any, error) {
+func (s *server) answer(ctx context.Context, args *plugin.Ordered, result map[string]any) (any, error) {
 	switch result["resultType"] {
 	case "input_required":
 		return map[string]any{"requests": result["inputRequests"],
@@ -850,8 +852,8 @@ func data(what string, v any) error {
 	switch v := v.(type) {
 	case nil, string, float64, bool:
 		return nil
-	case map[string]any:
-		for _, item := range v {
+	case *plugin.Ordered:
+		for _, item := range v.All() {
 			if err := data(what, item); err != nil {
 				return err
 			}
@@ -889,15 +891,15 @@ func headerValue(v string) string {
 
 // mirrored gives the headers that carry the arguments a tool's schema
 // marks with x-mcp-header. An argument that is not there has none.
-func mirrored(schema map[string]any, args map[string]any) map[string]string {
+func mirrored(schema map[string]any, args *plugin.Ordered) map[string]string {
 	out := map[string]string{}
-	var walk func(schema, value map[string]any)
-	walk = func(schema, value map[string]any) {
+	var walk func(schema map[string]any, value *plugin.Ordered)
+	walk = func(schema map[string]any, value *plugin.Ordered) {
 		properties, _ := schema["properties"].(map[string]any)
 		for key, sub := range properties {
 			inner, _ := sub.(map[string]any)
-			v, given := value[key]
-			if inner == nil || !given || v == nil {
+			v := value.Get(key)
+			if inner == nil || v == nil {
 				continue
 			}
 			if name, ok := inner["x-mcp-header"].(string); ok {
@@ -912,7 +914,7 @@ func mirrored(schema map[string]any, args map[string]any) map[string]string {
 				}
 				out["Mcp-Param-"+name] = headerValue(text)
 			}
-			if object, ok := v.(map[string]any); ok {
+			if object, ok := v.(*plugin.Ordered); ok {
 				walk(inner, object)
 			}
 		}

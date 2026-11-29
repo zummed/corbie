@@ -120,13 +120,14 @@ func plain(n *yaml.Node, budget *int, inside map[*yaml.Node]bool) (any, error) {
 }
 
 func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-	if err := check(first); err != nil {
+	doc, err := node(first)
+	if err != nil {
 		return nil, err
 	}
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
-	if err := enc.Encode(first); err != nil {
+	if err := enc.Encode(doc); err != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "this cannot be written as YAML: %v", err)
 	}
 	if err := enc.Close(); err != nil {
@@ -135,30 +136,39 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	return out.String(), nil
 }
 
-// check refuses anything that is not plain data: a handle to a secret, a
-// blob or bytes anywhere in it.
-func check(v any) error {
+// node gives data as the part of a document that writes it, a map's keys in
+// their order. It refuses anything that is not plain data: a handle to a
+// secret, a blob or bytes anywhere in it.
+func node(v any) (*yaml.Node, error) {
+	n := &yaml.Node{}
 	switch v := v.(type) {
 	case nil, bool, float64, string:
-		return nil
-	case map[string]any:
-		for _, item := range v {
-			if err := check(item); err != nil {
-				return err
+		return n, n.Encode(v)
+	case *plugin.Ordered:
+		n.Kind = yaml.MappingNode
+		for k, item := range v.All() {
+			key, _ := node(k)
+			value, err := node(item)
+			if err != nil {
+				return nil, err
 			}
+			n.Content = append(n.Content, key, value)
 		}
-		return nil
+		return n, nil
 	case []any:
+		n.Kind = yaml.SequenceNode
 		for _, item := range v {
-			if err := check(item); err != nil {
-				return err
+			value, err := node(item)
+			if err != nil {
+				return nil, err
 			}
+			n.Content = append(n.Content, value)
 		}
-		return nil
+		return n, nil
 	case *plugin.Secret:
-		return plugin.Errorf(plugin.BadInput, "a secret cannot be written as YAML: it can go only where a plugin's page says a secret may")
+		return nil, plugin.Errorf(plugin.BadInput, "a secret cannot be written as YAML: it can go only where a plugin's page says a secret may")
 	}
-	return plugin.Errorf(plugin.BadInput, "only plain data can be written as YAML: text, numbers, true or false, null, lists and maps, and not %s", plugin.KindOf(v))
+	return nil, plugin.Errorf(plugin.BadInput, "only plain data can be written as YAML: text, numbers, true or false, null, lists and maps, and not %s", plugin.KindOf(v))
 }
 
 const page = `yaml: this plugin parses a YAML document into data and writes data as YAML.
@@ -177,8 +187,9 @@ document is text, bytes or a blob, and holds one YAML document.
   ordinary key.
 - A number with a leading 0 is octal, and a _ in a number is dropped: 010
   gives 8 and 1_000 gives 1000. A code such as a postcode is quoted: "01234".
-- write writes a map's keys sorted by name, with an indent of two spaces, and
-  puts text in quotes where it would otherwise read as another value.
+- write writes a map's keys in the order the script wrote them, with an
+  indent of two spaces, and puts text in quotes where it would otherwise read
+  as another value.
 
 Errors:
   bad_input   the document is not YAML, it holds more than one document, it
@@ -196,5 +207,5 @@ This script reads a document and writes another.
     Object.keys(toolkit.tools)   // gives ["forecast"]
 
     yaml.write({ name: "tea", sizes: [1, 2], hot: "true" })
-    // gives "hot: \"true\"\nname: tea\nsizes:\n  - 1\n  - 2\n"
+    // gives "name: tea\nsizes:\n  - 1\n  - 2\nhot: \"true\"\n"
 `

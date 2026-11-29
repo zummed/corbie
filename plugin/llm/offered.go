@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"slices"
 )
@@ -32,12 +33,12 @@ func (c changed) value() map[string]any {
 // changeOf reads a change from a part of the conversation, where the part
 // holds one.
 func changeOf(part any) (changed, bool) {
-	held, ok := field(part, "offered").(map[string]any)
-	if !ok {
+	held := field(part, "offered")
+	if fields(held) == nil {
 		return changed{}, false
 	}
-	c := changed{added: list(held["added"])}
-	for _, name := range list(held["removed"]) {
+	c := changed{added: list(field(held, "added"))}
+	for _, name := range list(field(held, "removed")) {
 		c.removed = append(c.removed, text(name))
 	}
 	return c, true
@@ -48,8 +49,11 @@ func changeOf(part any) (changed, bool) {
 type offering map[string]string
 
 func written(tool any) string {
-	data, _ := json.Marshal(map[string]any{"name": field(tool, "name"), "description": field(tool, "description"), "args": field(tool, "args")}, json.Deterministic(true))
-	return string(data)
+	data, _ := json.Marshal(map[string]any{"name": field(tool, "name"), "description": field(tool, "description"), "args": field(tool, "args")})
+	// The same definition is written the same whatever order its keys have.
+	one := jsontext.Value(data)
+	one.Canonicalize()
+	return string(one)
 }
 
 func (o offering) apply(c changed) {

@@ -60,17 +60,17 @@ func wait(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 
 func instant(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	bad := plugin.Errorf(plugin.BadInput, "time.instant needs a clock first: { date, time }, such as { date: \"2026-03-30\", time: \"07:30\" }")
-	given, ok := first.(map[string]any)
-	for name := range given {
+	given, ok := first.(*plugin.Ordered)
+	for name := range given.All() {
 		if name != "date" && name != "time" {
 			return nil, plugin.Errorf(plugin.BadInput, "time.instant takes a clock of { date, time }, and this one has %s too", name)
 		}
 	}
-	if !ok || len(given) != 2 {
+	if !ok || given.Len() != 2 {
 		return nil, bad
 	}
-	date, okDate := given["date"].(string)
-	hour, okTime := given["time"].(string)
+	date, okDate := given.Get("date").(string)
+	hour, okTime := given.Get("time").(string)
 	if !okDate || !okTime {
 		return nil, bad
 	}

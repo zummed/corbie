@@ -44,7 +44,7 @@ func KindOf(v any) string {
 		return "true or false"
 	case []any:
 		return "a list"
-	case map[string]any:
+	case *Ordered, map[string]any:
 		return "a map"
 	case Bytes:
 		return "bytes"
@@ -58,8 +58,9 @@ func KindOf(v any) string {
 	return "a handle"
 }
 
-// JSON writes data as JSON. Bytes, a blob or a handle anywhere in it is
-// refused, with its place in the data.
+// JSON writes data as JSON: a map a script gave with its keys in their
+// order, and a Go map with them sorted. Bytes, a blob or a handle anywhere
+// in it is refused, with its place in the data.
 func JSON(v any) ([]byte, error) {
 	if err := plain(v, ""); err != nil {
 		return nil, err
@@ -76,6 +77,13 @@ func JSON(v any) ([]byte, error) {
 func plain(v any, at string) error {
 	switch v := v.(type) {
 	case nil, string, float64, bool:
+		return nil
+	case *Ordered:
+		for k, item := range v.All() {
+			if err := plain(item, at+"/"+k); err != nil {
+				return err
+			}
+		}
 		return nil
 	case map[string]any:
 		for k, item := range v {
@@ -125,6 +133,9 @@ func (j *Job) Leaving(v any) (any, error) {
 		return nil, Errorf(BadInput, "an object a plugin gives, such as a connection or a parsed page, cannot leave a job: return data read from it")
 	case Bytes:
 		return j.Leaving(NewBlob(blob.Bytes, v))
+	case *Ordered:
+		// What leaves for the store is a Go map, written with its keys sorted.
+		return j.Leaving(v.Values)
 	case map[string]any:
 		out := make(map[string]any, len(v))
 		for k, item := range v {

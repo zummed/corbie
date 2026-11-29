@@ -78,7 +78,7 @@ type Call struct {
 	Own []string
 	// Shape is the shape of answer wanted, for a service that takes it
 	// itself.
-	Shape map[string]any
+	Shape *plugin.Ordered
 	// ToolChanges says tools added or removed since the first turn are
 	// sent as messages of the conversation.
 	ToolChanges bool
@@ -98,7 +98,7 @@ type Reply struct {
 type Questions struct {
 	Model     string
 	State     any
-	Questions map[string]any
+	Questions *plugin.Ordered
 	Address   string
 	Key       any
 	Limit     time.Duration
@@ -232,7 +232,7 @@ func chat(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	// A tool's arguments and the shape of answer are each a JSON Schema of
 	// an object.
 	for _, tool := range c.Tools {
-		if args, _ := field(tool, "args").(map[string]any); args["type"] != "object" {
+		if field(field(tool, "args"), "type") != "object" {
 			return nil, plugin.Errorf(plugin.BadInput, "llm.chat: the tool %q takes args: a JSON Schema with type: object", text(field(tool, "name")))
 		}
 	}
@@ -243,13 +243,13 @@ func chat(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(shape) > 0 && shape["type"] != "object" {
+	if shape.Len() > 0 && shape.Get("type") != "object" {
 		return nil, plugin.Errorf(plugin.BadInput, "llm.chat takes shape: a JSON Schema with type: object")
 	}
 	switch {
-	case len(shape) > 0 && svc.Shapes:
+	case shape.Len() > 0 && svc.Shapes:
 		c.Shape = shape
-	case len(shape) > 0:
+	case shape.Len() > 0:
 		c.System = strings.TrimSpace(c.System + "\n\n" + wanted(shape))
 	}
 	if c.Effort, err = opt.Text("effort", ""); err != nil {
@@ -337,7 +337,7 @@ func decide(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if q.Questions, err = opt.Map("questions"); err != nil {
 		return nil, err
 	}
-	if len(q.Questions) == 0 {
+	if q.Questions.Len() == 0 {
 		return nil, plugin.Errorf(plugin.BadInput, "llm.decide needs questions:, each under its name with its type, instructions and criteria")
 	}
 	if q.Address, err = opt.Text("address", svc.Address); err != nil {
@@ -389,7 +389,7 @@ func check(svc *Service, said []any) error {
 }
 
 // wanted says what shape of answer is wanted, as the model is told it.
-func wanted(shape map[string]any) string {
+func wanted(shape *plugin.Ordered) string {
 	schema, _ := json.Marshal(schema(shape), json.Deterministic(true))
 	return "Give your final reply as JSON only, fitting this JSON Schema: " + string(schema)
 }
@@ -665,37 +665,32 @@ func clip(text string) string {
 
 // Schema, Text and ResultText are for a service kept in a package of its
 // own.
-func Schema(args any) map[string]any       { return schema(args) }
+func Schema(args any) any                  { return schema(args) }
 func Text(v any) string                    { return text(v) }
 func ResultText(result any) (string, bool) { return resultText(result) }
 
 // schema gives a shape as the services want it: as it is written, with
 // each field marked format: blob that says nothing of itself described as
 // the name the model was shown.
-func schema(shape any) map[string]any {
-	out, _ := described(shape).(map[string]any)
-	return out
-}
-
-func described(v any) any {
-	switch v := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(v)+1)
-		for k, item := range v {
-			out[k] = described(item)
+func schema(shape any) any {
+	switch v := shape.(type) {
+	case *plugin.Ordered:
+		out := plugin.NewOrdered()
+		for k, item := range v.All() {
+			out.Set(k, schema(item))
 		}
-		if _, says := v["description"]; v["format"] == "blob" && !says {
-			out["description"] = "the name of a blob, as it was shown: blob1, blob2, …"
+		if _, says := v.Values["description"]; v.Get("format") == "blob" && !says {
+			out.Set("description", "the name of a blob, as it was shown: blob1, blob2, …")
 		}
 		return out
 	case []any:
 		out := make([]any, len(v))
 		for i, item := range v {
-			out[i] = described(item)
+			out[i] = schema(item)
 		}
 		return out
 	}
-	return v
+	return shape
 }
 
 // text gives a part of the conversation as text for a service that takes
@@ -711,16 +706,24 @@ func text(v any) string {
 	return string(data)
 }
 
+// field reads a field of a map: one a script gave, or one read from a
+// service's answer.
 func field(m any, name string) any {
-	if mm, ok := m.(map[string]any); ok {
-		return mm[name]
-	}
-	return nil
+	return fields(m)[name]
 }
 
+// fields gives the fields of a map a script gave or of one read from a
+// service's answer, and nil for anything else.
 func fields(v any) map[string]any {
-	m, _ := v.(map[string]any)
-	return m
+	switch v := v.(type) {
+	case *plugin.Ordered:
+		if v != nil {
+			return v.Values
+		}
+	case map[string]any:
+		return v
+	}
+	return nil
 }
 
 func list(v any) []any {

@@ -10,7 +10,6 @@ import (
 	"net"
 	nethttp "net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 
@@ -90,7 +89,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 	}
 	// given says whether the script wrote a header, in whatever letters.
 	given := func(name string) bool {
-		for written := range headers {
+		for written := range headers.All() {
 			if strings.EqualFold(written, name) {
 				return true
 			}
@@ -162,7 +161,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 				return nil, ferr
 			}
 			values := url.Values{}
-			for name, value := range fields {
+			for name, value := range fields.All() {
 				field, rerr := plugin.TextOf(value, "the option form: "+name)
 				if rerr != nil {
 					return nil, rerr
@@ -299,7 +298,7 @@ func asJSON(job *plugin.Job, body plugin.Bytes, status int) (any, error) {
 // holds a secret. What cannot go out as it is is escaped, which a request
 // needs, and nothing else in the address is changed. One that holds a user
 // name or a password is refused, and no error repeats an address.
-func addressOf(job *plugin.Job, address any, query map[string]any) (*url.URL, error) {
+func addressOf(job *plugin.Job, address any, query *plugin.Ordered) (*url.URL, error) {
 	text, isText := address.(string)
 	var shape *url.URL
 	if !isText {
@@ -332,14 +331,9 @@ func addressOf(job *plugin.Job, address any, query map[string]any) (*url.URL, er
 	}
 	// What the query option names is added after what the address already
 	// asks, which stays as it was written.
-	names := make([]string, 0, len(query))
-	for name := range query {
-		names = append(names, name)
-	}
-	sort.Strings(names)
 	over, encrypted := connection(u)
-	for _, name := range names {
-		field, err := plugin.TextOf(query[name], "the option query: "+name)
+	for name, written := range query.All() {
+		field, err := plugin.TextOf(written, "the option query: "+name)
 		if err != nil {
 			return nil, err
 		}

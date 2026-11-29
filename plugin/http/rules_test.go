@@ -101,7 +101,7 @@ func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Jo
 
 func call(job *plugin.Job, name string, address any, opt plugin.Options) (map[string]any, error) {
 	module, _ := plugin.Find("http")
-	out, err := module.Calls[name].Invoke(job, "http", name, address, opt)
+	out, err := module.Calls[name].Scripted(job, "http", name, address, opt)
 	answer, _ := out.(map[string]any)
 	return answer, err
 }

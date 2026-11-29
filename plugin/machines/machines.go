@@ -15,7 +15,7 @@ func init() {
 				return nil, err
 			}
 			files := map[string]string{}
-			for path, contents := range given {
+			for path, contents := range given.All() {
 				text, ok := contents.(string)
 				if !ok {
 					return nil, plugin.Errorf(plugin.BadInput, "files: maps each path to the file's text; %s is not text", path)

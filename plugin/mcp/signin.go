@@ -37,20 +37,20 @@ func clientOf(opt plugin.Options) (*client, error) {
 	if given == nil || err != nil {
 		return nil, err
 	}
-	for name := range given {
+	for name := range given.All() {
 		if !slices.Contains([]string{"id", "secret", "key", "scope"}, name) {
 			return nil, plugin.Errorf(plugin.BadInput, "client takes id, secret or key, and scope, and not %s", name)
 		}
 	}
 	c := &client{}
-	c.id, _ = given["id"].(string)
-	c.scope, _ = given["scope"].(string)
-	c.secret, _ = given["secret"].(*plugin.Secret)
-	c.key, _ = given["key"].(*plugin.Secret)
+	c.id, _ = given.Get("id").(string)
+	c.scope, _ = given.Get("scope").(string)
+	c.secret, _ = given.Get("secret").(*plugin.Secret)
+	c.key, _ = given.Get("key").(*plugin.Secret)
 	switch {
 	case c.id == "":
 		return nil, plugin.Errorf(plugin.BadInput, "client takes the client's id, as text")
-	case (given["secret"] != nil && c.secret == nil) || (given["key"] != nil && c.key == nil):
+	case (given.Get("secret") != nil && c.secret == nil) || (given.Get("key") != nil && c.key == nil):
 		return nil, plugin.Errorf(plugin.BadInput, "a client's secret or key is a handle to a secret, as secrets.get gives")
 	case (c.secret == nil) == (c.key == nil):
 		return nil, plugin.Errorf(plugin.BadInput, "client takes a secret or a key, and not both")

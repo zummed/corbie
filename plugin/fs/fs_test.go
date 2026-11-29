@@ -43,7 +43,7 @@ func Test_blob_large_never_held_whole(t *testing.T) {
 
 	// A blob larger than is ever held whole goes into a file a part at a
 	// time: in a bucket, a few requests, and never one for all of it.
-	if _, err := module.Calls["write"].Invoke(job, "fs", "write", "in.bin", plugin.Options{"blob": large}); err != nil {
+	if _, err := module.Calls["write"].Scripted(job, "fs", "write", "in.bin", plugin.Options{"blob": large}); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(job.Scratch, "in.bin"))
@@ -58,7 +58,7 @@ func Test_blob_large_never_held_whole(t *testing.T) {
 		t.Fatal("a blob too large to hold was read whole")
 	}
 	// And the file, as a blob, is read where it lies.
-	made, err := module.Calls["read"].Invoke(job, "fs", "read", "in.bin", plugin.Options{"as": "blob"})
+	made, err := module.Calls["read"].Scripted(job, "fs", "read", "in.bin", plugin.Options{"as": "blob"})
 	if err != nil || made.(*plugin.Blob).Size != size {
 		t.Fatalf("the file as a blob: %v, %v", made, err)
 	}
@@ -71,7 +71,7 @@ func TestWriteJSONWritesJSON(t *testing.T) {
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("fs")
 	write := func(opt plugin.Options) (string, error) {
-		_, err := module.Calls["write"].Invoke(job, "fs", "write", "a", opt)
+		_, err := module.Calls["write"].Scripted(job, "fs", "write", "a", opt)
 		data, _ := os.ReadFile(filepath.Join(job.Scratch, "a"))
 		return string(data), err
 	}

@@ -615,9 +615,12 @@ Options:
   system          the system prompt
   tools           the tools the model may call: [{ name, description, args }],
                   with args a JSON Schema with type: "object"
-  shape           a reply that is data, as a JSON Schema with type: "object";
-                  text is then JSON. A field with format: "blob" and no
-                  description is described as a blob's name
+  shape           a reply that is data, as a JSON Schema with type: "object".
+                  The model is told to reply with JSON that fits it, and
+                  text is what it wrote, unchecked, which the script
+                  parses: the JSON may be in a fenced block. claude-code
+                  gives text as JSON that fits. A field with format: "blob"
+                  and no description is described as a blob's name
   effort          low, medium or high; claude-code also takes xhigh and max
   reply_tokens    the most tokens a reply may hold
   timeout         seconds, or text such as "5m"; default 3m
@@ -721,7 +724,7 @@ claude-code needs these in their place.
 claude-code ignores address and reply. ` + "`corbie manual agent`" + ` lists the types,
 and says how Corbie starts the claude program.
 
-This script asks for a reply as data.
+This script asks for a reply as data, and takes it out of a fenced block.
 
     allow: ["secret:ANTHROPIC_KEY@net:api.anthropic.com"]
 
@@ -729,7 +732,8 @@ This script asks for a reply as data.
       model: "claude-sonnet-5-5", key: secrets.get("ANTHROPIC_KEY"),
       shape: { type: "object", properties: { greeting: { type: "string" } } },
     })
-    return JSON.parse(reply.text)       // gives { greeting: "Hello." }
+    const json = reply.text.replace(/^\s*` + "```" + `(json)?|` + "```" + `\s*$/g, "")
+    return JSON.parse(json)             // gives { greeting: "Hello." }
 
 This script sends an image with its question.
 

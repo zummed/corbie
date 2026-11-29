@@ -366,3 +366,21 @@ func TestOnlyMkdirMakesADirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A mode other than permission bits is refused, and no file is made.
+func TestWriteRefusesAModeOutsideThePermissionBits(t *testing.T) {
+	job := newJob(t, []string{"disk"}, nil)
+	for _, mode := range []float64{-1, 0o4755, 0o1000} {
+		var bad *plugin.Error
+		_, err := do(job, "write", "f", plugin.Options{"text": "x", "mode": mode})
+		if !errors.As(err, &bad) || bad.Code != plugin.BadInput {
+			t.Errorf("mode %o gave %v", int(mode), err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(job.Scratch, "f")); err == nil {
+		t.Error("a file was made")
+	}
+	if _, err := do(job, "write", "f", plugin.Options{"text": "x", "mode": float64(0o700)}); err != nil {
+		t.Fatal(err)
+	}
+}

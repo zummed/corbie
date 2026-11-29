@@ -112,6 +112,9 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if mode < 0 || mode > 0o777 {
+		return nil, plugin.Errorf(plugin.BadInput, "the option mode should be permission bits, from 0 to 0o777, and is %d", mode)
+	}
 	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 	if appending {
 		flags = os.O_WRONLY | os.O_CREATE | os.O_APPEND
@@ -121,7 +124,7 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		// alone.
 		mode = 0o600
 	}
-	file, err := os.OpenFile(real, flags, fs.FileMode(mode)&0o777)
+	file, err := os.OpenFile(real, flags, fs.FileMode(mode))
 	if err != nil {
 		return nil, plugin.FileError(err, given)
 	}
@@ -337,7 +340,7 @@ Options:
   json     data, written as JSON: { json: "hi" } writes "hi" with its quotes
   secret   a handle to a secret (` + "`corbie manual secrets`" + `); the file's mode is then 0600
   append   adds to the end of the file; default false
-  mode     the mode of a new file; default 0o644
+  mode     a new file's permission bits, 0 to 0o777, less the runner's umask; default 0o644
   deep     lists the directories below too, or removes a directory with its contents; default false
 
 An entry's fields:

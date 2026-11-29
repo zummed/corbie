@@ -172,6 +172,9 @@ func (t *tester) read(dir string, first bool) (*Tree, *Machine, error) {
 		}
 		// The test file's directory is the directory the case is run from.
 		var context, rel string
+		if _, err := os.Stat(tested); err != nil {
+			return nil, nil, fmt.Errorf("test: %q cannot be read: %w", t.f.Test, err)
+		}
 		if context, rel, err = ContextOf(dir, tested); err != nil {
 			return nil, nil, err
 		}

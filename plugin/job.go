@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -93,6 +94,9 @@ func (j *Job) Dial(ctx context.Context, address string, with ...*Secret) (net.Co
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, Errorf(BadInput, "%q is not a host and a port", address)
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return nil, Errorf(BadInput, "%q is not a host and a port: a port is a number from 1 to 65535", address)
 	}
 	if err := permission.CheckHost(host); err != nil {
 		return nil, Errorf(BadInput, "%v", err)

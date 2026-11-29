@@ -158,7 +158,7 @@ func (j *Job) Leaving(v any) (any, error) {
 func TextOf(v any, place string) (any, error) {
 	switch v := v.(type) {
 	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64), nil
+		return strconv.FormatFloat(v+0, 'f', -1, 64), nil
 	case bool:
 		return strconv.FormatBool(v), nil
 	case nil, string, *Secret:

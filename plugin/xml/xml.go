@@ -190,7 +190,8 @@ func textOf(v any) (string, error) {
 	case string:
 		return v, nil
 	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64), nil
+		// v + 0 writes -0 as 0, as a script writes it as text.
+		return strconv.FormatFloat(v+0, 'f', -1, 64), nil
 	case bool:
 		return strconv.FormatBool(v), nil
 	}

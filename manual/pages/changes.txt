@@ -158,6 +158,13 @@ text that holds `*` or a `..` part, as `fs.read:/srv/${input.dir}/**` with
 `dir` of `..`. The job fails before it is sent. Write the wildcard in the
 definition.
 
+Change a script that reads a CSV blob whose header names a column twice, or
+gives `blobs.items` a negative `from:` or `count:`. Each is refused as
+`bad_input`, where the first column was dropped and the number was ignored.
+
+Change a script that tests for `refused` after it connects to a port that is
+not a number from 1 to 65535, which is `bad_input`.
+
 After 0.45.0
 ------------
 

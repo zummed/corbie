@@ -384,3 +384,15 @@ func TestWriteRefusesAModeOutsideThePermissionBits(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A move with no to: says what it needs.
+func TestMoveNeedsTo(t *testing.T) {
+	job := newJob(t, []string{"disk"}, nil)
+	tree(t, job.Scratch, "a.txt")
+	for _, opt := range []plugin.Options{nil, {"to": ""}} {
+		_, err := do(job, "move", "a.txt", opt)
+		if err == nil || err.Error() != "fs.move needs to:, the path to move it to" {
+			t.Errorf("%v gave %v", opt, err)
+		}
+	}
+}

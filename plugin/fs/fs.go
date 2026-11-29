@@ -290,9 +290,12 @@ func move(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	wanted, err := plugin.Text(opt["to"], "to:, the path to move it to,")
+	wanted, err := opt.Text("to", "")
 	if err != nil {
 		return nil, err
+	}
+	if wanted == "" {
+		return nil, plugin.Errorf(plugin.BadInput, "fs.move needs to:, the path to move it to")
 	}
 	// It is the name that moves, and the name that is taken: a link is
 	// moved and not what it points to.

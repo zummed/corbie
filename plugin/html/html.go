@@ -113,9 +113,30 @@ type step struct {
 	attrs   []attr
 }
 
+// An attr is an attribute a step asks for: [name], or [name=value] with one
+// of CSS's signs before the =.
 type attr struct {
 	name, value string
-	any         bool // the attribute need only be there
+	sign        byte // 0 for [name], '=' for [name=value], or the sign before the =
+}
+
+// has says whether an attribute's value is what the attr asks for.
+func (a attr) has(got string) bool {
+	switch a.sign {
+	case '=':
+		return got == a.value
+	case '^':
+		return a.value != "" && strings.HasPrefix(got, a.value)
+	case '$':
+		return a.value != "" && strings.HasSuffix(got, a.value)
+	case '*':
+		return a.value != "" && strings.Contains(got, a.value)
+	case '~':
+		return slices.Contains(strings.Fields(got), a.value)
+	case '|':
+		return got == a.value || strings.HasPrefix(got, a.value+"-")
+	}
+	return true
 }
 
 // readSelector reads a selector: steps with spaces between, each a step
@@ -132,10 +153,17 @@ func readSelector(selector string) ([]step, error) {
 			if sign == '[' {
 				inside, after, closed := strings.Cut(rest[1:], "]")
 				name, value, has := strings.Cut(inside, "=")
-				if !closed || name == "" || strings.ContainsAny(name, "^$*~|!") {
-					return bad("an attribute is written [name] or [name=value], with no space in it")
+				var sign byte
+				if has {
+					sign = '='
+					if last := len(name) - 1; last > 0 && strings.IndexByte("^$*~|", name[last]) >= 0 {
+						sign, name = name[last], name[:last]
+					}
 				}
-				s.attrs = append(s.attrs, attr{name: strings.ToLower(name), value: strings.Trim(value, `"'`), any: !has})
+				if !closed || name == "" || strings.ContainsAny(name, "^$*~|!") {
+					return bad("an attribute is written [name], [name=value] or with ^=, $=, *=, ~= or |=, with no space in it")
+				}
+				s.attrs = append(s.attrs, attr{name: strings.ToLower(name), value: strings.Trim(value, `"'`), sign: sign})
 				rest = after
 				continue
 			}
@@ -150,7 +178,7 @@ func readSelector(selector string) ([]step, error) {
 			rest = rest[end:]
 			switch {
 			case name == "" || strings.ContainsAny(name, ">+~,:()"):
-				return bad("it may hold a tag, #id, .class, [attribute] and [attribute=value], and spaces between for one inside another")
+				return bad("it may hold a tag, #id, .class and [attribute], and spaces between for one inside another")
 			case sign == '#':
 				s.id = name
 			case sign == '.':
@@ -207,7 +235,7 @@ func (s step) matches(n *html.Node) bool {
 		}
 	}
 	for _, want := range s.attrs {
-		if got, has := value(want.name); !has || (!want.any && got != want.value) {
+		if got, has := value(want.name); !has || !want.has(got) {
 			return false
 		}
 	}
@@ -292,11 +320,13 @@ A selector is one of these.
   .price             an element with that word in its class
   [href]             an element that has the attribute
   [type=text]        an element whose attribute has that value
+  [href^=https:]     an attribute that starts with the value; $= ends with it, *= holds it
+  [rel~=next]        an attribute with that word in it; |= the value, or the value and a -
   a.external[href]   an element that matches every part
   table tr           a tr anywhere inside a table
 
 Errors:
-  bad_input   a selector of any other form, such as one with > or a comma
+  bad_input   a selector of any other form, such as one with >, a comma or !=
   bad_input   a page with elements nested more than 512 deep
 
 Needs nothing.

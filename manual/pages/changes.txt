@@ -63,8 +63,9 @@ Change a script that packs an entry whose name ends with `/`.
 `compress.archive` refuses it with `bad_input`, where it dropped the entry or
 failed with the archive library's message.
 
-Change a script that gives `html.parse` a selector with `^=`, `$=`, `*=`,
-`~=`, `|=` or `!=`. Such a selector is `bad_input`, where it matched nothing.
+Change a script that gives `html.parse` a selector with `!=`, which is
+`bad_input`, where it matched nothing. A selector with `^=`, `$=`, `*=`, `~=`
+or `|=` matches as in CSS, where it matched nothing.
 
 Change a script that parses XML with an attribute written twice, text after
 the top element, or an XML declaration after its start. `xml.parse` refuses

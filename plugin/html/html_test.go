@@ -84,6 +84,14 @@ func Test_html_selectors(t *testing.T) {
 		"p":                     {"Rain & wind, all day."},
 		"ul p":                  nil,
 		"html body div h1":      {"Today"},
+		"a[href^=/o]":           {"One"},
+		"a[href$=out]":          {"About"},
+		"[href*=bo]":            {"About"},
+		"[class~=link]":         {"One"},
+		"[class~=lin]":          nil,
+		"[class|=wide]":         nil,
+		"[title|=About]":        nil,
+		"a[name|=two]":          {"Two"},
 	} {
 		found, err := doc("all", selector)
 		if err != nil {
@@ -98,7 +106,7 @@ func Test_html_selectors(t *testing.T) {
 		}
 	}
 	for _, selector := range []string{"", "div > a", "a:first-child", "a, b", "a[href", "a..b", `a[title="About us"]`,
-		"a[href^=/]", "[href$=t]", "[href*=b]", "[class~=link]", "[lang|=en]", "[href!=x]"} {
+		"[href!=x]", "[^=x]", "[href^]"} {
 		if _, err := doc("all", selector); code(err) != plugin.BadInput {
 			t.Fatalf("the selector %q gave %v", selector, err)
 		}

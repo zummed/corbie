@@ -57,57 +57,39 @@ func KindOf(v any) string {
 	return "a handle"
 }
 
-// JSON writes data as JSON to go out of the store. Bytes, a blob or a
-// handle anywhere in it is refused, with its place in the data.
-func JSON(v any) ([]byte, error) { return written(v, false) }
-
-// SealedJSON writes data as JSON to go into a blob, which is sealed: a blob
-// in it is written as its reference.
-func SealedJSON(v any) ([]byte, error) { return written(v, true) }
-
-func written(v any, sealed bool) ([]byte, error) {
-	plain, err := plainOf(v, "", sealed)
-	if err != nil {
+// JSON writes data as JSON. Bytes, a blob or a handle anywhere in it is
+// refused, with its place in the data.
+func JSON(v any) ([]byte, error) {
+	if err := plain(v, ""); err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(plain, json.Deterministic(true))
+	data, err := json.Marshal(v, json.Deterministic(true))
 	if err != nil {
 		return nil, Errorf(BadInput, "this cannot be written as data: %v", err)
 	}
 	return data, nil
 }
 
-// plainOf gives data as it is written as JSON, and refuses what cannot be.
-// at is the place in the data, as a JSON pointer.
-func plainOf(v any, at string, sealed bool) (any, error) {
+// plain refuses what cannot be written as JSON. at is the place in the
+// data, as a JSON pointer.
+func plain(v any, at string) error {
 	switch v := v.(type) {
 	case nil, string, float64, bool:
-		return v, nil
+		return nil
 	case map[string]any:
-		out := make(map[string]any, len(v))
 		for k, item := range v {
-			var err error
-			if out[k], err = plainOf(item, at+"/"+k, sealed); err != nil {
-				return nil, err
+			if err := plain(item, at+"/"+k); err != nil {
+				return err
 			}
 		}
-		return out, nil
+		return nil
 	case []any:
-		out := make([]any, len(v))
 		for i, item := range v {
-			var err error
-			if out[i], err = plainOf(item, at+"/"+strconv.Itoa(i), sealed); err != nil {
-				return nil, err
+			if err := plain(item, at+"/"+strconv.Itoa(i)); err != nil {
+				return err
 			}
 		}
-		return out, nil
-	case *Blob:
-		if sealed && v.Ref != nil {
-			return v.Ref.Value(), nil
-		}
-		if sealed {
-			return map[string]any{"type": v.Type, "size": v.Size}, nil
-		}
+		return nil
 	}
 	place := ""
 	if at != "" {
@@ -115,13 +97,57 @@ func plainOf(v any, at string, sealed bool) (any, error) {
 	}
 	switch v.(type) {
 	case Bytes:
-		return nil, Errorf(BadInput, "bytes%s cannot be written as JSON: crypto.encode makes them text", place)
+		return Errorf(BadInput, "bytes%s cannot be written as JSON: crypto.encode makes them text", place)
 	case *Blob:
-		return nil, Errorf(BadInput, "a blob%s cannot be written as JSON: blobs.read gives its contents", place)
+		return Errorf(BadInput, "a blob%s cannot be written as JSON: blobs.read gives its contents", place)
 	case *Secret:
-		return nil, Errorf(BadInput, "a secret%s cannot be written as JSON: a handle can go only where a plugin's page says a secret may", place)
+		return Errorf(BadInput, "a secret%s cannot be written as JSON: a handle can go only where a plugin's page says a secret may", place)
 	}
-	return nil, Errorf(BadInput, "%s%s cannot be written as JSON", KindOf(v), place)
+	return Errorf(BadInput, "%s%s cannot be written as JSON", KindOf(v), place)
+}
+
+// Leaving gives data as it leaves the job for the store, in an emit, in the
+// result or in a blob of data. A blob the job made is sent to the store now,
+// and its reference is written in its place; bytes are sent as a blob; text
+// is masked.
+func (j *Job) Leaving(v any) (any, error) {
+	switch v := v.(type) {
+	case *Blob:
+		ref, err := v.Store(j)
+		if err != nil {
+			return nil, err
+		}
+		return ref.Value(), nil
+	case *Secret:
+		return nil, Errorf(BadInput, "a secret cannot leave a job: a handle can go only into a plugin's call")
+	case *Object:
+		return nil, Errorf(BadInput, "an object a plugin gives, such as a connection or a parsed page, cannot leave a job: return data read from it")
+	case Bytes:
+		return j.Leaving(NewBlob(blob.Bytes, v))
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			w, err := j.Leaving(item)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = w
+		}
+		return out, nil
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			w, err := j.Leaving(item)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = w
+		}
+		return out, nil
+	case string:
+		return j.Mask(v), nil
+	}
+	return v, nil
 }
 
 // TextOf reads a value of a place that takes text or a handle, where a

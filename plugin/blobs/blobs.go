@@ -14,13 +14,18 @@ import (
 )
 
 // made gives the contents of a blob that blobs.make makes: text, bytes or a
-// blob as they are, and any other data as JSON.
+// blob as they are, and any other data as JSON, written as data that leaves
+// the job is.
 func made(job *plugin.Job, v any) ([]byte, string, error) {
 	switch v.(type) {
 	case string, plugin.Bytes, *plugin.Blob, *plugin.Secret:
 		return job.Contents(v)
 	}
-	data, err := plugin.SealedJSON(v)
+	leaving, err := job.Leaving(v)
+	if err != nil {
+		return nil, "", err
+	}
+	data, err := plugin.JSON(leaving)
 	return data, "application/json", err
 }
 
@@ -330,7 +335,7 @@ count. Skipping with from reads the skipped items, and blobs.count reads the
 whole blob.
 
 Errors:
-  bad_input       an argument that is not a blob, data that holds bytes or a handle, a type
+  bad_input       an argument that is not a blob, data that holds a secret, a type
                   with no items, contents that do not parse as the type, a read over 64 MiB
                   that is not a blob, or an item over 64 MiB
   not_found       blobs.file: the file does not exist

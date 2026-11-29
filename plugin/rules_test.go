@@ -309,8 +309,8 @@ func TestBytesAndBlobsAreNotWrittenAsJSON(t *testing.T) {
 			}
 		}
 	}
-	if _, err := call(job, "blobs", "make", map[string]any{"d": plugin.Bytes{1}}, nil); codeOf(err) != plugin.BadInput {
-		t.Errorf("bytes in data made a blob: %v", err)
+	if _, err := call(job, "blobs", "make", map[string]any{"d": plugin.NewSecret("K")}, nil); codeOf(err) != plugin.BadInput {
+		t.Errorf("a secret in data made a blob: %v", err)
 	}
 	if files, _ := os.ReadDir(job.Scratch); asked != 0 || len(files) != 0 {
 		t.Errorf("%d requests were sent and %d files made", asked, len(files))

@@ -147,8 +147,8 @@ func (s *server) isOpen() error {
 }
 
 // agree finds which version the server speaks: latest, if it answers
-// server/discover or says which versions it has; otherwise an earlier one,
-// after the handshake.
+// server/discover with the versions it has or says them in an error;
+// otherwise an earlier one, after the handshake.
 func (s *server) agree(ctx context.Context) error {
 	probe := ctx
 	if !s.web {
@@ -167,6 +167,10 @@ func (s *server) agree(ctx context.Context) error {
 		return s.handshake(ctx, earlier[0])
 	case err != nil:
 		return err
+	case answer.Error == nil && answer.Result["supportedVersions"] == nil:
+		// A server of an earlier version may answer a request it does not
+		// know with a result that says nothing.
+		return s.handshake(ctx, earlier[0])
 	case answer.Error == nil:
 		s.instructions, _ = answer.Result["instructions"].(string)
 		can, _ := answer.Result["capabilities"].(map[string]any)
@@ -1004,9 +1008,9 @@ Options:
   state       the state the server gave with its requests for input
 
 - The plugin speaks MCP 2026-07-28, and the earlier version a server has if
-  it does not speak that one. A program that does not answer the request
-  server/discover within half the timeout is sent the handshake of an
-  earlier version.
+  it does not speak that one. A server that answers the request
+  server/discover with no versions, and a program that does not answer it
+  within half the timeout, are sent the handshake of an earlier version.
 - tools gives the server's tools. args is the tool's input schema as the
   server wrote it. Over the web, a tool whose schema puts an argument in a
   header where no header can carry it is left out.

@@ -60,6 +60,9 @@ type Server struct {
 	// Tasking says it answers an export with a task whether or not the
 	// client takes one.
 	Tasking bool
+	// Empty says a server of an earlier version answers server/discover
+	// with a result that holds nothing.
+	Empty bool
 
 	mu    sync.Mutex
 	notes []string
@@ -141,6 +144,8 @@ func (s *Server) Answer(m map[string]any, session string, web bool) map[string]a
 			started = s.sessions[session]
 		}
 		switch {
+		case method == "server/discover" && s.Empty:
+			return result(map[string]any{})
 		case method == "initialize":
 			return result(map[string]any{"protocolVersion": s.Legacy, "capabilities": map[string]any{"tools": map[string]any{}},
 				"serverInfo": map[string]any{"name": "notes", "version": "1"}})

@@ -166,6 +166,21 @@ func TestEveryVersionOverEveryWay(t *testing.T) {
 	}
 }
 
+// A server of an earlier version that answers server/discover with a result
+// that holds nothing is sent the handshake, and lists its tools.
+func TestServerThatAnswersDiscoverWithNothing(t *testing.T) {
+	web := httptest.NewServer(&standin.Server{Legacy: "2025-11-25", Empty: true})
+	defer web.Close()
+	job := newJob(t, nil, "all")
+	server, err := mcp(job, "connect", web.URL+"/mcp", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tools, err := on(job, server, "tools", nil, nil); err != nil || len(names(tools)) != 7 {
+		t.Errorf("the tools were %v, %v", tools, err)
+	}
+}
+
 // A call gives text as text, a picture as a blob, a link as a link, and
 // structured content as data. A tool that reports an error fails the call
 // with its text.

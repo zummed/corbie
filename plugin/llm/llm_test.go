@@ -842,3 +842,20 @@ func TestAReplyTheModelRefusedFails(t *testing.T) {
 		t.Fatalf("a reply cut at its limit stopped for %v", out["stop"])
 	}
 }
+
+// A message of files and no text, and a result of files alone, are sent
+// with no empty text, which a service refuses.
+func TestFilesWithNoTextSendNoEmptyText(t *testing.T) {
+	picture := plugin.NewBlob("image/png", []byte("\x89PNG picture"))
+	said := []any{
+		map[string]any{"role": "user", "content": "", "files": map[string]any{"chart": picture}},
+		map[string]any{"role": "assistant", "content": "", "calls": []any{map[string]any{"id": "t1", "name": "fetch", "args": map[string]any{}}}},
+		map[string]any{"role": "tool", "results": []any{map[string]any{"id": "t1", "name": "fetch", "files": map[string]any{"chart": picture}}}},
+	}
+	for service, events := range arriving3 {
+		sent, err := newStandIn(t, events...).send(service, said)
+		if err != nil || strings.Contains(sent, `"text":""`) || !strings.Contains(sent, `"text":"chart:"`) {
+			t.Fatalf("%s: %v; the service was sent %s", service, err, sent)
+		}
+	}
+}

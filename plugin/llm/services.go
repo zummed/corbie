@@ -42,10 +42,14 @@ func attached(job *plugin.Job, holder any, k kinds) ([]any, error) {
 }
 
 // with gives a part's text, and what it carries beside text, as content.
+// Empty text beside files is left out: a service refuses an empty block.
 func with(job *plugin.Job, holder any, said string, k kinds) (any, error) {
 	files, err := attached(job, holder, k)
 	if err != nil || files == nil {
 		return said, err
+	}
+	if said == "" {
+		return files, nil
 	}
 	return append([]any{k.text(said)}, files...), nil
 }

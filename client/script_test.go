@@ -687,3 +687,10 @@ func TestAPathBelowAFileIsNotThere(t *testing.T) {
 		`allow: ["fs.write:**", "fs.read:**"], timeout: 5s`)
 	check(t, r.Status, r.Output, "done", "false")
 }
+
+func TestAFileErrorNamesThePathAsTheScriptWroteIt(t *testing.T) {
+	l := local(t, "all")
+	r := script(t, l, `try { fs.read(".") } catch (e) { return e.code + " " + e.message }`,
+		`allow: ["fs.read:**"], timeout: 5s`)
+	check(t, r.Status, r.Output, "done", `"failed .: is a directory"`)
+}

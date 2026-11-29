@@ -2,7 +2,9 @@ package plugin
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 
 	"github.com/zummed/corbie/blob"
@@ -174,6 +176,10 @@ func fileError(err error, path string) error {
 		return Errorf(NotFound, "%s is not there", path)
 	case os.IsPermission(err):
 		return Errorf(NotPermitted, "the system does not let the runner reach %s", path)
+	}
+	var inPath *fs.PathError
+	if errors.As(err, &inPath) {
+		err = inPath.Err
 	}
 	return Errorf(Failed, "%s: %v", path, err)
 }

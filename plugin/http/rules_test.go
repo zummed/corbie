@@ -813,3 +813,50 @@ func TestFieldValueNamesItsPlace(t *testing.T) {
 		t.Fatalf("%d requests were sent", asked)
 	}
 }
+
+// A body asked for as JSON is null when there is none, and the body's text
+// when it is not JSON and the status is not 2xx, so the status is read.
+func TestABodyThatIsNotJSONIsReadWhenTheStatusIsNot2xx(t *testing.T) {
+	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		switch r.URL.Path {
+		case "/502":
+			w.WriteHeader(502)
+			io.WriteString(w, "<html>Bad Gateway</html>")
+		case "/204":
+			w.WriteHeader(204)
+		default:
+			io.WriteString(w, "<html>ok</html>")
+		}
+	}))
+	defer server.Close()
+	job := newJob(t, nil, "network")
+	bad, err := call(job, "get", server.URL+"/502", plugin.Options{"as": "json"})
+	if err != nil || bad["status"] != 502.0 || bad["body"] != "<html>Bad Gateway</html>" {
+		t.Fatalf("a 502 that is not JSON gave %v, %v", bad, err)
+	}
+	none, err := call(job, "get", server.URL+"/204", plugin.Options{"as": "json"})
+	if err != nil || none["body"] != nil {
+		t.Fatalf("an answer with no body gave %v, %v", none, err)
+	}
+	if _, err := call(job, "get", server.URL+"/200", plugin.Options{"as": "json"}); codeOf(err) != plugin.BadInput {
+		t.Fatalf("a 200 that is not JSON gave %v", err)
+	}
+}
+
+// An upload's text fields go before its files, each in the order of their
+// names.
+func TestUploadSendsTextBeforeFiles(t *testing.T) {
+	var order []string
+	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		parts, _ := r.MultipartReader()
+		for part, err := parts.NextPart(); err == nil; part, err = parts.NextPart() {
+			order = append(order, part.FormName())
+		}
+	}))
+	defer server.Close()
+	job := newJob(t, nil, "network")
+	fields := map[string]any{"file": map[string]any{"data": "x", "name": "a.txt"}, "key": "k", "policy": "p", "a": plugin.Bytes("b")}
+	if _, err := call(job, "post", server.URL, plugin.Options{"upload": fields}); err != nil || strings.Join(order, " ") != "key policy a file" {
+		t.Fatalf("the parts arrived as %v, %v", order, err)
+	}
+}

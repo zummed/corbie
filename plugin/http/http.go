@@ -216,7 +216,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		}
 		req, err := nethttp.NewRequestWithContext(ctx, method, target.String(), sending)
 		if err != nil {
-			return nil, plugin.Errorf(plugin.BadInput, "the request cannot be made")
+			return nil, plugin.Errorf(plugin.BadInput, "the request cannot be made: %q is not an HTTP method", method)
 		}
 		if large != nil || parts != nil {
 			req.ContentLength = length
@@ -264,17 +264,40 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		// A body going into a blob is passed on as it arrives, whatever its
 		// size; one handed to the script is held whole, and has a largest
 		// size.
-		out["body"], err = job.Give(form, resp.Header.Get("Content-Type"), "the body", func(w io.Writer) error {
+		// A body asked for as JSON is held as bytes first: one that is not
+		// JSON is still read when the status says the request failed.
+		held := form
+		if form == "json" {
+			held = "bytes"
+		}
+		out["body"], err = job.Give(held, resp.Header.Get("Content-Type"), "the body", func(w io.Writer) error {
 			if _, err := io.Copy(w, resp.Body); err != nil && !errors.Is(err, io.ErrShortWrite) {
 				return failure(err, target, limit)
 			}
 			return nil
 		})
+		if err == nil && form == "json" {
+			out["body"], err = asJSON(job, out["body"].(plugin.Bytes), resp.StatusCode)
+		}
 		if err != nil {
 			return nil, err
 		}
 		return out, nil
 	}
+}
+
+// asJSON reads a body as JSON. No body is null. A body that is not JSON is
+// an error when the status is 2xx, and the body's text when it is not, so
+// that a script reads the status of an answer such as a gateway's 502 page.
+func asJSON(job *plugin.Job, body plugin.Bytes, status int) (any, error) {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil, nil
+	}
+	data, err := job.As(body, "json", "")
+	if err != nil && (status < 200 || status > 299) {
+		return job.As(body, "text", "")
+	}
+	return data, err
 }
 
 // addressOf reads the address a call was given: text, or a handle that
@@ -389,7 +412,7 @@ Options:
   json        data, sent as JSON
   form        a map of the values query takes, sent as a URL-encoded form
   upload      a map, sent as multipart/form-data; a value is text, or a file: bytes, a blob
-              or { data, name, type }
+              or { data, name, type }; text goes first, then files, each by name
   as          the form of body: "text", "json", "bytes" or "blob"; default "text"
   timeout     for the whole request: seconds, or text such as "30s"; default 10s
   redirects   false returns a redirect and does not follow it; default true
@@ -400,7 +423,7 @@ A request takes at most one of body, json, form and upload.
 
 Returns:
   status    the status code; 404 and 500 are not errors
-  headers   a map, with names in lower case
+  headers   a map, with names in lower case; a repeated header's values joined with ", "
   body      the body, in the form of as
   url       the URL that answered, after redirects
 
@@ -420,11 +443,17 @@ query, form or upload, the whole body, or the path or query of url.
   a blob, unless headers has them.
 - Host, Content-Length, Transfer-Encoding, Trailer and Connection in headers
   are an error: Corbie writes them from url and the body.
-- When headers has Accept-Encoding or Range, Corbie does not decompress body.
+- Corbie sends Accept-Encoding: gzip, decompresses a gzip body and removes its
+  Content-Encoding and Content-Length, unless headers has Accept-Encoding or
+  Range.
+- body as "text" is read as UTF-8, whatever charset the answer names.
+  html.parse and xml.parse decode the bytes of a page or a feed in another.
+- body as "json" is null when the answer has no body. When the status is not
+  2xx and the body is not JSON, it is the body's text.
 - Corbie follows at most 20 redirects, and checks each host as it checks the
   first.
-- body as text, json or bytes is at most 64 MiB. A blob, received or sent, may
-  be any size (` + "`corbie manual blobs`" + `).
+- A body received as text, json or bytes is at most 64 MiB. A body received as
+  a blob may be any size (` + "`corbie manual blobs`" + `), and so may a body sent.
 
 Errors:
   refused     no connection, a certificate that is not trusted, a redirect that is not to
@@ -432,9 +461,9 @@ Errors:
   timeout     no whole response within timeout
   failed      anything else, such as a response cut short or a connection reset
   not_found   the host's name does not resolve
-  bad_input   a call written wrongly, such as a body on GET or HEAD, or a body over 64 MiB
-              that is not a blob; a body read as "json" that is not JSON, such as
-              the text of a 500, whose error does not hold the status
+  bad_input   a call written wrongly, such as a body on GET or HEAD; a body over 64 MiB
+              received in a form other than "blob"; a body of a 2xx answer read as "json"
+              that is not JSON
 
 Needs these permissions:
   net:host                           each host, those of redirects included

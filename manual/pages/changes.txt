@@ -142,6 +142,13 @@ refused as `bad_input`.
 Change a script that calls `crypto.uuid` with an argument, which is refused as
 `bad_input`.
 
+Change a script that catches `bad_input` from an http call with `as: "json"`
+to learn that the answer was not JSON. An answer with no body gives `null`, and
+one whose status is not 2xx gives the body's text; test `status` first.
+
+Change a script that depends on the order of the parts of an http `upload:`.
+The text parts are sent first and the files after them, each by name.
+
 After 0.45.0
 ------------
 

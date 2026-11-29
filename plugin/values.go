@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/zummed/corbie/blob"
 )
@@ -281,7 +282,7 @@ func (j *Job) As(data []byte, form, typ string) (any, error) {
 	case "json":
 		v, err := ParseJSON(bytes.TrimPrefix(data, bom))
 		if err != nil {
-			return nil, Errorf(BadInput, "it is not JSON: %v", err)
+			return nil, Errorf(BadInput, "it is not JSON: %s", strings.TrimPrefix(err.Error(), "jsontext: "))
 		}
 		return v, nil
 	}

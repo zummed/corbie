@@ -11,8 +11,8 @@ import (
 	"github.com/zummed/corbie/plugin"
 )
 
-// upload builds an upload form (multipart/form-data) from a map of fields,
-// in the order of their names. A field is text, or a file: bytes, a blob,
+// upload builds an upload form (multipart/form-data) from a map of fields:
+// the text fields in the order of their names, then the files in theirs. A field is text, or a file: bytes, a blob,
 // or { data, name, type }. A blob in it is sent as it is read, so a form
 // has no largest size, and its length is known before it is sent.
 func upload(job *plugin.Job, fields map[string]any, reveal func(any) (string, error)) (io.Reader, int64, string, error) {
@@ -29,7 +29,25 @@ func upload(job *plugin.Job, fields map[string]any, reveal func(any) (string, er
 	for name := range fields {
 		names = append(names, name)
 	}
+	// Text fields go before files, as a service that reads the form as it
+	// arrives asks, each in the order of their names.
 	slices.Sort(names)
+	isFile := func(name string) bool {
+		switch fields[name].(type) {
+		case plugin.Bytes, *plugin.Blob, map[string]any:
+			return true
+		}
+		return false
+	}
+	slices.SortStableFunc(names, func(a, b string) int {
+		switch {
+		case isFile(a) == isFile(b):
+			return 0
+		case isFile(b):
+			return -1
+		}
+		return 1
+	})
 	for _, name := range names {
 		head := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + quoted(name) + "\""
 		value, file, typ := fields[name], "", ""

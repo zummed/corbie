@@ -39,6 +39,9 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	args := make([]string, len(given))
 	for i, arg := range given {
+		if arg == nil {
+			return nil, plugin.Errorf(plugin.BadInput, "args item %d is null: an argument is text, a number or a handle to a secret", i+1)
+		}
 		if n, ok := arg.(float64); ok {
 			arg = formatNumber(n)
 		}
@@ -52,6 +55,9 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	var env []string
 	for name, value := range vars {
+		if value == nil {
+			return nil, plugin.Errorf(plugin.BadInput, "env %s is null: a variable is text or a handle to a secret", name)
+		}
 		text, err := reveal(value)
 		if err != nil {
 			return nil, err

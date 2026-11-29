@@ -147,3 +147,27 @@ func TestProgramThatLeavesAProcessRunningGivesItsStatus(t *testing.T) {
 		}
 	}
 }
+
+// A null argument or variable is refused, and does not become empty text.
+func TestNullArgumentIsRefused(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("no shell on this machine")
+	}
+	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: "/usr/bin:/bin",
+		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:echo"}}}}}
+	job.Perms.Scratch = job.Scratch
+	t.Cleanup(job.End)
+	for _, opt := range []plugin.Options{
+		{"args": []any{"a", nil}},
+		{"env": map[string]any{"X": nil}},
+	} {
+		var bad *plugin.Error
+		out, err := start(t, job, "echo", opt)
+		if !errors.As(err, &bad) || bad.Code != plugin.BadInput || !strings.Contains(err.Error(), "null") {
+			t.Errorf("%v gave %v, %v", opt, out, err)
+		}
+	}
+	if out, err := start(t, job, "echo", plugin.Options{"args": []any{"a", 5.0}}); err != nil || out["out"] != "a 5\n" {
+		t.Errorf("text and a number gave %v, %v", out, err)
+	}
+}

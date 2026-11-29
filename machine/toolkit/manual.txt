@@ -81,7 +81,8 @@ A job that answers
 ------------------
 
 A toolkit with `job:` has no tools of its own. The job is given the toolkit's
-input and answers the request. `server.toolkit` answers it for an MCP server.
+input, answers the request and checks a call's arguments. `server.toolkit`
+answers it for an MCP server, which checks the arguments itself.
 
     # server.yaml
     toolkit: server

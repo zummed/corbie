@@ -218,8 +218,9 @@ agent with many tools shows the model the ones it has opened.
   call: tools/github             runs at that location, with its secrets and its hooks
 
 - The entry's `input:` is the toolkit's input. The agent adds `request`.
-- The toolkit checks the arguments. Arguments that do not fit are returned to
-  the model as an error. The agent gives a toolkit's tool no blob: a name the
+- A toolkit with `tools:` checks the arguments, and arguments that do not fit
+  are returned to the model as an error. One with `job:` leaves the check to
+  its job. The agent gives a toolkit's tool no blob: a name the
   model was shown is sent as the text it is.
 - With no instructions, `open` returns `Opened net.`.
 - In a tool's name, characters other than letters, digits, `_` and `-`

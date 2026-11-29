@@ -8,6 +8,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/zummed/corbie/plugin"
@@ -109,6 +110,9 @@ func init() {
 			count, err := opt.Int("count", -1)
 			if err != nil {
 				return nil, err
+			}
+			if from < 0 || (opt.Has("count") && count < 0) {
+				return nil, plugin.Errorf(plugin.BadInput, "from and count are 0 or more")
 			}
 			// What is given is walked, an item at a time, and holds no more
 			// of the blob than the part it is reading.
@@ -251,6 +255,12 @@ func items(job *plugin.Job, first any) (next func() (any, bool, error), err erro
 			if header == nil {
 				if header, err = r.Read(); err == io.EOF {
 					return nil, false, nil
+				}
+				// A name written twice would put two columns under one name.
+				for i, name := range header {
+					if slices.Contains(header[:i], name) {
+						return nil, false, plugin.Errorf(plugin.BadInput, "the table cannot be read: its header has the name %q twice", name)
+					}
 				}
 			}
 			// A row with another number of fields than the header fails

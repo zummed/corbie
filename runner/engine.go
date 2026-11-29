@@ -112,7 +112,7 @@ func (e *engine) run() (result *instance.Result) {
 	for _, name := range plugin.Names() {
 		module, err := e.module(name)
 		if err != nil {
-			return failed(&machine.Error{Status: machine.StatusError, Error: err.Error()})
+			return e.failure(err)
 		}
 		e.vm.Set(name, module)
 	}

@@ -66,12 +66,14 @@ type Ordered struct {
 // NewOrdered gives an empty Ordered.
 func NewOrdered() *Ordered { return &Ordered{Values: map[string]any{}} }
 
-// Set sets a key's value. A key set again keeps its first place.
-func (o *Ordered) Set(key string, value any) {
+// Set sets a key's value and gives the map, so that one is written in a
+// line. A key set again keeps its first place.
+func (o *Ordered) Set(key string, value any) *Ordered {
 	if _, ok := o.Values[key]; !ok {
 		o.Keys = append(o.Keys, key)
 	}
 	o.Values[key] = value
+	return o
 }
 
 // Get gives a key's value, and nil where the map does not have the key or

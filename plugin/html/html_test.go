@@ -116,9 +116,9 @@ func Test_html_selectors(t *testing.T) {
 func Test_html_element_is_plain_data(t *testing.T) {
 	doc := parsed(t, news)
 	want := map[string]any{
-		"tag": "div", "attrs": map[string]any{"id": "foot"}, "text": "About",
+		"tag": "div", "attrs": plugin.NewOrdered().Set("id", "foot"), "text": "About",
 		"children": []any{map[string]any{
-			"tag": "a", "attrs": map[string]any{"href": "/about", "title": "About us"}, "text": "About", "children": []any{},
+			"tag": "a", "attrs": plugin.NewOrdered().Set("href", "/about").Set("title", "About us"), "text": "About", "children": []any{},
 		}},
 	}
 	if got, _ := doc("find", "#foot"); !reflect.DeepEqual(got, want) {

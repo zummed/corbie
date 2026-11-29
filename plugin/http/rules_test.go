@@ -843,20 +843,39 @@ func TestABodyThatIsNotJSONIsReadWhenTheStatusIsNot2xx(t *testing.T) {
 	}
 }
 
-// An upload's text fields go before its files, each in the order of their
-// names.
-func TestUploadSendsTextBeforeFiles(t *testing.T) {
-	var order []string
+// The fields of query:, form: and upload: and the keys of json: are sent in
+// the order the script wrote them.
+func Test_plug_map_written_out_in_its_order(t *testing.T) {
+	var query, body string
+	var parts []string
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		parts, _ := r.MultipartReader()
-		for part, err := parts.NextPart(); err == nil; part, err = parts.NextPart() {
-			order = append(order, part.FormName())
+		query = r.URL.RawQuery
+		if form, err := r.MultipartReader(); err == nil {
+			for part, err := form.NextPart(); err == nil; part, err = form.NextPart() {
+				parts = append(parts, part.FormName())
+			}
+			return
 		}
+		sent, _ := io.ReadAll(r.Body)
+		body = string(sent)
 	}))
 	defer server.Close()
 	job := newJob(t, nil, "network")
-	fields := map[string]any{"file": map[string]any{"data": "x", "name": "a.txt"}, "key": "k", "policy": "p", "a": plugin.Bytes("b")}
-	if _, err := call(job, "post", server.URL, plugin.Options{"upload": fields}); err != nil || strings.Join(order, " ") != "key policy a file" {
-		t.Fatalf("the parts arrived as %v, %v", order, err)
+	written := func() *plugin.Ordered {
+		return plugin.NewOrdered().Set("zone", "eu").Set("page", 2.0).Set("after", "x y")
+	}
+	if _, err := call(job, "post", server.URL+"/?first=1", plugin.Options{"query": written(), "form": written()}); err != nil ||
+		query != "first=1&zone=eu&page=2&after=x+y" || body != "zone=eu&page=2&after=x+y" {
+		t.Fatalf("the query arrived as %q and the form as %q, %v", query, body, err)
+	}
+	data := written().Set("inner", plugin.NewOrdered().Set("b", 1.0).Set("a", []any{plugin.NewOrdered().Set("y", true).Set("x", nil)}))
+	if _, err := call(job, "post", server.URL, plugin.Options{"json": data}); err != nil ||
+		body != `{"zone":"eu","page":2,"after":"x y","inner":{"b":1,"a":[{"y":true,"x":null}]}}` {
+		t.Fatalf("the JSON arrived as %s, %v", body, err)
+	}
+	fields := plugin.NewOrdered().Set("key", "k").Set("file", plugin.NewOrdered().Set("data", "x").Set("name", "a.txt")).
+		Set("policy", "p").Set("a", plugin.Bytes("b"))
+	if _, err := call(job, "post", server.URL, plugin.Options{"upload": fields}); err != nil || !slices.Equal(parts, fields.Keys) {
+		t.Fatalf("the parts arrived as %v, %v", parts, err)
 	}
 }

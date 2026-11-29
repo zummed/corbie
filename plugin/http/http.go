@@ -160,7 +160,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 			if ferr != nil {
 				return nil, ferr
 			}
-			values := url.Values{}
+			var pairs []string
 			for name, value := range fields.All() {
 				field, rerr := plugin.TextOf(value, "the option form: "+name)
 				if rerr != nil {
@@ -170,9 +170,9 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 				if rerr != nil {
 					return nil, rerr
 				}
-				values.Set(name, text)
+				pairs = append(pairs, url.QueryEscape(name)+"="+url.QueryEscape(text))
 			}
-			body, contentType = []byte(values.Encode()), "application/x-www-form-urlencoded"
+			body, contentType = []byte(strings.Join(pairs, "&")), "application/x-www-form-urlencoded"
 		case opt.Has("body"):
 			if s, ok := opt["body"].(*plugin.Secret); ok {
 				// A body with a secret in it is sent as the script wrote
@@ -395,20 +395,22 @@ const page = `http: this plugin sends HTTP requests.
 method is the HTTP method of http.request; default "GET".
 
 Options:
-  headers     a map, sent as written
+  headers     a map, each sent as written, in the order of their names
   query       a map of text, numbers, true or false, or secrets, added after the URL's query
   body        text, bytes or a blob, sent as it is
   json        data, sent as JSON
   form        a map of the values query takes, sent as a URL-encoded form
   upload      a map, sent as multipart/form-data; a value is text, or a file: bytes, a blob
-              or { data, name, type }; text goes first, then files, each by name
+              or { data, name, type }
   as          the form of body: "text", "json", "bytes" or "blob"; default "text"
   timeout     for the whole request: seconds, or text such as "30s"; default 10s
   redirects   false returns a redirect and does not follow it; default true
   trust       certificates in PEM, the only ones then trusted, at every host; one that
               cannot be read is an error
 
-A request takes at most one of body, json, form and upload.
+A request takes at most one of body, json, form and upload. The fields of
+query, form and upload and the keys of json are sent in the order the script
+wrote them.
 
 Returns:
   status    the status code; 404 and 500 are not errors

@@ -14,7 +14,8 @@ arrived sorted by name. These write a map in the script's order:
 
   yaml.write           a map's keys
   xml.write            an element's attributes
-  http                 the fields of `query:` and the keys of `json:`
+  compress.archive     the archive's entries
+  http                 the fields of `query:`, `form:` and `upload:`, and the keys of `json:`
   fs.write             the keys of `json:`
   exec.run, mcp        the variables of `env:`
   llm.chat             the keys of `shape:` and of a tool's `args`
@@ -23,6 +24,14 @@ arrived sorted by name. These write a map in the script's order:
   log                  the keys of data
 
 A job's input and output still reach the next job with their keys sorted.
+
+Change a script whose `upload:` writes a file before a text field, for a
+service that reads the text fields first. The parts are sent in the order
+written, where the text parts went first.
+
+Change a script that depends on the order of `attrs` from `xml.parse` or
+`html.parse`. The attributes are in the order the document writes them, where
+they were sorted by name.
 
 Change an extension's plugin that reads a map a script gave it as a Go
 `map[string]any`. The map is a `*plugin.Ordered`:

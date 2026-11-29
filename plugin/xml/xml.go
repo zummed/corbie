@@ -25,7 +25,7 @@ func init() {
 // An open element is one whose end has not been read yet.
 type open struct {
 	tag      string
-	attrs    map[string]any
+	attrs    *plugin.Ordered
 	text     strings.Builder
 	children []any
 }
@@ -71,12 +71,12 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			if top != nil {
 				return bad("<" + name(token.Name) + "> starts a second top element, and a document has one")
 			}
-			attrs := map[string]any{}
+			attrs := plugin.NewOrdered()
 			for _, a := range token.Attr {
-				if _, twice := attrs[name(a.Name)]; twice {
+				if _, twice := attrs.Values[name(a.Name)]; twice {
 					return bad("<" + name(token.Name) + "> has the attribute " + name(a.Name) + " twice")
 				}
-				attrs[name(a.Name)] = a.Value
+				attrs.Set(name(a.Name), a.Value)
 			}
 			stack = append(stack, &open{tag: name(token.Name), attrs: attrs, children: []any{}})
 		case xml.EndElement:
@@ -241,7 +241,9 @@ An element is plain data with these fields.
   '<p>a <b>b</b></p>' parsed and written gives '<p><b>b</b></p>'.
 - write escapes text and attribute values, each of which is text, a number,
   true or false. It writes a character XML cannot hold as U+FFFD, and null
-  as empty text, and it writes attributes sorted by name.
+  as empty text.
+- parse gives attrs in the order the document writes them, and write writes
+  them in the order of the map.
 
 Errors:
   bad_input   the document is not well formed (the message gives the line), or

@@ -58,6 +58,8 @@ The detailed rules behind the [Plugins overview](../plugin.md). Requirements are
 
 **C-plug-33** In a text given to a script, each byte sequence that is not UTF-8 is given as U+FFFD. Given as it is, the script reads U+FFFD but hands a plugin or its result the bytes it did not read, so two texts it compares as equal hash differently, and a result holding them cannot be sent. *Test:* `plug_text_given_to_a_script_is_utf8`
 
+**C-plug-34** A plugin that writes a script's map out writes its keys in the order the script wrote them: `yaml.write`, the attributes of `xml.write`, the entries of `compress.archive`, and the `query:`, `form:`, `upload:` and `json:` of `http`. A format or a service that reads one entry or field before the others, as an EPUB reads `mimetype` first, cannot be written in any other order. *Test:* `plug_map_written_out_in_its_order`
+
 **R-plug-20** Something that stays open, such as a connection, is an object with its calls and a `close`.
 *Accept:* a raw connection and a `websocket` connection each have `close`. After `close`, the other end sees the connection closed and a further call on the object fails.
 

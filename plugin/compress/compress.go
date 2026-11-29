@@ -8,7 +8,6 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
-	"sort"
 	"strings"
 	"time"
 
@@ -229,14 +228,11 @@ func archive(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if !ok {
 		return nil, plugin.Errorf(plugin.BadInput, "format: is \"zip\", \"tar\" or \"tar.gz\", not %q", format)
 	}
-	names := make([]string, 0, files.Len())
 	for name := range files.All() {
 		if err := checkName(name); err != nil {
 			return nil, err
 		}
-		names = append(names, name)
 	}
-	sort.Strings(names)
 	// Each file is packed as it is read, and the archive written as it is
 	// packed: nothing of it is held.
 	return job.Give(form, typ, "the archive", func(w io.Writer) error {
@@ -252,8 +248,8 @@ func archive(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		default:
 			t = tar.NewWriter(w)
 		}
-		for _, name := range names {
-			from, size, _, err := job.Reading(files.Get(name))
+		for name, contents := range files.All() {
+			from, size, _, err := job.Reading(contents)
 			if err != nil {
 				return err
 			}
@@ -300,9 +296,9 @@ Options:
   format   "zip", "tar" or "tar.gz"; default "zip"
 
 Only files are entries: directories and links are skipped. compress.archive
-packs each with mode 0644 and the date 1 January 1980, so the same files give
-the same archive. One file of a zip
-is read without reading the rest. A result that is not a blob is at most
+packs the files in the order the map writes them, each with mode 0644 and the
+date 1 January 1980, so the same files in the same order give the same
+archive. One file of a zip is read without reading the rest. A result that is not a blob is at most
 64 MiB (` + "`corbie manual blobs`" + `).
 
 Errors:

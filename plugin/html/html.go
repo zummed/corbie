@@ -90,9 +90,9 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 
 // element gives an element as plain data, and all the text inside it.
 func element(n *html.Node) (map[string]any, string) {
-	attrs := map[string]any{}
+	attrs := plugin.NewOrdered()
 	for _, a := range n.Attr {
-		attrs[a.Key] = a.Val
+		attrs.Set(a.Key, a.Val)
 	}
 	children := []any{}
 	var inside strings.Builder
@@ -316,7 +316,7 @@ html.text omits script, style, noscript, template and head.
 An element is { tag, attrs, text, children }.
 
   tag        its name, in lower case
-  attrs      a map of its attributes
+  attrs      a map of its attributes, in the order written
   text       all the text inside it
   children   the elements directly inside it, each an element
 

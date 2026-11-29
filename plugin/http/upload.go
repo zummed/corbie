@@ -5,15 +5,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"io"
-	"slices"
 	"strings"
 
 	"github.com/zummed/corbie/plugin"
 )
 
-// upload builds an upload form (multipart/form-data) from a map of fields:
-// the text fields in the order of their names, then the files in theirs. A field is text, or a file: bytes, a blob,
-// or { data, name, type }. A blob in it is sent as it is read, so a form
+// upload builds an upload form (multipart/form-data) from a map of fields,
+// in the order the script wrote them. A field is text, or a file: bytes, a
+// blob, or { data, name, type }. A blob in it is sent as it is read, so a form
 // has no largest size, and its length is known before it is sent.
 func upload(job *plugin.Job, fields *plugin.Ordered, reveal func(any) (string, error)) (io.Reader, int64, string, error) {
 	var raw [15]byte
@@ -25,29 +24,9 @@ func upload(job *plugin.Job, fields *plugin.Ordered, reveal func(any) (string, e
 		parts = append(parts, strings.NewReader(head), data, strings.NewReader("\r\n"))
 		size += int64(len(head)) + length + 2
 	}
-	names := slices.Clone(fields.Keys)
-	// Text fields go before files, as a service that reads the form as it
-	// arrives asks, each in the order of their names.
-	slices.Sort(names)
-	isFile := func(name string) bool {
-		switch fields.Get(name).(type) {
-		case plugin.Bytes, *plugin.Blob, *plugin.Ordered:
-			return true
-		}
-		return false
-	}
-	slices.SortStableFunc(names, func(a, b string) int {
-		switch {
-		case isFile(a) == isFile(b):
-			return 0
-		case isFile(b):
-			return -1
-		}
-		return 1
-	})
-	for _, name := range names {
+	for name, value := range fields.All() {
 		head := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + quoted(name) + "\""
-		value, file, typ := fields.Get(name), "", ""
+		file, typ := "", ""
 		if m, ok := value.(*plugin.Ordered); ok {
 			for key := range m.All() {
 				if key != "data" && key != "name" && key != "type" {

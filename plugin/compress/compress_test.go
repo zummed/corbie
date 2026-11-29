@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -291,5 +292,20 @@ func TestLargeAnswerGoesIntoABlobAsItIsMade(t *testing.T) {
 	files, _ := os.ReadDir(job.Scratch)
 	if len(files) != 1 {
 		t.Fatalf("the scratch directory holds %d files", len(files))
+	}
+}
+
+// An archive's entries are in the order the script wrote the files, so one
+// whose format wants a file first, as an EPUB wants mimetype, can be made.
+func Test_plug_map_written_out_in_its_order(t *testing.T) {
+	files := plugin.NewOrdered().Set("mimetype", "application/epub+zip").Set("META-INF/container.xml", "<container/>").Set("book.opf", "<package/>")
+	for _, format := range []string{"zip", "tar", "tar.gz"} {
+		var names []string
+		for _, entry := range must(t, "list", must(t, "archive", files, plugin.Options{"format": format}), nil).([]any) {
+			names = append(names, entry.(map[string]any)["name"].(string))
+		}
+		if !slices.Equal(names, files.Keys) {
+			t.Errorf("%s: the entries are %v, and the script wrote %v", format, names, files.Keys)
+		}
 	}
 }

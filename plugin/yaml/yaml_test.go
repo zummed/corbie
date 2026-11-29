@@ -162,3 +162,19 @@ func Test_yaml_write(t *testing.T) {
 		}
 	}
 }
+
+// A map is written with its keys in the order the script wrote them, at
+// every depth, and reads back in that order.
+func Test_plug_map_written_out_in_its_order(t *testing.T) {
+	data := plugin.NewOrdered().Set("name", "tea").Set("sizes", []any{1.0, 2.0}).Set("hot", "true").
+		Set("deep", plugin.NewOrdered().Set("b", "x").Set("a", "w"))
+	out, err := call(t, "write", data)
+	want := "name: tea\nsizes:\n  - 1\n  - 2\nhot: \"true\"\ndeep:\n  b: x\n  a: w\n"
+	if err != nil || out != want {
+		t.Fatalf("write gave %q, %v", out, err)
+	}
+	back, err := call(t, "parse", out)
+	if err != nil || !reflect.DeepEqual(back, data) {
+		t.Fatalf("it read back as %v, %v", back, err)
+	}
+}

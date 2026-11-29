@@ -325,7 +325,8 @@ script emits or returns it.
 Options:
   type     the media type, kept in lower case without its parameters; default text/plain
            for text, application/octet-stream for bytes, application/json for data,
-           and by its extension for a file
+           and by its extension for a file, as application/yaml for .yaml, or
+           application/octet-stream for one not known
   as       "text", "bytes", "json" or "blob"; default "text"
   from     the first byte to read, or the number of items to skip; default 0
   length   the number of bytes to read; default to the end
@@ -337,7 +338,7 @@ A blob's items depend on its type.
   application/json                      the entries of a list; any other value is one item
   application/jsonl                     the values, one on each line
   any other text/* type                 the lines
-  any other type                        none
+  any other type                        none; blobs.count and blobs.items fail with bad_input
 
 blobs.make gives a blob another type without reading it, so that a blob
 compress.gunzip or http gave has items: blobs.make(blob, { type: "text/plain" }).
@@ -361,6 +362,7 @@ Errors:
   not_permitted   blobs.file: the operating system refuses the runner
 
 Needs fs.read:path for the file that blobs.file reads, and nothing otherwise.
+A path with no leading / is in the job's scratch directory.
 
 This script totals a column of a CSV file, one row at a time.
 

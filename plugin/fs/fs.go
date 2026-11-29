@@ -372,7 +372,7 @@ Needs these permissions, at the path's real location after links are followed:
   secret:NAME@fs.write:path   a secret written to the file
 
 - A .. is cut from a path's text before links are followed, so link/.. is the
-  directory the link is in.
+  directory the link is in. A trailing / and a repeated / are dropped.
 - Only fs.mkdir makes a directory. Writing or moving into a directory that is
   not there fails with not_found.
 - fs.move replaces a file at to.

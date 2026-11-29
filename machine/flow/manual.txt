@@ -134,6 +134,37 @@ runs.
 - `output:` that reads a stage's `failed`, `error` or `status` handles its
   failure too.
 
+A flow whose failure is handled ends done. For it to end failed after the
+stages that undo, a last stage follows them, runs only when the stage
+failed, and throws.
+
+    # trip.yaml
+    flow: trip
+    stages:
+      car:
+        job: { script: ./car.js }
+      undo_hotel:
+        when: ${stages.car.failed}
+        job: { script: ./undo.js, input: hotel-1 }
+      give_up:
+        when: ${stages.car.failed}
+        follows: [undo_hotel]
+        job: { script: ./give_up.js, input: "${stages.car.error}" }
+
+    // car.js
+    throw new Error("no car in Oslo")
+
+    // undo.js
+    return "cancelled " + input
+
+    // give_up.js
+    throw new Error("the trip is cancelled: " + input)
+
+    corbie test trip.yaml --watch
+      step 3  <- done from undo_hotel "cancelled hotel-1"
+      step 4  failed
+      error: give_up: the trip is cancelled: no car in Oslo
+
 Once for each item
 ------------------
 

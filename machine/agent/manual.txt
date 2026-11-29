@@ -233,8 +233,9 @@ agent with many tools shows the model the ones it has opened.
   another tool has or is longer than 64 characters is returned to the model
   as an error, and opens nothing.
 - `open: true` opens the toolkit before the first turn, with a job named
-  `open`. The first turn is offered its tools and shown its instructions. A
-  toolkit that fails to open then fails the agent.
+  `open`. The first turn is offered its tools and shown its instructions, and
+  the list of toolkits to open leaves it out. A toolkit that fails to open
+  then fails the agent.
 - `approve: true` makes the open and every call need approval. A hook reads
   `job.tool: { toolkit, name, args, said }`, where `toolkit` is the entry's
   name, and for an open `{ toolkit, open: true, said }`. An open a hook

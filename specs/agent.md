@@ -265,7 +265,7 @@ tools:
 - `open` and `resume` are supplied by Corbie, and no entry may take the name `open`, `toolkits` or `resume`. `open` is not shown while no toolkit can be opened.
 - The description of `open`, and of `resume`, is the same at every turn, so no tool's definition changes during a run. What can be opened is in the conversation: the list `toolkits` before the prompt, and the toolkits inside a toolkit in the result of its open.
 - A model service keeps the start of a request in its cache, and the tools are at the start, so an open loses the cache by default. `model: { tool_changes: true }` keeps it, for a service and a model that take a change of tools as a message (see [Models](model.md#chat)).
-- An entry with `open: true` is opened before the first turn, by a job named `open`. The first turn is offered its tools and is shown its instructions. A toolkit that fails to open then fails the agent.
+- An entry with `open: true` is opened before the first turn, by a job named `open`. The first turn is offered its tools and is shown its instructions, and `open` does not name it. A toolkit that fails to open then fails the agent.
 - `approve: true` marks the open and every call through the entry for approval. A call a hook refuses goes back to the model as denied, with the hook's note, and a refused open opens nothing.
 - The agent's hooks run for the open and for each call, which are the agent's jobs. A toolkit's own hooks run for its tools' jobs, in its run (see [Toolkit](toolkit.md#authority)).
 - An answer with `working` or `requests` makes the call a task (see [A call that has not ended](#a-call-that-has-not-ended)). Any other answer with no `result` goes back to the model as an error.

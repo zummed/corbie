@@ -485,6 +485,10 @@ func TestAgentToolkitOpenBeforeTheFirstTurn(t *testing.T) {
 	if shown := jsonOf(m.Calls[0]); !strings.Contains(shown, "(the toolkit net is open; its instructions follow)") || !strings.Contains(shown, "Run show commands only. q is asking.") {
 		t.Errorf("the first turn was shown: %s", shown)
 	}
+	// The list of toolkits to open names the others and not the open one.
+	if shown := jsonOf(m.Calls[0]); !strings.Contains(shown, `\"name\":\"payments\"`) || strings.Contains(shown, `\"name\":\"net\"`) {
+		t.Errorf("the first turn was shown the toolkits: %s", shown)
+	}
 	if shown := lastShown(m.Calls[1]); !strings.Contains(shown, "shown: a") {
 		t.Errorf("the call gave: %s", shown)
 	}

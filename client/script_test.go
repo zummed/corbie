@@ -122,9 +122,16 @@ func Test_run_error_position_matches_script_as_written(t *testing.T) {
 	wantThrown(t, l, script(t, l, "const a = 1\n\n  throw new Error('third line')", "timeout: 5s"), "third line", "thrown at line 3, column 9")
 	wantError(t, script(t, l, "const a = 1\nconst b = = 2", "timeout: 5s"), "error", "line 2")
 	wantError(t, script(t, l, "const b = (1 +\nreturn b", "timeout: 5s"), "error", "the script cannot be read: Unexpected token return at line 2, column 1")
+	wantError(t, script(t, l, "return (\n", "timeout: 5s"), "error", "the script cannot be read: Unexpected end at line 1, column 9")
+	wantError(t, script(t, l, "return 1\n}\n", "timeout: 5s"), "error", "the script cannot be read: Unexpected end at line 2, column 2")
+	wantError(t, script(t, l, "let a = 1\nlet a = 2", "timeout: 5s"), "error", "the script cannot be read: SyntaxError: Identifier 'a' has already been declared at line 2, column 5")
 	loads := "flow: one\nstages:\n  it: { job: { script: ./it.js, files: [./top.js] } }\n"
 	files := map[string]string{"it.js": `require("./top.js")`, "top.js": `exports.one = 1; throw new Error("first line")`}
 	wantThrown(t, l, run(t, l, loads, files, nil), "first line", "thrown at top.js line 1, column 24")
+	files["top.js"] = "exports.a = 1 +* 2"
+	wantError(t, run(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected token * at line 1, column 16`)
+	files["top.js"] = "exports.a = (\n"
+	wantError(t, run(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected end at line 1, column 14`)
 }
 
 // A run failed by a job that is a machine or a call shows where the script

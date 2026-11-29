@@ -97,20 +97,15 @@ func (e *engine) run() (result *instance.Result) {
 			result = failed(&machine.Error{Status: machine.StatusError, Error: e.job.Mask(fmt.Sprintf("the script's engine failed: %v", r))})
 		}
 	}()
-	src := scriptHead + e.b.Script + "\n})"
 	// A script is exactly one function body: text that closes the function
 	// and opens something after it is refused before any of it runs.
-	tree, err := parser.ParseFile(nil, "script", src, 0, parser.WithDisableSourceMaps)
+	tree, program, err := compile("script", scriptHead, e.b.Script)
 	if err != nil {
-		return failed(&machine.Error{Status: machine.StatusError, Error: "the script cannot be read: " + e.position(err.Error())})
+		return failed(&machine.Error{Status: machine.StatusError, Error: "the script cannot be read: " + err.Error()})
 	}
 	if !oneFunction(tree) {
 		return failed(&machine.Error{Status: machine.StatusError,
 			Error: "the script is not the body of one function: it closes the function it is given and opens something after it"})
-	}
-	program, err := goja.CompileAST(tree, true)
-	if err != nil {
-		return failed(&machine.Error{Status: machine.StatusError, Error: "the script cannot be read: " + e.position(err.Error())})
 	}
 	for _, name := range plugin.Names() {
 		module, err := e.module(name)
@@ -166,10 +161,25 @@ func oneFunction(tree *ast.Program) bool {
 
 var where = regexp.MustCompile(`(?:Line |:)(\d+):(\d+)`)
 
-// position gives an error's place as the script was written: the function
-// Corbie adds is on the script's first line and shifts only that line's
-// columns.
-func (e *engine) position(text string) string {
+// compile reads a script or a loaded file as the body of the function its
+// head opens. An error gives its place as the file was written.
+func compile(name, head, source string) (*ast.Program, *goja.Program, error) {
+	tree, err := parser.ParseFile(nil, name, head+source+"\n})", 0, parser.WithDisableSourceMaps)
+	if err != nil {
+		return nil, nil, errors.New(position(err.Error(), name, head, source))
+	}
+	program, err := goja.CompileAST(tree, true)
+	if err != nil {
+		return nil, nil, errors.New(position(err.Error(), name, head, source))
+	}
+	return tree, program, nil
+}
+
+// position gives an error as "<what> at line L, column C" in the file as it
+// was written. The function Corbie adds opens on the file's first line,
+// shifting only that line's columns, and closes after its last line: an
+// error past the last line is the file ending where it cannot.
+func position(text, name, head, source string) string {
 	m := where.FindStringSubmatchIndex(text)
 	if m == nil {
 		return oneLine(text)
@@ -177,14 +187,20 @@ func (e *engine) position(text string) string {
 	line, _ := strconv.Atoi(text[m[2]:m[3]])
 	column, _ := strconv.Atoi(text[m[4]:m[5]])
 	if line == 1 {
-		column -= len(scriptHead)
+		column -= len(head)
 	}
-	message := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(text[:m[0]]), ":"), "script")
-	if strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(message), ":")) == "" {
-		// The engine says where first and what after.
-		message, _, _ = strings.Cut(strings.TrimSpace(text[m[1]:]), " (and ")
+	// The compiler says what, then "at" and where; the parser says where
+	// first and what after.
+	what := strings.TrimSuffix(strings.TrimSpace(text[:m[0]]), ":")
+	what = strings.TrimSuffix(strings.TrimSpace(strings.TrimSuffix(what, name)), " at")
+	if what == "" {
+		what, _, _ = strings.Cut(strings.TrimSpace(text[m[1]:]), " (and ")
 	}
-	return fmt.Sprintf("%s at line %d, column %d", oneLine(strings.TrimSuffix(strings.TrimSpace(message), ":")), line, max(column, 1))
+	written := strings.TrimRight(source, " \t\r\n")
+	if last := strings.Count(written, "\n") + 1; line > last {
+		what, line, column = "Unexpected end", last, len(written)-strings.LastIndex(written, "\n")
+	}
+	return fmt.Sprintf("%s at line %d, column %d", oneLine(what), line, max(column, 1))
 }
 
 func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
@@ -326,9 +342,13 @@ func sortedCalls(calls map[string]*plugin.Call) []string {
 // load runs a library or a file written in script, which fills in exports.
 // Its require reads a relative path from its own directory.
 func (e *engine) load(name, source string, exports *goja.Object) error {
-	fn, err := e.vm.RunScript(name, fileHead+source+"\n})")
+	_, program, err := compile(name, fileHead, source)
 	if err != nil {
-		return fmt.Errorf("the file %q cannot be read: %s", name, oneLine(err.Error()))
+		return fmt.Errorf("the file %q cannot be read: %w", name, err)
+	}
+	fn, err := e.vm.RunProgram(program)
+	if err != nil {
+		return err
 	}
 	call, _ := goja.AssertFunction(fn)
 	_, err = call(goja.Undefined(), exports, e.vm.ToValue(e.require(name)))

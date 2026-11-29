@@ -3,6 +3,7 @@ package html
 
 import (
 	"bytes"
+	"io"
 	"slices"
 	"strings"
 
@@ -26,16 +27,12 @@ func read(job *plugin.Job, first any) (*html.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	var doc *html.Node
-	if _, isText := first.(string); isText {
-		doc, err = html.Parse(bytes.NewReader(data))
-	} else {
-		r, cerr := charset.NewReader(bytes.NewReader(data), typ)
-		if cerr != nil {
-			return nil, plugin.Errorf(plugin.BadInput, "the page cannot be read: %v", cerr)
-		}
-		doc, err = html.Parse(r)
+	page := io.Reader(bytes.NewReader(data))
+	if _, isText := first.(string); !isText {
+		e, _, _ := charset.DetermineEncoding(data, typ)
+		page = e.NewDecoder().Reader(page)
 	}
+	doc, err := html.Parse(page)
 	if err != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "the page cannot be read: %v", err)
 	}

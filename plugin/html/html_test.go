@@ -132,6 +132,15 @@ func Test_html_bytes_in_another_character_set(t *testing.T) {
 	}
 }
 
+func Test_html_empty_page(t *testing.T) {
+	module, _ := plugin.Find("html")
+	for _, page := range []any{"", plugin.Bytes{}, plugin.NewBlob("text/html", nil)} {
+		if got, err := module.Calls["text"].Invoke(newJob(t), "html", "text", page, nil); err != nil || got != "" {
+			t.Fatalf("an empty page %#v gave %q, %v", page, got, err)
+		}
+	}
+}
+
 func Test_html_text_as_a_reader_sees_it(t *testing.T) {
 	module, _ := plugin.Find("html")
 	got, err := module.Calls["text"].Invoke(newJob(t), "html", "text", news, nil)

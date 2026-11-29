@@ -53,7 +53,7 @@ type Case struct {
 // replies in order. Before an output or an error it emits each of Emit.
 type StandIn struct {
 	Output  yaml.Node         `yaml:"output"`
-	Files   map[string]string `yaml:"files"`   // a blob of a file at each place of the output, by its path
+	Files   map[string]string `yaml:"files"` // a blob of a file at each place of the output, by its path
 	Error   *string           `yaml:"error"`
 	Failure string            `yaml:"failure"` // timeout or denied
 	Emit    []Emitted         `yaml:"emit"`

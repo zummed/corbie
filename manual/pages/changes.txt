@@ -11,6 +11,10 @@ After 0.46.0
 Change a machine that reads a job's `error` as one line. The error is the
 message as the script threw it, with its line breaks and spaces.
 
+Change a script that starts an `async` function or a promise and lets an
+error in it go uncaught. Such an error fails the job with status `error`, as
+a throw does, where the job ended `done`.
+
 After 0.45.0
 ------------
 

@@ -168,6 +168,21 @@ func TestThrownErrorGivesItsMessage(t *testing.T) {
 	wantThrown(t, l, script(t, l, `throw new Error("first\n  second")`, "timeout: 5s"), "first\n  second", "thrown at line 1, column 7")
 }
 
+// A promise rejected with no handler fails the job as a throw does, and one
+// given a handler fails nothing.
+func TestAnErrorInAPromiseFailsTheJob(t *testing.T) {
+	l := local(t)
+	wantThrown(t, l, script(t, l, "async function f() {\n  throw new Error(\"in async\") }\nf()\nreturn 1", "timeout: 5s"),
+		"in async", "thrown at line 2, column 9")
+	wantThrown(t, l, script(t, l, `Promise.resolve().then(() => { throw new Error("in then") })`, "timeout: 5s"),
+		"in then", "thrown at line 1, column 38")
+	wantThrown(t, l, script(t, l, `async function f() { await null; throw new Error("late") }`+"\nreturn f()", "timeout: 5s"),
+		"late", "thrown at line 1, column 40")
+	wantError(t, script(t, l, `Promise.reject("plain")`, "timeout: 5s"), "error", "plain")
+	r := script(t, l, `const p = Promise.reject(new Error("no")); p.catch(() => 1); return 2`, "timeout: 5s")
+	check(t, r.Status, r.Output, "done", "2")
+}
+
 // An error thrown in a file the script loads names that file and its line,
 // and one thrown in the script names only the line. A call of a plugin's
 // own library is passed over for the script's line that made it.

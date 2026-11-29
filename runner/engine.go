@@ -43,6 +43,8 @@ type engine struct {
 	mu      sync.Mutex
 	why     *machine.Error // why the script was stopped
 	modules map[string]goja.Value
+	// rejected is each promise rejected with no handler, in order.
+	rejected []*goja.Promise
 }
 
 // The start of the function a script is the body of, and of the one a
@@ -60,6 +62,15 @@ func newEngine(b *begin, job *plugin.Job, ch *channel) *engine {
 	vm.SetParserOptions(parser.WithDisableSourceMaps)
 	e := &engine{vm: vm, b: b, job: job, ch: ch, modules: map[string]goja.Value{}, behind: map[*goja.Object]any{}}
 	e.u8 = vm.Get("Uint8Array").ToObject(vm)
+	// A promise rejected with no handler is an error the script did not
+	// catch. One given a handler later is taken off the list.
+	vm.SetPromiseRejectionTracker(func(p *goja.Promise, op goja.PromiseRejectionOperation) {
+		if op == goja.PromiseRejectionReject {
+			e.rejected = append(e.rejected, p)
+			return
+		}
+		e.rejected = slices.DeleteFunc(e.rejected, func(q *goja.Promise) bool { return q == p })
+	})
 	return e
 }
 
@@ -128,6 +139,9 @@ func (e *engine) run() (result *instance.Result) {
 		e.vm.ToValue(e.require(e.b.Job.Path)))
 	if err != nil {
 		return e.failure(err)
+	}
+	if len(e.rejected) > 0 {
+		return e.uncaught(e.rejected[0].Result(), e.rejected[0].Result().String())
 	}
 	output, err := e.leaving(value)
 	if err != nil {
@@ -212,36 +226,43 @@ func (e *engine) failure(err error) *instance.Result {
 	}
 	var thrown *goja.Exception
 	if errors.As(err, &thrown) {
-		text := thrown.String()
-		if obj, ok := thrown.Value().(*goja.Object); ok {
-			if stack := obj.Get("stack"); stack != nil && !goja.IsUndefined(stack) {
-				text = stack.String()
-			}
-		}
-		// An error gives its message, as Node's err.message has it, with
-		// no "Error: " before it. The message is searched for secrets
-		// before anything is cut from it.
-		message := thrown.Value().String()
-		if obj, ok := thrown.Value().(*goja.Object); ok {
-			if m, ok := obj.Get("message").(goja.String); ok && m.String() != "" {
-				message = m.String()
-			}
-		}
-		message = e.job.Mask(message)
-		// Where it was thrown is a line of the job's log, for a person: the
-		// error is what a machine reads, and is the message alone.
-		if place := e.thrownAt(strings.TrimPrefix(text, thrown.Value().String())); place != "" {
-			if err := e.ch.Emit(instance.EmitLog, place); err != nil {
-				return failed(&machine.Error{Status: machine.StatusError, Error: err.Error()})
-			}
-		}
-		return failed(&machine.Error{Status: machine.StatusError, Error: message})
+		return e.uncaught(thrown.Value(), thrown.String())
 	}
 	var overflow *goja.StackOverflowError
 	if errors.As(err, &overflow) {
 		return failed(&machine.Error{Status: machine.StatusError, Error: "the script calls itself without end"})
 	}
 	return failed(&machine.Error{Status: machine.StatusError, Error: oneLine(e.job.Mask(err.Error()))})
+}
+
+// uncaught turns a value the script threw, or rejected a promise with, and
+// did not catch into the job's failure. text is the value and then the
+// stack where it was thrown; an Error's own stack stands in for it.
+func (e *engine) uncaught(value goja.Value, text string) *instance.Result {
+	obj, isObject := value.(*goja.Object)
+	if isObject {
+		if stack := obj.Get("stack"); stack != nil && !goja.IsUndefined(stack) {
+			text = stack.String()
+		}
+	}
+	// An error gives its message, as Node's err.message has it, with no
+	// "Error: " before it. The message is searched for secrets before
+	// anything is cut from it.
+	message := value.String()
+	if isObject {
+		if m, ok := obj.Get("message").(goja.String); ok && m.String() != "" {
+			message = m.String()
+		}
+	}
+	message = e.job.Mask(message)
+	// Where it was thrown is a line of the job's log, for a person: the
+	// error is what a machine reads, and is the message alone.
+	if place := e.thrownAt(strings.TrimPrefix(text, value.String())); place != "" {
+		if err := e.ch.Emit(instance.EmitLog, place); err != nil {
+			return failed(&machine.Error{Status: machine.StatusError, Error: err.Error()})
+		}
+	}
+	return failed(&machine.Error{Status: machine.StatusError, Error: message})
 }
 
 // denial is a refusal as a job's failure: what was tried, which layer

@@ -124,3 +124,16 @@ states:
 		}
 	}
 }
+
+func TestWaitReturnsAfterTheTime(t *testing.T) {
+	start := time.Now()
+	if _, err := call(t, "wait", 60.0, nil); err != nil || time.Since(start) < 60*time.Millisecond {
+		t.Fatalf("a wait of 60 ms returned after %s, %v", time.Since(start), err)
+	}
+	for _, bad := range []any{-1.0, "1s", nil} {
+		var e *plugin.Error
+		if _, err := call(t, "wait", bad, nil); !errors.As(err, &e) || e.Code != plugin.BadInput {
+			t.Fatalf("a wait of %v gave %v", bad, err)
+		}
+	}
+}

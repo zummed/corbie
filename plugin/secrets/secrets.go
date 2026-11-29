@@ -11,7 +11,7 @@ func init() {
 				return nil, err
 			}
 			if !job.Sent(name) {
-				return nil, plugin.Errorf(plugin.NotFound, "the job was not sent a secret named %q: a job names each secret it uses in its allow list, as secret:%s@net:host for one sent to a host, or secret:%s@* for a key of crypto", name, name, name)
+				return nil, plugin.Errorf(plugin.NotFound, "the job was not sent a secret named %q: a job names each secret it uses in its allow list with where it goes, as secret:%s@net:host, secret:%s@exec:program or secret:%s@*", name, name, name, name)
 			}
 			return plugin.NewSecret(name), nil
 		}},

@@ -330,9 +330,9 @@ count. Skipping with from reads the skipped items, and blobs.count reads the
 whole blob.
 
 Errors:
-  bad_input       an argument that is not a blob, a type with no items, contents that do not
-                  parse as the type, a read over 64 MiB that is not a blob, or an item over
-                  64 MiB
+  bad_input       an argument that is not a blob, data that holds bytes, a blob or a handle, a
+                  type with no items, contents that do not parse as the type, a read over
+                  64 MiB that is not a blob, or an item over 64 MiB
   not_found       blobs.file: the file does not exist
   not_permitted   blobs.file: the operating system refuses the runner
 

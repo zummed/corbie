@@ -397,7 +397,7 @@ query, form or upload, the whole body, or the path or query of url.
 
 - Corbie does not escape a secret in body: the script escapes it for the text
   around it with secrets.encoded.
-- A handle in json is an error.
+- Bytes, a blob or a handle in json is an error.
 - A request with a secret follows a redirect only to a host that the secret
   may go to.
 - Corbie percent-encodes spaces and non-ASCII characters in url, and characters

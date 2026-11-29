@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
 	_ "github.com/zummed/corbie/plugin/bundled"
@@ -284,6 +285,32 @@ func Test_sec_handle_never_the_data(t *testing.T) {
 	// allowed to a secret bound to anywhere.
 	if out, err := call(job, "crypto", "hmac", "abc", plugin.Options{"key": handle}); err != nil || strings.Contains(out.(string), value) {
 		t.Errorf("a keyed hash under the secret gave %v, %v", out, err)
+	}
+}
+
+// Bytes and a blob in data are not written as JSON: neither has a JSON
+// form, and a stored blob's would carry its key.
+func TestBytesAndBlobsAreNotWrittenAsJSON(t *testing.T) {
+	asked := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked++ }))
+	defer server.Close()
+	job := newJob(t, nil, "all")
+	stored := plugin.StoredBlob(blob.Ref{At: "records/a/blobs/b", Type: "text/csv", Size: 8, Key: "the-key"})
+	for _, value := range []any{plugin.Bytes{1, 2}, plugin.Bytes{0xda, 0xff}, stored, plugin.NewBlob("text/csv", []byte("a,b"))} {
+		data := map[string]any{"d": []any{value}}
+		for what, do := range map[string]func() (any, error){
+			"sent":        func() (any, error) { return call(job, "http", "post", server.URL, plugin.Options{"json": data}) },
+			"written":     func() (any, error) { return call(job, "fs", "write", "out.json", plugin.Options{"json": data}) },
+			"made a blob": func() (any, error) { return call(job, "blobs", "make", data, nil) },
+		} {
+			_, err := do()
+			if codeOf(err) != plugin.BadInput || !strings.Contains(err.Error(), " at /d/0 cannot be written as JSON") {
+				t.Errorf("data holding %T was %s: %v", value, what, err)
+			}
+		}
+	}
+	if files, _ := os.ReadDir(job.Scratch); asked != 0 || len(files) != 0 {
+		t.Errorf("%d requests were sent and %d files made", asked, len(files))
 	}
 }
 

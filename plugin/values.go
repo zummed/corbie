@@ -51,18 +51,59 @@ func KindOf(v any) string {
 		return "a blob"
 	case *Secret:
 		return "a secret"
+	case *Object:
+		return "an object a plugin gives"
 	}
 	return "a handle"
 }
 
-// JSON writes data as JSON. A handle anywhere in it is refused, as it is
-// wherever a handle would be written out as data.
+// JSON writes data as JSON. Bytes, a blob or a handle anywhere in it is
+// refused, with its place in the data.
 func JSON(v any) ([]byte, error) {
-	data, err := json.Marshal(Plain(v), json.Deterministic(true))
+	if err := plain(v, ""); err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(v, json.Deterministic(true))
 	if err != nil {
 		return nil, Errorf(BadInput, "this cannot be written as data: %v", err)
 	}
 	return data, nil
+}
+
+// plain refuses what in data cannot be written as JSON. at is the place
+// in the data, as a JSON pointer.
+func plain(v any, at string) error {
+	switch v := v.(type) {
+	case nil, string, float64, bool:
+		return nil
+	case map[string]any:
+		for k, item := range v {
+			if err := plain(item, at+"/"+k); err != nil {
+				return err
+			}
+		}
+		return nil
+	case []any:
+		for i, item := range v {
+			if err := plain(item, at+"/"+strconv.Itoa(i)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	place := ""
+	if at != "" {
+		place = " at " + at
+	}
+	switch v.(type) {
+	case Bytes:
+		return Errorf(BadInput, "bytes%s cannot be written as JSON: crypto.encode makes them text", place)
+	case *Blob:
+		return Errorf(BadInput, "a blob%s cannot be written as JSON: blobs.read gives its contents", place)
+	case *Secret:
+		return Errorf(BadInput, "a secret%s cannot be written as JSON: a handle can go only where a plugin's page says a secret may", place)
+	}
+	return Errorf(BadInput, "%s%s cannot be written as JSON", KindOf(v), place)
 }
 
 // TextOf gives a number or a true or false as the text it is written as,
@@ -176,33 +217,6 @@ func (d *Draining) Write(p []byte) (int, error) {
 		_, d.Err = d.To.Write(p)
 	}
 	return len(p), nil
-}
-
-// Plain gives data with every blob in it as its reference, which a blob
-// has only once it is in the store, so that it can be written as JSON.
-func Plain(v any) any {
-	switch v := v.(type) {
-	case *Blob:
-		if v.Ref != nil {
-			return v.Ref.Value()
-		}
-		return map[string]any{"type": v.Type, "size": v.Size}
-	case Bytes:
-		return string(v)
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for k, item := range v {
-			out[k] = Plain(item)
-		}
-		return out
-	case []any:
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = Plain(item)
-		}
-		return out
-	}
-	return v
 }
 
 // As gives bytes to a script in the form it asked for: "text", "bytes",

@@ -356,7 +356,8 @@ A file read or written as a blob may be any size (` + "`corbie manual blobs`" + 
 Errors:
   not_found       the path does not exist
   not_permitted   the operating system refuses the runner
-  bad_input       a file over 64 MiB read in a form other than "blob"; a file read as "json" that is not JSON
+  bad_input       a file over 64 MiB read in a form other than "blob"; a file read as "json" that is not JSON;
+                  bytes, a blob or a handle in json
   failed          anything else, such as removing a directory that is not empty
 
 Needs these permissions, at the path's real location after links are followed:

@@ -594,7 +594,7 @@ func (svc *web) decide(job *plugin.Job, q *Questions) (*Answers, error) {
 // the service has said it is complete is not an answer.
 func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error) {
 	whole := map[string]any{}
-	complete := false
+	complete, events := false, 0
 	said := job.Telling("text")
 	defer said.End()
 	in := bufio.NewReader(io.LimitReader(body, 64<<20))
@@ -608,7 +608,7 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 		// An event ends at an empty line, or where the stream does.
 		if (line == "" || readErr != nil) && len(data) > 0 {
 			payload := strings.Join(data, "\n")
-			data = nil
+			data, events = nil, events+1
 			if payload != "[DONE]" {
 				var event map[string]any
 				if err := json.Unmarshal([]byte(payload), &event); err != nil {
@@ -631,6 +631,9 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 			}
 			return nil, plugin.Errorf(plugin.Refused, "the model's answer could not be read: %v", readErr)
 		}
+	}
+	if events == 0 {
+		return nil, plugin.Errorf(plugin.Refused, "the model service's answer is not an event stream")
 	}
 	if !complete {
 		return nil, plugin.Errorf(plugin.Refused, "the model's answer was cut short: the service stopped before it had finished")

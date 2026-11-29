@@ -426,7 +426,7 @@ func (e *engine) wrap(module, name string, c *plugin.Call) func(goja.FunctionCal
 		if c.Variadic {
 			all := make([]any, len(call.Arguments))
 			for i, arg := range call.Arguments {
-				v, err := e.toGo(arg, 0)
+				v, err := e.toGo(arg, "", 0)
 				if err != nil {
 					e.throw(err)
 				}
@@ -442,13 +442,13 @@ func (e *engine) wrap(module, name string, c *plugin.Call) func(goja.FunctionCal
 			}
 			return value
 		}
-		first, err := e.toGo(call.Argument(0), 0)
+		first, err := e.toGo(call.Argument(0), "", 0)
 		if err != nil {
 			e.throw(err)
 		}
 		options := plugin.Options{}
 		if second := call.Argument(1); !goja.IsUndefined(second) && !goja.IsNull(second) {
-			given, err := e.toGo(second, 0)
+			given, err := e.toGo(second, "", 0)
 			if err != nil {
 				e.throw(err)
 			}
@@ -517,7 +517,7 @@ func (e *engine) logged(arg goja.Value) string {
 	if _, isText := arg.(goja.String); isText || goja.IsUndefined(arg) {
 		return arg.String()
 	}
-	v, err := e.toGo(arg, 0)
+	v, err := e.toGo(arg, "", 0)
 	if err != nil {
 		return arg.String()
 	}
@@ -547,7 +547,7 @@ func (e *engine) progress(call goja.FunctionCall) goja.Value {
 // or in the result. A blob the job made is sent to the store now, and its
 // reference stands in for it.
 func (e *engine) leaving(v goja.Value) (any, error) {
-	data, err := e.toGo(v, 0)
+	data, err := e.toGo(v, "", 0)
 	if err != nil {
 		return nil, err
 	}
@@ -633,7 +633,8 @@ const maxDepth = 200
 
 // toGo turns a script's value into data: text, numbers, lists, maps, bytes,
 // handles to secrets and blobs. The job's time limit is checked as it goes.
-func (e *engine) toGo(v goja.Value, depth int) (any, error) {
+// at is the value's place in the whole value, as a.b[1], for its errors.
+func (e *engine) toGo(v goja.Value, at string, depth int) (any, error) {
 	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
 		return nil, nil
 	}
@@ -646,14 +647,14 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 	obj, isObject := v.(*goja.Object)
 	if !isObject {
 		if _, symbol := v.(*goja.Symbol); symbol {
-			return nil, plugin.Errorf(plugin.BadInput, "a Symbol is not data")
+			return nil, notData(at, "a Symbol")
 		}
 		switch x := v.Export().(type) {
 		case string, bool:
 			return x, nil
 		case float64:
 			if math.IsNaN(x) || math.IsInf(x, 0) {
-				return nil, plugin.Errorf(plugin.BadInput, "%s is not data", v.String())
+				return nil, notData(at, v.String())
 			}
 			return x, nil
 		case int64:
@@ -662,7 +663,7 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 			return float64(x), nil
 		}
 		// The one value left is a BigInt.
-		return nil, plugin.Errorf(plugin.BadInput, "a BigInt is not data")
+		return nil, notData(at, "a BigInt")
 	}
 	// A value is asked its type; it is never first converted out of the
 	// engine to find out.
@@ -670,7 +671,7 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 		return held, nil
 	}
 	if _, isFunction := goja.AssertFunction(obj); isFunction {
-		return nil, plugin.Errorf(plugin.BadInput, "a function is not data")
+		return nil, notData(at, "a function")
 	}
 	// Bytes: a buffer, or any view of one, from its offset for its length.
 	kind, exported := kindOf(obj), obj.ExportType()
@@ -692,11 +693,11 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 	switch kind {
 	case "Object":
 	case "Date":
-		at, ok := obj.Export().(time.Time)
+		instant, ok := obj.Export().(time.Time)
 		if !ok {
-			return nil, plugin.Errorf(plugin.BadInput, "an invalid Date is not data")
+			return nil, notData(at, "an invalid Date")
 		}
-		return at.UTC().Format(time.RFC3339Nano), nil
+		return instant.UTC().Format(time.RFC3339Nano), nil
 	case "Array":
 		length := int(obj.Get("length").ToInteger())
 		list := make([]any, 0, min(length, 1024))
@@ -706,7 +707,8 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 					return nil, plugin.Errorf(plugin.TimedOut, "%s", why.Error)
 				}
 			}
-			item, err := e.toGo(obj.Get(strconv.Itoa(i)), depth+1)
+			index := strconv.Itoa(i)
+			item, err := e.toGo(obj.Get(index), at+"["+index+"]", depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -714,17 +716,34 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 		}
 		return list, nil
 	default:
-		return nil, plugin.Errorf(plugin.BadInput, "%s is not data", aOrAn(kind))
+		return nil, notData(at, aOrAn(kind))
 	}
 	out := map[string]any{}
 	for _, key := range obj.Keys() {
-		item, err := e.toGo(obj.Get(key), depth+1)
+		item, err := e.toGo(obj.Get(key), keyAt(at, key), depth+1)
 		if err != nil {
 			return nil, err
 		}
 		out[key] = item
 	}
 	return out, nil
+}
+
+// notData is the error of a value that is not data, with its place in the
+// whole value when it is inside one.
+func notData(at, what string) error {
+	if at != "" {
+		what = at + ": " + what
+	}
+	return plugin.Errorf(plugin.BadInput, "%s is not data", what)
+}
+
+// keyAt is the place of a map's key.
+func keyAt(at, key string) string {
+	if at == "" {
+		return key
+	}
+	return at + "." + key
 }
 
 // kindOf names what an object is, as Object.prototype.toString does: by

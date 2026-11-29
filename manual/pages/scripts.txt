@@ -124,7 +124,8 @@ What a script returns
 
 The returned value is the job's output. It is plain data, and so is a value
 sent with `emit`. An object other than a plain object, a list, a Date or bytes
-is not data.
+is not data, and the error names its place, as `k.deep[1].x: -Infinity is not
+data`.
 
   no value                 null
   bytes                    a blob

@@ -302,7 +302,7 @@ func (r *Reader) Size() int64 { return r.ref.Size }
 // ReadAll reads the whole of a blob no larger than limit.
 func ReadAll(ctx context.Context, s store.Store, ref Ref, limit int64) ([]byte, error) {
 	if ref.Size > limit {
-		return nil, fmt.Errorf("%w (%d bytes)", ErrTooLarge, ref.Size)
+		return nil, fmt.Errorf("%w: it is %d bytes, and at most %d are read", ErrTooLarge, ref.Size, limit)
 	}
 	r, err := Open(ctx, s, ref)
 	if err != nil {

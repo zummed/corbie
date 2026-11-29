@@ -236,6 +236,8 @@ var anthropic = &web{
 			r.Stop = StopTools
 		case "max_tokens", "model_context_window_exceeded":
 			r.Stop = StopLength
+		case "refusal":
+			return nil, refusal()
 		}
 		// The input counted includes what the service read from and wrote
 		// to its own cache.
@@ -398,6 +400,8 @@ var openaiChat = &web{
 			r.Stop = StopTools
 		case "length":
 			r.Stop = StopLength
+		case "content_filter":
+			return nil, refusal()
 		}
 		usage := body["usage"]
 		r.Usage = map[string]any{"input": number(field(usage, "prompt_tokens")), "output": number(field(usage, "completion_tokens")),
@@ -539,6 +543,9 @@ var openaiResponses = &web{
 			}
 		}
 		if body["status"] == "incomplete" {
+			if field(body["incomplete_details"], "reason") == "content_filter" {
+				return nil, refusal()
+			}
 			r.Stop = StopLength
 		}
 		usage := body["usage"]
@@ -690,8 +697,8 @@ Errors:
               file the service does not accept, or the service does not
               make the call
   refused     the service could not be reached, returned an error, or stopped
-              before the reply was complete, or the model made a tool call
-              whose arguments are not a JSON object
+              before the reply was complete; or the model refused to answer,
+              or made a tool call whose arguments are not a JSON object
   timeout     the reply was not complete within the timeout
   not_found   the claude program could not be started
   failed      the claude program ended without a reply

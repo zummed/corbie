@@ -815,3 +815,30 @@ func TestACallWhoseArgumentsAreNotJSONFails(t *testing.T) {
 		}
 	}
 }
+
+// A reply the model stops because it will not give it fails the call, for
+// every service, and is not taken as finished or cut at its limit.
+func TestAReplyTheModelRefusedFails(t *testing.T) {
+	for service, events := range map[string][]string{
+		"anthropic": {
+			`{"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":10}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial "}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"refusal"},"usage":{"output_tokens":7}}`,
+			`{"type":"message_stop"}`,
+		},
+		"openai-chat": {`{"choices":[{"index":0,"delta":{},"finish_reason":"content_filter"}]}`},
+		"openai": {`{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}}`},
+	} {
+		_, err := newStandIn(t, events...).ask(t, service, nil)
+		if codeOf(err) != plugin.Refused || err.Error() != "the model refused to answer" {
+			t.Fatalf("%s: a refusal gave %v", service, err)
+		}
+	}
+	out := newStandIn(t, `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}}`).
+		must(t, "openai", nil)
+	if out["stop"] != StopLength {
+		t.Fatalf("a reply cut at its limit stopped for %v", out["stop"])
+	}
+}

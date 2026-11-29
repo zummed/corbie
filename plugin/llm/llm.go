@@ -638,6 +638,11 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 	return whole, nil
 }
 
+// refusal is a reply the model stopped because it would not give it.
+func refusal() error {
+	return plugin.Errorf(plugin.Refused, "the model refused to answer")
+}
+
 // failed is a failure the service reported in the middle of its answer.
 func failed(said any) error {
 	return plugin.Errorf(plugin.Refused, "the model service failed while answering: %s", clip(text(said)))

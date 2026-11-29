@@ -107,6 +107,11 @@ the call is refused as `bad_input`. Give the system prompt as `system:`, and
 each part role `user`, `assistant` or `tool`. A value under `files:` that is
 not a blob is refused too, where it was dropped.
 
+Change a script that takes `llm.chat`'s text when the model refused to
+answer. Such a call fails as `refused`, where it gave `stop: "end"` or
+`"length"`, and so does a call where the model gave a tool arguments that
+are not a JSON object, where it gave `args: {}`.
+
 After 0.45.0
 ------------
 

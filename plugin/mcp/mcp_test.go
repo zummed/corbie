@@ -679,3 +679,24 @@ func TestCallAfterToolkitTakesNoTask(t *testing.T) {
 		job.End()
 	}
 }
+
+// A server that answers server.call with a task, which call did not say it
+// takes, fails the call, which names server.toolkit.
+func TestCallAnsweredWithATaskFails(t *testing.T) {
+	for _, w := range ways(t, "") {
+		if w.server == nil {
+			continue
+		}
+		w.server.Tasking = true
+		job := newJob(t, nil, "all")
+		server, err := w.connect(job, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = on(job, server, "call", "export_notes", nil)
+		if codeOf(err) != plugin.Failed || !strings.Contains(err.Error(), "answered server.call with a task, which it did not say it takes: server.toolkit") {
+			t.Errorf("a call answered with a task gave %v", err)
+		}
+		job.End()
+	}
+}

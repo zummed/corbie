@@ -430,10 +430,9 @@ func (s *server) invoke(ctx context.Context, name string, args, responses map[st
 	switch answer.Result["resultType"] {
 	case nil, "complete", "input_required":
 	case "task":
-		if s.tasks {
-			break
+		if !s.tasks {
+			return nil, plugin.Errorf(plugin.Failed, "the server %s answered server.call with a task, which it did not say it takes: server.toolkit({ do: \"call\" }) takes one", s.name)
 		}
-		fallthrough
 	default:
 		return nil, plugin.Errorf(plugin.Failed, "the server %s answered with a result of type %v, which MCP does not have", s.name, answer.Result["resultType"])
 	}
@@ -1024,9 +1023,10 @@ Options:
   skill lists, a text or a blob. The plugin checks each file's SHA-256
   against the skill's list, which finds a broken transfer and is no
   control. It runs nothing a skill holds.
-- A server on the web may answer a call with a task, which ends later. The
-  call then gives { working: { said, wait }, state }: said is the server's
-  message about the task, and wait the seconds it asks for between requests.
+- A server on the web may answer a toolkit's call with a task, which ends
+  later. The call then gives { working: { said, wait }, state }: said is the
+  server's message about the task, and wait the seconds it asks for between
+  requests.
   A resume with that state, in this job or a later one, asks the server
   once and gives { result } when the task has ended.
 - A task that needs input gives { requests, state }, and a resume with the

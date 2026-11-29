@@ -57,6 +57,9 @@ type Server struct {
 	// gives no digest of its files.
 	Skill      string
 	Undigested bool
+	// Tasking says it answers an export with a task whether or not the
+	// client takes one.
+	Tasking bool
 
 	mu    sync.Mutex
 	notes []string
@@ -286,7 +289,7 @@ func (s *Server) Answer(m map[string]any, session string, web bool) map[string]a
 			if !tasked && name == "archive_notes" {
 				return failure(id, -32021, "Missing required client capability", nil)
 			}
-			if !tasked {
+			if !tasked && !s.Tasking {
 				return said("exported the notes")
 			}
 			if s.tasks == nil {

@@ -356,6 +356,13 @@ cases:
       record:
         - { machine: refund, event: { name: approve } }
         - { machine: refund, event: { name: timer }, absent: true }
+  not absent:
+    input: { order: A1, amount: 30 }
+    jobs: { paying: { output: { id: r-77 } } }
+    steps: [{ reply: approve, value: { ok: true } }]
+    expect:
+      output: <any>
+      record: [{ machine: refund, event: { name: approve }, absent: true }]
   known to be wrong:
     input: { order: A1, amount: 30 }
     steps: [{ reply: approve, value: { ok: false } }]
@@ -374,6 +381,7 @@ cases:
 		"wrong output":      {client.CaseFails, "output.receipt is \"r-77\", want \"r-78\"\n  the output is {\"paid\":30,\"receipt\":\"r-77\"}\n  want          {\"paid\":30,\"receipt\":\"r-78\"}"},
 		"wrong status":      {client.CaseFails, "status is failed, want done: the chart reached unpaid"},
 		"in the record":     {client.CaseOK, ""},
+		"not absent":        {client.CaseFails, `record: {"machine":"refund","event":{"name":"approve"},"absent":true} is there, and should not be`},
 		"known to be wrong": {client.CaseFinding, "finding: the refund pays nothing"},
 		"marked and right":  {client.CaseFails, "the case passes, and is marked as a finding: the refund pays nothing"},
 	})

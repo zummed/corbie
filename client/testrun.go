@@ -895,7 +895,7 @@ func (t *tester) record(looks []*Look) []string {
 		case look.NotBefore != nil && early:
 			wrong[i] = "record: it came before the event: " + what
 		case found && look.Absent:
-			wrong[i] = "record: there is, and should be no, " + what
+			wrong[i] = "record: " + what + " is there, and should not be"
 		case !found && !look.Absent:
 			wrong[i] = "record: there is no " + what
 		}

@@ -135,10 +135,22 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	// What the command prints is handed back whole, or goes into a blob as
 	// it is printed. Either way the command is never held up.
 	errOut := &plugin.Whole{}
+	stdin, err := session.StdinPipe()
+	if err != nil {
+		return nil, failure(err)
+	}
 	out, printed := job.Give(form, "text/plain", "what the command printed", func(w io.Writer) error {
 		stdout := &plugin.Draining{To: w}
-		session.Stdin, session.Stdout, session.Stderr = bytes.NewReader(input), stdout, &plugin.Draining{To: errOut}
-		err = session.Run(command)
+		session.Stdout, session.Stderr = stdout, &plugin.Draining{To: errOut}
+		if err = session.Start(command); err == nil {
+			// A command may end before it reads all its input, as head
+			// does: the input it leaves is not an error.
+			go func() {
+				stdin.Write(input)
+				stdin.Close()
+			}()
+			err = session.Wait()
+		}
 		return stdout.Err
 	})
 	status := 0

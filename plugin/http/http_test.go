@@ -76,13 +76,15 @@ func Test_sec_value_cannot_choose_where_it_goes(t *testing.T) {
 	}
 	for name, pieces := range map[string][]any{
 		"port":           {"http://" + host + ":", plugin.NewSecret("PORT"), "/"},
+		"port in words":  {"http://" + host + ":", plugin.NewSecret("WAY"), "/"},
+		"end of a port":  {"http://" + host + ":" + port, plugin.NewSecret("WAY"), "/"},
 		"tail of a host": {"http://" + host, plugin.NewSecret("TAIL"), ":" + port + "/"},
 		"whole host":     {"http://", plugin.NewSecret("TAIL"), ":" + port + "/"},
 		"scheme":         {"http", plugin.NewSecret("WAY"), "://" + host + ":" + port + "/"},
 		"user":           {"http://", plugin.NewSecret("WAY"), "@" + host + ":" + port + "/"},
 	} {
 		var refused *plugin.Error
-		if err := get(pieces...); !errors.As(err, &refused) || refused.Code != plugin.BadInput {
+		if err := get(pieces...); !errors.As(err, &refused) || refused.Code != plugin.BadInput || (name != "user" && !strings.Contains(err.Error(), "a secret may not stand in")) {
 			t.Errorf("a secret as the %s gave %v", name, err)
 		}
 	}

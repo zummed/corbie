@@ -317,12 +317,12 @@ func addressOf(job *plugin.Job, address any, query map[string]any) (*url.URL, er
 		shape = probe
 	}
 	u, err := url.Parse(plugin.EscapedAddress(text))
+	// The secret was allowed for the place the address named without it.
+	if shape != nil && (err != nil || u.Scheme != shape.Scheme || u.Host != shape.Host || (u.User != nil) != (shape.User != nil)) {
+		return nil, plugin.Errorf(plugin.BadInput, "a secret may not stand in the part of an address that says where the request goes: its scheme, host, port or user")
+	}
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, plugin.Errorf(plugin.BadInput, "the call takes a web address, starting http:// or https://, first")
-	}
-	// The secret was allowed for the place the address named without it.
-	if shape != nil && (u.Scheme != shape.Scheme || u.Host != shape.Host || (u.User != nil) != (shape.User != nil)) {
-		return nil, plugin.Errorf(plugin.BadInput, "a secret may not stand in the part of an address that says where the request goes: its scheme, host, port or user")
 	}
 	if u.User != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "an address may not hold a user name or a password: send a sign-in as a header")

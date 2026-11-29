@@ -853,6 +853,15 @@ func TestTestEndsWhenNothingCanSend(t *testing.T) {
 	if out := m.ok("", "test", filepath.Join(dir, "timer.yaml")); !strings.Contains(out, "  done  statechart timer") {
 		t.Fatalf("a chart with a timer printed %s", out)
 	}
+	// A chart run alone sent to a location of its tree.
+	alone := files(t, map[string]string{
+		"root.yaml": "statechart: root\nallow: [send:worker]\ninitial: asking\nstates:\n  asking:\n    entry: { send: { to: { at: worker }, event: job } }\n    on: { result: finished }\n  finished: { end: done }\n",
+	})
+	_, _, said := m.run("", "test", filepath.Join(alone, "root.yaml"))
+	if want := waits + "\n  the event job sent to /root/worker was not delivered: nothing is recorded at /root/worker\n  " +
+		filepath.Join(alone, "root.yaml") + " ran alone: give --in, the directory of the tree it is in\n"; !strings.Contains(said, want) {
+		t.Fatalf("a chart whose send was not delivered said %s", said)
+	}
 	// The root waits for the reply of a singleton whose job failed.
 	tree := files(t, map[string]string{
 		"root.yaml":   "statechart: root\nallow: [send:worker]\ninitial: asking\nstates:\n  asking:\n    entry: { send: { to: { at: worker }, event: job } }\n    on: { result: finished }\n  finished: { end: done }\n",

@@ -484,7 +484,7 @@ func (t *tester) await(s *Step) (string, string) {
 		case (run != "" || !s.needsRun()) && (timed || s.Send == nil && s.Wait == ""):
 			return run, ""
 		case idle:
-			return "", fmt.Sprintf("waited for %s, and no job, timer or message is outstanding", s.awaited())
+			return "", fmt.Sprintf("waited for %s, and no job, timer or message is outstanding%s", s.awaited(), t.undelivered())
 		}
 		select {
 		case <-t.ctx.Done():
@@ -576,7 +576,7 @@ func (t *tester) expect() error {
 		return nil
 	}
 	if r.Status != want.Status {
-		t.say("status is %s, want %s%s", r.Status, want.Status, standing(r))
+		t.say("status is %s, want %s%s", r.Status, want.Status, standing(r)+t.waits(r))
 	}
 	if want.Failure != "" && r.Failure != want.Failure {
 		t.say("failure is %q, want %q%s", r.Failure, want.Failure, standing(r))
@@ -617,6 +617,34 @@ func standing(r *Run) string {
 		return ": no job, timer or message is outstanding"
 	}
 	return ""
+}
+
+// waits names, for a run that waits with nothing outstanding, each send of
+// the case's runs that was not delivered.
+func (t *tester) waits(r *Run) string {
+	if r.Status != instance.Running || r.Error != "" || len(r.Tickets) > 0 || r.Jobs+r.Timers > 0 {
+		return ""
+	}
+	return t.undelivered()
+}
+
+// undelivered names each send of the case's runs that was not delivered,
+// a line each. A machine tested alone that sent to another location of its
+// tree is told to give in:.
+func (t *tester) undelivered() string {
+	sends, err := t.l.Undelivered(context.WithoutCancel(t.ctx))
+	if err != nil {
+		return "\n  reading the record: " + err.Error()
+	}
+	text, alone := "", false
+	for _, send := range sends {
+		text += "\n  " + send.Text
+		alone = alone || t.f.In == "" && strings.HasPrefix(send.Location, t.tree.Prefix+"/")
+	}
+	if alone {
+		text += "\n  " + t.f.Test + " ran alone: give in:, the directory of the tree it is in"
+	}
+	return text
 }
 
 // settled waits until the run tested has ended, or nothing but a client can

@@ -384,6 +384,37 @@ cases:
 	went(t, cases(t, filepath.Join(dir, "steady.test.yaml")), map[string][2]string{"stays": {client.CaseOK, ""}})
 }
 
+// A case whose run waits names each send that was not delivered, and a
+// machine tested alone that sent to a location of its tree is told to give
+// in:.
+func TestAWaitingCaseNamesTheSendNotDelivered(t *testing.T) {
+	const asker = `statechart: asker
+allow: [send:server]
+initial: asking
+states:
+  asking:
+    entry: { send: { to: { at: server }, event: request } }
+    on: { reply: answered }
+  answered: { end: done }
+`
+	dir := written(t, map[string]string{
+		"asker.yaml":             asker,
+		"asker.test.yaml":        "test: asker.yaml\ncases:\n  alone: {}\n",
+		"closed/asker.yaml":      asker,
+		"closed/server.yaml":     "statechart: server\nlifetime: singleton\nreceive: [other]\ninitial: ready\nstates:\n  ready: { on: { request: ready } }\n",
+		"closed/asker.test.yaml": "test: asker.yaml\nin: .\ncases:\n  refused: {}\n",
+	})
+	const waits = "status is running, want done: no job, timer or message is outstanding\n  the event request sent to "
+	alone := cases(t, filepath.Join(dir, "asker.test.yaml"))
+	went(t, alone, map[string][2]string{"alone": {client.CaseFails, waits + "/asker/server was not delivered: nothing is recorded at /asker/server\n" +
+		"  asker.yaml ran alone: give in:, the directory of the tree it is in"}})
+	refused := cases(t, filepath.Join(dir, "closed", "asker.test.yaml"))
+	went(t, refused, map[string][2]string{"refused": {client.CaseFails, waits + "/closed/server was not delivered: "}})
+	if why := strings.Join(refused["refused"].Why, "\n"); strings.Contains(why, "ran alone") {
+		t.Errorf("a case with in: is told to give it:\n%s", why)
+	}
+}
+
 // Each case runs with roles and a store of its own: a value one case sets
 // is not there in the next.
 func Test_client_test_cases_share_nothing(t *testing.T) {

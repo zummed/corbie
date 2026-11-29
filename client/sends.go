@@ -1,10 +1,13 @@
 package client
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 )
@@ -170,4 +173,65 @@ func hasExpr(list []string) bool {
 		}
 	}
 	return false
+}
+
+// An Undelivered is a send that the record of a run says was not delivered.
+type Undelivered struct {
+	// Text names the event, where it was sent and why it was not delivered.
+	Text string
+	// Location is the location the send named, where the step that sent
+	// it knew the send would not be delivered.
+	Location string
+}
+
+// SentTo is where a step sent an event, as the record's lines write it.
+func SentTo(ask *instance.Ask) string {
+	switch {
+	case ask.Location != "" && ask.Key != "":
+		return ask.Location + "#" + ask.Key
+	case ask.Location != "":
+		return ask.Location
+	case ask.Client != "":
+		return "client:" + ask.Client
+	case ask.Direct:
+		return ask.To
+	case ask.Name != "":
+		return ask.Name
+	}
+	return "its parent"
+}
+
+// Undelivered gives each send that was not delivered, from the record of
+// every run this client lists and of everything below each: a send the
+// step that sent it knew would not be delivered, and one the controller
+// noted afterwards.
+func (c *Client) Undelivered(ctx context.Context) ([]Undelivered, error) {
+	runs, err := c.List(ctx, Filter{Finished: true})
+	if err != nil {
+		return nil, err
+	}
+	var found []Undelivered
+	add := func(e Entry) {
+		for _, event := range e.Events {
+			text, _ := event.Data.(string)
+			if event.Own && event.Name == instance.KindNote && strings.Contains(text, " was not delivered: ") {
+				found = append(found, Undelivered{Text: text})
+			}
+		}
+		for _, ask := range e.Asks {
+			if ask.Kind == instance.AskEvent && ask.Undelivered {
+				text := fmt.Sprintf("the event %s sent to %s was not delivered: %s", ask.Event.Name, SentTo(&ask), cmp.Or(ask.Text, "it is not running"))
+				found = append(found, Undelivered{Text: text, Location: ask.Location})
+			}
+		}
+	}
+	for _, r := range runs {
+		if r.Parent != "" {
+			continue
+		}
+		if _, err := c.Record(ctx, r.ID, add); err != nil {
+			return nil, err
+		}
+	}
+	return found, nil
 }

@@ -289,6 +289,16 @@ client/…  running  statechart door  step 1
 corbie test: each run still running waits on an event that nothing in this process sends
 ```
 
+Below that line `corbie test` prints each send of its runs that was not delivered, and why. For a file run alone that sent to another location of its tree, it says to give `--in`:
+
+```
+$ corbie test asker.yaml
+…
+corbie test: each run still running waits on an event that nothing in this process sends
+  the event request sent to /asker/server was not delivered: nothing is recorded at /asker/server
+  asker.yaml ran alone: give --in, the directory of the tree it is in
+```
+
 Beside the run it started, `corbie test` prints each other run of its store that failed, and each run the submit or a send started at a singleton or keyed location, as the store holds them when it stops.
 
 `corbie test` sets values and secrets at `/` of the controller in its process, read from the sources `controller value set` and `controller secret set` read:
@@ -539,6 +549,7 @@ A step is taken once its run can take it:
 - A step with `ticket:` or `status:` waits for that.
 - A step with none of `reply:`, `send:`, `cancel:`, `wait:`, `values:`, `secrets:`, `submit:` and `remove:` only waits.
 - A step that waits for what nothing in the case can bring fails the case at once, and the steps stop.
+- A step or a run that waits with no job, timer or message outstanding is reported with each send of the case's runs that was not delivered, and why. For a test file with no `in:` whose machine sent to another location of its tree, the report says to give `in:`.
 - A reply, a send, a cancel, a submit and a remove fail the case unless taken, and a send unless the run has a rule for its event. With `refused:` each fails it unless refused with that text.
 
 `clock:` and `wait:` set the clock of the case's controller, runner and client, so a timer at `22:00` fires when `wait:` moves the clock past it. A script's `Date` is the computer's clock, which they do not move.

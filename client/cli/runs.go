@@ -429,7 +429,20 @@ func cmdTest(e *Env, args []string) error {
 	}
 	switch {
 	case still:
-		return client.ErrStill
+		// A send that was not delivered is why a run waits.
+		sends, err := local.Undelivered(ctx)
+		if err != nil {
+			return err
+		}
+		text, alone := "", false
+		for _, send := range sends {
+			text += "\n  " + send.Text
+			alone = alone || in == "" && strings.HasPrefix(send.Location, tree.Prefix+"/")
+		}
+		if alone {
+			text += fmt.Sprintf("\n  %s ran alone: give --in, the directory of the tree it is in", files[0])
+		}
+		return fmt.Errorf("%w%s", client.ErrStill, text)
 	case run.HasEnded() && run.Status != instance.Done:
 		return errRunFailed
 	}
@@ -1186,20 +1199,7 @@ func (e *Env) entry(entry client.Entry) {
 		case instance.AskCancel:
 			line = "cancel " + ask.Name
 		case instance.AskEvent:
-			to := "its parent"
-			switch {
-			case ask.Location != "" && ask.Key != "":
-				to = ask.Location + "#" + ask.Key
-			case ask.Location != "":
-				to = ask.Location
-			case ask.Client != "":
-				to = "client:" + ask.Client
-			case ask.Direct:
-				to = ask.To
-			case ask.Name != "":
-				to = ask.Name
-			}
-			line = fmt.Sprintf("send %s to %s", ask.Event.Name, to)
+			line = fmt.Sprintf("send %s to %s", ask.Event.Name, client.SentTo(&ask))
 			switch {
 			case ask.Undelivered && ask.Text != "":
 				line += " · undelivered: " + ask.Text

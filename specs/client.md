@@ -513,7 +513,7 @@ The fields of a case:
 | `expect` | how the run ends |
 | `finding` | a fault of Corbie's the case shows |
 
-A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's model and `decide` for a decision's. A stand-in is a script with no permission in place of the job of that name, in every machine of the case's tree and every machine they run by their file:
+A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's model and `decide` for a decision's. A stand-in is a script with no permission in place of the job of that name, in the machine tested and every machine it runs: by its file, and at a location of the tree its `call:` or `send:` names:
 
 | Stand-in | The job |
 |---|---|

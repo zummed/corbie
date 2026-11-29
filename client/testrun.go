@@ -207,7 +207,7 @@ func (t *tester) read(dir string, first bool) (*Tree, *Machine, error) {
 		// is what the case reports.
 		return tree, m, nil
 	}
-	return tree, m, standIns(tree, t.c.Jobs, t.dir())
+	return tree, m, standIns(tree, m, t.c.Jobs, t.dir())
 }
 
 // absolute gives a file's path from /, every link followed where it can be.

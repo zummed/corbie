@@ -171,6 +171,15 @@ cases:
       lookup: { output: { sent: monday } }
     expect: { status: failed, error: no reply for turn 2 }
 `,
+		// The same agent read in its tree, which holds two other agents.
+		"tree.test.yaml": `test: agent.yaml
+in: .
+cases:
+  looks up in its tree:
+    jobs:
+      turn: { replies: [{ text: Order A1 was sent on Monday. }] }
+    expect: { output: { reply: Order A1 was sent on Monday., conversation: <any>, tokens: <any> } }
+`,
 		// An agent whose tool runs another agent by its file.
 		"boss.yaml": `agent: boss
 model: { name: claude-sonnet-5-5, secret: K }
@@ -210,9 +219,10 @@ cases:
 		"looks up":        {client.CaseOK, ""},
 		"too few replies": {client.CaseOK, ""},
 	})
+	went(t, cases(t, filepath.Join(dir, "tree.test.yaml")), map[string][2]string{"looks up in its tree": {client.CaseOK, ""}})
 	went(t, cases(t, filepath.Join(dir, "boss.test.yaml")), map[string][2]string{
 		"aide stood in": {client.CaseOK, ""},
-		"aide runs":     {client.CaseFails, "the machines boss (turn) and aide (turn) each have a job named turn"},
+		"aide runs":     {client.CaseFails, "the machines aide (turn) and boss (turn) each have a job named turn"},
 	})
 }
 

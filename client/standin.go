@@ -154,10 +154,12 @@ type placedJob struct {
 	place string
 }
 
-// standIns puts each stand-in in place of the job it names, in every
-// machine of the tree and every machine those run by their file. A name
-// no job has, and a name the jobs of two machines have, is a problem.
-func standIns(tree *Tree, jobs map[string]*StandIn, dir string) error {
+// standIns puts each stand-in in place of the job it names, in the tested
+// machine and every machine it runs: by its file, and at a location of the
+// tree a send or a call names. With no tested machine, every machine of the
+// tree is visited. A name no job has, and a name the jobs of two machines
+// have, is a problem.
+func standIns(tree *Tree, tested *Machine, jobs map[string]*StandIn, dir string) error {
 	if len(jobs) == 0 {
 		return nil
 	}
@@ -167,12 +169,25 @@ func standIns(tree *Tree, jobs map[string]*StandIn, dir string) error {
 	machines := map[string][]string{}
 	// A machine run by a job stood in for does not run.
 	seen := map[*machine.Draft]bool{}
+	at := map[string]*machine.Draft{}
+	for _, m := range tree.Machines {
+		at[m.Location] = m.Draft
+	}
 	var visit func(d *machine.Draft)
 	visit = func(d *machine.Draft) {
 		if d == nil || seen[d] {
 			return
 		}
 		seen[d] = true
+		for _, send := range machine.Sends(d.Definition) {
+			place := strings.TrimSuffix(strings.TrimSuffix(send.Place, ".send.to"), ".call")
+			if send.Job != nil && jobs[jobNamed(place)] != nil {
+				continue
+			}
+			if to := send.To; to.Expr == "" && to.Run == "" && !machine.HasExpr(to.At) {
+				visit(at[machine.Resolve(tree.Prefix, to.At)])
+			}
+		}
 		for _, job := range machine.Jobs(d.Definition) {
 			name := jobNamed(job.Place)
 			if jobs[name] == nil {
@@ -186,8 +201,10 @@ func standIns(tree *Tree, jobs map[string]*StandIn, dir string) error {
 			found[name] = append(found[name], placedJob{d, job.Place})
 		}
 	}
-	for _, m := range tree.Machines {
-		if m.Draft != nil {
+	if tested != nil {
+		visit(tested.Draft)
+	} else {
+		for _, m := range tree.Machines {
 			visit(m.Draft)
 		}
 	}
@@ -200,7 +217,7 @@ func standIns(tree *Tree, jobs map[string]*StandIn, dir string) error {
 		case 1:
 		default:
 			wrong = append(wrong, fmt.Sprintf("jobs.%s: the machines %s each have a job named %s; a stand-in names a job one machine has",
-				name, strings.Join(machines[name], " and "), name))
+				name, strings.Join(slices.Sorted(slices.Values(machines[name])), " and "), name))
 			continue
 		}
 		source, err := jobs[name].script(dir)

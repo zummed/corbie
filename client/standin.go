@@ -1,9 +1,13 @@
 package client
 
 import (
+	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -30,22 +34,105 @@ return {
 }
 `
 
-// script is the source of a stand-in's script.
-func (s *StandIn) script() (string, error) {
-	switch {
-	case s.Error != nil:
-		text, err := json.Marshal(*s.Error)
-		return fmt.Sprintf("throw %s\n", text), err
-	case s.Replies != nil:
+// script is the source of a stand-in's script. Its files are read from dir.
+func (s *StandIn) script(dir string) (string, error) {
+	if s.Replies != nil {
 		replies, err := json.Marshal(s.Replies)
 		return fmt.Sprintf(turnStandIn, replies), err
 	}
-	var output any
-	if err := s.Output.Decode(&output); err != nil {
-		return "", err
+	var source strings.Builder
+	for _, e := range s.Emit {
+		name, _ := json.Marshal(e.Name)
+		data, err := json.Marshal(e.Data)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&source, "emit(%s, %s)\n", name, data)
 	}
-	text, err := json.Marshal(output)
-	return fmt.Sprintf("return %s\n", text), err
+	switch {
+	case s.Failure == machine.StatusTimeout:
+		// The job is given no time, so its runner ends it.
+		source.WriteString("while (true) {}\n")
+	case s.Failure == machine.StatusDenied:
+		// The stand-in has no permission, so its runner refuses the call.
+		source.WriteString("env.get(\"STAND_IN\")\n")
+	case s.Error != nil:
+		text, _ := json.Marshal(*s.Error)
+		fmt.Fprintf(&source, "throw %s\n", text)
+	default:
+		var output any
+		if err := s.Output.Decode(&output); err != nil {
+			return "", err
+		}
+		files, closeAll, err := inputFiles(dir, s.Files)
+		defer closeAll()
+		if err != nil {
+			return "", err
+		}
+		if output, err = WithFiles(output, files); err != nil {
+			return "", err
+		}
+		text, err := asSource(output)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&source, "return %s\n", text)
+	}
+	return source.String(), nil
+}
+
+// asSource writes a stand-in's output as a script gives it: data as JSON,
+// and a file as a blob made of its bytes.
+func asSource(v any) (string, error) {
+	switch v := v.(type) {
+	case InputFile:
+		data, err := io.ReadAll(v.Contents)
+		return fmt.Sprintf("blobs.make(crypto.decode(%q), { type: %q })", base64.StdEncoding.EncodeToString(data), blob.TypeOf(v.Name)), err
+	case map[string]any:
+		var fields []string
+		for _, name := range slices.Sorted(maps.Keys(v)) {
+			key, _ := json.Marshal(name)
+			value, err := asSource(v[name])
+			if err != nil {
+				return "", err
+			}
+			fields = append(fields, string(key)+": "+value)
+		}
+		return "{" + strings.Join(fields, ", ") + "}", nil
+	case []any:
+		var items []string
+		for _, item := range v {
+			value, err := asSource(item)
+			if err != nil {
+				return "", err
+			}
+			items = append(items, value)
+		}
+		return "[" + strings.Join(items, ", ") + "]", nil
+	}
+	text, err := json.Marshal(v)
+	return string(text), err
+}
+
+// inputFiles opens the file at each place, its path read from dir, and
+// gives what closes them all.
+func inputFiles(dir string, paths map[string]string) (map[string]InputFile, func(), error) {
+	var opened []*os.File
+	closeAll := func() {
+		for _, file := range opened {
+			file.Close()
+		}
+	}
+	files := map[string]InputFile{}
+	for place, path := range paths {
+		file, err := os.Open(filepath.Join(dir, path))
+		if err != nil {
+			return nil, closeAll, err
+		}
+		opened = append(opened, file)
+		files[place] = InputFile{Name: filepath.Base(path), Contents: file}
+	}
+	return files, closeAll, nil
 }
 
 // jobNamed gives the name of the job at a place of a definition: its
@@ -70,7 +157,7 @@ type placedJob struct {
 // standIns puts each stand-in in place of the job it names, in every
 // machine of the tree and every machine those run by their file. A name
 // no job has, and a name the jobs of two machines have, is a problem.
-func standIns(tree *Tree, jobs map[string]*StandIn) error {
+func standIns(tree *Tree, jobs map[string]*StandIn, dir string) error {
 	if len(jobs) == 0 {
 		return nil
 	}
@@ -116,12 +203,12 @@ func standIns(tree *Tree, jobs map[string]*StandIn) error {
 				name, strings.Join(machines[name], " and "), name))
 			continue
 		}
-		source, err := jobs[name].script()
+		source, err := jobs[name].script(dir)
 		if err != nil {
-			return err
+			return fmt.Errorf("jobs.%s: %w", name, err)
 		}
 		for _, j := range found[name] {
-			if err := standIn(j.draft, j.place, name, source); err != nil {
+			if err := standIn(j.draft, j.place, name, source, jobs[name].Failure == machine.StatusTimeout); err != nil {
 				return err
 			}
 		}
@@ -134,8 +221,9 @@ func standIns(tree *Tree, jobs map[string]*StandIn) error {
 
 // standIn puts a script in place of the job at a place of a definition. The
 // job keeps its input and what its hooks and its restart read, and loses
-// what it did and the permissions it did it with.
-func standIn(d *machine.Draft, place, name, source string) error {
+// what it did and the permissions it did it with. With noTime it is given
+// no time to run in.
+func standIn(d *machine.Draft, place, name, source string, noTime bool) error {
 	file := "stand-in:" + name + ".js"
 	if d.Files == nil {
 		d.Files = map[string][]byte{}
@@ -152,6 +240,9 @@ func standIn(d *machine.Draft, place, name, source string) error {
 				was := *job
 				*job = &machine.JobSpec{Script: file, Input: was.Input, Approve: was.Approve, Meta: was.Meta,
 					Restart: was.Restart, Timeout: was.Timeout}
+				if noTime {
+					(*job).Timeout = "1ms"
+				}
 			}
 		}
 		return nil
@@ -179,6 +270,9 @@ func standIn(d *machine.Draft, place, name, source string) error {
 		if v, ok := was[kept]; ok {
 			job[kept] = v
 		}
+	}
+	if noTime {
+		job["timeout"] = "1ms"
 	}
 	holder[last] = job
 	written, err := json.Marshal(body, json.Deterministic(true))

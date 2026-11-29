@@ -166,6 +166,7 @@ its own directory as its context, and its files: are named from there.
 The fields of a case:
 
   input      the run's input; a singleton and a keyed file take none
+  files      { place: path }, a file given as input at each place, as corbie test --input-file
   values     { NAME: text } set at /, and { /location/NAME: text } at the location
   secrets    { NAME: VARIABLE }, each value read from the environment variable
   clock      the time every clock of the case starts at, as 2026-11-30T21:59:00Z
@@ -180,7 +181,13 @@ of that name in every machine of the tree, and needs no permission:
 
   { output: <value> }       the job gives the value
   { error: <text> }         the job fails, and its error is the text
+  { failure: timeout }      the job fails with status timeout, or with denied
   { replies: [<reply>] }    turn only: the model's text: and calls: for each turn in order
+
+A stand-in with output: or error: takes these too:
+
+  emit: [{ name, data }]    the job emits each value first, in order
+  files: { place: path }    with output: a blob of the file at each place of the output
 
 - A name that no job has, or that the jobs of two machines have, fails the case.
 - A machine that a stood-in job would run does not run, and its jobs are not counted.

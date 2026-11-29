@@ -204,7 +204,7 @@ func (t *tester) read(dir string, first bool) (*Tree, *Machine, error) {
 		// is what the case reports.
 		return tree, m, nil
 	}
-	return tree, m, standIns(tree, t.c.Jobs)
+	return tree, m, standIns(tree, t.c.Jobs, t.dir())
 }
 
 // absolute gives a file's path from /, every link followed where it can be.
@@ -289,7 +289,16 @@ func (t *tester) start(done *instance.Submitted) error {
 		}
 		return nil
 	}
-	id, err := t.l.Start(t.ctx, Start{At: t.m.Location, Input: t.c.Input})
+	files, closeAll, err := inputFiles(t.dir(), t.c.Files)
+	defer closeAll()
+	if err != nil {
+		return fmt.Errorf("files: %w", err)
+	}
+	input, err := WithFiles(t.c.Input, files)
+	if err != nil {
+		return err
+	}
+	id, err := t.l.Start(t.ctx, Start{At: t.m.Location, Input: input})
 	if err != nil {
 		return err
 	}

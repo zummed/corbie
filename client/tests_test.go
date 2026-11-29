@@ -598,3 +598,60 @@ cases:
 		"~":    {client.CaseOK, ""},
 	})
 }
+
+// A case gives a file as input, and a stand-in emits, gives a file as a
+// blob, and fails as the runner fails a job: past its time, or refused.
+func TestACaseGivesFilesAndAStandInEmitsAndFails(t *testing.T) {
+	dir := written(t, map[string]string{
+		"f.yaml": `flow: f
+input: { report: blob }
+stages:
+  gen: { job: { script: ./gen.js, timeout: 30s } }
+  use: { each: { emitted: gen }, job: { script: ./use.js, input: "${item}" } }
+  count: { job: { script: ./count.js, input: { report: "${input.report}", made: "${stages.gen.output}" } } }
+  late:
+    when: "${stages.gen.failed}"
+    job: { script: ./use.js, input: "${stages.gen.status}" }
+output: { got: "${stages.use.output}", n: "${stages.count.output}", late: "${stages.late.output}" }
+`,
+		"gen.js":   `emit("n", 1); return { body: blobs.make("x") }`,
+		"use.js":   `return input + "0"`,
+		"count.js": `return [blobs.read(input.report).length, input.made && blobs.read(input.made.body)]`,
+		"in.csv":   "a,b\n1,2\n",
+		"f.test.yaml": `test: f.yaml
+cases:
+  real:
+    files: { report: in.csv }
+    expect: { output: { got: [{ item: 1, output: "10" }], n: [8, x], late: null } }
+  stood in:
+    files: { report: in.csv }
+    jobs:
+      gen: { output: { n: 1 }, files: { body: in.csv }, emit: [{ name: n, data: 2 }, { name: n, data: 3 }] }
+    expect:
+      output: { got: [{ item: 2, output: "20" }, { item: 3, output: "30" }], n: [8, "a,b\n1,2\n"], late: null }
+  timed out:
+    files: { report: in.csv }
+    jobs: { gen: { failure: timeout } }
+    expect: { output: { got: [], n: null, late: timeout0 } }
+  denied:
+    files: { report: in.csv }
+    jobs: { gen: { failure: denied } }
+    expect: { output: { got: [], n: null, late: denied0 } }
+  no file:
+    files: { report: missing.csv }
+`,
+		"bad.test.yaml": `test: f.yaml
+cases:
+  both:
+    jobs: { gen: { failure: timeout, error: x } }
+`,
+	})
+	went(t, cases(t, filepath.Join(dir, "f.test.yaml")), map[string][2]string{
+		"real": {"ok", ""}, "stood in": {"ok", ""}, "timed out": {"ok", ""}, "denied": {"ok", ""},
+		"no file": {"fails", "missing.csv"},
+	})
+	if _, err := client.ReadTests(filepath.Join(dir, "bad.test.yaml")); err == nil ||
+		!strings.Contains(err.Error(), "a stand-in gives one of output:, error:, failure: and replies:") {
+		t.Fatalf("a stand-in with a failure and an error gave %v", err)
+	}
+}

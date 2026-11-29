@@ -37,6 +37,7 @@ type TestFile struct {
 type Case struct {
 	Name    string              `yaml:"-"`
 	Input   any                 `yaml:"input"`
+	Files   map[string]string   `yaml:"files"`   // a file given as input at each place, by its path
 	Values  map[string]string   `yaml:"values"`  // a value by its name, or by its location and name
 	Secrets map[string]string   `yaml:"secrets"` // the environment variable each secret's value is read from
 	Clock   string              `yaml:"clock"`   // the time every role's clock is at when the run starts
@@ -48,11 +49,21 @@ type Case struct {
 }
 
 // A StandIn is what a job gives in place of what it does: an output, an
-// error, or, for an agent's turn, the model's replies in order.
+// error, a failure the runner gives, or, for an agent's turn, the model's
+// replies in order. Before an output or an error it emits each of Emit.
 type StandIn struct {
-	Output  yaml.Node `yaml:"output"`
-	Error   *string   `yaml:"error"`
-	Replies []Reply   `yaml:"replies"`
+	Output  yaml.Node         `yaml:"output"`
+	Files   map[string]string `yaml:"files"`   // a blob of a file at each place of the output, by its path
+	Error   *string           `yaml:"error"`
+	Failure string            `yaml:"failure"` // timeout or denied
+	Emit    []Emitted         `yaml:"emit"`
+	Replies []Reply           `yaml:"replies"`
+}
+
+// Emitted is a value a stand-in emits under a name.
+type Emitted struct {
+	Name string `yaml:"name"`
+	Data any    `yaml:"data"`
 }
 
 // A Reply is the model's reply for one turn: its text and the tools it calls.
@@ -315,16 +326,27 @@ func (c *Case) check() []string {
 			s = &StandIn{}
 			c.Jobs[name] = s
 		}
-		for _, is := range []bool{s.Output.Kind != 0, s.Error != nil, s.Replies != nil} {
+		for _, is := range []bool{s.Output.Kind != 0, s.Error != nil, s.Failure != "", s.Replies != nil} {
 			if is {
 				given++
 			}
 		}
 		switch {
 		case given != 1:
-			wrong = append(wrong, fmt.Sprintf("jobs.%s: a stand-in gives one of output:, error: and replies:", name))
+			wrong = append(wrong, fmt.Sprintf("jobs.%s: a stand-in gives one of output:, error:, failure: and replies:", name))
 		case s.Replies != nil && name != "turn":
 			wrong = append(wrong, fmt.Sprintf("jobs.%s: replies: stands in for an agent's turn", name))
+		case s.Failure != "" && s.Failure != machine.StatusTimeout && s.Failure != machine.StatusDenied:
+			wrong = append(wrong, fmt.Sprintf("jobs.%s.failure: %q is timeout or denied", name, s.Failure))
+		case s.Files != nil && s.Output.Kind == 0:
+			wrong = append(wrong, fmt.Sprintf("jobs.%s.files: a file is at a place of output:", name))
+		case s.Emit != nil && s.Replies != nil:
+			wrong = append(wrong, fmt.Sprintf("jobs.%s.emit: a stand-in for a turn emits nothing", name))
+		}
+		for i, e := range s.Emit {
+			if e.Name == "" {
+				wrong = append(wrong, fmt.Sprintf("jobs.%s.emit[%d]: an emit has a name:", name, i))
+			}
 		}
 	}
 	for i, step := range c.Steps {

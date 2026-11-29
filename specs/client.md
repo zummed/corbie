@@ -507,6 +507,7 @@ The fields of a case:
 | `values` | `NAME: text`, set at `/`, and `/location/NAME: text`, set at the location |
 | `secrets` | `NAME: VARIABLE`, each value read from the environment variable, set as `values` are |
 | `clock` | the time the clock of every role of the case starts at, as `2026-11-30T21:59:00Z`; the computer's by default |
+| `files` | `place: path`, a file given as input at each place, as `--input-file` gives one |
 | `jobs` | a stand-in for each job, by its name |
 | `steps` | what a client does while the run runs, in order |
 | `expect` | how the run ends |
@@ -518,8 +519,10 @@ A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's mo
 |---|---|
 | `{ output: <value> }` | gives the value |
 | `{ error: <text> }` | fails, and its error is the text |
+| `{ failure: timeout }` | fails with status `timeout`, or with `denied`, as its runner fails it |
 | `{ replies: [<reply>] }` | for `turn`: gives the model's `text:` and `calls:` of each turn, in order |
 
+- A stand-in with `output:` or `error:` emits each `{ name, data }` of its `emit:` first, and one with `output:` gives a blob of a file at each place its `files:` names.
 - A name no job has, and a name the jobs of two machines have, fail the case before it runs, naming them.
 - A machine that a stood-in job would run does not run, and its jobs are not counted.
 - The job keeps its `input:`, `approve:`, `meta:`, `restart:` and `timeout:`.

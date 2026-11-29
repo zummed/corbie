@@ -694,3 +694,10 @@ func TestAFileErrorNamesThePathAsTheScriptWroteIt(t *testing.T) {
 		`allow: ["fs.read:**"], timeout: 5s`)
 	check(t, r.Status, r.Output, "done", `"failed .: is a directory"`)
 }
+
+func TestMCPStartRefusesANullArgument(t *testing.T) {
+	l := local(t, "all")
+	r := script(t, l, `try { mcp.start("echo", { args: ["a", null] }) } catch (e) { return e.code }`,
+		`allow: ["exec:echo"], timeout: 5s`)
+	check(t, r.Status, r.Output, "done", `"bad_input"`)
+}

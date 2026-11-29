@@ -32,6 +32,9 @@ func start(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	args := make([]string, len(given))
 	for i, arg := range given {
+		if arg == nil {
+			return nil, plugin.Errorf(plugin.BadInput, "args item %d is null: an argument is text, a number or a handle to a secret", i+1)
+		}
 		field, err := plugin.TextOf(arg, "the option args: "+strconv.Itoa(i))
 		if err != nil {
 			return nil, err

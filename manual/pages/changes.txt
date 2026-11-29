@@ -136,7 +136,7 @@ These are new.
   outstanding, prints each run still running, and fails: each waits on an
   event that nothing in its process sends. It waited until it was stopped.
 - `corbie test` prints, after its run, each other run that failed and each run
-  at a singleton or keyed location. With `--json` each run is a line of its own.
+  at a singleton or keyed location. With `--json` they are the run's `others`.
 - A flow stage has the part `status`: the failed job's status, `error`,
   `timeout`, `denied` or `cancelled`, and null if the stage did not fail. A
   `when:` that reads it handles the failure, as `failed` does:

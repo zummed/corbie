@@ -259,7 +259,8 @@ run ends with status done.
 In this process only the runs send events, and nothing answers a ticket. When
 no run has a job, a timer, a timeout or a ticket outstanding, it prints each
 run still running and fails. Beside the run, it prints each other run that failed, and
-each run the submit or a send started at a singleton or keyed location.
+each run the submit or a send started at a singleton or keyed location. With --json
+it prints one value: the run, with those runs as others.
 
 A singleton is started by the submit, and takes no flag of a start. A keyed
 file is refused: its runs start when an event is sent to a key.

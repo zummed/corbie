@@ -397,9 +397,6 @@ func cmdTest(e *Env, args []string) error {
 		}
 		still = true
 	}
-	if err := e.printRun(run, isScript(files[0])); err != nil {
-		return err
-	}
 	// Beside the run, the runs a person would not otherwise see: each one
 	// that failed, each one the submit or a send started at a singleton or
 	// keyed location, and, when nothing can move them, each one running.
@@ -412,6 +409,7 @@ func cmdTest(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	var others []*client.Run
 	for _, other := range runs {
 		lifetime := lifetimes[other.Location]
 		started := other.Parent == "" && (lifetime == machine.LifetimeSingleton || lifetime == machine.LifetimeKeyed)
@@ -423,9 +421,10 @@ func cmdTest(e *Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := e.printRun(shown, false); err != nil {
-			return err
-		}
+		others = append(others, shown)
+	}
+	if err := e.printTested(run, others, isScript(files[0])); err != nil {
+		return err
 	}
 	switch {
 	case still:
@@ -989,6 +988,22 @@ func (e *Env) wait(ctx context.Context, c *client.Client, id string, watch bool)
 		return c.Follow(ctx, id, interval, func(entry client.Entry) { e.entry(entry) })
 	}
 	return c.Wait(ctx, id, interval)
+}
+
+// printTested prints the run corbie test ran and, after it, the others it
+// shows. In JSON they are one value: the run, with the others as others.
+func (e *Env) printTested(run *client.Run, others []*client.Run, script bool) error {
+	tested := struct {
+		*client.Run `json:",inline"`
+		Others      []*client.Run `json:"others,omitzero"`
+	}{run, others}
+	return e.Print(tested, func() string {
+		text := runText(run, script)
+		for _, other := range others {
+			text += runText(other, false)
+		}
+		return text
+	})
 }
 
 // printRun prints a run in the one shape.

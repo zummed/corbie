@@ -299,7 +299,7 @@ corbie test: each run still running waits on an event that nothing in this proce
   asker.yaml ran alone: give --in, the directory of the tree it is in
 ```
 
-Beside the run it started, `corbie test` prints each other run of its store that failed, and each run the submit or a send started at a singleton or keyed location, as the store holds them when it stops.
+Beside the run it started, `corbie test` prints each other run of its store that failed, and each run the submit or a send started at a singleton or keyed location, as the store holds them when it stops. With `--json` it prints one value, its run, with those runs as `others`.
 
 `corbie test` sets values and secrets at `/` of the controller in its process, read from the sources `controller value set` and `controller secret set` read:
 

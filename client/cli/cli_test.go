@@ -129,6 +129,25 @@ func TestTestNeedsNothingSetUp(t *testing.T) {
 	}
 }
 
+// With --json, corbie test prints one value: its run, with each other run it
+// shows as others.
+func TestTestPrintsOneValueInJSON(t *testing.T) {
+	m := machine{t, t.TempDir()}
+	dir := files(t, map[string]string{
+		"shop.yaml": "flow: shop\nallow: [send:box]\nstages:\n  add: { job: { send: { to: { at: box, key: ann }, event: add } } }\n",
+		"box.yaml":  "statechart: box\nlifetime: keyed\ninitial: open\nstates:\n  open: { on: { add: open } }\n",
+	})
+	out := m.ok("", "test", filepath.Join(dir, "shop.yaml"), "--in", dir, "--json")
+	var run struct {
+		Machine string
+		Others  []struct{ Machine, Key string }
+	}
+	if err := json.Unmarshal([]byte(out), &run); err != nil || run.Machine != "shop" || len(run.Others) != 1 ||
+		run.Others[0].Machine != "box" || run.Others[0].Key != "ann" {
+		t.Fatalf("corbie test --json printed %s", out)
+	}
+}
+
 func TestAScriptFileIsSubmittedAsItIs(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{"double.js": `return input.n * 2`, "reads.js": `return fs.read("/etc/hostname")`})

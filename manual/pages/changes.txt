@@ -63,6 +63,9 @@ Change a script that packs an entry whose name ends with `/`.
 `compress.archive` refuses it with `bad_input`, where it dropped the entry or
 failed with the archive library's message.
 
+Change a script that gives `html.parse` a selector with `^=`, `$=`, `*=`,
+`~=`, `|=` or `!=`. Such a selector is `bad_input`, where it matched nothing.
+
 After 0.45.0
 ------------
 

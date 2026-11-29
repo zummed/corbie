@@ -132,7 +132,7 @@ func readSelector(selector string) ([]step, error) {
 			if sign == '[' {
 				inside, after, closed := strings.Cut(rest[1:], "]")
 				name, value, has := strings.Cut(inside, "=")
-				if !closed || name == "" {
+				if !closed || name == "" || strings.ContainsAny(name, "^$*~|!") {
 					return bad("an attribute is written [name] or [name=value], with no space in it")
 				}
 				s.attrs = append(s.attrs, attr{name: strings.ToLower(name), value: strings.Trim(value, `"'`), any: !has})

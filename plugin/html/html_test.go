@@ -97,7 +97,8 @@ func Test_html_selectors(t *testing.T) {
 			t.Fatalf("%q matched %q, not %q", selector, got, want)
 		}
 	}
-	for _, selector := range []string{"", "div > a", "a:first-child", "a, b", "a[href", "a..b", `a[title="About us"]`} {
+	for _, selector := range []string{"", "div > a", "a:first-child", "a, b", "a[href", "a..b", `a[title="About us"]`,
+		"a[href^=/]", "[href$=t]", "[href*=b]", "[class~=link]", "[lang|=en]", "[href!=x]"} {
 		if _, err := doc("all", selector); code(err) != plugin.BadInput {
 			t.Fatalf("the selector %q gave %v", selector, err)
 		}

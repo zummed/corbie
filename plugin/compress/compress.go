@@ -75,15 +75,17 @@ func failed(what, done string, err error) error {
 }
 
 // checkName refuses an entry's name that would land outside the directory an
-// archive is unpacked into: one that starts at the root, or has .. in it.
+// archive is unpacked into, one that starts at the root or has .. in it, and
+// a directory's name, which ends with /.
 func checkName(name string) error {
-	parts := strings.FieldsFunc(name, func(r rune) bool { return r == '/' || r == '\\' })
-	bad := name == "" || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "\\")
+	slash := func(r rune) bool { return r == '/' || r == '\\' }
+	parts := strings.FieldsFunc(name, slash)
+	bad := name == "" || strings.IndexFunc(name, slash) == 0 || strings.LastIndexFunc(name, slash) == len(name)-1
 	for _, part := range parts {
 		bad = bad || part == ".."
 	}
 	if bad {
-		return plugin.Errorf(plugin.BadInput, "an entry is named %q: a name may not start at the root or have .. in it", name)
+		return plugin.Errorf(plugin.BadInput, "an entry is named %q: a name may not start at the root, have .. in it or end with /", name)
 	}
 	return nil
 }
@@ -293,7 +295,7 @@ is read without reading the rest. A result that is not a blob is at most
 
 Errors:
   bad_input   data that is not gzip, an archive that cannot be read, an entry's name that
-              starts with / or contains .., or a result over 64 MiB that is not a blob
+              starts or ends with / or contains .., or a result over 64 MiB that is not a blob
   not_found   compress.read: the archive has no file of that name
 
 Needs nothing.

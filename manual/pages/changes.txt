@@ -59,6 +59,10 @@ parameters: `blobs.make("a,b\n", { type: "Text/CSV; charset=utf-8" }).type`
 is `text/csv`. `html.parse` decodes bytes and a blob from a byte order mark
 or the page's meta tag, never from a blob's type.
 
+Change a script that packs an entry whose name ends with `/`.
+`compress.archive` refuses it with `bad_input`, where it dropped the entry or
+failed with the archive library's message.
+
 After 0.45.0
 ------------
 

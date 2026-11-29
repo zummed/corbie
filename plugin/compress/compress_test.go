@@ -157,6 +157,14 @@ func Test_blob_archive_item_name_cannot_leave_its_directory(t *testing.T) {
 			}
 		}
 	}
+	// Only files are items: a directory's name, which ends with /, is refused.
+	for _, files := range []map[string]any{{"d/": ""}, {"d/": "x"}, {`d\`: "x"}} {
+		for _, format := range []string{"zip", "tar"} {
+			if _, err := call(t, "archive", files, plugin.Options{"format": format}); code(err) != plugin.BadInput {
+				t.Fatalf("writing %v into a %s gave %v", files, format, err)
+			}
+		}
+	}
 	// A name with two dots that is not a step up is a name like any other.
 	must(t, "archive", map[string]any{"notes..txt": "x", "a/..b/c": "y"}, nil)
 }

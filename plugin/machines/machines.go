@@ -50,8 +50,9 @@ Options:
 Errors:
   bad_input   the definition fails its check; the message lists every problem
 
-The child run is allowed only what the job that starts it lists in allow:,
-whatever its definition allows. With no allow: there, it is allowed nothing.
+The child run is allowed only what the job that starts it lists in allow:
+and its own definition allows too. With no allow: there, it is allowed
+nothing.
 It runs at that job's location, sends events only to its parent and its
 children, and calls no location.
 

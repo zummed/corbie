@@ -75,7 +75,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			return nil, err
 		}
 	}
-	return &plugin.Object{Close: c.close, Calls: map[string]*plugin.Call{
+	return &plugin.Object{Name: "c", Close: c.close, Calls: map[string]*plugin.Call{
 		"read":     named("read", []string{"max", "timeout"}, c.read),
 		"readLine": named("readLine", []string{"timeout"}, c.readLine),
 		"write":    {Options: []string{"timeout"}, Do: c.write},
@@ -98,7 +98,7 @@ func named(name string, options []string, do func(*plugin.Job, plugin.Options) (
 		if first != nil && !ok {
 			return nil, plugin.Errorf(plugin.BadInput, "%s takes only named options, as %s({ timeout: 5 })", name, name)
 		}
-		return inner.Invoke(job, "connection", name, nil, opt)
+		return inner.Invoke(job, "c", name, nil, opt)
 	}}
 }
 

@@ -131,7 +131,7 @@ one value, then named options.
     }
 
 A call that the job's permissions refuse stops the job with status `denied`.
-The script cannot catch it.
+The script cannot catch it, and no `finally` runs.
 
 What a script returns
 ---------------------

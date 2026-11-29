@@ -426,7 +426,7 @@ query, form or upload, the whole body, or the path or query of url.
   around it with secrets.encoded.
 - Bytes, a blob or a handle in json is an error.
 - A request with a secret follows a redirect only to a host that the secret
-  may go to.
+  may go to. A redirect to any other host stops the job with status denied.
 - Corbie percent-encodes spaces and non-ASCII characters in url, and characters
   that a path cannot contain, such as " < and >. It changes nothing else: %2F
   stays %2F.
@@ -443,7 +443,7 @@ query, form or upload, the whole body, or the path or query of url.
 - body as "json" is null when the answer has no body. When the status is not
   2xx and the body is not JSON, it is the body's text.
 - Corbie follows at most 20 redirects, and checks each host as it checks the
-  first.
+  first. A 303, and a 301 or 302 to a POST, is followed with GET and no body.
 - A body received as text, json or bytes is at most 64 MiB. A body received as
   a blob may be any size (` + "`corbie manual blobs`" + `), and so may a body sent.
 

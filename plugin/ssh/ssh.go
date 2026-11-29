@@ -57,8 +57,11 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if opt.Has("key") == opt.Has("password") {
-		return nil, plugin.Errorf(plugin.BadInput, "ssh.run needs key: or password:, one of them")
+	if opt.Has("key") && opt.Has("password") {
+		return nil, plugin.Errorf(plugin.BadInput, "ssh.run takes key: or password:, not both")
+	}
+	if !opt.Has("key") && !opt.Has("password") {
+		return nil, plugin.Errorf(plugin.BadInput, "ssh.run needs key: or password:")
 	}
 	signIn := opt["password"]
 	if opt.Has("key") {

@@ -67,7 +67,7 @@ func (s *Secret) Encoded(how string) (*Secret, error) {
 		return nil, Errorf(BadInput, "a secret can be written as base64, url or json, not %q", how)
 	}
 	if s.escapes() >= maxEscapes {
-		return nil, Errorf(BadInput, "a secret is escaped at most %d times, and this one already is", maxEscapes)
+		return nil, Errorf(BadInput, "a secret is encoded at most %d times, and this one already is", maxEscapes)
 	}
 	return &Secret{parts: []secretPart{{inner: s, encode: how}}}, nil
 }
@@ -80,7 +80,7 @@ func (s *Secret) Decoded(from string) (*Secret, error) {
 		return nil, err
 	}
 	if s.escapes() >= maxEscapes {
-		return nil, Errorf(BadInput, "a secret is escaped at most %d times, and this one already is", maxEscapes)
+		return nil, Errorf(BadInput, "a secret is encoded at most %d times, and this one already is", maxEscapes)
 	}
 	return &Secret{parts: []secretPart{{inner: s, encode: "from " + from}}}, nil
 }

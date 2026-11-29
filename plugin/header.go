@@ -31,7 +31,7 @@ func (j *Job) Headers(given map[string]any, address string, encrypted bool, own 
 			return nil, Errorf(BadInput, "%q cannot be the name of a header", name)
 		}
 		if slices.ContainsFunc(notAScripts, func(written string) bool { return strings.EqualFold(written, name) }) {
-			return nil, Errorf(BadInput, "the header %s is not a script's to set: it is written from the address and the body as the request is sent", name)
+			return nil, Errorf(BadInput, "the header %s is not a script's to set: the plugin writes it as the request is sent", name)
 		}
 		names = append(names, name)
 	}

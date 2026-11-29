@@ -41,6 +41,9 @@ type Call struct {
 // An Object is something a plugin gives with its own calls, such as a
 // connection or a parsed page, and a close for one that stays open.
 type Object struct {
+	// Name is what the plugin's page calls the object, as ws or server, for
+	// the errors of its calls.
+	Name  string
 	Calls map[string]*Call
 	Close func() error
 }

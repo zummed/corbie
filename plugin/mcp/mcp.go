@@ -124,7 +124,7 @@ const skillsExtension = "io.modelcontextprotocol/skills"
 
 // object is the server as the script holds it.
 func (s *server) object() *plugin.Object {
-	return &plugin.Object{Close: s.close, Calls: map[string]*plugin.Call{
+	return &plugin.Object{Name: "server", Close: s.close, Calls: map[string]*plugin.Call{
 		"tools":   {Do: s.tools},
 		"call":    {Options: []string{"args", "responses", "state"}, Do: s.call},
 		"toolkit": {Do: s.toolkit},
@@ -502,6 +502,8 @@ func (s *server) toolkit(job *plugin.Job, first any, _ plugin.Options) (any, err
 	responses, _ := request["responses"].(map[string]any)
 	task, _ := state["task"].(string)
 	switch {
+	case do != "open" && do != "call" && do != "resume" && do != "cancel":
+		return nil, plugin.Errorf(plugin.BadInput, "a toolkit's request has do: open, call, resume or cancel, and not %q", do)
 	case do != "open" && tool == "":
 		return nil, plugin.Errorf(plugin.BadInput, "a request to %s a tool names the tool", do)
 	case (do == "resume" || do == "cancel") && state == nil:
@@ -775,6 +777,9 @@ func (s *server) progress(ctx context.Context, task map[string]any) (any, error)
 				return map[string]any{"working": map[string]any{"said": said, "wait": wait.Seconds()}, "state": state}, nil
 			}
 		default:
+			if task["status"] == nil {
+				return nil, plugin.Errorf(plugin.Failed, "the server %s's task has no status", s.name)
+			}
 			return nil, plugin.Errorf(plugin.Failed, "the server %s's task has the status %v, which MCP does not have", s.name, task["status"])
 		}
 		select {
@@ -1056,9 +1061,10 @@ Errors:
 
 Needs net:host for the server, and with client for its sign-in server; or
 exec:program for a program. A handle needs one of these.
-  secret:NAME@net:host        in a header, or a client's secret to the sign-in server
-  secret:NAME@exec:program    in a program's args or env
-  secret:NAME@*               a client's key, which the plugin signs with
+  secret:NAME@net:host               in a header, or a client's secret to the sign-in server
+  secret:NAME@net.unencrypted:host   the same, to an address that starts http://
+  secret:NAME@exec:program           in a program's args or env
+  secret:NAME@*                      a client's key, which the plugin signs with
 
 This script lists the tools of a server on the web and calls one, with a token
 in a header.

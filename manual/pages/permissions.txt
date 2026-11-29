@@ -68,7 +68,8 @@ matches, allows what its allow list matches, and refuses everything else.
 - On a command line, each `--deny <entry>` adds one deny entry, beside
   `--allow` or `--ceiling`.
 - A child run that a definition names has what its own definition allows,
-  unless the job that starts it has an `allow:` list.
+  unless the job that starts it has an `allow:` list. An empty list,
+  `allow: []`, is no list.
 - A machine that a script made has only what the job that starts it lists.
   See `corbie manual machines`.
 - In a definition, the scope of an `allow:` entry may read the run's input or

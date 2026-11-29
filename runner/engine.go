@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -781,7 +782,7 @@ func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 	case *plugin.Object:
 		obj := e.holding(v)
 		for _, name := range sortedCalls(v.Calls) {
-			obj.Set(name, e.wrap("object", name, v.Calls[name]))
+			obj.Set(name, e.wrap(cmp.Or(v.Name, "object"), name, v.Calls[name]))
 		}
 		closeIt := v.Close
 		if closeIt != nil {

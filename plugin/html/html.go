@@ -73,7 +73,7 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		}
 		return list, nil
 	}
-	return &plugin.Object{Calls: map[string]*plugin.Call{
+	return &plugin.Object{Name: "doc", Calls: map[string]*plugin.Call{
 		"find": {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) { return found(first, true) }},
 		"all":  {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) { return found(first, false) }},
 		"tree": {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {

@@ -128,7 +128,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		stop()
 		conn.CloseNow()
 	})
-	return &plugin.Object{Close: s.close, Calls: map[string]*plugin.Call{
+	return &plugin.Object{Name: "ws", Close: s.close, Calls: map[string]*plugin.Call{
 		"send":    {Options: []string{"timeout"}, Do: s.send},
 		"receive": named("receive", []string{"timeout"}, s.receive),
 	}}, nil
@@ -146,7 +146,7 @@ func named(name string, options []string, do func(*plugin.Job, plugin.Options) (
 		if first != nil && !ok {
 			return nil, plugin.Errorf(plugin.BadInput, "%s takes only named options, as %s({ timeout: 5 })", name, name)
 		}
-		return inner.Invoke(job, "connection", name, nil, opt)
+		return inner.Invoke(job, "ws", name, nil, opt)
 	}}
 }
 

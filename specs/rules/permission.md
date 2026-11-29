@@ -173,8 +173,8 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 
 ## What a job used
 
-**R-perm-50** Every job's result lists the permissions the job used, however the job ended: what was used and nothing else, not what was allowed and never tried, and not what was refused.
-*Accept:* a script reads `/srv/a`, connects to `api.github.com` on port 443, is refused a program and then throws. Its result is an error, and it lists an `fs.read` entry for `/srv/a` and a `net` entry for that host, and no `exec` entry. A job allowed `disk` and `network` that reads one file has a list holding the one read and no `net` entry. A read of a missing file and a start of a missing program, each allowed, are listed though both fail (`Test_perm_used_lists_allowed_call_that_failed`).
+**R-perm-50** Every job's result lists the permissions the job used, however the job ended: what was used and nothing else, not what was allowed and never tried, and not what was refused. A run's list holds `send:` and the location for each send and call it made.
+*Accept:* a script reads `/srv/a`, connects to `api.github.com` on port 443, is refused a program and then throws. Its result is an error, and it lists an `fs.read` entry for `/srv/a` and a `net` entry for that host, and no `exec` entry. A job allowed `disk` and `network` that reads one file has a list holding the one read and no `net` entry. A read of a missing file and a start of a missing program, each allowed, are listed though both fail (`Test_perm_used_lists_allowed_call_that_failed`). `TestASendIsAmongWhatARunUsed`: a run that made a send action, two send jobs or a call lists `send:` and each location in full, and one whose send job a hook refused lists nothing.
 
 **R-perm-52** What a job used can be written into the definition in place of something looser.
 *Accept:* a job with `allow: [all, secret:K@*]` ends done. The entries its result lists are pasted in place of both, and the job started again with the same input ends done with the same output. A job that lists a directory, with `deep` and without, gives the same listing again.

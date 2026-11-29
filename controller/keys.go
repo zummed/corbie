@@ -345,6 +345,7 @@ func (b *build) sendTo(s *machine.Send) (denied bool) {
 			b.end(instance.Failed, nil, refused)
 			return true
 		}
+		b.used(permission.Send + ":" + at)
 	}
 	b.aim(&ask, s, at, why)
 	return false

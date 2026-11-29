@@ -459,15 +459,15 @@ func (b *build) jobOf(a *arrival, full string) *instance.Going {
 	return nil
 }
 
+// used adds permissions to those the run used.
+func (b *build) used(entries ...string) {
+	b.st.Used = slices.Compact(slices.Sorted(slices.Values(append(b.st.Used, entries...))))
+}
+
 // result takes the outcome of a job. Where an attempt failed and another
 // is due, the machine is not consulted: the step is the controller's own.
 func (b *build) result(a *arrival, job *instance.Going, res *instance.Result) {
-	for _, used := range res.Used {
-		if !slices.Contains(b.st.Used, used) {
-			b.st.Used = append(b.st.Used, used)
-		}
-	}
-	slices.Sort(b.st.Used)
+	b.used(res.Used...)
 	if res.Status == instance.Done {
 		event := machine.Event{Name: machine.Done, From: job.Name, Data: res.Output}
 		if job.Restart == nil || !job.Restart.Always || job.Hook != "" || !b.mayRestart(job) {
@@ -1169,6 +1169,7 @@ func (b *build) launch(job *instance.Going) {
 	full := job.Full()
 	job.Began = b.time
 	if job.IsCall() {
+		b.used(permission.Send + ":" + job.Call.At)
 		b.call(job)
 		return
 	}
@@ -1176,6 +1177,9 @@ func (b *build) launch(job *instance.Going) {
 		// Its result, done with no output, follows the event, delivered or
 		// not.
 		at, why := b.addressAt(job.Send.At)
+		if why == "" && job.Send.At.Job == "" {
+			b.used(permission.Send + ":" + at)
+		}
 		ask := instance.Ask{Kind: instance.AskEvent, Name: full, Job: &job.Job, Message: b.message("send"),
 			Event: &machine.Event{Name: job.Send.Event, Data: job.Send.Data}}
 		b.aim(&ask, job.Send, at, why)

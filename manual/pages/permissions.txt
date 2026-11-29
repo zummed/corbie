@@ -105,7 +105,8 @@ entry to remove.
   fix: the controller's owner runs: corbie controller enrol laptop-client --allow net:example.com:443
   fix: take the deny entry net:example.com out of the job "script" in the definition of "status"
 
-A run's result lists the permissions its jobs used, on the line `used:`.
+A run's result lists the permissions its jobs used, on the line `used:`. A
+send and a call are listed as `send:` and the location.
 
 Reference
 ---------

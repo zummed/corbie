@@ -273,7 +273,7 @@ const page = `html: this plugin parses an HTML page into a tree of elements.
 page is text, bytes or a blob of at most 64 MiB. Bytes and a blob are decoded
 from the character set that a byte order mark or the page's meta tag names.
 
-Any page parses, as in a browser: html, head and body are added when the page
+A page parses as in a browser: html, head and body are added when the page
 omits them, and an element left open is closed. No script on the page runs.
 html.text omits script, style, noscript, template and head.
 
@@ -297,6 +297,7 @@ A selector is one of these.
 
 Errors:
   bad_input   a selector of any other form, such as one with > or a comma
+  bad_input   a page with elements nested more than 512 deep
 
 Needs nothing.
 

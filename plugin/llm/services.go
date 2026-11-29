@@ -42,10 +42,14 @@ func attached(job *plugin.Job, holder any, k kinds) ([]any, error) {
 }
 
 // with gives a part's text, and what it carries beside text, as content.
+// Empty text beside files is left out: a service refuses an empty block.
 func with(job *plugin.Job, holder any, said string, k kinds) (any, error) {
 	files, err := attached(job, holder, k)
 	if err != nil || files == nil {
 		return said, err
+	}
+	if said == "" {
+		return files, nil
 	}
 	return append([]any{k.text(said)}, files...), nil
 }
@@ -236,6 +240,8 @@ var anthropic = &web{
 			r.Stop = StopTools
 		case "max_tokens", "model_context_window_exceeded":
 			r.Stop = StopLength
+		case "refusal":
+			return nil, refusal()
 		}
 		// The input counted includes what the service read from and wrote
 		// to its own cache.
@@ -398,6 +404,8 @@ var openaiChat = &web{
 			r.Stop = StopTools
 		case "length":
 			r.Stop = StopLength
+		case "content_filter":
+			return nil, refusal()
 		}
 		usage := body["usage"]
 		r.Usage = map[string]any{"input": number(field(usage, "prompt_tokens")), "output": number(field(usage, "completion_tokens")),
@@ -539,6 +547,9 @@ var openaiResponses = &web{
 			}
 		}
 		if body["status"] == "incomplete" {
+			if field(body["incomplete_details"], "reason") == "content_filter" {
+				return nil, refusal()
+			}
 			r.Stop = StopLength
 		}
 		usage := body["usage"]
@@ -572,7 +583,7 @@ const page = `llm: this plugin holds a conversation with a model, or puts questi
       gives { text, calls, stop, usage, kept, offered }
   llm.decide(state, { service, model, address, key, questions, timeout })
       gives { answers, model, usage }
-  llm.takes(blob, { service })    returns true when the service accepts the blob in files
+  llm.takes(blob, { service })    returns true when the service, by default anthropic, accepts the blob in files
 
 chat holds a conversation with a model. decide puts questions with fixed
 answers to a System One model, which answers them all at once with
@@ -584,9 +595,13 @@ conversation is a list of parts, each one of these.
   { role: "assistant", content, calls, kept, offered }               a reply of the model's
   { role: "tool", results: [{ id, name, result, error, files }] }    the results of its tool calls
 
+A part of another role fails the call before anything is sent. content and
+result are text, or data the plugin writes as JSON; a blob goes in files.
+
 files maps a name to a blob: an image (png, jpeg, gif or webp, up to 5 MiB) or
 a PDF (up to 32 MiB). The plugin sends each to the model after a line that
-gives its name. Any other blob fails the call before anything is sent.
+gives its name. Any other blob or value fails the call before anything is
+sent.
 
 Options:
   service         anthropic, openai (the Responses API), openai-chat (the
@@ -594,15 +609,19 @@ Options:
                   on the runner's computer); default the one the
                   model's name is of, as anthropic for claude-…
   model           the model's name; required
-  address         the service's URL, when it is not https://api.anthropic.com
-                  or https://api.openai.com
+  address         the service's scheme, host and port, when it is not
+                  https://api.anthropic.com or https://api.openai.com; the
+                  plugin adds the API's path, such as /v1/chat/completions
   key             a handle to the secret that holds the service's key
   system          the system prompt
   tools           the tools the model may call: [{ name, description, args }],
                   with args a JSON Schema with type: "object"
-  shape           a reply that is data, as a JSON Schema with type: "object";
-                  text is then JSON. A field with format: "blob" and no
-                  description is described as a blob's name
+  shape           a reply that is data, as a JSON Schema with type: "object".
+                  The model is told to reply with JSON that fits it, and
+                  text is what it wrote, unchecked, which the script
+                  parses: the JSON may be in a fenced block. claude-code
+                  gives text as JSON that fits. A field with format: "blob"
+                  and no description is described as a blob's name
   effort          low, medium or high; claude-code also takes xhigh and max
   reply_tokens    the most tokens a reply may hold
   timeout         seconds, or text such as "5m"; default 3m
@@ -663,8 +682,9 @@ under its name, with these fields.
 Options for decide:
   service         systemone; default systemone
   model           the model's name; required
-  address         the service's URL, when it is not https://api.typesafe.ai:
-                  a model served on the runner's computer, or by a cloud
+  address         the service's scheme, host and port, when it is not
+                  https://api.typesafe.ai: a model served on the runner's
+                  computer, or by a cloud; the plugin adds /v1/systemone
   key             a handle to the secret that holds the service's key; a
                   model on the runner's computer has none
   questions       the questions, as above; required
@@ -682,10 +702,12 @@ Returns, for decide:
   usage     { input, output }, in tokens
 
 Errors:
-  bad_input   the service does not accept a blob in files, or does not make
-              the call
+  bad_input   the conversation holds a part of another role, a secret, a
+              blob outside files, or a file the service does not accept, or
+              the service does not make the call
   refused     the service could not be reached, returned an error, or stopped
-              before the reply was complete
+              before the reply was complete; or the model refused to answer,
+              or made a tool call whose arguments are not a JSON object
   timeout     the reply was not complete within the timeout
   not_found   the claude program could not be started
   failed      the claude program ended without a reply
@@ -704,7 +726,7 @@ claude-code needs these in their place.
 claude-code ignores address and reply. ` + "`corbie manual agent`" + ` lists the types,
 and says how Corbie starts the claude program.
 
-This script asks for a reply as data.
+This script asks for a reply as data, and takes it out of a fenced block.
 
     allow: ["secret:ANTHROPIC_KEY@net:api.anthropic.com"]
 
@@ -712,7 +734,8 @@ This script asks for a reply as data.
       model: "claude-sonnet-5-5", key: secrets.get("ANTHROPIC_KEY"),
       shape: { type: "object", properties: { greeting: { type: "string" } } },
     })
-    return JSON.parse(reply.text)       // gives { greeting: "Hello." }
+    const json = reply.text.replace(/^\s*` + "```" + `(json)?|` + "```" + `\s*$/g, "")
+    return JSON.parse(json)             // gives { greeting: "Hello." }
 
 This script sends an image with its question.
 

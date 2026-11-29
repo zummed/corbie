@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"unicode"
 
 	"github.com/zummed/corbie/store"
@@ -93,6 +94,13 @@ func readable(entry string) error {
 	}
 	if kind == Net && !strings.Contains(scope, "${") && (strings.Contains(scope, "://") || strings.ContainsAny(scope, "/?#@")) {
 		return fmt.Errorf("%q: a net scope is a host alone, with a port if it matters, as in net:api.github.com or net:db.internal:5432; leave out the scheme and the path", entry)
+	}
+	if kind == Net && !strings.Contains(scope, "${") {
+		// Matched part by part, an IPv4 address with another number of
+		// parts matches nothing.
+		if host, _ := splitHost(scope); addressScope(host) && !strings.Contains(host, ":") && strings.Count(host, ".") != 3 {
+			return fmt.Errorf("%q: an IPv4 address has four parts, and a * matches one of them, as in net:10.*.*.*", entry)
+		}
 	}
 	if kind != Secret {
 		return nil
@@ -507,10 +515,13 @@ func (s *Set) matches(entry, kind, value string) bool {
 
 // A pathScope is a path scope ready to be matched: its fixed leading part,
 // resolved through links as a value is and taken as it is, and the rest,
-// from its first part with a * in it, which is a pattern.
+// from its first part with a * in it, which is a pattern. A scope with no
+// * names its last name in its real directory too: a link removed or
+// moved is checked itself.
 type pathScope struct {
 	fixed   []string
 	pattern []string
+	entry   []string
 	none    bool // the scope names no place, and matches nothing
 }
 
@@ -545,17 +556,12 @@ func (s *Set) pathScope(scope string) pathScope {
 			break
 		}
 	}
-	lead := strings.Join(parts[:split], "/")
-	if lead == "" {
-		lead = "/"
-	} else if split == 1 {
-		lead += "/" // a drive alone: C:/
-	}
-	if real, err := RealPath(filepath.FromSlash(lead)); err == nil {
-		lead = filepath.ToSlash(real)
-	}
-	fixed, _ := splitPath(lead)
+	fixed, _ := splitPath(resolved(joinPath(parts[:split])))
 	ps = pathScope{fixed: fixed, pattern: parts[split:]}
+	if split == len(parts) && split > 1 {
+		directory := resolved(joinPath(parts[:split-1]))
+		ps.entry, _ = splitPath(strings.TrimSuffix(directory, "/") + "/" + parts[split-1])
+	}
 	s.mu.Lock()
 	if s.scopes == nil {
 		s.scopes = map[string]pathScope{}
@@ -565,13 +571,36 @@ func (s *Set) pathScope(scope string) pathScope {
 	return ps
 }
 
+// joinPath writes the leading parts of a path with /.
+func joinPath(parts []string) string {
+	joined := strings.Join(parts, "/")
+	if joined == "" {
+		return "/"
+	} else if len(parts) == 1 {
+		return joined + "/" // a drive alone: C:/
+	}
+	return joined
+}
+
+// resolved gives where a path, written with /, really points, or the path
+// as it is when it has no real location.
+func resolved(p string) string {
+	if real, err := RealPath(filepath.FromSlash(p)); err == nil {
+		return filepath.ToSlash(real)
+	}
+	return p
+}
+
 func (ps pathScope) matches(value string) bool {
 	parts, ok := splitPath(value)
-	if ps.none || !ok || len(parts) < len(ps.fixed) {
+	if ps.none || !ok {
 		return false
 	}
 	same := func(a, b string) bool { return fold(a) == fold(b) }
-	if !slices.EqualFunc(parts[:len(ps.fixed)], ps.fixed, same) {
+	if ps.entry != nil && slices.EqualFunc(parts, ps.entry, same) {
+		return true
+	}
+	if len(parts) < len(ps.fixed) || !slices.EqualFunc(parts[:len(ps.fixed)], ps.fixed, same) {
 		return false
 	}
 	return matchParts(foldAll(ps.pattern), foldAll(parts[len(ps.fixed):]))
@@ -596,7 +625,7 @@ func RealPath(p string) (string, error) {
 		if err == nil {
 			return filepath.Join(real, rest), nil
 		}
-		if !errors.Is(err, fs.ErrNotExist) {
+		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			return "", fmt.Errorf("%s has no real location: %w", p, err)
 		}
 		if target, err := os.Readlink(at); err == nil {
@@ -682,7 +711,8 @@ func matchParts(pattern, parts []string) bool {
 
 // matchHost matches a host, with a port if the scope names one: a scope
 // with no port means every port, * alone means every host, and otherwise *
-// stays inside one part of a name.
+// stays inside one part of a name or an IPv4 address. An IPv6 address is
+// one part.
 func matchHost(scope, value string) bool {
 	host, port := splitHost(scope)
 	gotHost, gotPort := splitHost(value)
@@ -693,10 +723,10 @@ func matchHost(scope, value string) bool {
 	if host == "*" {
 		return true
 	}
-	if addressScope(host) || net.ParseIP(gotHost) != nil {
-		// An address is one part, and a scope written as an address
-		// matches no name: 10.x.example.com has the parts of 10.*.*.*.
-		return net.ParseIP(gotHost) != nil && matchPart(host, gotHost)
+	if addressScope(host) && net.ParseIP(gotHost) == nil {
+		// A scope written as an address matches no name:
+		// 10.x.example.com has the parts of 10.*.*.*.
+		return false
 	}
 	a, b := strings.Split(host, "."), strings.Split(gotHost, ".")
 	if len(a) != len(b) {

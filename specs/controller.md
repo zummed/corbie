@@ -87,7 +87,7 @@ A job's run is at the run's own location: a child, and a machine made while runn
 
 A job no runner qualifies for fails before anything is sent, and its error says which of the two failed: no runner is sent the jobs of runs at that location, or none of those has the tags. A job that names a value or secret not set at its location or above fails the same way, naming the name and the location.
 
-Every job has a time by which its result is due. If none has come by then, the machine receives a timeout in its place. A result that has arrived always wins over its own due time, however late the controller is in looking.
+Every job has a time by which its result is due, counted from the controller's clock when it takes the step that sends the job. A timer that came due while no controller ran therefore does not use up the time of the job it starts. If no result has come by then, the machine receives a timeout in its place. A result that has arrived always wins over its own due time, however late the controller is in looking.
 
 ## What the controller does for every machine
 

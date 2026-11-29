@@ -147,7 +147,7 @@ func (b *build) startHook(job *instance.Going, a *arrival) {
 			return
 		}
 		job.Hooks = job.Hooks[1:]
-		b.hookSaid(job, ref, false, fmt.Sprintf("the hook %s could not be started: %v", ref.Name, err), nil, false, a)
+		b.hookSaid(job, ref, &machine.Error{Error: fmt.Sprintf("the hook %s could not be started: %v", ref.Name, err)}, nil, false, a)
 		return
 	}
 	if b.st.Asked == nil {
@@ -289,7 +289,7 @@ func (b *build) ownDefinition() error {
 
 // hookEnded acts on how a hook's job ended. { ok: true } is a yes. Any other
 // result, and a failure, is a no. A send returns nothing, so a hook that is
-// one says yes.
+// one says yes. A hook refused something passes the denial up unchanged.
 func (b *build) hookEnded(hook *instance.Going, outcome machine.Event, a *arrival) {
 	b.use(a)
 	b.record(machine.Event{Name: outcome.Name, From: hook.Full(), Data: outcome.Data}, a, true)
@@ -302,36 +302,45 @@ func (b *build) hookEnded(hook *instance.Going, outcome machine.Event, a *arriva
 	said, _ := outcome.Data.(map[string]any)
 	yes := outcome.Name == machine.Done && (said["ok"] == true || hook.IsSend())
 	note, _ := said["note"].(string)
+	var failure *machine.Error
 	switch {
 	case yes:
 	case outcome.Name == machine.Failed:
-		note = fmt.Sprintf("the hook %s failed: %v", ref.Name, said["error"])
+		failure = &machine.Error{Error: fmt.Sprintf("the hook %s failed: %v", ref.Name, said["error"])}
+		if said["status"] == machine.StatusDenied {
+			failure.Status = machine.StatusDenied
+			failure.Refused, _ = said["refused"].(string)
+			failure.Layer, _ = said["layer"].(string)
+			failure.Fix, _ = said["fix"].(string)
+		}
 	case said["ok"] != false:
-		note = fmt.Sprintf("the hook %s gave neither { ok: true } nor { ok: false, note }", ref.Name)
+		failure = &machine.Error{Error: fmt.Sprintf("the hook %s gave neither { ok: true } nor { ok: false, note }", ref.Name)}
 	case note == "":
-		note = fmt.Sprintf("the hook %s refused it", ref.Name)
+		failure = &machine.Error{Error: fmt.Sprintf("the hook %s refused it", ref.Name)}
 	default:
-		note = fmt.Sprintf("the hook %s refused it: %s", ref.Name, note)
+		failure = &machine.Error{Error: fmt.Sprintf("the hook %s refused it: %s", ref.Name, note)}
 	}
 	key := "input"
 	if ref.After {
 		key = "output"
 	}
 	replace, has := said[key]
-	b.hookSaid(job, ref, yes, note, replace, has && yes, a)
+	b.hookSaid(job, ref, failure, replace, has && yes, a)
 }
 
-// hookSaid acts on a hook's answer for a job. Before a job, a yes lets it go
-// on to its next hook and then start, with the input the hook gave in place
-// of its own, and a no denies it. After a job, a yes gives the machine the
-// job's outcome, with the output the hook gave in place of its own, and a no
-// fails the job.
-func (b *build) hookSaid(job *instance.Going, ref instance.HookRef, yes bool, note string, replace any, has bool, a *arrival) {
+// hookSaid acts on a hook's answer for a job: a yes, or a no with its
+// failure. Before a job, a yes lets it go on to its next hook and then
+// start, with the input the hook gave in place of its own, and a no denies
+// it. After a job, a yes gives the machine the job's outcome, with the
+// output the hook gave in place of its own, and a no fails the job with an
+// error. A denial the hook passes up keeps its status.
+func (b *build) hookSaid(job *instance.Going, ref instance.HookRef, failure *machine.Error, replace any, has bool, a *arrival) {
 	if !ref.After {
 		switch {
-		case !yes:
+		case failure != nil:
+			failure.Status = machine.StatusDenied
 			job.Held, job.Hooks = false, nil
-			b.outcome(job, &machine.Error{Status: machine.StatusDenied, Error: note}, a)
+			b.outcome(job, failure, a)
 			return
 		case has:
 			if !job.Changed {
@@ -348,9 +357,12 @@ func (b *build) hookSaid(job *instance.Going, ref instance.HookRef, yes bool, no
 		return
 	}
 	switch {
-	case !yes:
+	case failure != nil:
+		if failure.Status == "" {
+			failure.Status = machine.StatusError
+		}
 		job.Hooks = nil
-		b.outcome(job, &machine.Error{Status: machine.StatusError, Error: note}, a)
+		b.outcome(job, failure, a)
 		return
 	case has:
 		job.Outcome = &machine.Event{Name: machine.Done, From: job.Name, Data: replace}

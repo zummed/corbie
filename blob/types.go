@@ -27,6 +27,13 @@ var types = map[string]string{
 // Bytes is the type of a blob nothing more is known about.
 const Bytes = "application/octet-stream"
 
+// Media gives a blob's type in its one form: the media type in lower case,
+// without its parameters.
+func Media(typ string) string {
+	bare, _, _ := strings.Cut(typ, ";")
+	return strings.ToLower(strings.TrimSpace(bare))
+}
+
 // TypeOf is the type of a blob made from a file with the name.
 func TypeOf(name string) string {
 	if t, ok := types[strings.ToLower(path.Ext(name))]; ok {

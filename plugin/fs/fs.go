@@ -2,6 +2,7 @@
 package fs
 
 import (
+	"bytes"
 	"io"
 	"io/fs"
 	"os"
@@ -86,6 +87,12 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 				return nil, err
 			}
 			from, private = strings.NewReader(text), true
+		case "json":
+			data, err := plugin.JSON(opt[name])
+			if err != nil {
+				return nil, err
+			}
+			from = bytes.NewReader(data)
 		default:
 			// A blob is written as it is read, a part at a time.
 			if from, _, _, err = job.Reading(opt[name]); err != nil {
@@ -105,8 +112,8 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
-		return nil, plugin.FileError(err, given)
+	if mode < 0 || mode > 0o777 {
+		return nil, plugin.Errorf(plugin.BadInput, "the option mode should be permission bits, from 0 to 0o777, and is %d", mode)
 	}
 	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 	if appending {
@@ -117,9 +124,13 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		// alone.
 		mode = 0o600
 	}
-	file, err := os.OpenFile(real, flags, fs.FileMode(mode)&0o777)
+	file, err := os.OpenFile(real, flags, fs.FileMode(mode))
 	if err != nil {
-		return nil, plugin.FileError(err, given)
+		failed := plugin.FileError(err, given).(*plugin.Error)
+		if failed.Code == plugin.NotFound {
+			failed.Message = "the directory to write " + given + " in is not there: fs.mkdir makes it"
+		}
+		return nil, failed
 	}
 	if private {
 		if err := file.Chmod(0o600); err != nil {
@@ -283,9 +294,12 @@ func move(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	wanted, err := plugin.Text(opt["to"], "to:, the path to move it to,")
+	wanted, err := opt.Text("to", "")
 	if err != nil {
 		return nil, err
+	}
+	if wanted == "" {
+		return nil, plugin.Errorf(plugin.BadInput, "fs.move needs to:, the path to move it to")
 	}
 	// It is the name that moves, and the name that is taken: a link is
 	// moved and not what it points to.
@@ -307,11 +321,9 @@ func move(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			return nil, err
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		return nil, plugin.FileError(err, given)
-	}
+	// The system may refuse either path, and does not say which.
 	if err := os.Rename(from, to); err != nil {
-		return nil, plugin.FileError(err, given)
+		return nil, plugin.FileError(err, given+" or "+wanted)
 	}
 	return nil, nil
 }
@@ -322,19 +334,21 @@ const page = `fs: this plugin reads and writes files and directories.
   fs.write(path, { text | bytes | json | blob | secret, append, mode })
                                      writes the file; returns the number of bytes written
   fs.list(path, { deep })            the entries, by name: [{ name, kind, size, modified, mode }]
-  fs.stat(path)                      one entry
-  fs.exists(path)                    true if the path exists
+  fs.stat(path)                      one entry; of a link, what it points to
+  fs.exists(path)                    true if the path exists; of a link, if what it points to does
   fs.remove(path, { deep })          removes a file, a link or an empty directory; returns nothing
   fs.mkdir(path)                     makes the directory and those above it; returns nothing
   fs.move(path, { to })              moves or renames a file, a link or a directory; returns nothing
 
-A path with no leading / is in the job's scratch directory (` + "`corbie manual scripts`" + `).
+A path with no leading / is in the job's scratch directory, which is removed
+when the job ends (` + "`corbie manual scripts`" + `).
 
 Options:
   as       "text", "bytes", "json" or "blob"; default "text"
+  json     data, written as JSON: { json: "hi" } writes "hi" with its quotes
   secret   a handle to a secret (` + "`corbie manual secrets`" + `); the file's mode is then 0600
   append   adds to the end of the file; default false
-  mode     the mode of a new file; default 0o644
+  mode     a new file's permission bits, 0 to 0o777, less the runner's umask; default 0o644
   deep     lists the directories below too, or removes a directory with its contents; default false
 
 An entry's fields:
@@ -342,12 +356,14 @@ An entry's fields:
   modified   a time in UTC, as "2026-10-13T20:02:07Z"
   mode       the permission bits, as a number
 
-A file read or written as a blob may be any size (` + "`corbie manual blobs`" + `).
+A file read or written as a blob may be any size, and blobs.file with
+blobs.read reads a part of one (` + "`corbie manual blobs`" + `).
 
 Errors:
   not_found       the path does not exist
   not_permitted   the operating system refuses the runner
-  bad_input       a file over 64 MiB read in a form other than "blob"; a file read as "json" that is not JSON
+  bad_input       a file over 64 MiB read in a form other than "blob"; a file read as "json" that is not JSON;
+                  bytes, a blob or a handle in json
   failed          anything else, such as removing a directory that is not empty
 
 Needs these permissions, at the path's real location after links are followed:
@@ -355,13 +371,19 @@ Needs these permissions, at the path's real location after links are followed:
   fs.write:path               write, mkdir, remove, and move for both paths
   secret:NAME@fs.write:path   a secret written to the file
 
+- A .. is cut from a path's text before links are followed, so link/.. is the
+  directory the link is in. A trailing / and a repeated / are dropped.
+- Only fs.mkdir makes a directory. Writing or moving into a directory that is
+  not there fails with not_found.
+- fs.move replaces a file at to.
 - fs.remove and fs.move act on the name: a link is removed or moved, not what
-  it points to.
+  it points to. fs.write:path for the link's own path allows it.
 - A directory removed or moved needs fs.write:path for every entry inside, at
   the old path and the new. If one is refused, nothing is removed or moved.
 - fs.list(path) is a read of path, and gives every entry in it but those a
   deny entry names. With deep, it goes only into the directories below that
-  the job may read, and each is a read of that directory.
+  the job may read, and each is a read of that directory. A directory's
+  entries follow it, and a link is not gone into.
 
 This script writes a blob to a file and reads the file as a blob.
 
@@ -376,6 +398,7 @@ This script makes the other calls.
     allow: [fs.read:/srv/reports/**, fs.read:out/**, fs.write:out/**]
 
     const text = fs.read("/srv/reports/latest.md")
+    fs.mkdir("out")
     fs.write("out/summary.txt", { text: text.slice(0, 200) })    // gives 52
     fs.exists("out/summary.txt")                                 // gives true
     fs.stat("out/summary.txt").size                              // gives 52

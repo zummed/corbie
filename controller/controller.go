@@ -259,8 +259,8 @@ func (c *Controller) Timed(ctx context.Context) (bool, error) {
 }
 
 // resting says whether a pass has nothing to do but housekeeping, and, if
-// timed, what a timer, a timeout or a call's wait for its answer, not yet
-// due, asks for.
+// timed, what a timer, a timeout, a call's wait for its answer or a
+// restart's delay, not yet due, asks for.
 func (c *Controller) resting(ctx context.Context, timed bool) (bool, error) {
 	ctl := c.ID.Name
 	inbox, err := store.Names(c.Store.List(ctx, store.Inbox(ctl)))
@@ -276,7 +276,8 @@ func (c *Controller) resting(ctx context.Context, timed bool) (bool, error) {
 		at, inst, what, ok := store.ParseWake(ctl, name)
 		switch {
 		case !ok || inst == store.House(ctl) || what == wakeTrim || what == wakeRemove:
-		case timed && at.After(now) && (what == wakeTimeout || strings.HasPrefix(what, wakeTimer) || strings.HasPrefix(what, wakeAnswer)):
+		case timed && at.After(now) && (what == wakeTimeout || strings.HasPrefix(what, wakeTimer) || strings.HasPrefix(what, wakeAnswer) ||
+			strings.HasPrefix(what, wakeAgain)):
 		default:
 			return false, nil
 		}

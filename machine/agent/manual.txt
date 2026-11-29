@@ -57,8 +57,11 @@ The model
                   Chat Completions API) or claude-code; by default anthropic
                   for a name that begins claude, and openai for gpt, o1, o3
                   and o4
-  address         the URL of a service that has the same API somewhere else:
-                  a self-hosted model, or one that a cloud offers
+  address         the scheme, host and port of a service that has the same
+                  API somewhere else, as http://127.0.0.1:11434: a self-hosted
+                  model, or one that a cloud offers. Corbie adds the API's
+                  path, such as /v1/messages. With http:// the key is sent
+                  over a connection that is not encrypted.
   effort          low, medium or high; claude-code also takes xhigh and max
   reply_tokens    the most tokens a reply may hold
   own             for claude-code: tools of the program that the model may use
@@ -77,7 +80,7 @@ service and `secret:<secret>@net:<host>`, and nothing from the definition's
     prompt: Say hello.
 
     corbie test elsewhere.yaml --secret-env MODELS_KEY
-      output: {"conversation":{"blobs":{},"turns":[{"$blob":"conversation.turns[0]","size":1714,"type":"application/json"}]},"reply":"Hello.","tokens":{"cached":0,"input":10,"output":5}}
+      output: {"conversation":{"blobs":{},"turns":[{"$blob":"conversation.turns[0]","size":1845,"type":"application/json"}]},"reply":"Hello.","tokens":{"cached":0,"input":10,"output":5}}
       used: net:models.example:443 secret:MODELS_KEY@net:models.example:443
 
 The result
@@ -94,8 +97,8 @@ The result
 Each turn is a blob: `corbie run show <id> --save <dir>` writes it as
 `<dir>/turns-<n>`.
 
-- A reply that does not fit `reply:` is returned to the model, which takes
-  another turn.
+- A reply that does not fit `reply:`, or that the model's length limit cut
+  short, is returned to the model, which takes another turn.
 - An agent that fails at its turn limit, or because a turn failed, has
   `conversation` and `tokens` as its output.
 - An agent that runs past its timeout, or that is cancelled, has no output.
@@ -129,8 +132,9 @@ A shape is written as `input:` is, in `corbie manual definitions`:
 refused, and a blob is the name the model was shown.
 
 A shape written with `type: object` is JSON Schema, which can give an argument
-a `description`, an `enum` or fields of its own. `format: blob` declares a blob
-at any depth.
+a `description`, an `enum` or fields of its own. It takes a name it does not
+give, unless it has `additionalProperties: false`. `format: blob` declares a
+blob at any depth.
 
 - A tool whose job has `approve: true` starts only after a `before` hook, as
   `corbie manual hooks` says. A hook reads the call as
@@ -218,17 +222,20 @@ agent with many tools shows the model the ones it has opened.
   call: tools/github             runs at that location, with its secrets and its hooks
 
 - The entry's `input:` is the toolkit's input. The agent adds `request`.
-- The toolkit checks the arguments. Arguments that do not fit are returned to
-  the model as an error. The agent gives a toolkit's tool no blob: a name the
+- A toolkit with `tools:` checks the arguments, and arguments that do not fit
+  are returned to the model as an error. One with `job:` leaves the check to
+  its job. The agent gives a toolkit's tool no blob: a name the
   model was shown is sent as the text it is.
 - With no instructions, `open` returns `Opened net.`.
 - In a tool's name, characters other than letters, digits, `_` and `-`
   become `_`.
-- An open that gives a tool whose name another tool has, or a name longer
-  than 64 characters, is returned to the model as an error.
+- An open that gives a tool whose name as shown, such as `net_show_status`,
+  another tool has or is longer than 64 characters is returned to the model
+  as an error, and opens nothing.
 - `open: true` opens the toolkit before the first turn, with a job named
-  `open`. The first turn is offered its tools and shown its instructions. A
-  toolkit that fails to open then fails the agent.
+  `open`. The first turn is offered its tools and shown its instructions, and
+  the list of toolkits to open leaves it out. A toolkit that fails to open
+  then fails the agent.
 - `approve: true` makes the open and every call need approval. A hook reads
   `job.tool: { toolkit, name, args, said }`, where `toolkit` is the entry's
   name, and for an open `{ toolkit, open: true, said }`. An open a hook
@@ -325,13 +332,15 @@ Blobs
   needed to read it, and `preview` is its first items, given once.
 - Every agent has the tools `blob_read`, `blob_search` and `blob_code`, which
   read part of a blob. A large answer from one is returned as a blob.
-- A tool's result over 16 KiB is stored as a blob by a job named
-  `preview`, which also reads each new blob before the next turn.
+- A tool's result whose JSON is over 16 KiB is stored as a blob by a job
+  named `preview`, which also reads each new blob before the next turn.
 - `limits: { show: 4KB }` changes that size, for a model with a small
   context. `blob_read` and `blob_search` return the items that fit in it,
-  with `next`, the item to continue from.
-- A blob with no items, such as a document or an image, needs a tool of the
-  definition's that reads its format.
+  with `next`, the item to continue from. One item over that size is returned
+  as a blob, and `blob_code` reads part of it.
+- A blob with no items, such as a document or an image, has no `items` or
+  `preview`, and its `cost` says why. It needs a tool of the definition's
+  that reads its format.
 - An image or a PDF that the service accepts is also sent to the model whole.
 
 Claude Code

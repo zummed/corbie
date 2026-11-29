@@ -1,0 +1,12 @@
+# One item of three fails, and a stage only follows the stage: following
+# reads nothing, so the flow fails and the stage that follows never runs.
+flow: item-fails-followed
+stages:
+  work:
+    each: [{ n: 1 }, { n: 2, fail: true }, { n: 3 }]
+    job: { script: ./maybe.js, input: "${item}" }
+  after:
+    follows: [work]
+    job: { script: ./maybe.js, input: { n: 4 } }
+output:
+  after: ${stages.after.output}

@@ -1014,10 +1014,10 @@ func (b *build) clientInput(s *instance.Start) (input any, why string, err error
 	}
 	data, err := blob.ReadAll(p.ctx, p.store, in, blob.StepLimit)
 	if err != nil {
-		if err = p.blobError(err); err != nil {
+		if p.blobError(err) != nil {
 			return nil, "", err
 		}
-		return nil, "the start's input cannot be read", nil
+		return nil, "the start's input cannot be read: " + err.Error(), nil
 	}
 	if err := identity.Decode(data, &input); err != nil {
 		return nil, "the start's input is not JSON", nil

@@ -89,7 +89,7 @@ var blobTools = map[string]struct {
 	source      string
 }{
 	"blob_read": {
-		description: "Read some of a blob's items: the lines of a text, the rows of a table, the entries of a list. Gives count items starting at from (50 from the start, if not said), or as many of them as can be shown, with the place to read from next. The blob's handle says how many items it has. Reaching an item means reading up to it, so reading far into a large blob is slow.",
+		description: "Read some of a blob's items: the lines of a text, the rows of a table, the entries of a list. Gives count items starting at from (50 from the start, if not said), or as many of them as can be shown, with the place to read from next. One item too large to show comes back as a blob: blob_code reads part of it, as in for (const s of items) return s.slice(0, 4000). The blob's handle says how many items it has. Reaching an item means reading up to it, so reading far into a large blob is slow.",
 		args:        map[string]any{"blob": "blob", "from": "number?", "count": "number?"},
 		input:       map[string]any{"blob": "${args.blob}", "from": "${args.from}", "count": "${args.count}"},
 		source: large + room + `const from = input.from || 0
@@ -209,8 +209,8 @@ script that changes what the model is sent makes those calls itself.
 
 A turn's input has these fields.
 
-  model    { name, service, address, key, effort, reply, own, tool_changes }; key is
-           a secret's name
+  model    { name, service, address, secret, effort, reply_tokens, own,
+           tool_changes }; secret is a secret's name
   system   the system prompt
   tools    [{ name, description, args }]
   turns    the blobs that hold the conversation so far
@@ -227,8 +227,8 @@ A turn returns these fields.
   text    the model's reply
   calls   the tool calls the model made: [{ id, name, args }]; when there are
           none, text is the agent's reply
-  stop    "end", "tools" or "length"; on "length" the agent tells the model
-          that its reply was cut short and takes another turn
+  stop    "end", "tools" or "length"; the agent reads only "length", on which
+          it tells the model that its reply was cut short and takes another turn
   usage   { input, output, cached }, in tokens, as llm.chat gives it
 
 A script that calls llm.chat itself puts the reply's kept and offered in

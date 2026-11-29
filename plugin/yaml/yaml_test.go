@@ -21,7 +21,7 @@ func call(t *testing.T, name string, first any) (any, error) {
 		Scratch: t.TempDir(),
 	}
 	module, _ := plugin.Find("yaml")
-	return module.Calls[name].Invoke(job, "yaml", name, first, nil)
+	return module.Calls[name].Scripted(job, "yaml", name, first, nil)
 }
 
 // unordered gives data with each map as a Go map, to compare whole.
@@ -101,17 +101,40 @@ func Test_yaml_document_as_data(t *testing.T) {
 
 func Test_yaml_not_a_document(t *testing.T) {
 	for document, why := range map[string]string{
-		"a: [1, 2":          "did not find expected",
-		"a: 1\n---\nb: 2\n": "more than one document",
-		"? [a]\n: 1\n":      "line 1: a key is plain text",
-		"a: 1\na: 2\n":      "", // the library refuses it, with its own words
-		"a: &x [*x]\n":      "",
+		"a: [1, 2":           "did not find expected",
+		"a: 1\n---\nb: 2\n":  "more than one document",
+		"? [a]\n: 1\n":       "line 1: a key is plain text",
+		"a: 1\na: 2\n":       "line 2: the key \"a\" is written twice",
+		"a:\n  b: 1\n  b: 2": "line 3: the key \"b\" is written twice",
+		"a: 1\n? [a]\n: 1\n": "line 2: a key is plain text",
+		"a: &x [*x]\n":       "",
 		"a: &a [1]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\nc: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\nd: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]\ne: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]\nf: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]\ng: [*f, *f, *f, *f, *f, *f, *f, *f, *f, *f]\n": "far larger",
 	} {
 		_, err := call(t, "parse", document)
 		if code(err) != plugin.BadInput || !strings.Contains(err.Error(), why) {
 			t.Errorf("parse of %q gave %v", document, err)
 		}
+	}
+}
+
+// A tag that does not fit its value is refused, and a tag that is not one of
+// the five is ignored.
+func Test_yaml_tags(t *testing.T) {
+	for document, why := range map[string]string{
+		"a: !!int abc":       `line 1: the tag !!int does not fit the value "abc"`,
+		"a: 1\nb: !!float x": `line 2: the tag !!float does not fit the value "x"`,
+		"a: !!bool abc":      `line 1: the tag !!bool does not fit the value "abc"`,
+		"a: !!null abc":      `line 1: the tag !!null does not fit the value "abc"`,
+	} {
+		_, err := call(t, "parse", document)
+		if code(err) != plugin.BadInput || !strings.Contains(err.Error(), why) {
+			t.Errorf("parse of %q gave %v", document, err)
+		}
+	}
+	doc, err := call(t, "parse", "a: !!int \"5\"\nb: !!str 5\nc: !foo bar\nd: !!null ~\ne: !!binary aGk=\nf: !!float 1\n")
+	want := map[string]any{"a": 5.0, "b": "5", "c": "bar", "d": nil, "e": "aGk=", "f": 1.0}
+	if err != nil || !reflect.DeepEqual(unordered(doc), want) {
+		t.Errorf("parse gave %v, %v", doc, err)
 	}
 }
 
@@ -137,5 +160,21 @@ func Test_yaml_write(t *testing.T) {
 		if out, err := call(t, "write", data); code(err) != plugin.BadInput {
 			t.Errorf("%s was written: %v, %v", what, out, err)
 		}
+	}
+}
+
+// A map is written with its keys in the order the script wrote them, at
+// every depth, and reads back in that order.
+func Test_plug_map_written_out_in_its_order(t *testing.T) {
+	data := plugin.NewOrdered().Set("name", "tea").Set("sizes", []any{1.0, 2.0}).Set("hot", "true").
+		Set("deep", plugin.NewOrdered().Set("b", "x").Set("a", "w"))
+	out, err := call(t, "write", data)
+	want := "name: tea\nsizes:\n  - 1\n  - 2\nhot: \"true\"\ndeep:\n  b: x\n  a: w\n"
+	if err != nil || out != want {
+		t.Fatalf("write gave %q, %v", out, err)
+	}
+	back, err := call(t, "parse", out)
+	if err != nil || !reflect.DeepEqual(back, data) {
+		t.Fatalf("it read back as %v, %v", back, err)
 	}
 }

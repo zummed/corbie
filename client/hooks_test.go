@@ -296,3 +296,23 @@ func Test_mach_hook_whose_when_cannot_be_evaluated_denies(t *testing.T) {
 		t.Fatalf("a job whose hook's when: cannot be evaluated: %s/%s: %s", r.Status, r.Failure, r.Error)
 	}
 }
+
+// A hook refused a permission fails its job as denied, with the refusal
+// unchanged, which names the hook as the place the line goes.
+func TestAHooksDenialPassesUp(t *testing.T) {
+	l := local(t, "all")
+	for _, when := range []string{"before", "after"} {
+		r := run(t, l, `
+			flow: f
+			hooks: { look: { `+when+`: ./look.js } }
+			stages:
+			  one:
+			    job: { script: ./add.js, input: { n: 1 } }
+		`, map[string]string{"add.js": scripts["add.js"], "look.js": `fs.read("/etc/hostname"); return { ok: true }`}, nil)
+		layer := `the hook "look" in the definition of "f"`
+		if r.Failure != "denied" || r.Refused != "fs.read:/etc/hostname" || r.Layer != layer ||
+			r.Fix != "add the line fs.read:/etc/hostname to the allow list of "+layer {
+			t.Errorf("with the hook %s the flow ended %s/%s: %q, refused %q by %q, fix %q", when, r.Status, r.Failure, r.Error, r.Refused, r.Layer, r.Fix)
+		}
+	}
+}

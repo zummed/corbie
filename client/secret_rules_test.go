@@ -221,7 +221,7 @@ func Test_sec_nothing_prints_a_value(t *testing.T) {
 		t.Fatalf("what was logged and said holds %s:\n%s", got, text)
 	}
 	// A handle is shown by the names of its secrets, wherever it is.
-	want := []string{"[secret TOKEN]", "joined: [secret TOKEN] and encoded: [secret TOKEN]", "map[inside:[secret TOKEN] list:[[secret TOKEN] 1]]"}
+	want := []string{"[secret TOKEN]", "joined: [secret TOKEN] and encoded: [secret TOKEN]", `{"inside":"[secret TOKEN]","list":["[secret TOKEN]",1]}`}
 	if len(logged) != len(want)+8 {
 		t.Fatalf("the script logged %q", logged)
 	}

@@ -39,6 +39,9 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	args := make([]string, len(given))
 	for i, arg := range given {
+		if arg == nil {
+			return nil, plugin.Errorf(plugin.BadInput, "args item %d is null: an argument is text, a number or a handle to a secret", i+1)
+		}
 		if n, ok := arg.(float64); ok {
 			arg = formatNumber(n)
 		}
@@ -51,7 +54,10 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		return nil, err
 	}
 	var env []string
-	for name, value := range vars {
+	for name, value := range vars.All() {
+		if value == nil {
+			return nil, plugin.Errorf(plugin.BadInput, "env %s is null: a variable is text or a handle to a secret", name)
+		}
 		text, err := reveal(value)
 		if err != nil {
 			return nil, err
@@ -65,9 +71,11 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			return nil, err
 		}
 		input = strings.NewReader(text)
-	} else if input, _, _, err = job.Reading(opt["input"]); err != nil {
+	} else if opt.Has("input") {
 		// A blob is given to the program as it is read, a part at a time.
-		return nil, err
+		if input, _, _, err = job.Reading(opt["input"]); err != nil {
+			return nil, err
+		}
 	}
 	dir, err := opt.Text("dir", "")
 	if err != nil {
@@ -104,10 +112,13 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	})
 	var exit *osexec.ExitError
 	switch {
+	case cmd.ProcessState != nil && cmd.ProcessState.Exited():
+		// One that ran and exited is an answer, with its status, even when
+		// a process it left running kept stdout or stderr open.
 	case ctx.Err() == context.DeadlineExceeded:
 		return nil, plugin.Errorf(plugin.TimedOut, "the program %q ran past the %s its call gave it", name, limit)
 	case errors.As(err, &exit):
-		// One that ran and ended badly is an answer, with its status.
+		// One ended by a signal is an answer, with its status.
 	case err != nil:
 		return nil, plugin.Errorf(plugin.NotFound, "the program %q could not be started: %v", name, err)
 	}
@@ -115,7 +126,7 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		return nil, printed
 	}
 	if errOut.Over {
-		return nil, plugin.TooLarge("what the program printed as errors")
+		return nil, plugin.Errorf(plugin.BadInput, "what the program printed as errors is larger than %d MiB: send it to a file, as with 2> file", plugin.MaxWhole>>20)
 	}
 	return map[string]any{"status": float64(cmd.ProcessState.ExitCode()), "out": out, "err": errOut.Text()}, nil
 }
@@ -138,7 +149,7 @@ Options:
   as        the form of out: "text", "bytes", "json" or "blob"; default "text"
 
 Returns:
-  status   the exit code; a code other than 0 is not an error
+  status   the exit code; a code other than 0 is not an error, and -1 is a program a signal ended
   out      stdout: at most 64 MiB, or a blob of any size (` + "`corbie manual blobs`" + `)
   err      stderr, as text: at most 64 MiB
 
@@ -148,11 +159,18 @@ Errors:
   bad_input   out or err is over 64 MiB
 
 Needs these permissions:
-  exec:program               the program
+  exec:program               the program, by its name, or by its path where that really points after links
   fs.read:path               the directory given as dir
   secret:NAME@exec:program   a secret sent to the program
 
 The program runs as the runner's user, and Corbie does not limit what it does.
+
+- An entry for a name does not allow the program's path, nor one for a path
+  its name.
+- A program past its timeout is killed. What it started runs on until the
+  job ends, when everything the job started is stopped.
+- A process the program leaves running is cut off from stdout and stderr 2s
+  after the program exits.
 
 This script reads stdout as a blob, and writes a blob to a file for a program.
 

@@ -43,9 +43,11 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if user == "" || command == "" {
 		return nil, plugin.Errorf(plugin.BadInput, "ssh.run needs user: and command:")
 	}
-	input, _, err := job.Contents(opt["input"])
-	if err != nil {
-		return nil, err
+	var input []byte
+	if opt.Has("input") {
+		if input, _, err = job.Contents(opt["input"]); err != nil {
+			return nil, err
+		}
 	}
 	limit, err := opt.Duration("timeout", wait)
 	if err != nil {
@@ -55,8 +57,11 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if opt.Has("key") == opt.Has("password") {
-		return nil, plugin.Errorf(plugin.BadInput, "ssh.run needs key: or password:, one of them")
+	if opt.Has("key") && opt.Has("password") {
+		return nil, plugin.Errorf(plugin.BadInput, "ssh.run takes key: or password:, not both")
+	}
+	if !opt.Has("key") && !opt.Has("password") {
+		return nil, plugin.Errorf(plugin.BadInput, "ssh.run needs key: or password:")
 	}
 	signIn := opt["password"]
 	if opt.Has("key") {
@@ -133,10 +138,22 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	// What the command prints is handed back whole, or goes into a blob as
 	// it is printed. Either way the command is never held up.
 	errOut := &plugin.Whole{}
+	stdin, err := session.StdinPipe()
+	if err != nil {
+		return nil, failure(err)
+	}
 	out, printed := job.Give(form, "text/plain", "what the command printed", func(w io.Writer) error {
 		stdout := &plugin.Draining{To: w}
-		session.Stdin, session.Stdout, session.Stderr = bytes.NewReader(input), stdout, &plugin.Draining{To: errOut}
-		err = session.Run(command)
+		session.Stdout, session.Stderr = stdout, &plugin.Draining{To: errOut}
+		if err = session.Start(command); err == nil {
+			// A command may end before it reads all its input, as head
+			// does: the input it leaves is not an error.
+			go func() {
+				stdin.Write(input)
+				stdin.Close()
+			}()
+			err = session.Wait()
+		}
 		return stdout.Err
 	})
 	status := 0
@@ -152,7 +169,7 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		return nil, printed
 	}
 	if errOut.Over {
-		return nil, plugin.TooLarge("what the command printed as errors")
+		return nil, plugin.Errorf(plugin.BadInput, "what the command printed as errors is larger than %d MiB: send it to a file, as with 2> file", plugin.MaxWhole>>20)
 	}
 	return map[string]any{"status": float64(status), "out": out, "err": errOut.Text()}, nil
 }
@@ -219,8 +236,8 @@ Options:
 
 Returns:
   status   the exit code; a code other than 0 is not an error
-  out      stdout: at most 64 MiB, or a blob of any size, written to the job's
-           scratch directory as the command prints it
+  out      stdout: at most 64 MiB, or a blob of type text/plain and any size,
+           written to the job's scratch directory as the command prints it
   err      stderr, as text: at most 64 MiB
 
 - The call refuses a key or a password that is not a handle.

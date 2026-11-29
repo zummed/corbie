@@ -10,7 +10,6 @@ import (
 	"net"
 	nethttp "net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 
@@ -63,6 +62,15 @@ func connection(u *url.URL) (address string, encrypted bool) {
 }
 
 func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, error) {
+	sent := 0
+	for _, name := range []string{"body", "json", "form", "upload"} {
+		if opt.Has(name) {
+			sent++
+		}
+	}
+	if sent > 1 {
+		return nil, plugin.Errorf(plugin.BadInput, "http takes what to send as one of body, json, form or upload")
+	}
 	limit, err := opt.Duration("timeout", wait)
 	if err != nil {
 		return nil, err
@@ -81,7 +89,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 	}
 	// given says whether the script wrote a header, in whatever letters.
 	given := func(name string) bool {
-		for written := range headers {
+		for written := range headers.All() {
 			if strings.EqualFold(written, name) {
 				return true
 			}
@@ -110,19 +118,11 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		// itself.
 		DisableCompression: given("Accept-Encoding") || given("Range"),
 	}
-	if opt.Has("trust") {
-		// Only the certificates the script gives are trusted, at every
-		// place the call goes.
-		pem, _, err := job.Contents(opt["trust"])
-		if err != nil {
-			return nil, err
-		}
-		pool, err := plugin.Certificates(pem)
-		if err != nil {
-			return nil, err
-		}
-		transport.TLSClientConfig = &tls.Config{RootCAs: pool}
+	trusted, err := job.Trust(opt)
+	if err != nil {
+		return nil, err
 	}
+	transport.TLSClientConfig = trusted
 	client := &nethttp.Client{Transport: transport, CheckRedirect: func(*nethttp.Request, []*nethttp.Request) error {
 		return nethttp.ErrUseLastResponse // each redirect is followed here, one at a time
 	}}
@@ -160,15 +160,19 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 			if ferr != nil {
 				return nil, ferr
 			}
-			values := url.Values{}
-			for name, value := range fields {
-				text, rerr := reveal(plugin.TextOf(value))
+			var pairs []string
+			for name, value := range fields.All() {
+				field, rerr := plugin.TextOf(value, "the option form: "+name)
 				if rerr != nil {
 					return nil, rerr
 				}
-				values.Set(name, text)
+				text, rerr := reveal(field)
+				if rerr != nil {
+					return nil, rerr
+				}
+				pairs = append(pairs, url.QueryEscape(name)+"="+url.QueryEscape(text))
 			}
-			body, contentType = []byte(values.Encode()), "application/x-www-form-urlencoded"
+			body, contentType = []byte(strings.Join(pairs, "&")), "application/x-www-form-urlencoded"
 		case opt.Has("body"):
 			if s, ok := opt["body"].(*plugin.Secret); ok {
 				// A body with a secret in it is sent as the script wrote
@@ -203,7 +207,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		}
 		req, err := nethttp.NewRequestWithContext(ctx, method, target.String(), sending)
 		if err != nil {
-			return nil, plugin.Errorf(plugin.BadInput, "the request cannot be made")
+			return nil, plugin.Errorf(plugin.BadInput, "the request cannot be made: %q is not an HTTP method", method)
 		}
 		if large != nil || parts != nil {
 			req.ContentLength = length
@@ -233,6 +237,9 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 			if err != nil || (next.Scheme != "http" && next.Scheme != "https") {
 				return nil, plugin.Errorf(plugin.Refused, "the server redirected to something that is not a web address")
 			}
+			if next.User != nil {
+				return nil, plugin.Errorf(plugin.Refused, "the server redirected to an address with a user name or a password")
+			}
 			if hop >= maxRedirects {
 				return nil, plugin.Errorf(plugin.Refused, "the request was redirected more than %d times", maxRedirects)
 			}
@@ -248,16 +255,24 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		}
 		defer resp.Body.Close()
 		out := map[string]any{"status": float64(resp.StatusCode), "url": target.String(), "headers": headersOf(resp.Header)}
-		contentTypeOf := strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0])
 		// A body going into a blob is passed on as it arrives, whatever its
 		// size; one handed to the script is held whole, and has a largest
 		// size.
-		out["body"], err = job.Give(form, contentTypeOf, "the body", func(w io.Writer) error {
+		// A body asked for as JSON is held as bytes first: one that is not
+		// JSON is still read when the status says the request failed.
+		held := form
+		if form == "json" {
+			held = "bytes"
+		}
+		out["body"], err = job.Give(held, resp.Header.Get("Content-Type"), "the body", func(w io.Writer) error {
 			if _, err := io.Copy(w, resp.Body); err != nil && !errors.Is(err, io.ErrShortWrite) {
 				return failure(err, target, limit)
 			}
 			return nil
 		})
+		if err == nil && form == "json" {
+			out["body"], err = asJSON(job, out["body"].(plugin.Bytes), resp.StatusCode)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -265,11 +280,25 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 	}
 }
 
+// asJSON reads a body as JSON. No body is null. A body that is not JSON is
+// an error when the status is 2xx, and the body's text when it is not, so
+// that a script reads the status of an answer such as a gateway's 502 page.
+func asJSON(job *plugin.Job, body plugin.Bytes, status int) (any, error) {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil, nil
+	}
+	data, err := job.As(body, "json", "")
+	if err != nil && (status < 200 || status > 299) {
+		return job.As(body, "text", "")
+	}
+	return data, err
+}
+
 // addressOf reads the address a call was given: text, or a handle that
 // holds a secret. What cannot go out as it is is escaped, which a request
 // needs, and nothing else in the address is changed. One that holds a user
 // name or a password is refused, and no error repeats an address.
-func addressOf(job *plugin.Job, address any, query map[string]any) (*url.URL, error) {
+func addressOf(job *plugin.Job, address any, query *plugin.Ordered) (*url.URL, error) {
 	text, isText := address.(string)
 	var shape *url.URL
 	if !isText {
@@ -290,26 +319,25 @@ func addressOf(job *plugin.Job, address any, query map[string]any) (*url.URL, er
 		shape = probe
 	}
 	u, err := url.Parse(plugin.EscapedAddress(text))
+	// The secret was allowed for the place the address named without it.
+	if shape != nil && (err != nil || u.Scheme != shape.Scheme || u.Host != shape.Host || (u.User != nil) != (shape.User != nil)) {
+		return nil, plugin.Errorf(plugin.BadInput, "a secret may not stand in the part of an address that says where the request goes: its scheme, host, port or user")
+	}
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, plugin.Errorf(plugin.BadInput, "the call takes a web address, starting http:// or https://, first")
-	}
-	// The secret was allowed for the place the address named without it.
-	if shape != nil && (u.Scheme != shape.Scheme || u.Host != shape.Host || (u.User != nil) != (shape.User != nil)) {
-		return nil, plugin.Errorf(plugin.BadInput, "a secret may not stand in the part of an address that says where the request goes: its scheme, host, port or user")
 	}
 	if u.User != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "an address may not hold a user name or a password: send a sign-in as a header")
 	}
 	// What the query option names is added after what the address already
 	// asks, which stays as it was written.
-	names := make([]string, 0, len(query))
-	for name := range query {
-		names = append(names, name)
-	}
-	sort.Strings(names)
 	over, encrypted := connection(u)
-	for _, name := range names {
-		value, err := job.RevealOver(plugin.TextOf(query[name]), over, encrypted)
+	for name, written := range query.All() {
+		field, err := plugin.TextOf(written, "the option query: "+name)
+		if err != nil {
+			return nil, err
+		}
+		value, err := job.RevealOver(field, over, encrypted)
 		if err != nil {
 			return nil, err
 		}
@@ -330,7 +358,7 @@ func headersOf(h nethttp.Header) map[string]any {
 }
 
 // failure gives a failed request the one shape of error. A refusal passes
-// through as it is.
+// through as it is, and so does a connection that could not be opened.
 func failure(err error, target *url.URL, limit time.Duration) error {
 	if refusal := plugin.Refusal(err); refusal != nil {
 		return refusal
@@ -342,7 +370,11 @@ func failure(err error, target *url.URL, limit time.Duration) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return plugin.Errorf(plugin.TimedOut, "%s did not answer within %s", target.Host, limit)
 	}
-	return plugin.Errorf(plugin.Refused, "the request to %s failed: %v", target.Host, unwrap(err))
+	var untrusted *tls.CertificateVerificationError
+	if errors.As(err, &untrusted) {
+		return plugin.Errorf(plugin.Refused, "the request to %s failed: %v", target.Host, unwrap(err))
+	}
+	return plugin.Errorf(plugin.Failed, "the request to %s failed: %v", target.Host, unwrap(err))
 }
 
 func unwrap(err error) error {
@@ -363,11 +395,11 @@ const page = `http: this plugin sends HTTP requests.
 method is the HTTP method of http.request; default "GET".
 
 Options:
-  headers     a map, sent as written
-  query       a map, added to the end of the URL's query
+  headers     a map, each sent as written, in the order of their names
+  query       a map of text, numbers, true or false, or secrets, added after the URL's query
   body        text, bytes or a blob, sent as it is
   json        data, sent as JSON
-  form        a map, sent as a URL-encoded form
+  form        a map of the values query takes, sent as a URL-encoded form
   upload      a map, sent as multipart/form-data; a value is text, or a file: bytes, a blob
               or { data, name, type }
   as          the form of body: "text", "json", "bytes" or "blob"; default "text"
@@ -376,9 +408,13 @@ Options:
   trust       certificates in PEM, the only ones then trusted, at every host; one that
               cannot be read is an error
 
+A request takes at most one of body, json, form and upload. The fields of
+query, form and upload and the keys of json are sent in the order the script
+wrote them.
+
 Returns:
   status    the status code; 404 and 500 are not errors
-  headers   a map, with names in lower case
+  headers   a map, with names in lower case; a repeated header's values joined with ", "
   body      the body, in the form of as
   url       the URL that answered, after redirects
 
@@ -387,31 +423,39 @@ query, form or upload, the whole body, or the path or query of url.
 
 - Corbie does not escape a secret in body: the script escapes it for the text
   around it with secrets.encoded.
-- A handle in json is an error.
+- Bytes, a blob or a handle in json is an error.
 - A request with a secret follows a redirect only to a host that the secret
-  may go to.
+  may go to. A redirect to any other host stops the job with status denied.
 - Corbie percent-encodes spaces and non-ASCII characters in url, and characters
   that a path cannot contain, such as " < and >. It changes nothing else: %2F
-  stays %2F.
+  stays %2F. query is form-encoded: a space is +, and = is %3D.
 - A user name or a password in url is an error.
+- TLS always checks the server's certificate against the host in url.
 - Corbie adds User-Agent: corbie, and a Content-Type for json, form, upload and
   a blob, unless headers has them.
 - Host, Content-Length, Transfer-Encoding, Trailer and Connection in headers
   are an error: Corbie writes them from url and the body.
-- When headers has Accept-Encoding or Range, Corbie does not decompress body.
+- Corbie sends Accept-Encoding: gzip, decompresses a gzip body and removes its
+  Content-Encoding and Content-Length, unless headers has Accept-Encoding or
+  Range.
+- body as "text" is read as UTF-8, whatever charset the answer names.
+  html.parse and xml.parse decode the bytes of a page or a feed in another.
+- body as "json" is null when the answer has no body. When the status is not
+  2xx and the body is not JSON, it is the body's text.
 - Corbie follows at most 20 redirects, and checks each host as it checks the
-  first.
-- body as text, json or bytes is at most 64 MiB. A blob, received or sent, may
-  be any size (` + "`corbie manual blobs`" + `).
+  first. A 303, and a 301 or 302 to a POST, is followed with GET and no body.
+- A body received as text, json or bytes is at most 64 MiB. A body received as
+  a blob may be any size (` + "`corbie manual blobs`" + `), and so may a body sent.
 
 Errors:
   refused     no connection, a certificate that is not trusted, a redirect that is not to
-              http or https, or a 21st redirect
+              http or https or holds a user name or a password, or a 21st redirect
   timeout     no whole response within timeout
+  failed      anything else, such as a response cut short or a connection reset
   not_found   the host's name does not resolve
-  bad_input   a call written wrongly, such as a body on GET or HEAD, or a body over 64 MiB
-              that is not a blob; a body read as "json" that is not JSON, such as
-              the text of a 500, whose error does not hold the status
+  bad_input   a call written wrongly, such as a body on GET or HEAD; a body over 64 MiB
+              received in a form other than "blob"; a body of a 2xx answer read as "json"
+              that is not JSON
 
 Needs these permissions:
   net:host                           each host, those of redirects included

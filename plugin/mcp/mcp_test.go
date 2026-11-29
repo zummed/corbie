@@ -53,7 +53,7 @@ func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Jo
 
 func mcp(job *plugin.Job, name string, first any, opt plugin.Options) (*plugin.Object, error) {
 	m, _ := plugin.Find("mcp")
-	out, err := m.Calls[name].Invoke(job, "mcp", name, first, opt)
+	out, err := m.Calls[name].Scripted(job, "mcp", name, first, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +61,7 @@ func mcp(job *plugin.Job, name string, first any, opt plugin.Options) (*plugin.O
 }
 
 func on(job *plugin.Job, server *plugin.Object, name string, first any, opt plugin.Options) (any, error) {
-	return server.Calls[name].Invoke(job, "server", name, first, opt)
+	return server.Calls[name].Scripted(job, "server", name, first, opt)
 }
 
 func codeOf(err error) string {
@@ -163,6 +163,21 @@ func TestEveryVersionOverEveryWay(t *testing.T) {
 		if w.server != nil && w.legacy != "" && !reflect.DeepEqual(w.server.Ended, []string{"session-1"}) {
 			t.Errorf("%s, %q: the sessions ended were %v", w.name, w.legacy, w.server.Ended)
 		}
+	}
+}
+
+// A server of an earlier version that answers server/discover with a result
+// that holds nothing is sent the handshake, and lists its tools.
+func TestServerThatAnswersDiscoverWithNothing(t *testing.T) {
+	web := httptest.NewServer(&standin.Server{Legacy: "2025-11-25", Empty: true})
+	defer web.Close()
+	job := newJob(t, nil, "all")
+	server, err := mcp(job, "connect", web.URL+"/mcp", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tools, err := on(job, server, "tools", nil, nil); err != nil || len(names(tools)) != 7 {
+		t.Errorf("the tools were %v, %v", tools, err)
 	}
 }
 
@@ -677,5 +692,44 @@ func TestCallAfterToolkitTakesNoTask(t *testing.T) {
 			t.Errorf("%s: the call gave %v, %v", w.name, got, err)
 		}
 		job.End()
+	}
+}
+
+// A server that answers server.call with a task, which call did not say it
+// takes, fails the call, which names server.toolkit.
+func TestCallAnsweredWithATaskFails(t *testing.T) {
+	for _, w := range ways(t, "") {
+		if w.server == nil {
+			continue
+		}
+		w.server.Tasking = true
+		job := newJob(t, nil, "all")
+		server, err := w.connect(job, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = on(job, server, "call", "export_notes", nil)
+		if codeOf(err) != plugin.Failed || !strings.Contains(err.Error(), "answered server.call with a task, which it did not say it takes: server.toolkit") {
+			t.Errorf("a call answered with a task gave %v", err)
+		}
+		job.End()
+	}
+}
+
+// trust: gives the certificates an https:// server is checked against.
+func TestTrustIsTheOnlyCertificatesTrusted(t *testing.T) {
+	web := httptest.NewTLSServer(&standin.Server{})
+	t.Cleanup(web.Close)
+	job := newJob(t, nil, "all")
+	if _, err := mcp(job, "connect", web.URL+"/mcp", nil); err == nil {
+		t.Fatal("a certificate the computer does not trust was taken")
+	}
+	trust := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: web.Certificate().Raw}))
+	server, err := mcp(job, "connect", web.URL+"/mcp", plugin.Options{"trust": trust})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tools, err := on(job, server, "tools", nil, nil); err != nil || len(names(tools)) == 0 {
+		t.Fatalf("over a trusted connection the tools are %v, %v", tools, err)
 	}
 }

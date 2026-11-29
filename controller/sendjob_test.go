@@ -411,3 +411,49 @@ func Test_ctl_hook_reads_a_held_call_or_send(t *testing.T) {
 		t.Fatalf("the hooks read %v", got)
 	}
 }
+
+// A run's list of what it used holds send: and the location of each send
+// job, call and send action it made, and not that of a send job a hook
+// refused.
+func TestASendIsAmongWhatARunUsed(t *testing.T) {
+	const caller = `
+		flow: caller
+		allow: ["send:**"]
+		stages:
+		  look: { job: { call: nowhere } }
+	`
+	const held = `
+		flow: held
+		allow: ["send:**"]
+		approve: ["send:/t/room"]
+		hooks: { ask: { before: ./ask.js, when: "${job.approve}" } }
+		stages:
+		  tell: { job: { send: { to: { at: room, key: "chat:1" }, event: said, data: { text: hello } } } }
+	`
+	w := newWorld(t)
+	r1 := w.newRunner()
+	router := w.roomsWith(map[string]string{"/t/tell": teller, "/t/caller": caller, "/t/held": held}, map[string]string{"ask.js": "return input"})
+	used := func(run string) []string {
+		w.settle()
+		return w.latest(run).State.Used
+	}
+	if got := used(router); len(got) != 0 {
+		t.Errorf("a router that sent nothing used %v", got)
+	}
+	w.say(router, "say", 1, "hello")
+	if got := used(router); !slices.Equal(got, []string{"send:/t/room"}) {
+		t.Errorf("a send action: the run used %v", got)
+	}
+	if got := used(w.startAt(w.client, "/t/tell", client.Start{})); !slices.Equal(got, []string{"send:/t/lost", "send:/t/room"}) {
+		t.Errorf("two send jobs: the run used %v", got)
+	}
+	if got := used(w.startAt(w.client, "/t/caller", client.Start{})); !slices.Equal(got, []string{"send:/t/nowhere"}) {
+		t.Errorf("a call: the run used %v", got)
+	}
+	run := w.startAt(w.client, "/t/held", client.Start{})
+	w.settle()
+	w.result(r1, run, "tell.ask", instance.Result{Status: instance.Done, Output: map[string]any{"ok": false}})
+	if got := used(run); len(got) != 0 {
+		t.Errorf("a send job its hook refused: the run used %v", got)
+	}
+}

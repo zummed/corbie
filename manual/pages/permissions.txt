@@ -12,11 +12,23 @@ through these eight kinds, and Corbie checks each use.
   send:thermostats/*         send to or call a location; no leading / means under the tree's prefix
   at:/home                   submit a tree at a prefix, and send within it; in a client's ceiling only
 
-  *     any characters in one part of a path or location, between two /, or of a host, between two dots
+  *     any characters in one part of a path or location, between two /, of a host, between two dots, or of a name
   **    any number of parts of a path or location
 
+A host of `*` alone, as in `net:*`, is every host. An IPv4 address is written
+with its four parts, as in `net:10.*.*.*`, and `net:10.*` is refused. A `*` has
+no escape, so an entry for a file named `a*b` allows `aXb` too.
+
+- A path in an entry is followed through links up to its first `*`, as the
+  path a job names is: `fs.read:/srv/latest`, a link to `/etc/passwd`, allows
+  `/etc/passwd`, and `fs.read:/srv/**` does not.
+- `dir/**` matches `dir` too, and `dir` alone does not allow what is in it.
+- A connection is checked by the host's name and by each address the name
+  resolves to, so `net:10.0.0.5` allows a name that resolves there.
+
 A secret goes to one of these places. Its entry allows the place too, so the
-job needs no `net:host` beside `secret:TOKEN@net:host`.
+job needs no `net:host` beside `secret:TOKEN@net:host`. A host is the one the
+script writes: a secret allowed to a name does not go to its address.
 
   secret:TOKEN@net:host                to that host, over an encrypted connection
   secret:TOKEN@net.unencrypted:host    to that host, encrypted or not
@@ -31,6 +43,9 @@ A group is an entry with no scope.
   exec       every exec scope
   env        every env scope
   all        everything, secrets, send and at included
+
+A job is sent only the secrets its `allow:` list names, so a job allowed `all`
+names each secret it uses: `allow: [all, "secret:TOKEN@*"]`.
 
 Layers
 ------
@@ -55,12 +70,14 @@ matches, allows what its allow list matches, and refuses everything else.
 - On a command line, each `--deny <entry>` adds one deny entry, beside
   `--allow` or `--ceiling`.
 - A child run that a definition names has what its own definition allows,
-  unless the job that starts it has an `allow:` list.
+  unless the job that starts it has an `allow:` list. An empty list,
+  `allow: []`, is no list.
 - A machine that a script made has only what the job that starts it lists.
   See `corbie manual machines`.
 - In a definition, the scope of an `allow:` entry may read the run's input or
   a value, as in `fs.read:${input.dir}/**` or `net:${values.HUB}`. Every other
-  layer still applies, so an input cannot raise a limit.
+  layer still applies, so an input cannot raise a limit. A value that holds
+  `*` or `..` is refused.
 - A send or a call needs `send:` for the location in every layer of the
   sender but the runner's ceiling, and the receiver's `receive:` must accept
   the sender (`corbie manual definitions`). A client needs neither for the
@@ -89,7 +106,8 @@ entry to remove.
   fix: the controller's owner runs: corbie controller enrol laptop-client --allow net:example.com:443
   fix: take the deny entry net:example.com out of the job "script" in the definition of "status"
 
-A run's result lists the permissions its jobs used, on the line `used:`.
+A run's result lists the permissions its jobs used, on the line `used:`. A
+send and a call are listed as `send:` and the location.
 
 Reference
 ---------

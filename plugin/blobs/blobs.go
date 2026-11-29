@@ -8,15 +8,37 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/zummed/corbie/plugin"
 )
 
+// made gives the contents of a blob that blobs.make makes: text or bytes as
+// they are, and any other data as JSON, written as data that leaves
+// the job is.
+func made(job *plugin.Job, v any) ([]byte, string, error) {
+	switch v.(type) {
+	case string, plugin.Bytes, *plugin.Secret:
+		return job.Contents(v)
+	}
+	leaving, err := job.Leaving(v)
+	if err != nil {
+		return nil, "", err
+	}
+	data, err := plugin.JSON(leaving)
+	return data, "application/json", err
+}
+
 func init() {
 	plugin.Register(&plugin.Module{Name: "blobs", Page: page, Calls: map[string]*plugin.Call{
 		"make": {Options: []string{"type"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-			data, typ, err := job.Contents(first)
+			if b, ok := first.(*plugin.Blob); ok {
+				// A blob is given its type with nothing of it read.
+				typ, err := opt.Text("type", b.Type)
+				return b.Typed(typ), err
+			}
+			data, typ, err := made(job, first)
 			if err != nil {
 				return nil, err
 			}
@@ -49,18 +71,19 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			length, err := opt.Int("length", int(b.Size))
+			start := min(int64(from), b.Size)
+			length, err := opt.Int("length", int(b.Size-start))
 			if err != nil {
 				return nil, err
 			}
-			if int64(length) > maxWhole {
-				return nil, plugin.Errorf(plugin.BadInput, "that is %d bytes, too much to hold at once: read it a part at a time with from and length", length)
+			if from < 0 || length < 0 {
+				return nil, plugin.Errorf(plugin.BadInput, "from and length are 0 or more")
 			}
-			data, err := b.Read(job, int64(from), int64(length))
-			if err != nil {
-				return nil, err
-			}
-			return job.As(data, form, b.Type)
+			part := b.Part(job, start, min(int64(length), b.Size-start))
+			return job.Give(form, b.Type, "the part read", func(w io.Writer) error {
+				_, err := io.Copy(w, part)
+				return err
+			})
 		}},
 		"count": {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			next, err := items(job, first)
@@ -88,6 +111,9 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
+			if from < 0 || (opt.Has("count") && count < 0) {
+				return nil, plugin.Errorf(plugin.BadInput, "from and count are 0 or more")
+			}
 			// What is given is walked, an item at a time, and holds no more
 			// of the blob than the part it is reading.
 			at, given := 0, 0
@@ -112,9 +138,6 @@ func init() {
 		}},
 	}})
 }
-
-// maxWhole is the most of a blob that is held whole.
-const maxWhole = plugin.MaxWhole
 
 func one(first any) (*plugin.Blob, error) {
 	b, ok := first.(*plugin.Blob)
@@ -233,6 +256,12 @@ func items(job *plugin.Job, first any) (next func() (any, bool, error), err erro
 				if header, err = r.Read(); err == io.EOF {
 					return nil, false, nil
 				}
+				// A name written twice would put two columns under one name.
+				for i, name := range header {
+					if slices.Contains(header[:i], name) {
+						return nil, false, plugin.Errorf(plugin.BadInput, "the table cannot be read: its header has the name %q twice", name)
+					}
+				}
 			}
 			// A row with another number of fields than the header fails
 			// the read: quietly padded or cut, it puts values under the
@@ -287,16 +316,18 @@ A blob is a large value: a file, a long text, an image. In a script it is an
 object with type and size. A blob that a job makes is stored only when the
 script emits or returns it.
 
-  blobs.make(contents, { type })           a blob of text, bytes or data
+  blobs.make(contents, { type })           a blob of text, bytes or data, or a blob given another type
   blobs.file(path, { type })               a blob of a file, read only when the blob is read
   blobs.read(blob, { as, from, length })   the contents, or a part of them
   blobs.count(blob)                        the number of items
   blobs.items(blob, { from, count })       an iterator over the items, reading one at a time
 
 Options:
-  type     the media type; default text/plain for text, application/octet-stream for bytes,
-           application/json for data, and by its extension for a file
-  as       "text", "bytes" or "json"; default "text"
+  type     the media type, kept in lower case without its parameters; default text/plain
+           for text, application/octet-stream for bytes, application/json for data,
+           and by its extension for a file, as application/yaml for .yaml, or
+           application/octet-stream for one not known
+  as       "text", "bytes", "json" or "blob"; default "text"
   from     the first byte to read, or the number of items to skip; default 0
   length   the number of bytes to read; default to the end
   count    the number of items; default all
@@ -306,26 +337,32 @@ A blob's items depend on its type.
   text/csv, text/tab-separated-values   the rows after the header, each a map from the header's names
   application/json                      the entries of a list; any other value is one item
   application/jsonl                     the values, one on each line
-  any other text type                   the lines
-  any other type                        none
+  any other text/* type                 the lines
+  any other type                        none; blobs.count and blobs.items fail with bad_input
+
+blobs.make gives a blob another type without reading it, so that a blob
+compress.gunzip or http gave has items: blobs.make(blob, { type: "text/plain" }).
 
 Sizes:
   a blob                         any size
   a result that is not a blob    at most 64 MiB, held in memory: one read, or one item
   a result with { as: "blob" }   any size, written into the job's scratch directory as it arrives
 
-fs.write, exec.run, compress and http read a blob a part at a time.
+fs.write, exec.run, compress, http, crypto.hash and crypto.hmac read a blob a
+part at a time.
 Array.from(blobs.items(blob)) keeps every item in memory, so give it from and
 count. Skipping with from reads the skipped items, and blobs.count reads the
 whole blob.
 
 Errors:
-  bad_input       an argument that is not a blob, a type with no items, contents that do not
-                  parse as the type, or a read or an item over 64 MiB
+  bad_input       an argument that is not a blob, data that holds a secret, a type
+                  with no items, contents that do not parse as the type, a read over 64 MiB
+                  that is not a blob, or an item over 64 MiB
   not_found       blobs.file: the file does not exist
   not_permitted   blobs.file: the operating system refuses the runner
 
 Needs fs.read:path for the file that blobs.file reads, and nothing otherwise.
+A path with no leading / is in the job's scratch directory.
 
 This script totals a column of a CSV file, one row at a time.
 

@@ -149,3 +149,20 @@ func TestAValueWrongAtManyPlacesIsSaidQuickly(t *testing.T) {
 		t.Errorf("it took %s", took)
 	}
 }
+
+// A value of the wrong type is said in the short form's words: a list and a
+// map.
+func TestAWrongTypeIsSaidAsTheShortFormNamesIt(t *testing.T) {
+	full, err := ShortForm{}.Full(map[string]any{"l": "list", "m": "map"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, err := CompileShape(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = Fits(schema, map[string]any{"l": map[string]any{}, "m": []any{}})
+	if want := "at /l: got map, want list; at /m: got list, want map"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+}

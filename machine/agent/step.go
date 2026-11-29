@@ -658,11 +658,11 @@ func (s *stepper) begin() error {
 			s.st.Opened[list] = k
 		}
 	}
-	// The list of the agent's own toolkits is stored where it is too large
-	// to show.
+	// The list of the agent's own toolkits that the model can open is stored
+	// where it is too large to show.
 	var own []*entry
 	for _, name := range sortedNames(s.a.Tools) {
-		if tool := s.a.Tools[name]; tool.Toolkit && s.offers(name) {
+		if tool := s.a.Tools[name]; tool.Toolkit && !tool.Open && s.offers(name) {
 			own = append(own, &entry{Kind: toolkit.KindToolkit, Name: name, Description: tool.Description})
 		}
 	}
@@ -784,11 +784,12 @@ func (s *stepper) ask(name, jobName string, request, shown map[string]any) (*mac
 // openable gives the toolkits the model can open, each as the open that
 // would open it: the agent's entries that name a toolkit and are offered,
 // in the list toolkits, and the toolkits in each open list. One that is
-// open is left out.
+// open, or has open: true and so is opened before the first turn, is left
+// out.
 func (s *stepper) openable() map[string]*opening {
 	out := map[string]*opening{}
 	for name, tool := range s.a.Tools {
-		if _, open := s.st.Opened[name]; tool.Toolkit && !open && s.offers(name) {
+		if _, open := s.st.Opened[name]; tool.Toolkit && !tool.Open && !open && s.offers(name) {
 			out[name] = &opening{List: name, Entry: name}
 		}
 	}
@@ -1376,7 +1377,7 @@ func (s *stepper) end(e *machine.Error) {
 
 // fail fails the agent with the failure of one of its own jobs.
 func (s *stepper) fail(event machine.Event, what string) {
-	s.end(machine.Unhandled(what, event.Data))
+	s.end(machine.Unhandled(what, event))
 }
 
 // shaped reads a reply that should be data: JSON, which may be wrapped in

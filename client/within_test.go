@@ -1,9 +1,11 @@
-package cli
+package client_test
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/zummed/corbie/client"
 )
 
 // A context reached by a link holds what is in it, and a directory given by a
@@ -31,7 +33,7 @@ func Test_client_within_follows_a_directory(t *testing.T) {
 		filepath.Join(top, "elsewhere"):     "",
 		filepath.Join(context, "out"):       "",
 	} {
-		rel, inside, err := within(context, name)
+		rel, inside, err := client.Within(context, name)
 		if err != nil || rel != want || inside != (want != "") {
 			t.Errorf("%s gave %q, %v, %v", name, rel, inside, err)
 		}

@@ -8,11 +8,15 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
-	"sort"
 	"strings"
+	"time"
 
 	"github.com/zummed/corbie/plugin"
 )
+
+// packedAt is the date of every entry packed, the earliest a zip can hold,
+// so that the same files give the same archive.
+var packedAt = time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func init() {
 	plugin.Register(&plugin.Module{Name: "compress", Page: page, Calls: map[string]*plugin.Call{
@@ -75,15 +79,17 @@ func failed(what, done string, err error) error {
 }
 
 // checkName refuses an entry's name that would land outside the directory an
-// archive is unpacked into: one that starts at the root, or has .. in it.
+// archive is unpacked into, one that starts at the root or has .. in it, and
+// a directory's name, which ends with /.
 func checkName(name string) error {
-	parts := strings.FieldsFunc(name, func(r rune) bool { return r == '/' || r == '\\' })
-	bad := name == "" || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "\\")
+	slash := func(r rune) bool { return r == '/' || r == '\\' }
+	parts := strings.FieldsFunc(name, slash)
+	bad := name == "" || strings.IndexFunc(name, slash) == 0 || strings.LastIndexFunc(name, slash) == len(name)-1
 	for _, part := range parts {
 		bad = bad || part == ".."
 	}
 	if bad {
-		return plugin.Errorf(plugin.BadInput, "an entry is named %q: a name may not start at the root or have .. in it", name)
+		return plugin.Errorf(plugin.BadInput, "an entry is named %q: a name may not start at the root, have .. in it or end with /", name)
 	}
 	return nil
 }
@@ -172,6 +178,9 @@ func read(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if entry == "" {
 		return nil, plugin.Errorf(plugin.BadInput, "compress.read needs entry: the name of the file to read")
 	}
+	if err := checkName(entry); err != nil {
+		return nil, err
+	}
 	form, err := opt.Text("as", "bytes")
 	if err != nil {
 		return nil, err
@@ -203,7 +212,7 @@ func read(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 }
 
 func archive(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-	files, ok := first.(map[string]any)
+	files, ok := first.(*plugin.Ordered)
 	if !ok {
 		return nil, plugin.Errorf(plugin.BadInput, "compress.archive takes a map first: each file's name and its contents")
 	}
@@ -219,14 +228,11 @@ func archive(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if !ok {
 		return nil, plugin.Errorf(plugin.BadInput, "format: is \"zip\", \"tar\" or \"tar.gz\", not %q", format)
 	}
-	names := make([]string, 0, len(files))
-	for name := range files {
+	for name := range files.All() {
 		if err := checkName(name); err != nil {
 			return nil, err
 		}
-		names = append(names, name)
 	}
-	sort.Strings(names)
 	// Each file is packed as it is read, and the archive written as it is
 	// packed: nothing of it is held.
 	return job.Give(form, typ, "the archive", func(w io.Writer) error {
@@ -242,16 +248,18 @@ func archive(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		default:
 			t = tar.NewWriter(w)
 		}
-		for _, name := range names {
-			from, size, _, err := job.Reading(files[name])
+		for name, contents := range files.All() {
+			from, size, _, err := job.Reading(contents)
 			if err != nil {
 				return err
 			}
 			var into io.Writer = t
 			if z != nil {
-				into, err = z.Create(name)
+				header := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: packedAt}
+				header.SetMode(0o644)
+				into, err = z.CreateHeader(header)
 			} else {
-				err = t.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: size})
+				err = t.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: size, ModTime: packedAt})
 			}
 			if err != nil {
 				return plugin.Errorf(plugin.BadInput, "%s cannot be an entry: %v", name, err)
@@ -284,16 +292,20 @@ detected from its first bytes.
 
 Options:
   as       "bytes", "text", "json" or "blob"; default "bytes"
-  entry    the name of the file to read; required
+  entry    the name of the file to read, exactly as list gives it, as ./a.txt; required
   format   "zip", "tar" or "tar.gz"; default "zip"
 
-Only files are entries: directories and links are skipped. One file of a zip
-is read without reading the rest. A result that is not a blob is at most
+Only files are entries: directories and links are skipped. compress.archive
+packs the files in the order the map writes them, each with mode 0644 and the
+date 1 January 1980, so the same files in the same order give the same
+archive. One file of a zip is read without reading the rest. A result that is not a blob is at most
 64 MiB (` + "`corbie manual blobs`" + `).
 
 Errors:
   bad_input   data that is not gzip, an archive that cannot be read, an entry's name that
-              starts with / or contains .., or a result over 64 MiB that is not a blob
+              starts or ends with / or contains .., where \ separates names as / does, or
+              a result over 64 MiB that is not a blob; list refuses an archive that holds
+              such a name, and read refuses once it comes to it
   not_found   compress.read: the archive has no file of that name
 
 Needs nothing.

@@ -101,7 +101,7 @@ func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Jo
 
 func call(job *plugin.Job, name string, address any, opt plugin.Options) (map[string]any, error) {
 	module, _ := plugin.Find("http")
-	out, err := module.Calls[name].Invoke(job, "http", name, address, opt)
+	out, err := module.Calls[name].Scripted(job, "http", name, address, opt)
 	answer, _ := out.(map[string]any)
 	return answer, err
 }
@@ -322,7 +322,7 @@ func Test_plug_http_address_with_login_refused(t *testing.T) {
 	}
 	// A server cannot bring a login in by redirecting to one.
 	_, err := call(job, "get", server.URL+"/redirect", nil)
-	if codeOf(err) != plugin.BadInput || strings.Contains(err.Error(), "hunter2") || asked != 1 {
+	if codeOf(err) != plugin.Refused || !strings.Contains(err.Error(), "the server redirected") || strings.Contains(err.Error(), "hunter2") || asked != 1 {
 		t.Fatalf("a redirect to an address with a login gave %v after %d requests", err, asked)
 	}
 	// And an error that comes later says the host and no more of the
@@ -739,5 +739,143 @@ func Test_sec_escaped_by_what_wrote_the_text(t *testing.T) {
 	}
 	if len(bodies) != before {
 		t.Errorf("a request was sent with something in a secret's place: %q", bodies[before:])
+	}
+}
+
+// A request takes what it sends from one option, and two are refused.
+func TestOneBodyOption(t *testing.T) {
+	asked := 0
+	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) { asked++ }))
+	defer server.Close()
+	job := newJob(t, nil, "network")
+	for _, opt := range []plugin.Options{
+		{"body": "X", "json": map[string]any{"a": 1.0}},
+		{"json": map[string]any{"a": 1.0}, "form": map[string]any{"b": "2"}},
+		{"body": "x", "form": map[string]any{"a": "1"}},
+		{"upload": map[string]any{"f": "t"}, "json": map[string]any{"a": 1.0}},
+	} {
+		if _, err := call(job, "post", server.URL, opt); codeOf(err) != plugin.BadInput {
+			t.Errorf("post with %v gave %v", opt, err)
+		}
+	}
+	if asked != 0 {
+		t.Fatalf("%d requests were sent", asked)
+	}
+}
+
+// A server that cuts its answer short has broken it, and has not refused
+// the request: that is one that cannot be connected to.
+func TestCutShortAnswerFails(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			conn.Read(make([]byte, 4096))
+			io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc")
+			conn.Close()
+		}
+	}()
+	job := newJob(t, nil, "network")
+	if _, err := call(job, "get", "http://"+l.Addr().String()+"/", nil); codeOf(err) != plugin.Failed {
+		t.Errorf("an answer cut short gave %v", err)
+	}
+	l.Close()
+	if _, err := call(job, "get", "http://"+l.Addr().String()+"/", nil); codeOf(err) != plugin.Refused {
+		t.Errorf("a port where nothing listens gave %v", err)
+	}
+}
+
+// A value of query, form, upload or headers that is not text, a number,
+// true or false, or a secret is refused, naming where it is.
+func TestFieldValueNamesItsPlace(t *testing.T) {
+	asked := 0
+	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) { asked++ }))
+	defer server.Close()
+	job := newJob(t, nil, "network")
+	list := map[string]any{"tag": []any{"a", "b"}}
+	for option, want := range map[string]string{
+		"query":   "the option query: tag should be text, a number, true or false, or a secret, and is a list",
+		"form":    "the option form: tag should be text, a number, true or false, or a secret, and is a list",
+		"upload":  "the option upload: tag should be text, a number, true or false, or a secret, and is a list",
+		"headers": "the header tag should be text, a number, true or false, or a secret, and is a list",
+	} {
+		if _, err := call(job, "post", server.URL, plugin.Options{option: list}); codeOf(err) != plugin.BadInput || err.Error() != want {
+			t.Errorf("a list in %s gave %v", option, err)
+		}
+	}
+	if asked != 0 {
+		t.Fatalf("%d requests were sent", asked)
+	}
+}
+
+// A body asked for as JSON is null when there is none, and the body's text
+// when it is not JSON and the status is not 2xx, so the status is read.
+func TestABodyThatIsNotJSONIsReadWhenTheStatusIsNot2xx(t *testing.T) {
+	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		switch r.URL.Path {
+		case "/502":
+			w.WriteHeader(502)
+			io.WriteString(w, "<html>Bad Gateway</html>")
+		case "/204":
+			w.WriteHeader(204)
+		default:
+			io.WriteString(w, "<html>ok</html>")
+		}
+	}))
+	defer server.Close()
+	job := newJob(t, nil, "network")
+	bad, err := call(job, "get", server.URL+"/502", plugin.Options{"as": "json"})
+	if err != nil || bad["status"] != 502.0 || bad["body"] != "<html>Bad Gateway</html>" {
+		t.Fatalf("a 502 that is not JSON gave %v, %v", bad, err)
+	}
+	none, err := call(job, "get", server.URL+"/204", plugin.Options{"as": "json"})
+	if err != nil || none["body"] != nil {
+		t.Fatalf("an answer with no body gave %v, %v", none, err)
+	}
+	if _, err := call(job, "get", server.URL+"/200", plugin.Options{"as": "json"}); codeOf(err) != plugin.BadInput {
+		t.Fatalf("a 200 that is not JSON gave %v", err)
+	}
+}
+
+// The fields of query:, form: and upload: and the keys of json: are sent in
+// the order the script wrote them.
+func Test_plug_map_written_out_in_its_order(t *testing.T) {
+	var query, body string
+	var parts []string
+	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		query = r.URL.RawQuery
+		if form, err := r.MultipartReader(); err == nil {
+			for part, err := form.NextPart(); err == nil; part, err = form.NextPart() {
+				parts = append(parts, part.FormName())
+			}
+			return
+		}
+		sent, _ := io.ReadAll(r.Body)
+		body = string(sent)
+	}))
+	defer server.Close()
+	job := newJob(t, nil, "network")
+	written := func() *plugin.Ordered {
+		return plugin.NewOrdered().Set("zone", "eu").Set("page", 2.0).Set("after", "x y")
+	}
+	if _, err := call(job, "post", server.URL+"/?first=1", plugin.Options{"query": written(), "form": written()}); err != nil ||
+		query != "first=1&zone=eu&page=2&after=x+y" || body != "zone=eu&page=2&after=x+y" {
+		t.Fatalf("the query arrived as %q and the form as %q, %v", query, body, err)
+	}
+	data := written().Set("inner", plugin.NewOrdered().Set("b", 1.0).Set("a", []any{plugin.NewOrdered().Set("y", true).Set("x", nil)}))
+	if _, err := call(job, "post", server.URL, plugin.Options{"json": data}); err != nil ||
+		body != `{"zone":"eu","page":2,"after":"x y","inner":{"b":1,"a":[{"y":true,"x":null}]}}` {
+		t.Fatalf("the JSON arrived as %s, %v", body, err)
+	}
+	fields := plugin.NewOrdered().Set("key", "k").Set("file", plugin.NewOrdered().Set("data", "x").Set("name", "a.txt")).
+		Set("policy", "p").Set("a", plugin.Bytes("b"))
+	if _, err := call(job, "post", server.URL, plugin.Options{"upload": fields}); err != nil || !slices.Equal(parts, fields.Keys) {
+		t.Fatalf("the parts arrived as %v, %v", parts, err)
 	}
 }

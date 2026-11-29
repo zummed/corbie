@@ -5,7 +5,11 @@
 package plugin
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
+	"iter"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -37,9 +41,12 @@ type Call struct {
 	Do       func(job *Job, first any, options Options) (any, error)
 }
 
-// An Object is something that stays open, such as a connection: its own
-// calls, and a close.
+// An Object is something a plugin gives with its own calls, such as a
+// connection or a parsed page, and a close for one that stays open.
 type Object struct {
+	// Name is what the plugin's page calls the object, as ws or server, for
+	// the errors of its calls.
+	Name  string
 	Calls map[string]*Call
 	Close func() error
 }
@@ -47,9 +54,10 @@ type Object struct {
 // Bytes is the one type bytes have everywhere.
 type Bytes []byte
 
-// Ordered is a map read from a document, whose keys keep the order they
-// were written in. A plugin gives it to a script, which holds it as an
-// object with its keys in that order, as Node's JSON.parse gives them.
+// Ordered is the one type a map has between a script and a plugin. Its
+// keys keep the order they were written in: a script's map reaches a plugin
+// as one, and one a plugin gives is an object with its keys in that order,
+// as Node's JSON.parse gives them.
 type Ordered struct {
 	Keys   []string
 	Values map[string]any
@@ -58,12 +66,62 @@ type Ordered struct {
 // NewOrdered gives an empty Ordered.
 func NewOrdered() *Ordered { return &Ordered{Values: map[string]any{}} }
 
-// Set sets a key's value. A key set again keeps its first place.
-func (o *Ordered) Set(key string, value any) {
+// Set sets a key's value and gives the map, so that one is written in a
+// line. A key set again keeps its first place.
+func (o *Ordered) Set(key string, value any) *Ordered {
 	if _, ok := o.Values[key]; !ok {
 		o.Keys = append(o.Keys, key)
 	}
 	o.Values[key] = value
+	return o
+}
+
+// Get gives a key's value, and nil where the map does not have the key or
+// is nil.
+func (o *Ordered) Get(key string) any {
+	if o == nil {
+		return nil
+	}
+	return o.Values[key]
+}
+
+// Len is how many keys the map has. A nil map has none.
+func (o *Ordered) Len() int {
+	if o == nil {
+		return 0
+	}
+	return len(o.Keys)
+}
+
+// All gives each key and its value, in the order the keys were written. A
+// nil map gives nothing.
+func (o *Ordered) All() iter.Seq2[string, any] {
+	return func(yield func(string, any) bool) {
+		if o == nil {
+			return
+		}
+		for _, k := range o.Keys {
+			if !yield(k, o.Values[k]) {
+				return
+			}
+		}
+	}
+}
+
+// MarshalJSONTo writes the map as JSON with its keys in order.
+func (o *Ordered) MarshalJSONTo(enc *jsontext.Encoder) error {
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return err
+	}
+	for k, v := range o.All() {
+		if err := enc.WriteToken(jsontext.String(k)); err != nil {
+			return err
+		}
+		if err := json.MarshalEncode(enc, v, json.Deterministic(true)); err != nil {
+			return err
+		}
+	}
+	return enc.WriteToken(jsontext.EndObject)
 }
 
 // String writes the map as fmt writes one, with its keys in order.
@@ -142,7 +200,7 @@ func (o Options) Has(name string) bool {
 }
 
 func wrong(name, want string, got any) *Error {
-	return Errorf(BadInput, "the option %s should be %s, and is %T", name, want, got)
+	return Errorf(BadInput, "the option %s should be %s, and is %s", name, want, KindOf(got))
 }
 
 func (o Options) Text(name, otherwise string) (string, error) {
@@ -180,26 +238,30 @@ func (o Options) Bool(name string, otherwise bool) (bool, error) {
 }
 
 // Duration reads a length of time: a number of seconds, or text such as
-// "30s" or "5m".
+// "30s" or "5m". It is more than none, and no more than a Duration holds.
 func (o Options) Duration(name string, otherwise time.Duration) (time.Duration, error) {
 	switch v := o[name].(type) {
 	case nil:
 		return otherwise, nil
 	case float64:
-		return time.Duration(v * float64(time.Second)), nil
+		if seconds := v * float64(time.Second); seconds >= 1 && seconds < math.MaxInt64 {
+			return time.Duration(seconds), nil
+		}
 	case string:
-		if d, err := time.ParseDuration(v); err == nil && d >= 0 {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			return d, nil
 		}
 	}
 	return 0, wrong(name, "a length of time, such as 30 or \"30s\"", o[name])
 }
 
-func (o Options) Map(name string) (map[string]any, error) {
+// Map reads a map, which keeps the order of its keys. One not given is nil,
+// which reads as an empty map.
+func (o Options) Map(name string) (*Ordered, error) {
 	switch v := o[name].(type) {
 	case nil:
 		return nil, nil
-	case map[string]any:
+	case *Ordered:
 		return v, nil
 	default:
 		return nil, wrong(name, "a map", v)

@@ -88,7 +88,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-29** An expression may run for one second.
 *Accept:* a stage's input holds an expression that loops for ever; the instance fails after about a second with an error that names the expression's place.
 
-**C-mach-171** An expression whose value holds `NaN`, `Infinity`, a BigInt, a Symbol or a function fails, and the error names the expression's place and the value, as `NaN is not data`. JSON has no such value: let through, `NaN` and `Infinity` become null, a function is dropped, and the run goes on with a value nothing wrote. `undefined` in a list or a map is null, and the map keeps its key, as in a script's value. *Test:* `mach_expression_value_that_is_not_data_fails`
+**C-mach-171** An expression whose value holds `NaN`, `Infinity`, a BigInt, a Symbol, a function, an invalid `Date` or an object other than a plain object or a list fails, and the error names the expression's place and the value, as `NaN is not data`. JSON has no such value: let through, `NaN`, `Infinity` and an invalid `Date` become null, a function is dropped, a `Map` becomes a map with nothing in it, and the run goes on with a value nothing wrote. `undefined` in a list or a map is null, and the map keeps its key, as in a script's value. *Test:* `mach_expression_value_that_is_not_data_fails`
 
 **R-mach-172** A step that cannot fill in its values fails with the error of every expression that failed, each naming its place, in the same order every time the step is taken.
 *Accept:* parity case 172: a stage whose input holds two expressions that fail fails with both errors, `x` before `y`. A job whose `timeout:`, input mapping and input list hold failing expressions gives every one, with the same text on every fill. *Test:* `mach_step_reports_every_failing_expression`
@@ -103,6 +103,8 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **C-mach-14** Running out of time stops only the expression that ran out. A stop that arrives late must not end the next expression. *Test:* `mach_expression_timeout_stops_one_expression`
 
 **C-mach-15** An expression that calls itself without end fails with an error. Unbounded depth ends the process, not the expression. *Test:* `mach_expression_depth_is_bounded`
+
+**C-mach-174** An expression reads data however deep it nests. The engine's call depth is bounded, and a value frozen with one call for each level would fail an expression that reads a value a script returned. *Test:* `mach_expression_reads_deeply_nested_data`
 
 ## Jobs
 

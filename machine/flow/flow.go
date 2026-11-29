@@ -180,7 +180,8 @@ type needs struct {
 	// of one of them skips it.
 	output []string
 	// read are the stages whose output it reads: a skip of one of them
-	// skips it. A stage it only follows orders it, skipped or not.
+	// skips it, and it reads their items' failures. A stage it only
+	// follows orders it, skipped or not.
 	read []string
 }
 
@@ -546,7 +547,7 @@ func (s *stepper) advance() error {
 		for _, reader := range names {
 			reads := s.need[reader].failure
 			if st.Status != failed {
-				reads = s.need[reader].output // an item's failure is read with the stage's output
+				reads = s.need[reader].read // an item's failure is read with the stage's output
 			}
 			if !slices.Contains(reads, name) {
 				continue
@@ -606,13 +607,15 @@ func (s *stepper) itemFailed(name string) bool {
 func (s *stepper) fail(name string, st *stageState, skippedReaders []string) {
 	text := st.Error
 	denial := st.Denial
+	job := name
 	for i, item := range st.Items {
 		if item.Status == failed && st.Status != failed {
+			job = fmt.Sprintf("%s.%d", name, i)
 			name, text, denial = fmt.Sprintf("%s item %d", name, i), item.Error, item.Denial
 			break
 		}
 	}
-	e := machine.Unhandled(name, denial)
+	e := machine.Unhandled(name, machine.Event{From: job, Data: denial})
 	e.Error = fmt.Sprintf("%s: %v", name, text)
 	switch len(skippedReaders) {
 	case 0:
@@ -779,6 +782,7 @@ func (s *stepper) items(name string, stage *Stage, st *stageState) (bool, error)
 		if err != nil {
 			return false, err
 		}
+		job.Wants = s.wants(name)
 		item.Status = running
 		going++
 		changed = true

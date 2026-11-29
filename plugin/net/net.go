@@ -75,11 +75,14 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			return nil, err
 		}
 	}
-	return &plugin.Object{Close: c.close, Calls: map[string]*plugin.Call{
+	return &plugin.Object{Name: "c", Close: c.close, Calls: map[string]*plugin.Call{
 		"read":     named("read", []string{"max", "timeout"}, c.read),
 		"readLine": named("readLine", []string{"timeout"}, c.readLine),
 		"write":    {Options: []string{"timeout"}, Do: c.write},
 		"startTLS": named("startTLS", []string{"trust", "timeout"}, c.startTLS),
+		"certificate": {Do: func(*plugin.Job, any, plugin.Options) (any, error) {
+			return plugin.Certificate(c.conn), nil
+		}},
 	}}, nil
 }
 
@@ -91,31 +94,28 @@ func named(name string, options []string, do func(*plugin.Job, plugin.Options) (
 		return do(job, opt)
 	}}
 	return &plugin.Call{Do: func(job *plugin.Job, first any, _ plugin.Options) (any, error) {
-		opt, ok := first.(map[string]any)
+		opt, ok := first.(*plugin.Ordered)
 		if first != nil && !ok {
 			return nil, plugin.Errorf(plugin.BadInput, "%s takes only named options, as %s({ timeout: 5 })", name, name)
 		}
-		return inner.Invoke(job, "connection", name, nil, opt)
+		if opt == nil {
+			opt = plugin.NewOrdered()
+		}
+		return inner.Invoke(job, "c", name, nil, opt.Values)
 	}}
 }
 
 // encrypt puts encryption over the connection, checking the other side's
 // certificate against the name that was asked for.
 func (c *connection) encrypt(job *plugin.Job, opt plugin.Options, limit time.Duration) error {
-	config := &tls.Config{ServerName: c.host}
-	if opt.Has("trust") {
-		// Only the certificates the script gives are trusted.
-		pem, _, err := job.Contents(opt["trust"])
-		if err != nil {
-			return err
-		}
-		if config.RootCAs, err = plugin.Certificates(pem); err != nil {
-			return err
-		}
+	config, err := job.Trust(opt)
+	if err != nil {
+		return err
 	}
+	config.ServerName = c.host
 	secure := tls.Client(c.conn, config)
 	c.conn.SetDeadline(time.Now().Add(limit))
-	err := secure.Handshake()
+	err = secure.Handshake()
 	c.conn.SetDeadline(time.Time{})
 	if err != nil {
 		return c.failure(err, limit)
@@ -281,6 +281,7 @@ const page = `net: this plugin opens a TCP connection, plain or encrypted with T
   c.read({ max, timeout })                         returns the next bytes, or null
   c.readLine({ timeout })                          returns the next line as text, without its line end, or null
   c.startTLS({ trust, timeout })                   encrypts a plain connection
+  c.certificate()                                  returns the other side's certificate, or null on a plain connection
   c.close()                                        closes the connection
 
 Options:
@@ -293,15 +294,19 @@ Options:
   left.
 - readLine returns a last line that has no line end.
 - TLS always checks the other side's certificate against the host in address.
+- A certificate is { subject, issuer, names, not_before, not_after }: the two
+  names as text, the host names it is for, and the instants it is valid
+  between, in ms as Date.now() gives.
 - For a protocol that starts plain and then upgrades, the script sends the
-  protocol's request, reads the whole answer and calls startTLS.
+  protocol's request, reads the whole answer and calls startTLS. An answer
+  left unread makes startTLS fail.
 
 Errors:
   timeout     the call waited past its timeout; after a read the connection
               stays open and no bytes are lost
   refused     the connection could not be opened or failed, or the certificate was rejected
   not_found   the host's name could not be resolved
-  bad_input   startTLS was called while bytes that arrived unencrypted are unread
+  bad_input   startTLS was called while bytes a read or readLine received are unread
   failed      readLine read more than 1 MiB with no line end
 
 Needs net:host for the host connected to. To write a handle, the job needs one
@@ -328,6 +333,7 @@ This script writes a secret to a connection encrypted from the first byte.
     const c = net.connect("queue.example.com:6380", { tls: true })
     c.write(secrets.text` + "`AUTH ${secrets.get(\"QUEUE_TOKEN\")}\\r\\n`" + `)
     const answer = c.readLine()         // gives "+OK"
+    c.certificate().not_after > Date.now()   // gives true
     c.close()
     return answer
 

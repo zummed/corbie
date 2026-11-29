@@ -142,6 +142,8 @@ func command(written string, channel ssh.Channel) uint32 {
 		io.WriteString(channel, "hello\n")
 	case "cat":
 		io.Copy(channel, channel)
+	case "head":
+		io.CopyN(channel, channel, 10)
 	case "sleep":
 		time.Sleep(3 * time.Second)
 	default:
@@ -165,7 +167,7 @@ func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Jo
 
 func runOn(job *plugin.Job, address string, opt plugin.Options) (any, error) {
 	module, _ := plugin.Find("ssh")
-	return module.Calls["run"].Invoke(job, "ssh", "run", address, opt)
+	return module.Calls["run"].Scripted(job, "ssh", "run", address, opt)
 }
 
 func code(err error) string {
@@ -207,6 +209,12 @@ func Test_ssh_runs_a_command(t *testing.T) {
 	got, err = runOn(job, address, with(opt, plugin.Options{"command": "cat", "input": "fed in"}))
 	if err != nil || got.(map[string]any)["out"] != "fed in" {
 		t.Fatalf("run gave %v, %v", got, err)
+	}
+	// A command that ends without reading its input is an answer, with its
+	// status, however large the input.
+	got, err = runOn(job, address, with(opt, plugin.Options{"command": "head", "input": strings.Repeat("y", 20<<20)}))
+	if err != nil || got.(map[string]any)["out"] != "yyyyyyyyyy" || got.(map[string]any)["status"] != 0.0 {
+		t.Fatalf("a command that did not read its input gave %v, %v", got, err)
 	}
 	// A command that ended badly is an answer, with its status.
 	got, err = runOn(job, address, with(opt, plugin.Options{"command": "nothing"}))

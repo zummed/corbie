@@ -170,7 +170,15 @@ func (t *tester) read(dir string, first bool) (*Tree, *Machine, error) {
 		if at == "" {
 			at = "/" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(tested), ".js"), ".yaml")
 		}
-		tree, err = ReadFile(absolute(dir), filepath.ToSlash(t.f.Test), at, ScriptJob{Files: t.f.Files, Allow: t.f.Allow})
+		// The test file's directory is the directory the case is run from.
+		var context, rel string
+		if _, err := os.Stat(tested); err != nil {
+			return nil, nil, fmt.Errorf("test: %q cannot be read: %w", t.f.Test, err)
+		}
+		if context, rel, err = ContextOf(dir, tested); err != nil {
+			return nil, nil, err
+		}
+		tree, err = ReadFile(absolute(context), rel, at, ScriptJob{Files: t.f.Files, Allow: t.f.Allow})
 	case t.f.In == "":
 		return nil, nil, errors.New("submit: needs in:, the directory of the tree the machine tested is in")
 	case first:
@@ -194,7 +202,12 @@ func (t *tester) read(dir string, first bool) (*Tree, *Machine, error) {
 	if m == nil && first {
 		return nil, nil, fmt.Errorf("%s is no machine of the tree in %s", t.f.Test, t.f.In)
 	}
-	return tree, m, standIns(tree, t.c.Jobs)
+	if m != nil && m.Problem != nil {
+		// A machine with a problem has no jobs to stand in for: its problem
+		// is what the case reports.
+		return tree, m, nil
+	}
+	return tree, m, standIns(tree, m, t.c.Jobs, t.dir())
 }
 
 // absolute gives a file's path from /, every link followed where it can be.
@@ -279,7 +292,16 @@ func (t *tester) start(done *instance.Submitted) error {
 		}
 		return nil
 	}
-	id, err := t.l.Start(t.ctx, Start{At: t.m.Location, Input: t.c.Input})
+	files, closeAll, err := inputFiles(t.dir(), t.c.Files)
+	defer closeAll()
+	if err != nil {
+		return fmt.Errorf("files: %w", err)
+	}
+	input, err := WithFiles(t.c.Input, files)
+	if err != nil {
+		return err
+	}
+	id, err := t.l.Start(t.ctx, Start{At: t.m.Location, Input: input})
 	if err != nil {
 		return err
 	}

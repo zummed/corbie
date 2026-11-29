@@ -220,7 +220,7 @@ send: { to: { at: services/report }, event: make, data: { reply_to: "${run.addre
 
 A field that a value does not have reads as `undefined`, as with a stage that has no output or a job with no `meta:`. A value that is exactly such an expression is null, and in text it is empty; in a list or a map it is null, and the map keeps its key, as in a script. Reading a field of `undefined` fails the expression, so `?.` reads a field that may be absent: `${stages.push.output?.url}`, `${job.meta?.limit}`.
 
-A value that holds `NaN`, `Infinity`, a BigInt, a Symbol or a function is not data, as in a script, and the expression fails, naming its place and the value. With the input `{ price: 3 }`, a stage `total` whose input is `total: "${input.price * input.qty}"` fails with `stages.total.job.input.total: ${input.price * input.qty}: NaN is not data`, and `${input.price * (input.qty ?? 1)}` gives 3.
+A value that holds `NaN`, `Infinity`, a BigInt, a Symbol, a function, an invalid `Date` or an object other than a plain object or a list, such as a `Map`, is not data, as in a script, and the expression fails, naming its place and the value. With the input `{ price: 3 }`, a stage `total` whose input is `total: "${input.price * input.qty}"` fails with `stages.total.job.input.total: ${input.price * input.qty}: NaN is not data`, and `${input.price * (input.qty ?? 1)}` gives 3. An expression reads data however deep it nests.
 
 A step that cannot fill in its values fails with the error of every expression that failed, one to a line, as the check reports its problems. Each names its place, a mapping's keys in sorted order and a list's items by position. Started with `{}`, a stage `s` whose input is `{ x: "${input.a.b}", y: "${input.c.d}" }` fails with:
 
@@ -542,6 +542,7 @@ A hook writes one of `before:` and `after:`. Its job is a script, a machine, a c
 | `{ ok: false, note }`, any other result, or a failure | the job never starts, and fails as `denied` | the job fails |
 
 - A refused job's error holds the hook's name and its `note`. Its machine may handle it like any other failure.
+- A hook that is refused a permission passes the denial up unchanged: the job fails as `denied`, and the refusal names the hook, as `the hook "small" in the definition of "refunds"`.
 - A hook whose `when:` cannot be evaluated, or whose job cannot be filled in or started, refuses the job as one that returned `{ ok: false }` does.
 - A send returns nothing, so a hook that is a send refuses nothing.
 - A changed input changes no permission: a job's `allow:` is filled before its hooks run.

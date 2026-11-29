@@ -14,7 +14,7 @@ import (
 
 func start(t *testing.T, job *plugin.Job, program string, opt plugin.Options) (map[string]any, error) {
 	module, _ := plugin.Find("exec")
-	out, err := module.Calls["run"].Invoke(job, "exec", "run", program, opt)
+	out, err := module.Calls["run"].Scripted(job, "exec", "run", program, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +58,12 @@ func TestInputIsReadThroughAndOutputIsBounded(t *testing.T) {
 	out, err = start(t, job, "cat", plugin.Options{"args": []any{"huge.bin"}, "as": "blob"})
 	if err != nil || out["out"].(*plugin.Blob).Size != plugin.MaxWhole+1<<20 {
 		t.Fatalf("the same as a blob gave %v, %v", out, err)
+	}
+	// stderr is held whole whatever the form of out, and the way out is a
+	// file.
+	_, err = start(t, job, "sh", plugin.Options{"args": []any{"-c", "cat huge.bin >&2"}, "as": "blob"})
+	if err == nil || !strings.Contains(err.Error(), "send it to a file, as with 2> file") {
+		t.Fatalf("a program that printed more errors than are held whole gave %v", err)
 	}
 }
 
@@ -118,5 +124,56 @@ func TestSecretGoesToAProgramNamedByItsPath(t *testing.T) {
 	job.Perms.Layers[0].Allow = append(job.Perms.Layers[0].Allow, "exec:elsewhere")
 	if _, err := start(t, job, "./elsewhere", plugin.Options{"args": []any{plugin.NewSecret("K")}}); err == nil {
 		t.Error("the secret went to a program it is not bound to")
+	}
+}
+
+// A program that exits while a process it started keeps stdout open gives
+// its status and what it printed, and is not taken for a timeout or for a
+// program that could not be started.
+func TestProgramThatLeavesAProcessRunningGivesItsStatus(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("no shell on this machine")
+	}
+	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: "/usr/bin:/bin",
+		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:sh"}}}}}
+	job.Perms.Scratch = job.Scratch
+	t.Cleanup(job.End)
+	for _, c := range []struct {
+		script  string
+		timeout float64
+		status  float64
+		out     string
+	}{
+		{"(sleep 4; echo late) & echo now", 10, 0, "now\n"},
+		{"echo hi; sleep 4 & exit 3", 1, 3, "hi\n"},
+	} {
+		out, err := start(t, job, "sh", plugin.Options{"args": []any{"-c", c.script}, "timeout": c.timeout})
+		if err != nil || out["status"] != c.status || out["out"] != c.out {
+			t.Errorf("%q gave %v, %v", c.script, out, err)
+		}
+	}
+}
+
+// A null argument or variable is refused, and does not become empty text.
+func TestNullArgumentIsRefused(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("no shell on this machine")
+	}
+	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: "/usr/bin:/bin",
+		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:echo"}}}}}
+	job.Perms.Scratch = job.Scratch
+	t.Cleanup(job.End)
+	for _, opt := range []plugin.Options{
+		{"args": []any{"a", nil}},
+		{"env": map[string]any{"X": nil}},
+	} {
+		var bad *plugin.Error
+		out, err := start(t, job, "echo", opt)
+		if !errors.As(err, &bad) || bad.Code != plugin.BadInput || !strings.Contains(err.Error(), "null") {
+			t.Errorf("%v gave %v, %v", opt, out, err)
+		}
+	}
+	if out, err := start(t, job, "echo", plugin.Options{"args": []any{"a", 5.0}}); err != nil || out["out"] != "a 5\n" {
+		t.Errorf("text and a number gave %v, %v", out, err)
 	}
 }

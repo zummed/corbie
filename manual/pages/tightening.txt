@@ -27,7 +27,9 @@ Allow everything
       used: fs.read:/srv/reports/latest.md net:example.com:443
 
 `used:` lists each permission the script used. `corbie run show <id>` prints the
-same line for a run on a controller. `corbie test` applies no other limit, so
+same line for a run on a controller. A script that uses a secret names it
+beside `all`, as `allow: [all, "secret:TOKEN@*"]`, and `used:` gives the place
+the secret went to. `corbie test` applies no other limit, so
 the script can do anything your user account can: read it first.
 
 Keep what it used

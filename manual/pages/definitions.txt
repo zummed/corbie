@@ -109,6 +109,7 @@ The controller checks the input when the run starts.
 3. A run whose input does not fit fails, and the error names each place.
 
 A shape written with `type: object` is JSON Schema, which can give a `default`.
+It is JSON Schema 2020-12, or the dialect its `$schema` names.
 
     # look.yaml
     flow: look
@@ -174,8 +175,10 @@ send that needs its result.
   `null`, and the map keeps its key.
 - Reading a field of `undefined` fails the expression. `?.` reads a field that
   may be absent, as `${input.user?.name}`.
-- A value that holds `NaN`, `Infinity`, a BigInt, a Symbol or a function fails
-  the expression, and the error names the value, as `NaN is not data`.
+- A value that holds `NaN`, `Infinity`, a BigInt, a Symbol, a function, an
+  invalid `Date` or an object other than a plain object or a list, such as a
+  `Map`, fails the expression, and the error names the value, as
+  `NaN is not data`.
   `${input.price * input.qty}` with no `qty` fails;
   `${input.price * (input.qty ?? 1)}` does not.
 - A step whose expressions fail reports every one, one to a line, each with
@@ -193,6 +196,8 @@ send that needs its result.
   not a call to something built in that is under way.
 - In a permission's scope an expression reads `input` and `values` and nothing
   else.
+- A name with a `-` in it is read in brackets, as
+  `${stages.d.output.answers['is-urgent']}`.
 - A value is read by its name, as `values.HUB` or `values['HUB']`.
   `values[input.name]` and `values` alone are refused.
 - An expression that reads a value not set at the run's location or above
@@ -226,7 +231,7 @@ of its own whose result is the job's output.
   approve: true                the job needs approval: it starts only after a `before` hook
   meta: { team: orders }       data hooks read as `job.meta`, and nothing else reads
   files: [./lib.js]            script only: files the script loads with require("./lib.js")
-  memory: 256MB                script only: the most memory it may use, in B, KB, MB or GB
+  memory: 256MB                script only: the most memory it may use, in B, KB, MB or GB; 64 is 64 bytes
   tags: [gpu]                  script only: the job goes to a runner that has every tag
 
   job: ./fetch.js                                         short for job: { script: ./fetch.js }

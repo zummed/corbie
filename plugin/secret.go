@@ -2,7 +2,9 @@ package plugin
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -25,7 +27,7 @@ type secretPart struct {
 	text   string
 	name   string
 	inner  *Secret
-	encode string // how inner is written: "base64", "url" or "json"
+	encode string // how inner is written: "base64", "url" or "json", or "from " and what it is decoded from
 }
 
 // maxEscapes is how many times a value can be escaped. Masking has to know
@@ -65,9 +67,50 @@ func (s *Secret) Encoded(how string) (*Secret, error) {
 		return nil, Errorf(BadInput, "a secret can be written as base64, url or json, not %q", how)
 	}
 	if s.escapes() >= maxEscapes {
-		return nil, Errorf(BadInput, "a secret is escaped at most %d times, and this one already is", maxEscapes)
+		return nil, Errorf(BadInput, "a secret is encoded at most %d times, and this one already is", maxEscapes)
 	}
 	return &Secret{parts: []secretPart{{inner: s, encode: how}}}, nil
+}
+
+// Decoded gives the handle to the bytes that the handle's whole text
+// encodes, as "base64", "base64url" or "hex": a key that a service gives
+// out encoded.
+func (s *Secret) Decoded(from string) (*Secret, error) {
+	if _, err := Decode("", from); err != nil {
+		return nil, err
+	}
+	if s.escapes() >= maxEscapes {
+		return nil, Errorf(BadInput, "a secret is encoded at most %d times, and this one already is", maxEscapes)
+	}
+	return &Secret{parts: []secretPart{{inner: s, encode: "from " + from}}}, nil
+}
+
+// Decode gives the bytes that a text encodes as "base64", "base64url" or
+// "hex". Base64 is read with its = padding or without.
+func Decode(text, from string) ([]byte, error) {
+	var data []byte
+	var err error
+	switch from {
+	case "hex":
+		data, err = hex.DecodeString(text)
+	case "base64":
+		data, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(text, "=\r\n"))
+	case "base64url":
+		data, err = base64.RawURLEncoding.DecodeString(strings.TrimRight(text, "=\r\n"))
+	default:
+		return nil, Errorf(BadInput, "from: is \"hex\", \"base64\" or \"base64url\", not %q", from)
+	}
+	var at base64.CorruptInputError
+	var wrong hex.InvalidByteError
+	switch {
+	case errors.As(err, &at):
+		return nil, Errorf(BadInput, "the text is not %s at character %d", from, int64(at)+1)
+	case errors.As(err, &wrong):
+		return nil, Errorf(BadInput, "the text is not hex: it holds %q", rune(wrong))
+	case err != nil:
+		return nil, Errorf(BadInput, "the text is not hex: it has an odd number of characters")
+	}
+	return data, nil
 }
 
 // escapes is how many times the most escaped value in the handle is
@@ -147,6 +190,14 @@ func (s *Secret) reveal(values map[string]string, told func(form, names string))
 }
 
 func encoded(text, how string) (string, error) {
+	if from, decodes := strings.CutPrefix(how, "from "); decodes {
+		// What is said of a secret that does not decode holds nothing of it.
+		data, err := Decode(text, from)
+		if err != nil {
+			return "", Errorf(BadInput, "the secret is not %s", from)
+		}
+		return string(data), nil
+	}
 	switch how {
 	case "base64":
 		return base64.StdEncoding.EncodeToString([]byte(text)), nil

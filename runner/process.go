@@ -69,7 +69,7 @@ func JobMain() {
 	if b.Job.Memory > 0 {
 		go role.WatchOwn(ctx, b.Job.Memory, func() {
 			stop(&machine.Error{Status: machine.StatusError,
-				Error: fmt.Sprintf("the script went past its memory limit of %d bytes", b.Job.Memory)})
+				Error: fmt.Sprintf("the job went past its memory limit of %d bytes", b.Job.Memory)})
 		})
 	}
 	result := e.run()

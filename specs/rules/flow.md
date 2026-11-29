@@ -60,7 +60,7 @@ The detailed rules behind the [Flow overview](../flow.md). Area code: `flow`. Wh
 *Accept:* `each:` over three items asks for three jobs in one step; the same stage with `serial: true` asks for the second job only after the first has settled, in item order.
 
 **R-flow-29** An item that fails does not fail the flow by itself; the flow fails only if nothing reads the stage's output.
-*Accept:* read: parity case 09, and with a child per item parity cases 53 and 58. Not read: parity cases 10 and 59.
+*Accept:* read: parity case 09, and with a child per item parity cases 53 and 58. Not read: parity cases 10 and 59, and parity case 200, in which a stage only follows it.
 
 **R-flow-33** The items may be what another stage emits, written as `{ emitted: <stage> }`: each item starts as soon as it is emitted, without waiting for the emitting stage to finish, and the output is in the order the items were emitted.
 *Accept:* parity case 07, which names the stage: the first item's job is asked for before `source`'s result arrives, and the gathered outputs are in emitted order.
@@ -83,7 +83,7 @@ The detailed rules behind the [Flow overview](../flow.md). Area code: `flow`. Wh
 ## Events
 
 **R-flow-39** What a stage's job sends up while it works, a script's emits or a child machine's events, is available to later stages as that stage's emitted items, as they arrive.
-*Accept:* parity case 07. Parity case 50: the per-item stage runs once, for the event the chart sent, and nothing arrives for the values the chart's own script emitted.
+*Accept:* parity case 07. Parity case 194: each item's job of a per-item stage emits a value, and a later stage follows them and the flow's output reads them. Parity case 50: the per-item stage runs once, for the event the chart sent, and nothing arrives for the values the chart's own script emitted.
 
 **R-flow-41** A stage that reads another stage's emitted items in an expression runs after that stage has settled, and is given them all in the order emitted.
 *Accept:* parity case 08: its `each:` is given by an expression over `source`'s emitted items, and every item's job is asked for only after `source` has finished.

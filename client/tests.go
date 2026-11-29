@@ -37,6 +37,7 @@ type TestFile struct {
 type Case struct {
 	Name    string              `yaml:"-"`
 	Input   any                 `yaml:"input"`
+	Files   map[string]string   `yaml:"files"`   // a file given as input at each place, by its path
 	Values  map[string]string   `yaml:"values"`  // a value by its name, or by its location and name
 	Secrets map[string]string   `yaml:"secrets"` // the environment variable each secret's value is read from
 	Clock   string              `yaml:"clock"`   // the time every role's clock is at when the run starts
@@ -48,11 +49,34 @@ type Case struct {
 }
 
 // A StandIn is what a job gives in place of what it does: an output, an
-// error, or, for an agent's turn, the model's replies in order.
+// error, a failure the runner gives, or, for an agent's turn, the model's
+// replies in order. Before an output or an error it emits each of Emit.
 type StandIn struct {
-	Output  yaml.Node `yaml:"output"`
-	Error   *string   `yaml:"error"`
-	Replies []any     `yaml:"replies"`
+	Output  yaml.Node         `yaml:"output"`
+	Files   map[string]string `yaml:"files"` // a blob of a file at each place of the output, by its path
+	Error   *string           `yaml:"error"`
+	Failure string            `yaml:"failure"` // timeout or denied
+	Emit    []Emitted         `yaml:"emit"`
+	Replies []Reply           `yaml:"replies"`
+}
+
+// Emitted is a value a stand-in emits under a name.
+type Emitted struct {
+	Name string `yaml:"name"`
+	Data any    `yaml:"data"`
+}
+
+// A Reply is the model's reply for one turn: its text and the tools it calls.
+type Reply struct {
+	Text  string `yaml:"text" json:"text,omitzero"`
+	Calls []Call `yaml:"calls" json:"calls,omitzero"`
+}
+
+// A Call is one call of a tool in a reply, as a model writes it.
+type Call struct {
+	ID   string `yaml:"id" json:"id,omitzero"`
+	Name string `yaml:"name" json:"name,omitzero"`
+	Args any    `yaml:"args" json:"args,omitzero"`
 }
 
 // A Step is one thing a client does while the case runs, taken once it can
@@ -120,8 +144,8 @@ type Look struct {
 	NotBefore map[string]any `yaml:"not_before" json:"not_before,omitempty"`
 }
 
-// written is a test file as it is written: its fields, and its cases by
-// their names.
+// written is the shape of a test file as it is written: its fields, and its
+// cases by their names.
 type written struct {
 	TestFile `yaml:",inline"`
 	Cases    map[string]*Case `yaml:"cases"`
@@ -216,32 +240,21 @@ func ReadTests(file string) (*TestFile, error) {
 	if err := yaml.Unmarshal(src, &doc); err != nil {
 		return nil, errors.New(strings.TrimPrefix(err.Error(), "yaml: "))
 	}
-	var whole written
+	f := &TestFile{}
 	if len(doc.Content) > 0 {
 		var wrong []string
 		misshapen(doc.Content[0], reflect.TypeFor[written](), "the file", &wrong)
 		if len(wrong) > 0 {
 			return nil, errors.New(strings.Join(wrong, "\n"))
 		}
-		if err := doc.Content[0].Decode(&whole); err != nil {
-			var each *yaml.TypeError
-			if errors.As(err, &each) {
-				return nil, errors.New(strings.Join(each.Errors, "\n"))
-			}
+		if err := decode(doc.Content[0], f); err != nil {
+			return nil, err
+		}
+		if f.Cases, err = readCases(doc.Content[0]); err != nil {
 			return nil, err
 		}
 	}
-	f := &whole.TestFile
 	f.Path = file
-	// The cases are run in the order they are written.
-	for _, name := range caseNames(&doc) {
-		c := whole.Cases[name]
-		if c == nil {
-			c = &Case{}
-		}
-		c.Name = name
-		f.Cases = append(f.Cases, c)
-	}
 	var wrong []string
 	switch {
 	case f.Test == "":
@@ -267,24 +280,36 @@ func ReadTests(file string) (*TestFile, error) {
 	return f, nil
 }
 
-// caseNames gives the names of a test file's cases, in the order they are
-// written.
-func caseNames(doc *yaml.Node) []string {
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return nil
+// decode decodes a node into a value, and gives each value of the wrong
+// type on a line of its own.
+func decode(node *yaml.Node, v any) error {
+	err := node.Decode(v)
+	var each *yaml.TypeError
+	if errors.As(err, &each) {
+		return errors.New(strings.Join(each.Errors, "\n"))
 	}
-	top := doc.Content[0].Content
-	for i := 0; i+1 < len(top); i += 2 {
-		if top[i].Value != "cases" || top[i+1].Kind != yaml.MappingNode {
+	return err
+}
+
+// readCases reads a test file's cases in the order they are written, each
+// named by its key as written.
+func readCases(top *yaml.Node) ([]*Case, error) {
+	var cases []*Case
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value != "cases" || top.Content[i+1].Kind != yaml.MappingNode {
 			continue
 		}
-		var names []string
-		for j := 0; j+1 < len(top[i+1].Content); j += 2 {
-			names = append(names, top[i+1].Content[j].Value)
+		all := top.Content[i+1].Content
+		for j := 0; j+1 < len(all); j += 2 {
+			c := &Case{}
+			if err := decode(all[j+1], c); err != nil {
+				return nil, err
+			}
+			c.Name = all[j].Value
+			cases = append(cases, c)
 		}
-		return names
 	}
-	return nil
+	return cases, nil
 }
 
 // check says what is wrong with a case as it is written.
@@ -301,16 +326,27 @@ func (c *Case) check() []string {
 			s = &StandIn{}
 			c.Jobs[name] = s
 		}
-		for _, is := range []bool{s.Output.Kind != 0, s.Error != nil, s.Replies != nil} {
+		for _, is := range []bool{s.Output.Kind != 0, s.Error != nil, s.Failure != "", s.Replies != nil} {
 			if is {
 				given++
 			}
 		}
 		switch {
 		case given != 1:
-			wrong = append(wrong, fmt.Sprintf("jobs.%s: a stand-in gives one of output:, error: and replies:", name))
+			wrong = append(wrong, fmt.Sprintf("jobs.%s: a stand-in gives one of output:, error:, failure: and replies:", name))
 		case s.Replies != nil && name != "turn":
 			wrong = append(wrong, fmt.Sprintf("jobs.%s: replies: stands in for an agent's turn", name))
+		case s.Failure != "" && s.Failure != machine.StatusTimeout && s.Failure != machine.StatusDenied:
+			wrong = append(wrong, fmt.Sprintf("jobs.%s.failure: %q is timeout or denied", name, s.Failure))
+		case s.Files != nil && s.Output.Kind == 0:
+			wrong = append(wrong, fmt.Sprintf("jobs.%s.files: a file is at a place of output:", name))
+		case s.Emit != nil && s.Replies != nil:
+			wrong = append(wrong, fmt.Sprintf("jobs.%s.emit: a stand-in for a turn emits nothing", name))
+		}
+		for i, e := range s.Emit {
+			if e.Name == "" {
+				wrong = append(wrong, fmt.Sprintf("jobs.%s.emit[%d]: an emit has a name:", name, i))
+			}
 		}
 	}
 	for i, step := range c.Steps {

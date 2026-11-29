@@ -2,7 +2,9 @@ package plugin
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 
 	"github.com/zummed/corbie/blob"
@@ -24,7 +26,7 @@ type Blob struct {
 
 // NewBlob makes a blob of contents the job holds.
 func NewBlob(typ string, contents []byte) *Blob {
-	if typ == "" {
+	if typ = blob.Media(typ); typ == "" {
 		typ = blob.Bytes
 	}
 	return &Blob{Type: typ, Size: int64(len(contents)), data: contents}
@@ -33,6 +35,23 @@ func NewBlob(typ string, contents []byte) *Blob {
 // StoredBlob is a blob that is in the store.
 func StoredBlob(ref blob.Ref) *Blob {
 	return &Blob{Type: ref.Type, Size: ref.Size, Ref: &ref}
+}
+
+// Typed gives the same contents as a blob of another type. Nothing is
+// read or copied: a blob in the store is the same blob under a reference
+// that gives the type.
+func (b *Blob) Typed(typ string) *Blob {
+	if typ = blob.Media(typ); typ == "" {
+		typ = b.Type
+	}
+	other := *b
+	other.Type = typ
+	if b.Ref != nil {
+		ref := *b.Ref
+		ref.Type = typ
+		other.Ref = &ref
+	}
+	return &other
 }
 
 // TypeOf is the type contents have that come from a file of a name.
@@ -56,7 +75,7 @@ func (j *Job) FileBlob(path, typ string) (*Blob, error) {
 		return nil, Errorf(BadInput, "%s is not a file", path)
 	}
 	j.OnEnd(func() { file.Close() })
-	if typ == "" {
+	if typ = blob.Media(typ); typ == "" {
 		typ = TypeOf(path)
 	}
 	return &Blob{Type: typ, Size: info.Size(), file: file}, nil
@@ -107,11 +126,12 @@ func (b *Blob) All(j *Job) ([]byte, error) {
 	return b.Read(j, 0, b.Size)
 }
 
-// parts reads a blob where it lies, a part at a time. One part is held,
-// and a read that falls inside it fetches nothing.
+// parts reads a blob where it lies, a part at a time, up to end. One part
+// is held, and a read that falls inside it fetches nothing.
 type parts struct {
 	b    *Blob
 	j    *Job
+	end  int64 // nothing past it is fetched
 	from int64 // where the held part starts
 	held []byte
 }
@@ -119,19 +139,18 @@ type parts struct {
 func (p *parts) ReadAt(buf []byte, at int64) (int, error) {
 	n := 0
 	for n < len(buf) {
-		if at >= p.b.Size {
+		if at >= p.end {
 			return n, io.EOF
 		}
 		if at < p.from || at >= p.from+int64(len(p.held)) {
-			from := at - at%partSize
-			held, err := p.b.Read(p.j, from, partSize)
+			held, err := p.b.Read(p.j, at, min(partSize, p.end-at))
 			if err != nil {
 				return n, err
 			}
 			if len(held) == 0 {
 				return n, io.ErrUnexpectedEOF
 			}
-			p.from, p.held = from, held
+			p.from, p.held = at, held
 		}
 		c := copy(buf[n:], p.held[at-p.from:])
 		n, at = n+c, at+int64(c)
@@ -140,10 +159,16 @@ func (p *parts) ReadAt(buf []byte, at int64) (int, error) {
 }
 
 // Source gives the blob to be read at any place in it, a part at a time.
-func (b *Blob) Source(j *Job) io.ReaderAt { return &parts{b: b, j: j} }
+func (b *Blob) Source(j *Job) io.ReaderAt { return &parts{b: b, j: j, end: b.Size} }
+
+// Part gives length bytes of the blob from from, to be read from start to
+// end, a part at a time. Nothing outside them is fetched.
+func (b *Blob) Part(j *Job, from, length int64) io.Reader {
+	return io.NewSectionReader(&parts{b: b, j: j, end: from + length}, from, length)
+}
 
 // Reader gives the blob to be read from start to end, a part at a time.
-func (b *Blob) Reader(j *Job) io.Reader { return io.NewSectionReader(b.Source(j), 0, b.Size) }
+func (b *Blob) Reader(j *Job) io.Reader { return b.Part(j, 0, b.Size) }
 
 // Store sends the blob to the store, if it is not there yet, and gives its
 // reference.
@@ -153,6 +178,10 @@ func (b *Blob) Store(j *Job) (blob.Ref, error) {
 	}
 	var contents io.Reader = bytes.NewReader(b.data)
 	if b.file != nil {
+		// The size is sent first, so a file cut short is refused before.
+		if info, err := b.file.Stat(); err != nil || info.Size() < b.Size {
+			return blob.Ref{}, Errorf(Failed, "the file changed after it was opened")
+		}
 		contents = io.NewSectionReader(b.file, 0, b.Size)
 	}
 	ref, err := j.Channel.WriteBlob(b.Type, b.Size, contents)
@@ -170,6 +199,10 @@ func fileError(err error, path string) error {
 		return Errorf(NotFound, "%s is not there", path)
 	case os.IsPermission(err):
 		return Errorf(NotPermitted, "the system does not let the runner reach %s", path)
+	}
+	var inPath *fs.PathError
+	if errors.As(err, &inPath) {
+		err = inPath.Err
 	}
 	return Errorf(Failed, "%s: %v", path, err)
 }

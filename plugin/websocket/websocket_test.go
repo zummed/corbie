@@ -3,6 +3,7 @@ package websocket
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net"
@@ -59,7 +60,7 @@ func echo(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 
 func connectTo(job *plugin.Job, address string, opt plugin.Options) (any, error) {
 	module, _ := plugin.Find("websocket")
-	return module.Calls["connect"].Invoke(job, "websocket", "connect", address, opt)
+	return module.Calls["connect"].Scripted(job, "websocket", "connect", address, opt)
 }
 
 func open(t *testing.T, job *plugin.Job, address string, opt plugin.Options) *plugin.Object {
@@ -72,7 +73,7 @@ func open(t *testing.T, job *plugin.Job, address string, opt plugin.Options) *pl
 }
 
 func call(job *plugin.Job, ws *plugin.Object, name string, first any) (any, error) {
-	return ws.Calls[name].Invoke(job, "object", name, first, nil)
+	return ws.Calls[name].Scripted(job, "object", name, first, nil)
 }
 
 func code(err error) string {
@@ -324,5 +325,35 @@ func Test_plug_wrapped_library_makes_no_lookup(t *testing.T) {
 		if !errors.As(err, &refusal) || refusal.What != want {
 			t.Fatalf("connecting to %s gave %v, not a refusal naming %s", address, err, want)
 		}
+	}
+}
+
+// pemOf writes a test server's certificate as PEM.
+func pemOf(server *httptest.Server) string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+}
+
+// trust: gives the certificates a wss:// connection is checked against.
+func TestTrustIsTheOnlyCertificatesTrusted(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		echo(r.Context(), conn, r)
+	}))
+	t.Cleanup(server.Close)
+	address := "wss" + strings.TrimPrefix(server.URL, "https")
+	job := newJob(t, "all")
+	if _, err := connectTo(job, address, nil); code(err) != plugin.Refused {
+		t.Fatalf("a certificate the computer does not trust gave %v", err)
+	}
+	ws := open(t, job, address, plugin.Options{"trust": pemOf(server)})
+	if _, err := call(job, ws, "send", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := call(job, ws, "receive", nil); err != nil || got != "hi" {
+		t.Fatalf("over a trusted connection the echo is %v, %v", got, err)
 	}
 }

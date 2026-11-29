@@ -1,6 +1,8 @@
 package runner
 
 import (
+	"cmp"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -43,6 +45,8 @@ type engine struct {
 	mu      sync.Mutex
 	why     *machine.Error // why the script was stopped
 	modules map[string]goja.Value
+	// rejected is each promise rejected with no handler, in order.
+	rejected []*goja.Promise
 }
 
 // The start of the function a script is the body of, and of the one a
@@ -60,6 +64,16 @@ func newEngine(b *begin, job *plugin.Job, ch *channel) *engine {
 	vm.SetParserOptions(parser.WithDisableSourceMaps)
 	e := &engine{vm: vm, b: b, job: job, ch: ch, modules: map[string]goja.Value{}, behind: map[*goja.Object]any{}}
 	e.u8 = vm.Get("Uint8Array").ToObject(vm)
+	setGlobals(vm)
+	// A promise rejected with no handler is an error the script did not
+	// catch. One given a handler later is taken off the list.
+	vm.SetPromiseRejectionTracker(func(p *goja.Promise, op goja.PromiseRejectionOperation) {
+		if op == goja.PromiseRejectionReject {
+			e.rejected = append(e.rejected, p)
+			return
+		}
+		e.rejected = slices.DeleteFunc(e.rejected, func(q *goja.Promise) bool { return q == p })
+	})
 	return e
 }
 
@@ -86,25 +100,20 @@ func (e *engine) run() (result *instance.Result) {
 			result = failed(&machine.Error{Status: machine.StatusError, Error: e.job.Mask(fmt.Sprintf("the script's engine failed: %v", r))})
 		}
 	}()
-	src := scriptHead + e.b.Script + "\n})"
 	// A script is exactly one function body: text that closes the function
 	// and opens something after it is refused before any of it runs.
-	tree, err := parser.ParseFile(nil, "script", src, 0, parser.WithDisableSourceMaps)
+	tree, program, err := compile("script", scriptHead, e.b.Script)
 	if err != nil {
-		return failed(&machine.Error{Status: machine.StatusError, Error: "the script cannot be read: " + e.position(err.Error())})
+		return failed(&machine.Error{Status: machine.StatusError, Error: "the script cannot be read: " + err.Error()})
 	}
 	if !oneFunction(tree) {
 		return failed(&machine.Error{Status: machine.StatusError,
 			Error: "the script is not the body of one function: it closes the function it is given and opens something after it"})
 	}
-	program, err := goja.CompileAST(tree, true)
-	if err != nil {
-		return failed(&machine.Error{Status: machine.StatusError, Error: "the script cannot be read: " + e.position(err.Error())})
-	}
 	for _, name := range plugin.Names() {
 		module, err := e.module(name)
 		if err != nil {
-			return failed(&machine.Error{Status: machine.StatusError, Error: err.Error()})
+			return e.failure(err)
 		}
 		e.vm.Set(name, module)
 	}
@@ -129,6 +138,9 @@ func (e *engine) run() (result *instance.Result) {
 	if err != nil {
 		return e.failure(err)
 	}
+	if len(e.rejected) > 0 {
+		return e.uncaught(e.rejected[0].Result(), e.rejected[0].Result().String())
+	}
 	output, err := e.leaving(value)
 	if err != nil {
 		return e.failure(err)
@@ -152,10 +164,25 @@ func oneFunction(tree *ast.Program) bool {
 
 var where = regexp.MustCompile(`(?:Line |:)(\d+):(\d+)`)
 
-// position gives an error's place as the script was written: the function
-// Corbie adds is on the script's first line and shifts only that line's
-// columns.
-func (e *engine) position(text string) string {
+// compile reads a script or a loaded file as the body of the function its
+// head opens. An error gives its place as the file was written.
+func compile(name, head, source string) (*ast.Program, *goja.Program, error) {
+	tree, err := parser.ParseFile(nil, name, head+source+"\n})", 0, parser.WithDisableSourceMaps)
+	if err != nil {
+		return nil, nil, errors.New(position(err.Error(), name, head, source))
+	}
+	program, err := goja.CompileAST(tree, true)
+	if err != nil {
+		return nil, nil, errors.New(position(err.Error(), name, head, source))
+	}
+	return tree, program, nil
+}
+
+// position gives an error as "<what> at line L, column C" in the file as it
+// was written. The function Corbie adds opens on the file's first line,
+// shifting only that line's columns, and closes after its last line: an
+// error past the last line is the file ending where it cannot.
+func position(text, name, head, source string) string {
 	m := where.FindStringSubmatchIndex(text)
 	if m == nil {
 		return oneLine(text)
@@ -163,14 +190,21 @@ func (e *engine) position(text string) string {
 	line, _ := strconv.Atoi(text[m[2]:m[3]])
 	column, _ := strconv.Atoi(text[m[4]:m[5]])
 	if line == 1 {
-		column -= len(scriptHead)
+		column -= len(head)
 	}
-	message := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(text[:m[0]]), ":"), "script")
-	if strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(message), ":")) == "" {
-		// The engine says where first and what after.
-		message, _, _ = strings.Cut(strings.TrimSpace(text[m[1]:]), " (and ")
+	// The compiler says what, then "at" and where; the parser says where
+	// first and what after.
+	what := strings.TrimSuffix(strings.TrimSpace(text[:m[0]]), ":")
+	what = strings.TrimSuffix(strings.TrimSpace(strings.TrimSuffix(what, name)), " at")
+	what = strings.TrimPrefix(what, "SyntaxError: ")
+	if what == "" {
+		what, _, _ = strings.Cut(strings.TrimSpace(text[m[1]:]), " (and ")
 	}
-	return fmt.Sprintf("%s at line %d, column %d", oneLine(strings.TrimSuffix(strings.TrimSpace(message), ":")), line, max(column, 1))
+	written := strings.TrimRight(source, " \t\r\n")
+	if last := strings.Count(written, "\n") + 1; line > last {
+		what, line, column = "Unexpected end", last, len(written)-strings.LastIndex(written, "\n")
+	}
+	return fmt.Sprintf("%s at line %d, column %d", oneLine(what), line, max(column, 1))
 }
 
 func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
@@ -212,36 +246,43 @@ func (e *engine) failure(err error) *instance.Result {
 	}
 	var thrown *goja.Exception
 	if errors.As(err, &thrown) {
-		text := thrown.Value().String()
-		if obj, ok := thrown.Value().(*goja.Object); ok {
-			if stack := obj.Get("stack"); stack != nil && !goja.IsUndefined(stack) {
-				text = stack.String()
-			}
-		}
-		// An error gives its message, as Node's err.message has it, with
-		// no "Error: " before it. The message is searched for secrets
-		// before anything is cut from it.
-		message := thrown.Value().String()
-		if obj, ok := thrown.Value().(*goja.Object); ok {
-			if m, ok := obj.Get("message").(goja.String); ok && m.String() != "" {
-				message = m.String()
-			}
-		}
-		message = e.job.Mask(message)
-		// Where it was thrown is a line of the job's log, for a person: the
-		// error is what a machine reads, and is the message alone.
-		if place := e.thrownAt(strings.TrimPrefix(text, thrown.Value().String())); place != "" {
-			if err := e.ch.Emit(instance.EmitLog, place); err != nil {
-				return failed(&machine.Error{Status: machine.StatusError, Error: err.Error()})
-			}
-		}
-		return failed(&machine.Error{Status: machine.StatusError, Error: oneLine(message)})
+		return e.uncaught(thrown.Value(), thrown.String())
 	}
 	var overflow *goja.StackOverflowError
 	if errors.As(err, &overflow) {
 		return failed(&machine.Error{Status: machine.StatusError, Error: "the script calls itself without end"})
 	}
 	return failed(&machine.Error{Status: machine.StatusError, Error: oneLine(e.job.Mask(err.Error()))})
+}
+
+// uncaught turns a value the script threw, or rejected a promise with, and
+// did not catch into the job's failure. text is the value and then the
+// stack where it was thrown; an Error's own stack stands in for it.
+func (e *engine) uncaught(value goja.Value, text string) *instance.Result {
+	obj, isObject := value.(*goja.Object)
+	if isObject {
+		if stack := obj.Get("stack"); stack != nil && !goja.IsUndefined(stack) {
+			text = stack.String()
+		}
+	}
+	// An error gives its message, as Node's err.message has it, with no
+	// "Error: " before it. The message is searched for secrets before
+	// anything is cut from it.
+	message := value.String()
+	if isObject {
+		if m, ok := obj.Get("message").(goja.String); ok && m.String() != "" {
+			message = m.String()
+		}
+	}
+	message = e.job.Mask(message)
+	// Where it was thrown is a line of the job's log, for a person: the
+	// error is what a machine reads, and is the message alone.
+	if place := e.thrownAt(strings.TrimPrefix(text, value.String())); place != "" {
+		if err := e.ch.Emit(instance.EmitLog, place); err != nil {
+			return failed(&machine.Error{Status: machine.StatusError, Error: err.Error()})
+		}
+	}
+	return failed(&machine.Error{Status: machine.StatusError, Error: message})
 }
 
 // denial is a refusal as a job's failure: what was tried, which layer
@@ -287,6 +328,7 @@ func (e *engine) module(name string) (goja.Value, error) {
 	}
 	if m.Library != "" {
 		if err := e.load(name, m.Library, obj); err != nil {
+			delete(e.modules, name)
 			return nil, err
 		}
 	}
@@ -305,9 +347,13 @@ func sortedCalls(calls map[string]*plugin.Call) []string {
 // load runs a library or a file written in script, which fills in exports.
 // Its require reads a relative path from its own directory.
 func (e *engine) load(name, source string, exports *goja.Object) error {
-	fn, err := e.vm.RunScript(name, fileHead+source+"\n})")
+	_, program, err := compile(name, fileHead, source)
 	if err != nil {
-		return fmt.Errorf("the file %q cannot be read: %s", name, oneLine(err.Error()))
+		return fmt.Errorf("the file %q cannot be read: %w", name, err)
+	}
+	fn, err := e.vm.RunProgram(program)
+	if err != nil {
+		return err
 	}
 	call, _ := goja.AssertFunction(fn)
 	_, err = call(goja.Undefined(), exports, e.vm.ToValue(e.require(name)))
@@ -360,9 +406,12 @@ func (e *engine) require(from string) func(goja.FunctionCall) goja.Value {
 			e.modules[file] = value
 			return value
 		}
+		// The file is kept before it runs, so two files can require each
+		// other, and dropped if it fails, so a require again fails again.
 		exports := e.vm.NewObject()
 		e.modules[file] = exports
 		if err := e.load(file, source, exports); err != nil {
+			delete(e.modules, file)
 			var thrown *goja.Exception
 			if errors.As(err, &thrown) {
 				panic(thrown.Value())
@@ -380,7 +429,7 @@ func (e *engine) wrap(module, name string, c *plugin.Call) func(goja.FunctionCal
 		if c.Variadic {
 			all := make([]any, len(call.Arguments))
 			for i, arg := range call.Arguments {
-				v, err := e.toGo(arg, 0)
+				v, err := e.toGo(arg, "", 0)
 				if err != nil {
 					e.throw(err)
 				}
@@ -396,31 +445,34 @@ func (e *engine) wrap(module, name string, c *plugin.Call) func(goja.FunctionCal
 			}
 			return value
 		}
-		first, err := e.toGo(call.Argument(0), 0)
+		first, err := e.toGo(call.Argument(0), "", 0)
 		if err != nil {
 			e.throw(err)
 		}
 		options := plugin.Options{}
 		if second := call.Argument(1); !goja.IsUndefined(second) && !goja.IsNull(second) {
-			given, err := e.toGo(second, 0)
+			given, err := e.toGo(second, "", 0)
 			if err != nil {
 				e.throw(err)
 			}
-			named, ok := given.(map[string]any)
+			named, ok := given.(*plugin.Ordered)
 			if !ok {
 				e.throw(plugin.Errorf(plugin.BadInput, "%s.%s takes one thing and then named options, as %s.%s(thing, { option: value })", module, name, module, name))
 			}
-			options = named
+			options = named.Values
 		}
 		if len(call.Arguments) > 2 {
 			e.throw(plugin.Errorf(plugin.BadInput, "%s.%s takes one thing and then named options", module, name))
 		}
-		// Nothing is noted as used until every check for the call has
-		// passed.
+		// A call refused partway notes nothing as used. One that passed
+		// every check and then failed keeps what it used.
 		mark := e.job.Perms.Mark()
 		result, err := c.Invoke(e.job, module, name, first, options)
 		if err != nil {
-			e.job.Perms.Reset(mark)
+			var refusal *permission.Refusal
+			if errors.As(err, &refusal) {
+				e.job.Perms.Reset(mark)
+			}
 			e.throw(err)
 		}
 		value, err := e.toJS(result, e.job.Mask)
@@ -433,9 +485,10 @@ func (e *engine) wrap(module, name string, c *plugin.Call) func(goja.FunctionCal
 
 // emit sends a named value up while the script runs.
 func (e *engine) emit(call goja.FunctionCall) goja.Value {
+	_, isText := call.Argument(0).(goja.String)
 	name := call.Argument(0).String()
-	if goja.IsUndefined(call.Argument(0)) || name == "" {
-		e.throw(plugin.Errorf(plugin.BadInput, "emit takes a name and a value"))
+	if !isText || name == "" || len(call.Arguments) > 2 {
+		e.throw(plugin.Errorf(plugin.BadInput, "emit takes a name, which is text and not empty, and at most one value"))
 	}
 	if machine.Reserved(name) {
 		e.throw(plugin.Errorf(plugin.BadInput, "no event can be emitted under the name %q, which Corbie gives a machine itself", name))
@@ -453,15 +506,7 @@ func (e *engine) emit(call goja.FunctionCall) goja.Value {
 func (e *engine) log(call goja.FunctionCall) goja.Value {
 	var parts []string
 	for _, arg := range call.Arguments {
-		if _, isText := arg.(goja.String); isText {
-			parts = append(parts, arg.String())
-			continue
-		}
-		v, err := e.toGo(arg, 0)
-		if err != nil {
-			e.throw(err)
-		}
-		parts = append(parts, fmt.Sprint(show(v)))
+		parts = append(parts, e.logged(arg))
 	}
 	if err := e.ch.Emit(instance.EmitLog, e.job.Mask(strings.Join(parts, " "))); err != nil {
 		e.throw(err)
@@ -469,10 +514,39 @@ func (e *engine) log(call goja.FunctionCall) goja.Value {
 	return goja.Undefined()
 }
 
+// logged writes one argument of log as text: text as it is, data as JSON,
+// and anything else, such as an Error or a Map, as JavaScript writes it.
+func (e *engine) logged(arg goja.Value) string {
+	if _, isText := arg.(goja.String); isText || goja.IsUndefined(arg) {
+		return arg.String()
+	}
+	v, err := e.toGo(arg, "", 0)
+	if err != nil {
+		return arg.String()
+	}
+	shown := show(v)
+	if text, isText := shown.(string); isText {
+		return text
+	}
+	data, err := json.Marshal(shown, json.Deterministic(true))
+	if err != nil {
+		return arg.String()
+	}
+	return string(data)
+}
+
 func (e *engine) progress(call goja.FunctionCall) goja.Value {
-	data := map[string]any{"done": call.Argument(0).ToFloat()}
-	if total := call.Argument(1); !goja.IsUndefined(total) {
-		data["total"] = total.ToFloat()
+	data := map[string]any{}
+	for i, name := range []string{"done", "total"} {
+		v, err := e.toGo(call.Argument(i), "", 0)
+		if err != nil {
+			e.throw(err)
+		}
+		if _, isNumber := v.(float64); isNumber {
+			data[name] = v
+		} else if i == 0 || !goja.IsUndefined(call.Argument(i)) {
+			e.throw(plugin.Errorf(plugin.BadInput, "progress takes a number done and an optional number total"))
+		}
 	}
 	if err := e.ch.Emit(instance.EmitProgress, data); err != nil {
 		e.throw(err)
@@ -484,55 +558,11 @@ func (e *engine) progress(call goja.FunctionCall) goja.Value {
 // or in the result. A blob the job made is sent to the store now, and its
 // reference stands in for it.
 func (e *engine) leaving(v goja.Value) (any, error) {
-	data, err := e.toGo(v, 0)
+	data, err := e.toGo(v, "", 0)
 	if err != nil {
 		return nil, err
 	}
-	return e.outward(data)
-}
-
-func (e *engine) outward(v any) (any, error) {
-	switch v := v.(type) {
-	case *plugin.Blob:
-		ref, err := v.Store(e.job)
-		if err != nil {
-			return nil, err
-		}
-		return ref.Value(), nil
-	case *plugin.Secret:
-		return nil, plugin.Errorf(plugin.BadInput, "a secret cannot leave a job: a handle can go only into a plugin's call")
-	case *plugin.Object:
-		return nil, plugin.Errorf(plugin.BadInput, "something that stays open cannot leave a job")
-	case plugin.Bytes:
-		ref, err := plugin.NewBlob(blob.Bytes, v).Store(e.job)
-		if err != nil {
-			return nil, err
-		}
-		return ref.Value(), nil
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for k, item := range v {
-			w, err := e.outward(item)
-			if err != nil {
-				return nil, err
-			}
-			out[k] = w
-		}
-		return out, nil
-	case []any:
-		out := make([]any, len(v))
-		for i, item := range v {
-			w, err := e.outward(item)
-			if err != nil {
-				return nil, err
-			}
-			out[i] = w
-		}
-		return out, nil
-	case string:
-		return e.job.Mask(v), nil
-	}
-	return v, nil
+	return e.job.Leaving(data)
 }
 
 // show gives a value as a log line shows it.
@@ -544,10 +574,10 @@ func show(v any) any {
 		return v.String()
 	case plugin.Bytes:
 		return fmt.Sprintf("bytes(%d)", len(v))
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for k, item := range v {
-			out[k] = show(item)
+	case *plugin.Ordered:
+		out := plugin.NewOrdered()
+		for k, item := range v.All() {
+			out.Set(k, show(item))
 		}
 		return out
 	case []any:
@@ -569,8 +599,10 @@ var (
 const maxDepth = 200
 
 // toGo turns a script's value into data: text, numbers, lists, maps, bytes,
-// handles to secrets and blobs. The job's time limit is checked as it goes.
-func (e *engine) toGo(v goja.Value, depth int) (any, error) {
+// handles to secrets and blobs. A map keeps its keys in the script's order.
+// The job's time limit is checked as it goes.
+// at is the value's place in the whole value, as a.b[1], for its errors.
+func (e *engine) toGo(v goja.Value, at string, depth int) (any, error) {
 	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
 		return nil, nil
 	}
@@ -583,14 +615,14 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 	obj, isObject := v.(*goja.Object)
 	if !isObject {
 		if _, symbol := v.(*goja.Symbol); symbol {
-			return nil, plugin.Errorf(plugin.BadInput, "a Symbol is not data")
+			return nil, notData(at, "a Symbol")
 		}
 		switch x := v.Export().(type) {
 		case string, bool:
 			return x, nil
 		case float64:
 			if math.IsNaN(x) || math.IsInf(x, 0) {
-				return nil, plugin.Errorf(plugin.BadInput, "%s is not data", v.String())
+				return nil, notData(at, v.String())
 			}
 			return x, nil
 		case int64:
@@ -599,21 +631,24 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 			return float64(x), nil
 		}
 		// The one value left is a BigInt.
-		return nil, plugin.Errorf(plugin.BadInput, "a BigInt is not data")
+		return nil, notData(at, "a BigInt")
 	}
 	// A value is asked its type; it is never first converted out of the
 	// engine to find out.
 	if held, ok := e.behind[obj]; ok {
 		return held, nil
 	}
+	if _, isFunction := goja.AssertFunction(obj); isFunction {
+		return nil, notData(at, "a function")
+	}
 	// Bytes: a buffer, or any view of one, from its offset for its length.
-	kind := obj.ExportType()
+	kind, exported := kindOf(obj), obj.ExportType()
 	switch {
-	case kind == bufferType:
+	case exported == bufferType:
 		if buffer, ok := obj.Export().(goja.ArrayBuffer); ok {
 			return plugin.Bytes(slices.Clone(buffer.Bytes())), nil
 		}
-	case kind != nil && kind.Kind() == reflect.Slice && kind != listType, obj.ClassName() == "DataView":
+	case exported != nil && exported.Kind() == reflect.Slice && exported != listType, kind == "DataView":
 		if buffer, ok := obj.Get("buffer").(*goja.Object); ok && buffer.ExportType() == bufferType {
 			all := buffer.Export().(goja.ArrayBuffer).Bytes()
 			offset, length := int(obj.Get("byteOffset").ToInteger()), int(obj.Get("byteLength").ToInteger())
@@ -623,14 +658,15 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 			return plugin.Bytes(slices.Clone(all[offset : offset+length])), nil
 		}
 	}
-	switch class := obj.ClassName(); {
-	case class == "Function":
-		return nil, plugin.Errorf(plugin.BadInput, "a function is not data")
-	case class == "Date":
-		if at, ok := obj.Export().(time.Time); ok {
-			return at.UTC().Format(time.RFC3339Nano), nil
+	switch kind {
+	case "Object":
+	case "Date":
+		instant, ok := obj.Export().(time.Time)
+		if !ok {
+			return nil, notData(at, "an invalid Date")
 		}
-	case class == "Array":
+		return instant.UTC().Format(time.RFC3339Nano), nil
+	case "Array":
 		length := int(obj.Get("length").ToInteger())
 		list := make([]any, 0, min(length, 1024))
 		for i := range length {
@@ -639,23 +675,62 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 					return nil, plugin.Errorf(plugin.TimedOut, "%s", why.Error)
 				}
 			}
-			item, err := e.toGo(obj.Get(strconv.Itoa(i)), depth+1)
+			index := strconv.Itoa(i)
+			item, err := e.toGo(obj.Get(index), at+"["+index+"]", depth+1)
 			if err != nil {
 				return nil, err
 			}
 			list = append(list, item)
 		}
 		return list, nil
+	default:
+		return nil, notData(at, aOrAn(kind))
 	}
-	out := map[string]any{}
+	out := plugin.NewOrdered()
 	for _, key := range obj.Keys() {
-		item, err := e.toGo(obj.Get(key), depth+1)
+		item, err := e.toGo(obj.Get(key), keyAt(at, key), depth+1)
 		if err != nil {
 			return nil, err
 		}
-		out[key] = item
+		out.Set(key, item)
 	}
 	return out, nil
+}
+
+// notData is the error of a value that is not data, with its place in the
+// whole value when it is inside one.
+func notData(at, what string) error {
+	if at != "" {
+		what = at + ": " + what
+	}
+	return plugin.Errorf(plugin.BadInput, "%s is not data", what)
+}
+
+// keyAt is the place of a map's key.
+func keyAt(at, key string) string {
+	if at == "" {
+		return key
+	}
+	return at + "." + key
+}
+
+// kindOf names what an object is, as Object.prototype.toString does: by
+// the tag it is given, such as Map or Promise, or else by its class.
+func kindOf(obj *goja.Object) string {
+	if tag := obj.GetSymbol(goja.SymToStringTag); tag != nil {
+		if name, ok := tag.Export().(string); ok {
+			return name
+		}
+	}
+	return obj.ClassName()
+}
+
+// aOrAn puts "a" or "an" before a name.
+func aOrAn(name string) string {
+	if name != "" && strings.ContainsRune("AEIOU", rune(name[0])) {
+		return "an " + name
+	}
+	return "a " + name
 }
 
 // holding makes a script's value that stands for something the script
@@ -672,12 +747,14 @@ func asItIs(text string) string { return text }
 
 // toJS turns data into a script's value. Each text in it is given as text
 // says: what a plugin hands back is searched for secrets on its way in.
+// Bytes in a text that are not UTF-8 are given as U+FFFD, as the script
+// reads them, so that what it hands on is what it read.
 func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 	switch v := v.(type) {
 	case nil:
 		return goja.Null(), nil
 	case string:
-		return e.vm.ToValue(text(v)), nil
+		return e.vm.ToValue(strings.ToValidUTF8(text(v), "\uFFFD")), nil
 	case bool, float64, int, int64:
 		return e.vm.ToValue(v), nil
 	case plugin.Bytes:
@@ -706,7 +783,7 @@ func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 	case *plugin.Object:
 		obj := e.holding(v)
 		for _, name := range sortedCalls(v.Calls) {
-			obj.Set(name, e.wrap("object", name, v.Calls[name]))
+			obj.Set(name, e.wrap(cmp.Or(v.Name, "object"), name, v.Calls[name]))
 		}
 		closeIt := v.Close
 		if closeIt != nil {
@@ -750,16 +827,21 @@ func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 		slices.Sort(keys)
 		return e.toJS(&plugin.Ordered{Keys: keys, Values: v}, text)
 	case *plugin.Ordered:
+		if v == nil {
+			return e.vm.NewObject(), nil
+		}
 		if ref, ok := blob.AsRef(v.Values); ok {
 			return e.toJS(plugin.StoredBlob(ref), text)
 		}
 		obj := e.vm.NewObject()
-		for _, k := range v.Keys {
-			value, err := e.toJS(v.Values[k], text)
+		for k, item := range v.All() {
+			value, err := e.toJS(item, text)
 			if err != nil {
 				return nil, err
 			}
-			obj.Set(k, value)
+			// A key is defined, not assigned: assigned, __proto__ would
+			// replace the map's prototype and be lost.
+			obj.DefineDataProperty(k, value, goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
 		}
 		return obj, nil
 	}

@@ -629,3 +629,26 @@ func Test_run_job_outside_its_prefixes_is_denied(t *testing.T) {
 		t.Fatalf("the job of a run at /netops/toolsx ended %+v", got)
 	}
 }
+
+// A call that passed every check and then failed is listed as used; one
+// that was refused is not.
+func Test_perm_used_lists_allowed_call_that_failed(t *testing.T) {
+	w := newWorld(t)
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	missing := filepath.ToSlash(filepath.Join(dir, "missing"))
+	script := `try { fs.read(input.missing) } catch (e) {}
+try { exec.run("no-such-program-xyz") } catch (e) {}
+env.get("HOME"); return 1`
+	w.job(w.ctl, "tries", script, func(j *instance.Job) {
+		j.Input = map[string]any{"missing": missing}
+		j.Layers[0].Allow = []string{"fs.read:" + missing, "exec:no-such-program-xyz"}
+	})
+	pass(t, w.runner("all"))
+	got := w.results()["tries"]
+	if got == nil || got.Status != machine.StatusDenied {
+		t.Fatalf("the job ended %+v", got)
+	}
+	if used := strings.Join(got.Used, " "); used != "fs.read:"+missing+" exec:no-such-program-xyz" {
+		t.Fatalf("the job used %q", used)
+	}
+}

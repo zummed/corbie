@@ -28,6 +28,9 @@ func (w *Wire) Send(piece any, size int64, contents io.Reader) error {
 	if err != nil {
 		return err
 	}
+	if len(data) > MaxPiece {
+		return fmt.Errorf("it is %d bytes, too large to send; put large values in a blob", len(data))
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var length [4]byte

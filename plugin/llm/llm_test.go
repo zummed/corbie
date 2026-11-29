@@ -87,7 +87,7 @@ func (s *standIn) ask(t *testing.T, service string, more plugin.Options) (map[st
 	for name, value := range more {
 		opt[name] = value
 	}
-	out, err := chat(s.job, []any{map[string]any{"role": "user", "content": "Say hello."}}, opt)
+	out, err := call("chat")(s.job, []any{map[string]any{"role": "user", "content": "Say hello."}}, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func TestConversationToolsAndShapeReachEachService(t *testing.T) {
 	}
 	shape := map[string]any{"type": "object", "required": []any{"title", "pages"}, "properties": map[string]any{
 		"title": map[string]any{"type": "string"}, "pages": map[string]any{"type": "number"}, "cover": map[string]any{"type": "string", "format": "blob"}}}
-	const wanted = `Give your final reply as JSON only, fitting this JSON Schema: {"properties":{"cover":{"description":"the name of a blob, as it was shown: blob1, blob2, …","format":"blob","type":"string"},"pages":{"type":"number"},"title":{"type":"string"}},"required":["title","pages"],"type":"object"}`
+	const wanted = `Give your final reply as JSON only, fitting this JSON Schema: {"properties":{"cover":{"format":"blob","type":"string","description":"the name of a blob, as it was shown: blob1, blob2, …"},"pages":{"type":"number"},"title":{"type":"string"}},"required":["title","pages"],"type":"object"}`
 	for service, where := range map[string]string{"anthropic": "system", "openai": "instructions", "openai-chat": "messages"} {
 		s := newStandIn(t, arriving3[service]...)
 		ask := func(more plugin.Options) map[string]any {
@@ -275,7 +275,7 @@ func TestConversationToolsAndShapeReachEachService(t *testing.T) {
 			for name, value := range more {
 				opt[name] = value
 			}
-			if _, err := chat(s.job, said, opt); err != nil {
+			if _, err := call("chat")(s.job, said, opt); err != nil {
 				t.Fatal(err)
 			}
 			return s.sent[len(s.sent)-1]
@@ -366,8 +366,8 @@ func Test_model_openai_tools_not_strict(t *testing.T) {
 func Test_model_address_with_login_refused(t *testing.T) {
 	job := &plugin.Job{Context: context.Background(), Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
 	for call, err := range map[string]error{
-		"chat":   second(chat(job, []any{}, plugin.Options{"model": "m", "service": "anthropic", "address": "https://user:hunter2@models.example"})),
-		"decide": second(decide(job, "a state", plugin.Options{"model": "m", "address": "https://user:hunter2@models.example", "questions": urgent})),
+		"chat":   second(call("chat")(job, []any{}, plugin.Options{"model": "m", "service": "anthropic", "address": "https://user:hunter2@models.example"})),
+		"decide": second(call("decide")(job, "a state", plugin.Options{"model": "m", "address": "https://user:hunter2@models.example", "questions": urgent})),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "may not hold a user name or a password") || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "models.example") {
 			t.Fatalf("%s: an address with a login gave %v", call, err)
@@ -391,7 +391,7 @@ func Test_model_no_redirect_followed(t *testing.T) {
 	if _, err := s.ask(t, "anthropic", nil); err == nil || !strings.Contains(err.Error(), "answered 307") || reached {
 		t.Fatalf("a redirect gave %v, and the other place was reached: %v", err, reached)
 	}
-	_, err := decide(s.job, "a state", plugin.Options{"model": "jev-latest", "address": s.URL, "questions": urgent})
+	_, err := call("decide")(s.job, "a state", plugin.Options{"model": "jev-latest", "address": s.URL, "questions": urgent})
 	if err == nil || !strings.Contains(err.Error(), "answered 307") || reached {
 		t.Fatalf("decide: a redirect gave %v, and the other place was reached: %v", err, reached)
 	}
@@ -435,7 +435,7 @@ func (d *decisions) ask(more plugin.Options) (map[string]any, error) {
 	for name, value := range more {
 		opt[name] = value
 	}
-	out, err := decide(d.job, "Checkout has been failing for every customer for the last hour.", opt)
+	out, err := call("decide")(d.job, "Checkout has been failing for every customer for the last hour.", opt)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +500,7 @@ func TestAJevModelIsOfSystemOne(t *testing.T) {
 func TestEachCallNeedsAServiceThatMakesIt(t *testing.T) {
 	d := newDecisions(t, answered)
 	for what, err := range map[string]error{
-		"chat with systemone":   second(chat(d.job, []any{}, plugin.Options{"service": "systemone", "model": "jev-latest", "address": d.URL})),
+		"chat with systemone":   second(call("chat")(d.job, []any{}, plugin.Options{"service": "systemone", "model": "jev-latest", "address": d.URL})),
 		"decide with anthropic": second(d.ask(plugin.Options{"service": "anthropic"})),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "service: is one of") || len(d.sent) != 0 {
@@ -510,7 +510,7 @@ func TestEachCallNeedsAServiceThatMakesIt(t *testing.T) {
 	if _, err := d.ask(plugin.Options{"questions": nil}); err == nil || !strings.Contains(err.Error(), "needs questions:") {
 		t.Errorf("decide with no questions gave %v", err)
 	}
-	if _, err := decide(d.job, nil, plugin.Options{"model": "jev-latest", "address": d.URL, "questions": urgent}); err == nil || !strings.Contains(err.Error(), "takes the state first") {
+	if _, err := call("decide")(d.job, nil, plugin.Options{"model": "jev-latest", "address": d.URL, "questions": urgent}); err == nil || !strings.Contains(err.Error(), "takes the state first") {
 		t.Errorf("decide with no state gave %v", err)
 	}
 }
@@ -542,7 +542,7 @@ func shows(picture, document *plugin.Blob) []any {
 }
 
 func (s *standIn) send(service string, said []any) (string, error) {
-	_, err := chat(s.job, said, plugin.Options{"service": service, "model": "test-model", "address": s.URL, "key": "sk-test"})
+	_, err := call("chat")(s.job, said, plugin.Options{"service": service, "model": "test-model", "address": s.URL, "key": "sk-test"})
 	if len(s.sent) == 0 {
 		return "", err
 	}
@@ -729,10 +729,162 @@ func TestChatTakesItsServiceFromTheModelsName(t *testing.T) {
 	job := &plugin.Job{Context: context.Background(), Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"net:api.anthropic.com"}}}}}
 	// A gpt model is of openai: the call is refused for its host, not sent
 	// to Anthropic's, which is allowed.
-	if err := second(chat(job, []any{}, plugin.Options{"model": "gpt-5"})); err == nil || !strings.Contains(err.Error(), "api.openai.com") {
+	if err := second(call("chat")(job, []any{}, plugin.Options{"model": "gpt-5"})); err == nil || !strings.Contains(err.Error(), "api.openai.com") {
 		t.Errorf("a gpt model with no service gave %v, want a refusal of api.openai.com", err)
 	}
-	if err := second(chat(job, []any{}, plugin.Options{"model": "my-model"})); err == nil || !strings.Contains(err.Error(), `which service the model "my-model" is of`) {
+	if err := second(call("chat")(job, []any{}, plugin.Options{"model": "my-model"})); err == nil || !strings.Contains(err.Error(), `which service the model "my-model" is of`) {
 		t.Errorf("a model no service claims gave %v", err)
+	}
+}
+
+// A part's content and a tool's result are text, or data written as JSON:
+// a blob in them as its type and size, as anywhere data is written. A
+// secret there fails the call, and nothing is sent.
+func TestContentAndResultsAreWrittenAsData(t *testing.T) {
+	said := []any{
+		map[string]any{"role": "user", "content": map[string]any{"q": "weather?"}},
+		map[string]any{"role": "assistant", "content": "", "calls": []any{map[string]any{"id": "c1", "name": "w", "args": map[string]any{}}}},
+		map[string]any{"role": "tool", "results": []any{map[string]any{"id": "c1", "name": "w", "result": map[string]any{"n": 1.0}}}},
+	}
+	sent, err := newStandIn(t, arriving3["anthropic"]...).send("anthropic", said)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"text":"{\"q\":\"weather?\"}"`, `"content":"{\"n\":1}"`} {
+		if !strings.Contains(sent, want) {
+			t.Fatalf("the service was not sent %s\n in %s", want, sent)
+		}
+	}
+	doc := plugin.NewBlob("text/plain", []byte("a long document text"))
+	for what, part := range map[string]any{
+		"a secret in the content": map[string]any{"role": "user", "content": map[string]any{"key": plugin.NewSecret("K")}},
+		"a blob in the content":   map[string]any{"role": "user", "content": doc},
+		"a blob in a result": map[string]any{"role": "tool", "results": []any{map[string]any{"id": "c1", "name": "w",
+			"result": map[string]any{"doc": doc}}}},
+	} {
+		s := newStandIn(t, arriving3["anthropic"]...)
+		_, err = s.send("anthropic", []any{part})
+		if codeOf(err) != plugin.BadInput || len(s.sent) != 0 {
+			t.Fatalf("%s gave %v, and %d calls were sent", what, err, len(s.sent))
+		}
+	}
+}
+
+// codeOf gives a plugin error's code.
+func codeOf(err error) string {
+	var known *plugin.Error
+	if errors.As(err, &known) {
+		return known.Code
+	}
+	return ""
+}
+
+// A part of a role other than user, assistant and tool, and a file that is
+// not a blob, fail the call as bad input before anything is sent.
+func TestChatRefusesAPartOfAnotherRoleAndAFileThatIsNoBlob(t *testing.T) {
+	for _, part := range []map[string]any{
+		{"role": "system", "content": "be terse"},
+		{"content": "no role"},
+		{"role": "user", "content": "see", "files": map[string]any{"doc": "/srv/chart.png"}},
+		{"role": "user", "content": "see", "files": []any{"/srv/chart.png"}},
+	} {
+		s := newStandIn(t, arriving3["anthropic"]...)
+		if _, err := s.send("anthropic", []any{part}); codeOf(err) != plugin.BadInput || len(s.sent) != 0 {
+			t.Fatalf("%v gave %v, and %d calls were sent", part, err, len(s.sent))
+		}
+	}
+}
+
+// A call the model makes with arguments that are not a JSON object fails,
+// naming the tool, for every service.
+func TestACallWhoseArgumentsAreNotJSONFails(t *testing.T) {
+	for service, events := range map[string][]string{
+		"anthropic": {
+			`{"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":10}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tb","name":"weather","input":{}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"city\": "}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":7}}`,
+			`{"type":"message_stop"}`,
+		},
+		"openai-chat": {
+			`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c9","function":{"name":"weather","arguments":"{bad"}}]},"finish_reason":null}]}`,
+			`{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		},
+		"openai": {
+			`{"type":"response.completed","response":{"status":"completed","output":[` +
+				`{"type":"function_call","call_id":"c9","name":"weather","arguments":"{bad"}]}}`,
+		},
+	} {
+		_, err := newStandIn(t, events...).ask(t, service, nil)
+		if codeOf(err) != plugin.Refused || !strings.Contains(err.Error(), "call of weather has arguments that are not a JSON object") {
+			t.Fatalf("%s: arguments that are not JSON gave %v", service, err)
+		}
+	}
+}
+
+// A reply the model stops because it will not give it fails the call, for
+// every service, and is not taken as finished or cut at its limit.
+func TestAReplyTheModelRefusedFails(t *testing.T) {
+	for service, events := range map[string][]string{
+		"anthropic": {
+			`{"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":10}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial "}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"refusal"},"usage":{"output_tokens":7}}`,
+			`{"type":"message_stop"}`,
+		},
+		"openai-chat": {`{"choices":[{"index":0,"delta":{},"finish_reason":"content_filter"}]}`},
+		"openai":      {`{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}}`},
+	} {
+		_, err := newStandIn(t, events...).ask(t, service, nil)
+		if codeOf(err) != plugin.Refused || err.Error() != "the model refused to answer" {
+			t.Fatalf("%s: a refusal gave %v", service, err)
+		}
+	}
+	out := newStandIn(t, `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}}`).
+		must(t, "openai", nil)
+	if out["stop"] != StopLength {
+		t.Fatalf("a reply cut at its limit stopped for %v", out["stop"])
+	}
+}
+
+// A message of files and no text, and a result of files alone, are sent
+// with no empty text, which a service refuses.
+func TestFilesWithNoTextSendNoEmptyText(t *testing.T) {
+	picture := plugin.NewBlob("image/png", []byte("\x89PNG picture"))
+	said := []any{
+		map[string]any{"role": "user", "content": "", "files": map[string]any{"chart": picture}},
+		map[string]any{"role": "assistant", "content": "", "calls": []any{map[string]any{"id": "t1", "name": "fetch", "args": map[string]any{}}}},
+		map[string]any{"role": "tool", "results": []any{map[string]any{"id": "t1", "name": "fetch", "files": map[string]any{"chart": picture}}}},
+	}
+	for service, events := range arriving3 {
+		sent, err := newStandIn(t, events...).send(service, said)
+		if err != nil || strings.Contains(sent, `"text":""`) || !strings.Contains(sent, `"text":"chart:"`) {
+			t.Fatalf("%s: %v; the service was sent %s", service, err, sent)
+		}
+	}
+}
+
+// A service that answers with a whole JSON body, and no event stream, is
+// refused for that, not as an answer cut short.
+func TestAnAnswerThatIsNoEventStreamIsRefused(t *testing.T) {
+	s := newStandIn(t)
+	s.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"status":"completed","output":[]}`)
+	})
+	_, err := s.ask(t, "openai", nil)
+	if codeOf(err) != plugin.Refused || err.Error() != "the model service's answer is not an event stream" {
+		t.Fatalf("a whole JSON answer gave %v", err)
+	}
+}
+
+// call gives a call of the plugin as a script makes it.
+func call(name string) func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
+	module, _ := plugin.Find("llm")
+	return func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
+		return module.Calls[name].Scripted(job, "llm", name, first, opt)
 	}
 }

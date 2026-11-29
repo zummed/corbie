@@ -206,6 +206,10 @@ func Test_mach_expression_value_that_is_not_data_fails(t *testing.T) {
 		"${[Math.max]}":         "stages.total.job.input.total: ${[Math.max]}: a function is not data",
 		"${Symbol('x')}":        "stages.total.job.input.total: ${Symbol('x')}: a Symbol is not data",
 		"${ {s: Symbol()} }":    "stages.total.job.input.total: ${{s: Symbol()}}: a Symbol is not data",
+		"${new Map([[1, 2]])}":  "stages.total.job.input.total: ${new Map([[1, 2]])}: a Map is not data",
+		"${[new Set()]}":        "stages.total.job.input.total: ${[new Set()]}: a Set is not data",
+		"${ {e: new Error()} }": "stages.total.job.input.total: ${{e: new Error()}}: an Error is not data",
+		"${new Date(NaN)}":      "stages.total.job.input.total: ${new Date(NaN)}: an invalid Date is not data",
 	} {
 		if got, err := e.Fill(text, scope, "stages.total.job.input.total"); err == nil || err.Error() != want {
 			t.Errorf("%s gave %v (%v)\nwant: %s", text, got, err, want)
@@ -233,6 +237,23 @@ func Test_mach_expression_depth_is_bounded(t *testing.T) {
 	}
 }
 
+func Test_mach_expression_reads_deeply_nested_data(t *testing.T) {
+	e := eval(t)
+	var deep any = 1.0
+	for range 1000 {
+		deep = map[string]any{"a": deep}
+	}
+	scope := Scope{"input": deep}
+	got, err := e.Eval("input", scope)
+	if err != nil || !reflect.DeepEqual(got, deep) {
+		t.Fatalf("a value nested 1000 deep reads as %.80v (%v)", got, err)
+	}
+	n, err := e.Eval("(() => { let n = 0; for (let v = input; v.a !== undefined; v = v.a) n++; return n })()", scope)
+	if err != nil || n != 1000.0 {
+		t.Fatalf("the levels counted: %v (%v)", n, err)
+	}
+}
+
 func Test_flow_reference_spellings_draw_the_same_arrow(t *testing.T) {
 	for src, want := range map[string][]Read{
 		"stages.a.output.n + 1":                   {{"a", "output"}},
@@ -256,14 +277,20 @@ func Test_flow_reference_spellings_draw_the_same_arrow(t *testing.T) {
 
 func Test_perm_filled_scope_refuses_missing_empty_nontext_nested(t *testing.T) {
 	e := eval(t)
-	scope := Scope{"input": map[string]any{"dir": "/srv/reports", "n": 5.0, "empty": "", "list": []any{"a"}, "nested": "${input.dir}"}}
+	scope := Scope{"input": map[string]any{"dir": "/srv/reports", "n": 5.0, "empty": "", "list": []any{"a"}, "nested": "${input.dir}",
+		"up": "..", "climb": "a/../..", "star": "*", "dots": "a..b"}}
+	// A name that only holds two dots is a name.
+	if got, err := e.Entry("fs.read:/srv/${input.dots}/**", scope, "allow[0]"); err != nil || got != "fs.read:/srv/a..b/**" {
+		t.Fatalf("a filled scope: %q %v", got, err)
+	}
 	if got, err := e.Entry("fs.read:${input.dir}/**", scope, "allow[0]"); err != nil || got != "fs.read:/srv/reports/**" {
 		t.Fatalf("a filled scope: %q %v", got, err)
 	}
 	if got, err := e.Entry("net:host:${input.n}", scope, "allow[0]"); err != nil || got != "net:host:5" {
 		t.Fatalf("a scope filled from a number: %q %v", got, err)
 	}
-	for _, entry := range []string{"fs.read:${input.missing}/**", "fs.read:${input.empty}/**", "fs.read:${input.list}/**", "fs.read:${input.nested}/**"} {
+	for _, entry := range []string{"fs.read:${input.missing}/**", "fs.read:${input.empty}/**", "fs.read:${input.list}/**", "fs.read:${input.nested}/**",
+		"fs.read:/srv/${input.up}/**", "fs.read:/srv/${input.climb}/**", "fs.read:/srv/${input.star}/**"} {
 		if got, err := e.Entry(entry, scope, "allow[0]"); err == nil || !strings.Contains(err.Error(), entry) {
 			t.Errorf("%s was filled as %q (%v)", entry, got, err)
 		}

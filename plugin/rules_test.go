@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
 	_ "github.com/zummed/corbie/plugin/bundled"
@@ -28,7 +29,7 @@ func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Jo
 
 func call(job *plugin.Job, module, name string, first any, opt plugin.Options) (any, error) {
 	m, _ := plugin.Find(module)
-	return m.Calls[name].Invoke(job, module, name, first, opt)
+	return m.Calls[name].Scripted(job, module, name, first, opt)
 }
 
 func codeOf(err error) string {
@@ -287,6 +288,35 @@ func Test_sec_handle_never_the_data(t *testing.T) {
 	}
 }
 
+// Bytes in data are not written as JSON, which has no form for them, and
+// a blob is not written out of the store, where its reference would carry
+// its key.
+func TestBytesAndBlobsAreNotWrittenAsJSON(t *testing.T) {
+	asked := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked++ }))
+	defer server.Close()
+	job := newJob(t, nil, "all")
+	stored := plugin.StoredBlob(blob.Ref{At: "records/a/blobs/b", Type: "text/csv", Size: 8, Key: "the-key"})
+	for _, value := range []any{plugin.Bytes{1, 2}, plugin.Bytes{0xda, 0xff}, stored, plugin.NewBlob("text/csv", []byte("a,b"))} {
+		data := map[string]any{"d": []any{value}}
+		for what, do := range map[string]func() (any, error){
+			"sent":    func() (any, error) { return call(job, "http", "post", server.URL, plugin.Options{"json": data}) },
+			"written": func() (any, error) { return call(job, "fs", "write", "out.json", plugin.Options{"json": data}) },
+		} {
+			_, err := do()
+			if codeOf(err) != plugin.BadInput || !strings.Contains(err.Error(), " at /d/0 cannot be written as JSON") {
+				t.Errorf("data holding %T was %s: %v", value, what, err)
+			}
+		}
+	}
+	if _, err := call(job, "blobs", "make", map[string]any{"d": plugin.NewSecret("K")}, nil); codeOf(err) != plugin.BadInput {
+		t.Errorf("a secret in data made a blob: %v", err)
+	}
+	if files, _ := os.ReadDir(job.Scratch); asked != 0 || len(files) != 0 {
+		t.Errorf("%d requests were sent and %d files made", asked, len(files))
+	}
+}
+
 func Test_sec_handle_only_where_sent_as_written(t *testing.T) {
 	const value = "tok-en/123456789"
 	server := listen(t)
@@ -328,7 +358,7 @@ func Test_sec_handle_only_where_sent_as_written(t *testing.T) {
 		t.Fatalf("a value was taken for a call that was refused: %v was used", used)
 	}
 	// In a header of the script's own a handle is in its place.
-	headers, err := job.Headers(map[string]any{"X-Api-Key": handle, "authorization": joined}, server.address, false, opening...)
+	headers, err := job.Headers(&plugin.Ordered{Keys: []string{"X-Api-Key", "authorization"}, Values: map[string]any{"X-Api-Key": handle, "authorization": joined}}, server.address, false, opening...)
 	if err != nil || headers["X-Api-Key"][0] != value || headers["authorization"][0] != "x-"+value {
 		t.Fatalf("a script's own headers gave %v, %v", headers, err)
 	}

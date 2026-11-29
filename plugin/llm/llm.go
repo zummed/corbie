@@ -78,7 +78,7 @@ type Call struct {
 	Own []string
 	// Shape is the shape of answer wanted, for a service that takes it
 	// itself.
-	Shape map[string]any
+	Shape *plugin.Ordered
 	// ToolChanges says tools added or removed since the first turn are
 	// sent as messages of the conversation.
 	ToolChanges bool
@@ -98,7 +98,7 @@ type Reply struct {
 type Questions struct {
 	Model     string
 	State     any
-	Questions map[string]any
+	Questions *plugin.Ordered
 	Address   string
 	Key       any
 	Limit     time.Duration
@@ -232,7 +232,7 @@ func chat(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	// A tool's arguments and the shape of answer are each a JSON Schema of
 	// an object.
 	for _, tool := range c.Tools {
-		if args, _ := field(tool, "args").(map[string]any); args["type"] != "object" {
+		if field(field(tool, "args"), "type") != "object" {
 			return nil, plugin.Errorf(plugin.BadInput, "llm.chat: the tool %q takes args: a JSON Schema with type: object", text(field(tool, "name")))
 		}
 	}
@@ -243,13 +243,13 @@ func chat(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(shape) > 0 && shape["type"] != "object" {
+	if shape.Len() > 0 && shape.Get("type") != "object" {
 		return nil, plugin.Errorf(plugin.BadInput, "llm.chat takes shape: a JSON Schema with type: object")
 	}
 	switch {
-	case len(shape) > 0 && svc.Shapes:
+	case shape.Len() > 0 && svc.Shapes:
 		c.Shape = shape
-	case len(shape) > 0:
+	case shape.Len() > 0:
 		c.System = strings.TrimSpace(c.System + "\n\n" + wanted(shape))
 	}
 	if c.Effort, err = opt.Text("effort", ""); err != nil {
@@ -277,16 +277,8 @@ func chat(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if c.ToolChanges && !svc.ToolChanges {
 		return nil, plugin.Errorf(plugin.BadInput, "llm.chat: the service %q has no way to be sent a change of tools in a message, and takes no tool_changes:", name)
 	}
-	// Content the service does not take, or that is too large for it, is
-	// refused before anything is sent.
-	for _, part := range said {
-		for _, holder := range append([]any{part}, list(field(part, "results"))...) {
-			for _, file := range Files(holder) {
-				if err := svc.Takes(file.Blob.Type, file.Blob.Size); err != nil {
-					return nil, err
-				}
-			}
-		}
+	if err := check(svc, said); err != nil {
+		return nil, err
 	}
 	r, err := svc.Chat(job, c)
 	if err != nil {
@@ -303,6 +295,13 @@ func chat(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	if r.Calls == nil {
 		r.Calls = []any{}
+	}
+	// A call whose arguments are not an object is not one a tool can take.
+	for _, made := range r.Calls {
+		if _, ok := field(made, "args").(map[string]any); !ok {
+			return nil, plugin.Errorf(plugin.Refused, "the model's call of %s has arguments that are not a JSON object: %s",
+				text(field(made, "name")), clip(text(field(made, "args"))))
+		}
 	}
 	out := map[string]any{"text": r.Text, "calls": r.Calls, "stop": r.Stop, "usage": r.Usage, "kept": nil}
 	// What this turn was offered that the turn before was not, for the
@@ -338,7 +337,7 @@ func decide(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if q.Questions, err = opt.Map("questions"); err != nil {
 		return nil, err
 	}
-	if len(q.Questions) == 0 {
+	if q.Questions.Len() == 0 {
 		return nil, plugin.Errorf(plugin.BadInput, "llm.decide needs questions:, each under its name with its type, instructions and criteria")
 	}
 	if q.Address, err = opt.Text("address", svc.Address); err != nil {
@@ -354,8 +353,43 @@ func decide(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	return map[string]any{"answers": a.Answers, "model": a.Model, "usage": a.Usage}, nil
 }
 
+// check refuses, before anything is sent, a conversation the plugin does
+// not take: a part of another role, a handle where data is written, and
+// files that are not blobs or that the service does not take.
+func check(svc *Service, said []any) error {
+	for _, part := range said {
+		if role := field(part, "role"); role != "user" && role != "assistant" && role != "tool" {
+			return plugin.Errorf(plugin.BadInput, `llm.chat: a part of the conversation has role "user", "assistant" or "tool", not %q`, text(role))
+		}
+		sent := []any{field(part, "content"), field(part, "calls")}
+		for _, r := range list(field(part, "results")) {
+			sent = append(sent, field(r, "result"))
+		}
+		if _, err := plugin.JSON(sent); err != nil {
+			return err
+		}
+		for _, holder := range append([]any{part}, list(field(part, "results"))...) {
+			given := field(holder, "files")
+			if given != nil && fields(given) == nil {
+				return plugin.Errorf(plugin.BadInput, "llm.chat: files maps a name to a blob")
+			}
+			for name, b := range fields(given) {
+				if _, ok := b.(*plugin.Blob); !ok {
+					return plugin.Errorf(plugin.BadInput, "llm.chat: files maps a name to a blob, and %q is not one", name)
+				}
+			}
+			for _, file := range Files(holder) {
+				if err := svc.Takes(file.Blob.Type, file.Blob.Size); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // wanted says what shape of answer is wanted, as the model is told it.
-func wanted(shape map[string]any) string {
+func wanted(shape *plugin.Ordered) string {
 	schema, _ := json.Marshal(schema(shape), json.Deterministic(true))
 	return "Give your final reply as JSON only, fitting this JSON Schema: " + string(schema)
 }
@@ -564,7 +598,7 @@ func (svc *web) decide(job *plugin.Job, q *Questions) (*Answers, error) {
 // the service has said it is complete is not an answer.
 func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error) {
 	whole := map[string]any{}
-	complete := false
+	complete, events := false, 0
 	said := job.Telling("text")
 	defer said.End()
 	in := bufio.NewReader(io.LimitReader(body, 64<<20))
@@ -578,7 +612,7 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 		// An event ends at an empty line, or where the stream does.
 		if (line == "" || readErr != nil) && len(data) > 0 {
 			payload := strings.Join(data, "\n")
-			data = nil
+			data, events = nil, events+1
 			if payload != "[DONE]" {
 				var event map[string]any
 				if err := json.Unmarshal([]byte(payload), &event); err != nil {
@@ -602,10 +636,18 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 			return nil, plugin.Errorf(plugin.Refused, "the model's answer could not be read: %v", readErr)
 		}
 	}
+	if events == 0 {
+		return nil, plugin.Errorf(plugin.Refused, "the model service's answer is not an event stream")
+	}
 	if !complete {
 		return nil, plugin.Errorf(plugin.Refused, "the model's answer was cut short: the service stopped before it had finished")
 	}
 	return whole, nil
+}
+
+// refusal is a reply the model stopped because it would not give it.
+func refusal() error {
+	return plugin.Errorf(plugin.Refused, "the model refused to answer")
 }
 
 // failed is a failure the service reported in the middle of its answer.
@@ -623,41 +665,36 @@ func clip(text string) string {
 
 // Schema, Text and ResultText are for a service kept in a package of its
 // own.
-func Schema(args any) map[string]any       { return schema(args) }
+func Schema(args any) any                  { return schema(args) }
 func Text(v any) string                    { return text(v) }
 func ResultText(result any) (string, bool) { return resultText(result) }
 
 // schema gives a shape as the services want it: as it is written, with
 // each field marked format: blob that says nothing of itself described as
 // the name the model was shown.
-func schema(shape any) map[string]any {
-	out, _ := described(shape).(map[string]any)
-	return out
-}
-
-func described(v any) any {
-	switch v := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(v)+1)
-		for k, item := range v {
-			out[k] = described(item)
+func schema(shape any) any {
+	switch v := shape.(type) {
+	case *plugin.Ordered:
+		out := plugin.NewOrdered()
+		for k, item := range v.All() {
+			out.Set(k, schema(item))
 		}
-		if _, says := v["description"]; v["format"] == "blob" && !says {
-			out["description"] = "the name of a blob, as it was shown: blob1, blob2, …"
+		if _, says := v.Values["description"]; v.Get("format") == "blob" && !says {
+			out.Set("description", "the name of a blob, as it was shown: blob1, blob2, …")
 		}
 		return out
 	case []any:
 		out := make([]any, len(v))
 		for i, item := range v {
-			out[i] = described(item)
+			out[i] = schema(item)
 		}
 		return out
 	}
-	return v
+	return shape
 }
 
 // text gives a part of the conversation as text for a service that takes
-// only text there.
+// only text there: data is written as JSON.
 func text(v any) string {
 	if s, ok := v.(string); ok {
 		return s
@@ -665,20 +702,28 @@ func text(v any) string {
 	if v == nil {
 		return ""
 	}
-	data, _ := json.Marshal(v, json.Deterministic(true))
+	data, _ := plugin.JSON(v)
 	return string(data)
 }
 
+// field reads a field of a map: one a script gave, or one read from a
+// service's answer.
 func field(m any, name string) any {
-	if mm, ok := m.(map[string]any); ok {
-		return mm[name]
-	}
-	return nil
+	return fields(m)[name]
 }
 
+// fields gives the fields of a map a script gave or of one read from a
+// service's answer, and nil for anything else.
 func fields(v any) map[string]any {
-	m, _ := v.(map[string]any)
-	return m
+	switch v := v.(type) {
+	case *plugin.Ordered:
+		if v != nil {
+			return v.Values
+		}
+	case map[string]any:
+		return v
+	}
+	return nil
 }
 
 func list(v any) []any {
@@ -703,13 +748,18 @@ func number(v any) float64 {
 	return n
 }
 
+// argsOf gives a call's arguments, written as JSON text or as data. Text
+// that is not JSON is given as it is, and none is no arguments.
 func argsOf(raw any) any {
 	if s, ok := raw.(string); ok {
 		var v any
+		if strings.TrimSpace(s) == "" {
+			return map[string]any{}
+		}
 		if json.Unmarshal([]byte(s), &v) == nil {
 			return v
 		}
-		return map[string]any{}
+		return s
 	}
 	if raw == nil {
 		return map[string]any{}
@@ -721,6 +771,6 @@ func argsText(args any) string {
 	if args == nil {
 		return "{}"
 	}
-	data, _ := json.Marshal(args, json.Deterministic(true))
+	data, _ := plugin.JSON(args)
 	return string(data)
 }

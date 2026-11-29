@@ -3,6 +3,7 @@ package html
 
 import (
 	"bytes"
+	"io"
 	"slices"
 	"strings"
 
@@ -14,28 +15,28 @@ import (
 
 func init() {
 	plugin.Register(&plugin.Module{Name: "html", Page: page, Calls: map[string]*plugin.Call{
-		"parse": {Do: parse},
-		"text":  {Do: text},
+		"parse": {Options: []string{"type"}, Do: parse},
+		"text":  {Options: []string{"type"}, Do: text},
 	}})
 }
 
 // read reads a page. Text is read as it is; bytes and a blob are read in
-// the character set their start or the page itself names.
-func read(job *plugin.Job, first any) (*html.Node, error) {
-	data, typ, err := job.Contents(first)
+// the character set their start, the type option or the page itself names.
+func read(job *plugin.Job, first any, opt plugin.Options) (*html.Node, error) {
+	data, _, err := job.Contents(first)
 	if err != nil {
 		return nil, err
 	}
-	var doc *html.Node
-	if _, isText := first.(string); isText {
-		doc, err = html.Parse(bytes.NewReader(data))
-	} else {
-		r, cerr := charset.NewReader(bytes.NewReader(data), typ)
-		if cerr != nil {
-			return nil, plugin.Errorf(plugin.BadInput, "the page cannot be read: %v", cerr)
-		}
-		doc, err = html.Parse(r)
+	typ, err := opt.Text("type", "")
+	if err != nil {
+		return nil, err
 	}
+	page := io.Reader(bytes.NewReader(data))
+	if _, isText := first.(string); !isText {
+		e, _, _ := charset.DetermineEncoding(data, typ)
+		page = e.NewDecoder().Reader(page)
+	}
+	doc, err := html.Parse(page)
 	if err != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "the page cannot be read: %v", err)
 	}
@@ -43,7 +44,7 @@ func read(job *plugin.Job, first any) (*html.Node, error) {
 }
 
 func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-	doc, err := read(job, first)
+	doc, err := read(job, first, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +73,7 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		}
 		return list, nil
 	}
-	return &plugin.Object{Calls: map[string]*plugin.Call{
+	return &plugin.Object{Name: "doc", Calls: map[string]*plugin.Call{
 		"find": {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) { return found(first, true) }},
 		"all":  {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) { return found(first, false) }},
 		"tree": {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
@@ -89,9 +90,9 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 
 // element gives an element as plain data, and all the text inside it.
 func element(n *html.Node) (map[string]any, string) {
-	attrs := map[string]any{}
+	attrs := plugin.NewOrdered()
 	for _, a := range n.Attr {
-		attrs[a.Key] = a.Val
+		attrs.Set(a.Key, a.Val)
 	}
 	children := []any{}
 	var inside strings.Builder
@@ -116,9 +117,30 @@ type step struct {
 	attrs   []attr
 }
 
+// An attr is an attribute a step asks for: [name], or [name=value] with one
+// of CSS's signs before the =.
 type attr struct {
 	name, value string
-	any         bool // the attribute need only be there
+	sign        byte // 0 for [name], '=' for [name=value], or the sign before the =
+}
+
+// has says whether an attribute's value is what the attr asks for.
+func (a attr) has(got string) bool {
+	switch a.sign {
+	case '=':
+		return got == a.value
+	case '^':
+		return a.value != "" && strings.HasPrefix(got, a.value)
+	case '$':
+		return a.value != "" && strings.HasSuffix(got, a.value)
+	case '*':
+		return a.value != "" && strings.Contains(got, a.value)
+	case '~':
+		return slices.Contains(strings.Fields(got), a.value)
+	case '|':
+		return got == a.value || strings.HasPrefix(got, a.value+"-")
+	}
+	return true
 }
 
 // readSelector reads a selector: steps with spaces between, each a step
@@ -135,10 +157,17 @@ func readSelector(selector string) ([]step, error) {
 			if sign == '[' {
 				inside, after, closed := strings.Cut(rest[1:], "]")
 				name, value, has := strings.Cut(inside, "=")
-				if !closed || name == "" {
-					return bad("an attribute is written [name] or [name=value], with no space in it")
+				var sign byte
+				if has {
+					sign = '='
+					if last := len(name) - 1; last > 0 && strings.IndexByte("^$*~|", name[last]) >= 0 {
+						sign, name = name[last], name[:last]
+					}
 				}
-				s.attrs = append(s.attrs, attr{name: strings.ToLower(name), value: strings.Trim(value, `"'`), any: !has})
+				if !closed || name == "" || strings.ContainsAny(name, "^$*~|!") {
+					return bad("an attribute is written [name], [name=value] or with ^=, $=, *=, ~= or |=, with no space in it")
+				}
+				s.attrs = append(s.attrs, attr{name: strings.ToLower(name), value: strings.Trim(value, `"'`), sign: sign})
 				rest = after
 				continue
 			}
@@ -153,7 +182,7 @@ func readSelector(selector string) ([]step, error) {
 			rest = rest[end:]
 			switch {
 			case name == "" || strings.ContainsAny(name, ">+~,:()"):
-				return bad("it may hold a tag, #id, .class, [attribute] and [attribute=value], and spaces between for one inside another")
+				return bad("it may hold a tag, #id, .class and [attribute], and spaces between for one inside another")
 			case sign == '#':
 				s.id = name
 			case sign == '.':
@@ -210,7 +239,7 @@ func (s step) matches(n *html.Node) bool {
 		}
 	}
 	for _, want := range s.attrs {
-		if got, has := value(want.name); !has || (!want.any && got != want.value) {
+		if got, has := value(want.name); !has || !want.has(got) {
 			return false
 		}
 	}
@@ -230,7 +259,7 @@ var breaks = []string{
 // text gives the text of a page as a reader sees it: a line for each
 // block, with the space inside a line made one space.
 func text(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-	doc, err := read(job, first)
+	doc, err := read(job, first, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -267,24 +296,27 @@ func text(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 
 const page = `html: this plugin parses an HTML page into a tree of elements.
 
-  html.parse(page)     the parsed page, doc, which has the next three calls
-  doc.find(selector)   the first element that matches, or null
-  doc.all(selector)    every element that matches, in the page's order
-  doc.tree()           the page's root element
-  html.text(page)      the page's text, a line for each block
+  html.parse(page, { type })   the parsed page, doc, which has the next three calls
+  doc.find(selector)           the first element that matches, or null
+  doc.all(selector)            every element that matches, in the page's order
+  doc.tree()                   the page's root element
+  html.text(page, { type })    the page's text, a line for each block
 
-page is text, bytes or a blob of at most 64 MiB. Bytes and a blob are decoded
-from the character set that a byte order mark, a blob's type or the page's
-meta tag names.
+page is text, bytes, or a blob of at most 64 MiB. Bytes and a blob are decoded
+from the character set that a byte order mark names, or type, or the page's
+meta tag, in that order.
 
-Any page parses, as in a browser: html, head and body are added when the page
+Options:
+  type   the page's media type with its charset, as an http answer's content-type header gives it
+
+A page parses as in a browser: html, head and body are added when the page
 omits them, and an element left open is closed. No script on the page runs.
 html.text omits script, style, noscript, template and head.
 
 An element is { tag, attrs, text, children }.
 
   tag        its name, in lower case
-  attrs      a map of its attributes
+  attrs      a map of its attributes, in the order written
   text       all the text inside it
   children   the elements directly inside it, each an element
 
@@ -296,11 +328,14 @@ A selector is one of these.
   .price             an element with that word in its class
   [href]             an element that has the attribute
   [type=text]        an element whose attribute has that value
+  [href^=https:]     an attribute that starts with the value; $= ends with it, *= holds it
+  [rel~=next]        an attribute with that word in it; |= the value, or the value and a -
   a.external[href]   an element that matches every part
   table tr           a tr anywhere inside a table
 
 Errors:
-  bad_input   a selector of any other form, such as one with > or a comma
+  bad_input   a selector of any other form, such as one with >, a comma or !=
+  bad_input   a page with elements nested more than 512 deep
 
 Needs nothing.
 

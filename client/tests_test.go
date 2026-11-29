@@ -1,6 +1,7 @@
 package client_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,6 +172,37 @@ cases:
       lookup: { output: { sent: monday } }
     expect: { status: failed, error: no reply for turn 2 }
 `,
+		// The same agent read in its tree, which holds two other agents.
+		"tree.test.yaml": `test: agent.yaml
+in: .
+cases:
+  looks up in its tree:
+    jobs:
+      turn: { replies: [{ text: Order A1 was sent on Monday. }] }
+    expect: { output: { reply: Order A1 was sent on Monday., conversation: <any>, tokens: <any> } }
+`,
+		// An agent whose tool runs another agent by its file.
+		"boss.yaml": `agent: boss
+model: { name: claude-sonnet-5-5, secret: K }
+prompt: hi
+tools:
+  aide: { machine: ./aide.yaml }
+`,
+		"aide.yaml": `agent: aide
+description: helps
+model: { name: claude-sonnet-5-5, secret: K }
+prompt: help
+`,
+		"boss.test.yaml": `test: boss.yaml
+cases:
+  aide stood in:
+    jobs:
+      aide: { output: helped }
+      turn: { replies: [{ calls: [{ id: c1, name: aide, args: {} }] }, { text: fin }] }
+    expect: { output: { reply: fin, conversation: <any>, tokens: <any> } }
+  aide runs:
+    jobs: { turn: { replies: [{ text: fin }] } }
+`,
 	})
 	went(t, cases(t, filepath.Join(dir, "refund.test.yaml")), map[string][2]string{
 		"paid":         {client.CaseOK, ""},
@@ -187,6 +219,11 @@ cases:
 	went(t, cases(t, filepath.Join(dir, "agent.test.yaml")), map[string][2]string{
 		"looks up":        {client.CaseOK, ""},
 		"too few replies": {client.CaseOK, ""},
+	})
+	went(t, cases(t, filepath.Join(dir, "tree.test.yaml")), map[string][2]string{"looks up in its tree": {client.CaseOK, ""}})
+	went(t, cases(t, filepath.Join(dir, "boss.test.yaml")), map[string][2]string{
+		"aide stood in": {client.CaseOK, ""},
+		"aide runs":     {client.CaseFails, "the machines aide (turn) and boss (turn) each have a job named turn"},
 	})
 }
 
@@ -308,6 +345,25 @@ states:
   over: { end: done, output: "${states.evening.output}" }
 `,
 		"now.js": "return new Date().getUTCFullYear()\n",
+		"retry.yaml": `statechart: retry
+initial: trying
+states:
+  trying:
+    job: { script: ./now.js, restart: { limit: 2, delay: 1h } }
+    on: { failed: broken }
+  broken: { end: failed }
+`,
+		"retry.test.yaml": `test: retry.yaml
+cases:
+  waits out the delays:
+    jobs: { trying: { error: not yet } }
+    steps: [{ wait: 1h }, { wait: 1h }]
+    expect: { status: failed }
+  still waiting:
+    jobs: { trying: { error: not yet } }
+    steps: [{ wait: 1h }]
+    expect: { status: running }
+`,
 		"night.test.yaml": `test: night.yaml
 cases:
   at ten:
@@ -327,6 +383,10 @@ cases:
 	went(t, cases(t, filepath.Join(dir, "night.test.yaml")), map[string][2]string{
 		"at ten":   {client.CaseOK, ""},
 		"too soon": {client.CaseOK, ""},
+	})
+	went(t, cases(t, filepath.Join(dir, "retry.test.yaml")), map[string][2]string{
+		"waits out the delays": {client.CaseOK, ""},
+		"still waiting":        {client.CaseOK, ""},
 	})
 }
 
@@ -505,5 +565,136 @@ func TestAScriptsTestFileGivesItsPermissions(t *testing.T) {
 	_, err := client.ReadTests(filepath.Join(dir, "machine.test.yaml"))
 	if err == nil || err.Error() != "allow: applies to a script; a definition gives its jobs their own" {
 		t.Errorf("a definition's test file with allow: is refused with %v", err)
+	}
+}
+
+// A test file's directory is the directory its case is run from: a script
+// outside it is read in its own directory, as corbie test reads one.
+func TestATestFileReadsAScriptOutsideItsDirectory(t *testing.T) {
+	dir := written(t, map[string]string{
+		"src/sq.js":           `return require("./lib/m.js").sq(input.n)`,
+		"src/lib/m.js":        `exports.sq = n => n * n`,
+		"tests/sq.test.yaml":  "test: ../src/sq.js\nfiles: [./lib/m.js]\ncases:\n  nine: { input: { n: 3 }, expect: { output: 9 } }\n",
+		"tests/bad.yaml":      "flow: bad\nstages:\n  s: { job: { script: ./s.js } }\n  t: { nope: 1 }\n",
+		"tests/bad.test.yaml": "test: bad.yaml\ncases:\n  stood: { jobs: { s: { output: 1 } } }\n",
+	})
+	went(t, cases(t, filepath.Join(dir, "tests", "sq.test.yaml")), map[string][2]string{"nine": {client.CaseOK, ""}})
+	// A machine with a problem gives its problem, not that a stand-in has no job.
+	got := cases(t, filepath.Join(dir, "tests", "bad.test.yaml"))
+	if why := strings.Join(got["stood"].Why, "\n"); strings.Contains(why, "no job") || !strings.Contains(why, "nope") {
+		t.Errorf("the machine with a problem gave %s", why)
+	}
+}
+
+// A case is named by its key as it is written, and keeps what it is given.
+func TestACaseIsNamedAsItsKeyIsWritten(t *testing.T) {
+	dir := written(t, map[string]string{
+		"echo.yaml": "flow: echo\ninput: { v: number }\nstages:\n  e: { job: { script: ./e.js, input: \"${input}\" } }\noutput: ${stages.e.output}\n",
+		"e.js":      "return input.v\n",
+		"echo.test.yaml": `test: echo.yaml
+cases:
+  null: { input: { v: 5 }, expect: { output: 5 } }
+  ~: { input: { v: 6 }, expect: { output: 6 } }
+`,
+	})
+	f, err := client.ReadTests(filepath.Join(dir, "echo.test.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Cases) != 2 || f.Cases[0].Name != "null" || f.Cases[1].Name != "~" {
+		t.Fatalf("the cases are %+v", f.Cases)
+	}
+	went(t, cases(t, filepath.Join(dir, "echo.test.yaml")), map[string][2]string{
+		"null": {client.CaseOK, ""},
+		"~":    {client.CaseOK, ""},
+	})
+}
+
+// A case gives a file as input, and a stand-in emits, gives a file as a
+// blob, and fails as the runner fails a job: past its time, or refused.
+func TestAFileOfACaseIsNamedFromTheTestFilesDirectory(t *testing.T) {
+	outside := written(t, map[string]string{"in.csv": "a,b\n"})
+	absolute, _ := json.Marshal(filepath.Join(outside, "in.csv"))
+	dir := written(t, map[string]string{
+		"f.yaml": `flow: f
+input: { report: blob }
+stages:
+  gen: { job: { script: ./gen.js } }
+  count: { job: { script: ./count.js, input: "${input.report}" } }
+output: "${stages.count.output}"
+`,
+		"gen.js":     `return { n: 1 }`,
+		"count.js":   `return blobs.read(input).length`,
+		"sub/in.csv": "a,b\n1,2\n",
+		"sub/f.test.yaml": `test: ../f.yaml
+cases:
+  above:
+    files: { report: ../sub/in.csv }
+    expect: { output: 8 }
+  absolute:
+    files: { report: ` + string(absolute) + ` }
+  stood in:
+    files: { report: in.csv }
+    jobs: { gen: { output: {}, files: { body: ` + string(absolute) + ` } } }
+`,
+	})
+	refused := "is absolute: a file is named from the test file's directory"
+	went(t, cases(t, filepath.Join(dir, "sub", "f.test.yaml")), map[string][2]string{
+		"above": {"ok", ""}, "absolute": {"fails", refused}, "stood in": {"fails", refused},
+	})
+}
+
+func TestACaseGivesFilesAndAStandInEmitsAndFails(t *testing.T) {
+	dir := written(t, map[string]string{
+		"f.yaml": `flow: f
+input: { report: blob }
+stages:
+  gen: { job: { script: ./gen.js, timeout: 30s } }
+  use: { each: { emitted: gen }, job: { script: ./use.js, input: "${item}" } }
+  count: { job: { script: ./count.js, input: { report: "${input.report}", made: "${stages.gen.output}" } } }
+  late:
+    when: "${stages.gen.failed}"
+    job: { script: ./use.js, input: "${stages.gen.status}" }
+output: { got: "${stages.use.output}", n: "${stages.count.output}", late: "${stages.late.output}" }
+`,
+		"gen.js":   `emit("n", 1); return { body: blobs.make("x") }`,
+		"use.js":   `return input + "0"`,
+		"count.js": `return [blobs.read(input.report).length, input.made && blobs.read(input.made.body)]`,
+		"in.csv":   "a,b\n1,2\n",
+		"f.test.yaml": `test: f.yaml
+cases:
+  real:
+    files: { report: in.csv }
+    expect: { output: { got: [{ item: 1, output: "10" }], n: [8, x], late: null } }
+  stood in:
+    files: { report: in.csv }
+    jobs:
+      gen: { output: { n: 1 }, files: { body: in.csv }, emit: [{ name: n, data: 2 }, { name: n, data: 3 }] }
+    expect:
+      output: { got: [{ item: 2, output: "20" }, { item: 3, output: "30" }], n: [8, "a,b\n1,2\n"], late: null }
+  timed out:
+    files: { report: in.csv }
+    jobs: { gen: { failure: timeout } }
+    expect: { output: { got: [], n: null, late: timeout0 } }
+  denied:
+    files: { report: in.csv }
+    jobs: { gen: { failure: denied } }
+    expect: { output: { got: [], n: null, late: denied0 } }
+  no file:
+    files: { report: missing.csv }
+`,
+		"bad.test.yaml": `test: f.yaml
+cases:
+  both:
+    jobs: { gen: { failure: timeout, error: x } }
+`,
+	})
+	went(t, cases(t, filepath.Join(dir, "f.test.yaml")), map[string][2]string{
+		"real": {"ok", ""}, "stood in": {"ok", ""}, "timed out": {"ok", ""}, "denied": {"ok", ""},
+		"no file": {"fails", "missing.csv"},
+	})
+	if _, err := client.ReadTests(filepath.Join(dir, "bad.test.yaml")); err == nil ||
+		!strings.Contains(err.Error(), "a stand-in gives one of output:, error:, failure: and replies:") {
+		t.Fatalf("a stand-in with a failure and an error gave %v", err)
 	}
 }

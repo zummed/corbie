@@ -323,8 +323,9 @@ func NewEvaluator(at time.Time, seed []byte, run Run) *Evaluator {
 // change, so one expression cannot alter what the next one sees.
 const prepSrc = `(function(globalThis){
 	"use strict";
-	const deep = (v) => { if (v !== null && typeof v === "object" && !Object.isFrozen(v)) {
-		Object.freeze(v); for (const k of Object.keys(v)) deep(v[k]) } return v };
+	const deep = (v) => { const todo = [v]; while (todo.length > 0) { const x = todo.pop();
+		if (x !== null && typeof x === "object" && !Object.isFrozen(x)) {
+			Object.freeze(x); for (const k of Object.keys(x)) todo.push(x[k]) } } return v };
 	for (const name of Object.getOwnPropertyNames(globalThis)) {
 		const v = globalThis[name];
 		if (v !== null && (typeof v === "object" || typeof v === "function")) {
@@ -498,14 +499,24 @@ func (e *Evaluator) run(program *goja.Program, args []goja.Value) (text string, 
 
 // data is the replacer an expression's value is written out with, as a
 // script's value is turned into data: undefined is null, and NaN,
-// Infinity, a BigInt, a Symbol and a function are refused.
+// Infinity, a BigInt, a Symbol, a function and any object other than a
+// plain object or a list are refused. A Date is given as its text before
+// the replacer sees it, and an invalid Date as null.
 func (e *Evaluator) data(call goja.FunctionCall) goja.Value {
 	v := call.Argument(1)
 	if _, isFunction := goja.AssertFunction(v); isFunction {
 		panic(e.vm.ToValue("a function is not data"))
 	}
-	if _, isObject := v.(*goja.Object); isObject {
+	if obj, isObject := v.(*goja.Object); isObject {
+		if kind := kindOf(obj); kind != "Object" && kind != "Array" {
+			panic(e.vm.ToValue(aOrAn(kind) + " is not data"))
+		}
 		return v
+	}
+	if goja.IsNull(v) {
+		if was, ok := call.This.ToObject(e.vm).Get(call.Argument(0).String()).(*goja.Object); ok && kindOf(was) == "Date" {
+			panic(e.vm.ToValue("an invalid Date is not data"))
+		}
 	}
 	if goja.IsUndefined(v) {
 		return goja.Null()
@@ -522,6 +533,25 @@ func (e *Evaluator) data(call goja.FunctionCall) goja.Value {
 		panic(e.vm.ToValue("a BigInt is not data"))
 	}
 	return v
+}
+
+// kindOf names what an object is, as Object.prototype.toString does: by
+// the tag it is given, such as Map or Promise, or else by its class.
+func kindOf(obj *goja.Object) string {
+	if tag := obj.GetSymbol(goja.SymToStringTag); tag != nil {
+		if name, ok := tag.Export().(string); ok {
+			return name
+		}
+	}
+	return obj.ClassName()
+}
+
+// aOrAn puts "a" or "an" before a name.
+func aOrAn(name string) string {
+	if name != "" && strings.ContainsRune("AEIOU", rune(name[0])) {
+		return "an " + name
+	}
+	return "a " + name
 }
 
 func scopeNames(scope Scope) []string {
@@ -917,7 +947,8 @@ func (e *Evaluator) Duration(text string, scope Scope, place string) (Duration, 
 // Entry fills in a permission's scope from a scope's names. What fills it
 // must be there, and be text that is not empty or a number: an empty value
 // would turn ${input.dir}/** into /**, the whole disk, and a value that
-// itself holds ${ would be read a second time.
+// itself holds ${ would be read a second time. It names one place: a * or a
+// .. in it would widen the scope the definition wrote.
 func (e *Evaluator) Entry(entry string, scope Scope, place string) (string, error) {
 	if !HasExpr(entry) {
 		return entry, nil
@@ -947,6 +978,9 @@ func (e *Evaluator) Entry(entry string, scope Scope, place string) (string, erro
 		}
 		if text == "" || HasExpr(text) {
 			return "", fmt.Errorf("%s: the permission %s cannot be filled: ${%s} is empty, or itself holds an expression", place, entry, shown(p.text))
+		}
+		if strings.Contains(text, "*") || slices.Contains(strings.FieldsFunc(text, func(r rune) bool { return r == '/' || r == '\\' }), "..") {
+			return "", fmt.Errorf("%s: the permission %s cannot be filled: ${%s} holds * or .., which would widen the scope", place, entry, shown(p.text))
 		}
 		b.WriteString(text)
 	}

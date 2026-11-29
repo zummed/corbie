@@ -54,7 +54,7 @@ func asking(t *testing.T, hangs bool, lines ...string) map[string]any {
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("llm")
-	out, err := module.Calls["chat"].Invoke(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
+	out, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
 		plugin.Options{"service": "claude-code", "model": "sonnet",
 			"tools": []any{map[string]any{"name": "look", "description": "Look at a thing", "args": map[string]any{"type": "object", "properties": map[string]any{"at": map[string]any{"type": "string"}}}}}})
 	if err != nil {
@@ -123,7 +123,7 @@ func TestProgramIsGivenItsKeyAsTheKindItIs(t *testing.T) {
 			Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "secret:K@exec:claude"}}}}}
 		t.Cleanup(job.End)
 		module, _ := plugin.Find("llm")
-		if _, err := module.Calls["chat"].Invoke(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
+		if _, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
 			plugin.Options{"service": "claude-code", "model": "sonnet", "key": plugin.NewSecret("K")}); err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +159,7 @@ cat "$here/reply"
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("llm")
-	if _, err := module.Calls["chat"].Invoke(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
+	if _, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
 		plugin.Options{"service": "claude-code", "model": "sonnet", "system": "You keep the house.",
 			"tools": []any{map[string]any{"name": "look", "description": "Look at a thing", "args": map[string]any{"type": "object", "properties": map[string]any{"at": map[string]any{"type": "string"}}}}}}); err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ cat "$here/reply"
 	module, _ := plugin.Find("llm")
 	shape := map[string]any{"type": "object", "$defs": map[string]any{"person": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}}},
 		"properties": map[string]any{"who": map[string]any{"$ref": "#/$defs/person"}}}
-	if _, err := module.Calls["chat"].Invoke(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Who is it?"}},
+	if _, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Who is it?"}},
 		plugin.Options{"service": "claude-code", "model": "sonnet", "shape": shape}); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ cat "$here/reply"
 		map[string]any{"name": "go", "description": "Go to a place", "args": map[string]any{"type": "object",
 			"$defs":      map[string]any{"place": map[string]any{"type": "string"}},
 			"properties": map[string]any{"at": map[string]any{"$ref": "#/$defs/place"}}}}}
-	if _, err := module.Calls["chat"].Invoke(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Hello"}},
+	if _, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Hello"}},
 		plugin.Options{"service": "claude-code", "model": "sonnet", "tools": tools}); err != nil {
 		t.Fatal(err)
 	}

@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -94,6 +95,11 @@ func (j *Job) Dial(ctx context.Context, address string, with ...*Secret) (net.Co
 	if err != nil {
 		return nil, Errorf(BadInput, "%q is not a host and a port", address)
 	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return nil, Errorf(BadInput, "%q is not a host and a port: a port is a number from 1 to 65535", address)
+	}
+	port = strconv.Itoa(n)
 	if err := permission.CheckHost(host); err != nil {
 		return nil, Errorf(BadInput, "%v", err)
 	}
@@ -508,7 +514,7 @@ func (j *Job) reveal(value any, destination string, encrypted bool) (string, err
 				}
 			}
 			if r := j.bound([]*Secret{v}, permission.Unencrypted+":"+address); r != nil {
-				r.Fix += "; the connection to " + address + " is not encrypted, and a secret bound with net: goes only over an encrypted one"
+				r.Fix += "; the connection to " + address + " is not encrypted, which a secret's net.unencrypted: entry for the host allows and its net: entry does not"
 				return "", r
 			}
 			return v.reveal(j.Secrets, j.Note)
@@ -518,7 +524,7 @@ func (j *Job) reveal(value any, destination string, encrypted bool) (string, err
 		}
 		return v.reveal(j.Secrets, j.Note)
 	}
-	return "", Errorf(BadInput, "this should be text or a secret, and is %T", value)
+	return "", Errorf(BadInput, "this should be text or a secret, and is %s", KindOf(value))
 }
 
 // Sent says whether the job was sent a secret of a name.

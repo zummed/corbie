@@ -36,7 +36,7 @@ func Test_run_source_map_named_in_script_is_never_read(t *testing.T) {
 	for name, at := range map[string]struct{ source, place string }{
 		"in the script":    {`throw new Error("as written")` + naming, "thrown at line 1,"},
 		"in a file":        {`require("./lib.js").fail()`, "thrown at lib.js line 1,"},
-		"in code it makes": {`try { ` + made + ` } catch (e) { throw new Error(e.stack) }`, "as written at anonymous (<eval>:3:"},
+		"in code it makes": {`try { ` + made + ` } catch (e) { throw new Error(e.stack) }`, "as written\n\tat anonymous (<eval>:3:"},
 	} {
 		r := run(t, l, `
 			flow: one
@@ -147,6 +147,16 @@ func Test_run_file_changed_after_opening_fails_the_read(t *testing.T) {
 		if got, _ := out[name].(string); got != "the file that was checked" && !strings.HasPrefix(got, "refused: ") {
 			t.Errorf("a file %s after it was opened was read as %q", name, got)
 		}
+	}
+	// Cut short and sent to the store, it fails the same way.
+	r = script(t, l, `
+		fs.write("cut.txt", { text: "the file that was checked" })
+		const cut = blobs.file("cut.txt")
+		fs.write("cut.txt", { text: "now shorter" })
+		return { cut }
+	`, `timeout: 10s, allow: ["all"]`)
+	if r.Status != "failed" || !strings.Contains(r.Error, "changed after it was opened") {
+		t.Errorf("a file cut short after it was opened and sent ended %s: %s", r.Status, r.Error)
 	}
 }
 

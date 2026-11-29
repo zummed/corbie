@@ -5,6 +5,221 @@ Each section lists what changed after one release, the newest first.
 compatible before version 1: a file or a command written the old way is
 refused.
 
+After 0.46.0
+------------
+
+Change a script that depends on the order a plugin writes a map's keys in. A
+map a script gives a call keeps the order its keys were written in, where it
+arrived sorted by name. These write a map in the script's order:
+
+  yaml.write           a map's keys
+  xml.write            an element's attributes
+  compress.archive     the archive's entries
+  http                 the fields of `query:`, `form:` and `upload:`, and the keys of `json:`
+  fs.write             the keys of `json:`
+  exec.run, mcp        the variables of `env:`
+  llm.chat             the keys of `shape:` and of a tool's `args`
+  llm.decide           the questions
+  mcp                  the keys of a tool's `args` and `responses`
+  log                  the keys of data
+
+The next job is still given a job's input and output with their keys sorted.
+
+Change a script whose `upload:` writes a file before a text field, for a
+service that reads the text fields first. The parts are sent in the order
+written, where they went in the order of their names.
+
+Change a script that depends on the order of `attrs` from `xml.parse` or
+`html.parse`. The attributes are in the order the document writes them, where
+they were sorted by name.
+
+Change an extension's plugin that reads a map a script gave it as a Go
+`map[string]any`. The map is a `*plugin.Ordered`:
+
+  opt.Map(name)        returns a `*plugin.Ordered`, nil where not given
+  m.Get(key)           a key's value
+  m.All()              each key and its value, in the order written
+  m.Len()              how many keys
+  m.Values             the Go map
+  job.Headers          takes a `*plugin.Ordered`
+  call.Scripted        calls a plugin in a test, each Go map given as a script gives it
+
+A plugin gives a script a `*plugin.Ordered`, whose keys the script holds in
+their order, or a Go map, whose keys the script holds sorted.
+
+Change a machine that reads a job's `error` as one line. The error is the
+message as the script threw it, with its line breaks and spaces.
+
+Change a script that starts an `async` function or a promise and lets an
+error in it go uncaught. Such an error fails the job with status `error`, as
+a throw does, where the job ended `done`.
+
+Change a script that catches a failed `require` of a `.js` file and requires
+it again. The second `require` throws the same error, where it gave the
+file's half-filled `exports`.
+
+Change a script that calls `emit` with a name that is not text, or with a
+third argument, which is refused. A name is text that is not empty.
+
+Change a script that emits a value over 256 KiB that its machine acts on: a
+statechart's `on:` event, or a flow stage's emits that another stage follows
+or reads, or that `emit:` names. Such a value fails the job with status
+`error`, as a job's output over 256 KiB does; emit a blob made with
+`blobs.make` instead.
+
+Change a `net:` entry written as an IPv4 address with fewer than four parts,
+in `allow:`, in `deny:`, in a ceiling and after the `@` of a secret's entry. A
+`*` in an address matches one part between two dots, as in a name, and an
+entry such as `net:10.*`, `net:*.*` or `net:**` is refused where it is written.
+
+  allow: [net:10.*]       allow: [net:10.*.*.*]
+  deny: [net:169.254.*]   deny: [net:169.254.*.*]
+
+Change a script that gives a plugin null, a number, true or false, a list or a
+map where the plugin's page takes text, bytes or a blob, such as crypto, http's
+`body:`, `exec.run`'s `input:` or compress: the call is refused as `bad_input`.
+Write the value as text first. `fs.write` with `json:` writes JSON, so a text
+is written with its quotes.
+
+  crypto.hash({ a: 1 })        crypto.hash(JSON.stringify({ a: 1 }))
+  fs.write("a", { json: s })   fs.write("a", { text: s })
+
+Change a script that returns, emits or gives a plugin an object other than a
+plain object, a list, a Date or bytes, such as a `Map`, a `Set`, an `Error`
+or a `Promise`, or an invalid `Date`: the job fails with status `error`, as
+`a Map is not data`, where such a value gave an empty map. An expression's
+value is refused the same way.
+
+  return new Map(pairs)   return Object.fromEntries(pairs)
+  return { error: e }     return { error: e.message }
+
+Change a script that compares a blob's `type` with a type that has capitals
+or parameters. A blob's type is its media type in lower case without
+parameters: `blobs.make("a,b\n", { type: "Text/CSV; charset=utf-8" }).type`
+is `text/csv`. `html.parse` decodes bytes and a blob from a byte order mark,
+its `type` option or the page's meta tag, never from a blob's type: give it
+`{ type: answer.headers["content-type"] }`.
+
+Change a script that packs an entry whose name ends with `/`.
+`compress.archive` refuses it with `bad_input`, where it dropped the entry or
+failed with the archive library's message.
+
+Change a script that gives `html.parse` a selector with `!=`, which is
+`bad_input`, where it matched nothing. A selector with `^=`, `$=`, `*=`, `~=`
+or `|=` matches as in CSS, where it matched nothing.
+
+Change a YAML document a script parses with a tag that does not fit its
+value, such as `!!int abc`. `yaml.parse` refuses it with `bad_input`, where
+it gave the text `abc`.
+
+Change a script that parses XML with an attribute written twice, text after
+the top element, or an XML declaration after its start. `xml.parse` refuses
+such a document with `bad_input`, where it took the last value, dropped the
+text or passed over the declaration.
+
+Change a script that writes an XML name with more than one colon, such as
+`a:b:c`. `xml.write` refuses it, as `xml.parse` does.
+
+Change a script that gives `xml.write` an element with a field other than
+`tag`, `attrs`, `text` and `children`, an `attrs` that is not a map, a
+`children` that is not a list, or an `indent` below 0. Each is `bad_input`,
+where `xml.write` wrote the element without it.
+
+Change a script that writes or moves a file into a directory that is not
+there. `fs.write` and `fs.move` no longer make it, and fail as `not_found`;
+make it first with `fs.mkdir`, which needs `fs.write` for the directory.
+
+  fs.write("out/a.txt", { text: s })   fs.mkdir("out"); fs.write("out/a.txt", { text: s })
+
+Change a script that gives `fs.write` a `mode:` other than permission bits,
+from 0 to 0o777, such as 0o4755: the call is refused as `bad_input`, where the
+extra bits were dropped.
+
+Change an http call that gives more than one of `body:`, `json:`, `form:` and
+`upload:`, which is refused as `bad_input`. It sent one of them and dropped
+the others.
+
+Change a `timeout:` of 0 or less, as a number or as text, which is refused as
+`bad_input`. It timed out before the call was made.
+
+Change a script that gives `time.wait` 9.2e12 ms or more, which is refused as
+`bad_input`. It returned at once.
+
+Change a script that tests for `refused` after an http request whose answer
+was cut short, was not the gzip it said, was reset or was not HTTP. Such a
+request fails as `failed`. `refused` is for a connection that cannot be
+opened, a certificate that is not trusted, and a redirect that is refused.
+
+Change a script that tests for `bad_input` after a redirect to an address
+with a user name or a password. Such a request fails as `refused`.
+
+Change a script that puts bytes or a blob inside data given to http's `json:`
+or `fs.write`'s `json:`: the call is refused as `bad_input`. Make bytes text
+with `crypto.encode`, and read a blob's contents with `blobs.read`.
+`blobs.make` writes bytes and a blob inside data as a result does, as a blob.
+
+Change a script that gives `llm.chat` a part of role `system`, or of no role:
+the call is refused as `bad_input`. Give the system prompt as `system:`, and
+each part role `user`, `assistant` or `tool`. A value under `files:` that is
+not a blob is refused too, where it was dropped.
+
+Change a script that takes `llm.chat`'s text when the model refused to
+answer. Such a call fails as `refused`, where it gave `stop: "end"` or
+`"length"`, and so does a call where the model gave a tool arguments that
+are not a JSON object, where it gave `args: {}`.
+
+Change a test file whose reply under `replies:` writes a field other than
+`text:` and `calls:`, or whose call writes one other than `id:`, `name:` and
+`args:`. The test file is refused, naming the field, where the field was
+ignored.
+
+Change a flow that names a stage with `each:` in `follows:` and reads nothing
+else of it. An item that fails then fails the flow; read the stage's output in
+a stage or in `output:` to handle the failure.
+
+Change a machine that reads the status of a job whose `after` hook was refused
+a permission: the job fails as `denied`, where it failed with `error`. A
+hook's refusal names the hook, as `the hook "look" in the definition of "f"`,
+where it named the job `rd.look`.
+
+Change a script that puts a blob in a message's `content` or a tool's `result`
+given to `llm.chat`: the call is refused as `bad_input`. Give the blob in the
+part's `files:`, or its text read with `blobs.read`.
+
+Change a script that gives `toLocaleString`, `toLocaleDateString` or
+`toLocaleTimeString` a locale or options. The call throws a `TypeError` that
+names `time.clock`, where a date ignored them and a number read the locale as
+a radix.
+
+Change a script that gives `progress` a value that is not a number, which is
+refused as `bad_input`.
+
+Change a script that calls `crypto.uuid` with an argument, which is refused as
+`bad_input`.
+
+Change a script that catches `bad_input` from an http call with `as: "json"`
+to learn that the answer was not JSON. An answer with no body gives `null`, and
+one whose status is not 2xx gives the body's text; test `status` first.
+
+Change a job whose `files:` lists a file that is not UTF-8 text, such as an
+image. The definition is refused, naming the file, where the job failed as it
+started. A script reads such a file as a blob, with `blobs.file`.
+
+Change a run whose input or value fills the scope of an `allow:` entry with
+text that holds `*` or a `..` part, as `fs.read:/srv/${input.dir}/**` with
+`dir` of `..`. The job fails before it is sent. Write the wildcard in the
+definition.
+
+Change a script that reads a CSV blob whose header names a column twice, or
+gives `blobs.items` a negative `from:` or `count:`. Each is refused as
+`bad_input`, where the first column was dropped and the number was ignored.
+
+Change a script that tests for `refused` after it connects to a port that is
+not a number from 1 to 65535, which is `bad_input`.
+
+Change a script that tests for `not_found` after `compress.read` of an entry
+whose name starts with `/` or holds `..`, which is `bad_input`.
+
 After 0.45.0
 ------------
 

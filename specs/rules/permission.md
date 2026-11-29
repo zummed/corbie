@@ -14,7 +14,7 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 *Accept:* for the path `/srv/*/log`, the host `*.example.com` and the name `APP_*`, the values matched are the same whether the scope stands in a definition's allow list, in a deny list, in a start's list, in either ceiling, or after the `@` of a secret's entry. In a tree at `/home`, `thermostats/*` matches the same locations in a `send:` entry and in a `receive:` entry, and so does `/home/thermostats/*` in a client's ceiling.
 
 **R-perm-10** Any scope may use `*` for a part. A `*` stands for any run of characters inside one part and never crosses into the next: a part of a path lies between two `/`, a part of a host between two `.`, and a name is one part. A location's parts lie between two `/`, as a path's do. In a path and a location, `**` stands for any number of parts. A host of `*` alone matches every host, name or address.
-*Accept:* `fs.read:/srv/*/log` passes `/srv/a/log` and refuses `/srv/a/b/log`; `fs.read:/srv/**` passes both; `send:/home/thermostats/*` passes `/home/thermostats/kitchen` and refuses `/home/thermostats/a/b`; `send:/work/**` passes `/work/a/b`; `at:/home` passes `/home` and refuses `/home2` and `/home/a`; `net:*.example.com` passes `api.example.com` and refuses `example.com` and `a.b.example.com`; `net:*` passes `a.b.example.com` and `10.0.0.5`; `env:AWS_*` passes `AWS_REGION`.
+*Accept:* `fs.read:/srv/*/log` passes `/srv/a/log` and refuses `/srv/a/b/log`; `fs.read:/srv/**` passes both; `send:/home/thermostats/*` passes `/home/thermostats/kitchen` and refuses `/home/thermostats/a/b`; `send:/work/**` passes `/work/a/b`; `at:/home` passes `/home` and refuses `/home2` and `/home/a`; `net:*.example.com` passes `api.example.com` and refuses `example.com` and `a.b.example.com`; `net:*` passes `a.b.example.com` and `10.0.0.5`; `net:10.*.*.*` passes `10.0.0.5` and refuses `10.0.0.5.example.com`, and `net:10.*.*.6` refuses `10.0.0.5`; `env:AWS_*` passes `AWS_REGION`.
 
 **R-perm-11** A path is checked where it really points, after links are followed.
 *Accept:* `/srv/reports/latest` is a link to `/etc/passwd`. A job allowed `fs.read:/srv/reports/**` is refused when it reads `/srv/reports/latest`, and the refusal names `/etc/passwd`. A job allowed `fs.read:/etc/passwd` reads it through the link.
@@ -28,7 +28,7 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 **R-perm-61** A location in a definition is read from the tree's prefix by default, and in full when it starts with `/`; `../` is refused. In a ceiling and a start's list a location starts with `/`.
 *Accept:* in a tree at `/home`, `send:thermostats/*` passes a send to `/home/thermostats/kitchen` and refuses one to `/work/thermostats/kitchen`, and `send:/work/**` passes a send to `/work/a`. `send:../work/a` fails the definition's check. `--ceiling send:thermostats/*` is refused by the command, and `--ceiling send:/home/thermostats/*` is taken.
 
-**C-perm-01** The fixed leading part of a path scope is resolved through links as the value is, and the part with `*` in it is not. A scope written through a link otherwise never matches the real location of anything under it, and a link that a `*` happens to match must not carry the scope somewhere else. *Test:* `perm_scope_leading_part_resolved`
+**C-perm-01** The fixed leading part of a path scope is resolved through links as the value is, and the part with `*` in it is not. A scope with no `*` matches its last name in its real directory as well, as a link that is removed or moved is checked. A scope written through a link otherwise never matches the real location of anything under it, a link that a `*` happens to match must not carry the scope somewhere else, and no entry would allow removing a link. *Test:* `perm_scope_leading_part_resolved` and `plug_fs_link_allowed_by_its_own_path`
 
 **C-perm-02** Every kind that names a path resolves it the same one way: `fs.read`, `fs.write`, `exec` by path, and a secret's file or program destination. Two ways of resolving disagree at the edges, and a path then passes one check and not the other. *Test:* `perm_one_path_rule_for_every_kind`
 
@@ -41,6 +41,8 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 **C-perm-06** A host name with characters other than letters, digits, `.`, `-` and `_` is refused before anything is looked up. What is not a host name must not be handed to a resolver. *Test:* `perm_odd_host_name_refused_before_lookup`
 
 **C-perm-07** A host scope written as a whole address, with a scheme or a path, is refused where it is written, with the advice to write the host alone. Matched as a host it matches nothing, and the entry silently allows nothing. *Test:* `perm_host_scope_not_an_address`
+
+**C-perm-32** A host scope written as an IPv4 address, whole or with `*` for parts of it, that does not have four parts is refused where it is written, with the four-part form, `net:10.*.*.*`. Matched part by part it matches nothing, and a `deny:` entry of `net:10.*` silently denies nothing. *Test:* `perm_address_scope_has_four_parts`
 
 **C-perm-09** A program's name and a program's path never pass for each other: `exec:git` does not allow `/tmp/x/git`, and `exec:/usr/bin/git` does not allow the bare name `git`. A file with an allowed program's name could otherwise be started from anywhere. *Test:* `perm_program_name_is_not_a_path`
 
@@ -86,7 +88,7 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 
 **C-perm-13** A deny entry that cannot be read refuses everything in its layer. It could have been meant to deny anything. *Test:* `perm_unreadable_deny_refuses_all`
 
-**C-perm-14** A scope is not filled from an input or a value that is missing, empty, not text or a number, or itself holds `${`. The job fails before anything is sent, naming the entry. An empty value turns `${input.dir}/**` into `/**`, the whole disk, and a value holding an expression would be read a second time. *Test:* `perm_filled_scope_refuses_missing_empty_nontext_nested`
+**C-perm-14** A scope is not filled from an input or a value that is missing, empty, not text or a number, or itself holds `${`, a `*` or a `..` part. The job fails before anything is sent, naming the entry. An empty value turns `${input.dir}/**` into `/**`, the whole disk, a value holding an expression would be read a second time, and a `*` or a `..` would widen the scope the definition wrote: with `dir` of `..`, `fs.read:/srv/${input.dir}/**` is `/**`. *Test:* `perm_filled_scope_refuses_missing_empty_nontext_nested`
 
 ## Where a run's authority comes from
 
@@ -152,7 +154,7 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 *Accept:* a client's ceiling holds ten entries and none for `net:b.example`. The refusal of a connection there holds the command that sets that client's ceiling and the entry `net:b.example`, and none of the ten. The same holds for the runner's ceiling.
 
 **R-perm-41** A denial passes up through parent machines unchanged.
-*Accept:* a job three machines down is refused, and no machine has a rule for the failure. The root fails as denied, and its refusal is word for word the one the runner wrote.
+*Accept:* a job three machines down is refused, and no machine has a rule for the failure. The root fails as denied, and its refusal is word for word the one the runner wrote. `TestAHooksDenialPassesUp`: a `before` hook and an `after` hook whose scripts read a file without leave each fail their job as denied, with `fs.read:` and the file as what was refused, `the hook "look" in the definition of "f"` as the layer, and the fix that adds the line to that hook's allow list.
 
 ## Asking
 
@@ -173,8 +175,8 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 
 ## What a job used
 
-**R-perm-50** Every job's result lists the permissions the job used, however the job ended: what was used and nothing else, not what was allowed and never tried, and not what was refused.
-*Accept:* a script reads `/srv/a`, connects to `api.github.com` on port 443, is refused a program and then throws. Its result is an error, and it lists an `fs.read` entry for `/srv/a` and a `net` entry for that host, and no `exec` entry. A job allowed `disk` and `network` that reads one file has a list holding the one read and no `net` entry.
+**R-perm-50** Every job's result lists the permissions the job used, however the job ended: what was used and nothing else, not what was allowed and never tried, and not what was refused. A run's list holds `send:` and the location for each send and call it made.
+*Accept:* a script reads `/srv/a`, connects to `api.github.com` on port 443, is refused a program and then throws. Its result is an error, and it lists an `fs.read` entry for `/srv/a` and a `net` entry for that host, and no `exec` entry. A job allowed `disk` and `network` that reads one file has a list holding the one read and no `net` entry. A read of a missing file and a start of a missing program, each allowed, are listed though both fail (`Test_perm_used_lists_allowed_call_that_failed`). `TestASendIsAmongWhatARunUsed`: a run that made a send action, two send jobs or a call lists `send:` and each location in full, and one whose send job a hook refused lists nothing.
 
 **R-perm-52** What a job used can be written into the definition in place of something looser.
 *Accept:* a job with `allow: [all, secret:K@*]` ends done. The entries its result lists are pasted in place of both, and the job started again with the same input ends done with the same output. A job that lists a directory, with `deep` and without, gives the same listing again.

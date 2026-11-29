@@ -27,8 +27,8 @@ The detailed rules behind the [Secrets overview](../secret.md). Requirements are
 **R-sec-19** Each attempt at a job is built afresh, so it gets the value current at that time.
 *Accept:* a job has `restart: { limit: 1 }` and its first attempt fails. The owner sets the secret again before the second, and the second attempt sends the new value.
 
-**R-sec-20** A job that names a secret not set at its run's location or above fails before anything is sent, naming the secret and the location.
-*Accept:* a job names `MISSING`, which is set at no location. The job fails with the error `MISSING is not set at <its location> or above`, and no runner's inbox ever holds it.
+**R-sec-20** A job that names a secret not set at its run's location or above fails before anything is sent, naming each such secret and the location.
+*Accept:* a job names `MISSING`, which is set at no location. The job fails with the error `MISSING is not set at <its location> or above`, and no runner's inbox ever holds it. `TestEveryUnsetSecretIsNamed`: a job names `TOK`, `SET` and `OTHER`, and only `SET` is set. The error names `TOK` and `OTHER`, each with the command that sets it.
 
 **R-sec-49** A run uses the secrets set at its location or above, and the one set nearest its location wins. A secret can be set before any tree is submitted at its location, and `corbie controller secret list` gives each name with the location it is set at.
 *Accept:* `ANTHROPIC_KEY` is set at `/` and at `/work`. A secret's value read for `/work/agents/support` is the one set at `/work`, and for `/home/devices/boiler` the one set at `/`; both are set before anything is submitted. The list prints `ANTHROPIC_KEY  /` and `ANTHROPIC_KEY  /work`, and no value.

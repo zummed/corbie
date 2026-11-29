@@ -224,19 +224,64 @@ func located(listed map[string]bool, file string) bool {
 	return true
 }
 
-// inside says whether a file is in dir once every link to it is followed.
-func inside(dir, full string) error {
+// ContextOf gives the context of a file run from dir, and the file's path
+// from there: dir, or the file's own directory for a file outside it.
+func ContextOf(dir, file string) (context, rel string, err error) {
+	rel, inside, err := Within(dir, file)
+	if err != nil {
+		return "", "", err
+	}
+	if inside {
+		return dir, rel, nil
+	}
+	full, err := filepath.Abs(file)
+	if err != nil {
+		return "", "", err
+	}
+	return filepath.Dir(full), filepath.Base(full), nil
+}
+
+// Within gives a file's path from a directory, and says whether it is inside
+// it. Their real paths are compared, since a directory can be reached by a link.
+func Within(dir, name string) (string, bool, error) {
+	full, err := filepath.Abs(name)
+	if err != nil {
+		return "", false, err
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", false, err
+	}
+	// A directory is followed. A file's own name stays as it is: a link is the
+	// file, which its reader refuses or takes.
+	real, base := full, ""
+	if info, err := os.Stat(full); err != nil || !info.IsDir() {
+		real, base = filepath.Dir(full), filepath.Base(full)
+	}
+	if real, err = filepath.EvalSymlinks(real); err != nil {
+		return "", false, err
+	}
+	rel, err := filepath.Rel(root, filepath.Join(real, base))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false, nil
+	}
+	return filepath.ToSlash(rel), true, nil
+}
+
+// inside says whether the file name in dir is inside it once every link to
+// it is followed.
+func inside(dir, name string) error {
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return err
 	}
-	real, err := filepath.EvalSymlinks(full)
+	real, err := filepath.EvalSymlinks(filepath.Join(dir, filepath.FromSlash(name)))
 	if err != nil {
 		return err
 	}
 	rel, err := filepath.Rel(root, real)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("it is outside the directory %s", dir)
+		return fmt.Errorf("%s is outside the directory %s", name, dir)
 	}
 	return nil
 }
@@ -263,11 +308,10 @@ func readMachine(dir, rel string, read map[string][]byte, parse func(string, []b
 // file inside dir and none outside.
 func loader(dir string, read map[string][]byte) func(string) ([]byte, error) {
 	return func(name string) ([]byte, error) {
-		full := filepath.Join(dir, filepath.FromSlash(name))
-		if err := inside(dir, full); err != nil {
+		if err := inside(dir, name); err != nil {
 			return nil, err
 		}
-		src, err := os.ReadFile(full)
+		src, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
 		if err == nil && read != nil {
 			read[path.Clean(filepath.ToSlash(name))] = src
 		}

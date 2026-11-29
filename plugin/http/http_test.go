@@ -34,7 +34,7 @@ func Test_plug_http_held_body_bounded(t *testing.T) {
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("http")
 	get := func(opt plugin.Options) (any, error) {
-		return module.Calls["get"].Invoke(job, "http", "get", server.URL, opt)
+		return module.Calls["get"].Scripted(job, "http", "get", server.URL, opt)
 	}
 	// Held whole, to be handed to the script, a body has a largest size.
 	if _, err := get(nil); err == nil || !strings.Contains(err.Error(), `ask for it as a blob, with { as: "blob" }`) {
@@ -52,7 +52,7 @@ func Test_plug_http_held_body_bounded(t *testing.T) {
 		t.Fatalf("the blob is %d bytes, and the scratch directory holds %d files", body.Size, len(files))
 	}
 	// And a blob sent as a body is sent as it is read.
-	if _, err := module.Calls["put"].Invoke(job, "http", "put", server.URL, plugin.Options{"body": body}); err != nil || received != size {
+	if _, err := module.Calls["put"].Scripted(job, "http", "put", server.URL, plugin.Options{"body": body}); err != nil || received != size {
 		t.Fatalf("sending the blob: %v, and the server received %d bytes", err, received)
 	}
 }
@@ -71,18 +71,20 @@ func Test_sec_value_cannot_choose_where_it_goes(t *testing.T) {
 	module, _ := plugin.Find("http")
 	get := func(pieces ...any) error {
 		address, _ := plugin.Join(pieces...)
-		_, err := module.Calls["get"].Invoke(job, "http", "get", address, nil)
+		_, err := module.Calls["get"].Scripted(job, "http", "get", address, nil)
 		return err
 	}
 	for name, pieces := range map[string][]any{
 		"port":           {"http://" + host + ":", plugin.NewSecret("PORT"), "/"},
+		"port in words":  {"http://" + host + ":", plugin.NewSecret("WAY"), "/"},
+		"end of a port":  {"http://" + host + ":" + port, plugin.NewSecret("WAY"), "/"},
 		"tail of a host": {"http://" + host, plugin.NewSecret("TAIL"), ":" + port + "/"},
 		"whole host":     {"http://", plugin.NewSecret("TAIL"), ":" + port + "/"},
 		"scheme":         {"http", plugin.NewSecret("WAY"), "://" + host + ":" + port + "/"},
 		"user":           {"http://", plugin.NewSecret("WAY"), "@" + host + ":" + port + "/"},
 	} {
 		var refused *plugin.Error
-		if err := get(pieces...); !errors.As(err, &refused) || refused.Code != plugin.BadInput {
+		if err := get(pieces...); !errors.As(err, &refused) || refused.Code != plugin.BadInput || (name != "user" && !strings.Contains(err.Error(), "a secret may not stand in")) {
 			t.Errorf("a secret as the %s gave %v", name, err)
 		}
 	}
@@ -119,7 +121,7 @@ func Test_plug_http_redirect_kinds_and_limit(t *testing.T) {
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("http")
 	get := func(path string) (any, error) {
-		return module.Calls["get"].Invoke(job, "http", "get", server.URL+path, nil)
+		return module.Calls["get"].Scripted(job, "http", "get", server.URL+path, nil)
 	}
 	for _, kind := range []string{"file", "ftp", "javascript"} {
 		if _, err := get("/to/" + kind); err == nil || !strings.Contains(err.Error(), "not a web address") {
@@ -192,7 +194,7 @@ func TestUploadCarriesFieldsAndFiles(t *testing.T) {
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("http")
 	post := func(fields map[string]any) error {
-		_, err := module.Calls["post"].Invoke(job, "http", "post", server.URL, plugin.Options{"upload": fields})
+		_, err := module.Calls["post"].Scripted(job, "http", "post", server.URL, plugin.Options{"upload": fields})
 		return err
 	}
 	if err := post(map[string]any{"title": "the report", "count": 3.0, "token": plugin.NewSecret("TOKEN"),
@@ -214,7 +216,7 @@ func TestUploadCarriesFieldsAndFiles(t *testing.T) {
 	}
 	// A request that only fetches carries no upload, and a file is no more
 	// than its three parts.
-	if _, err := module.Calls["get"].Invoke(job, "http", "get", server.URL, plugin.Options{"upload": map[string]any{"a": "b"}}); err == nil {
+	if _, err := module.Calls["get"].Scripted(job, "http", "get", server.URL, plugin.Options{"upload": map[string]any{"a": "b"}}); err == nil {
 		t.Error("a GET carried an upload")
 	}
 	if err := post(map[string]any{"file": map[string]any{"data": "x", "filename": "a"}}); err == nil {
@@ -229,7 +231,7 @@ func Test_plug_http_upload_names_escaped(t *testing.T) {
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("http")
 	post := func(fields map[string]any) error {
-		_, err := module.Calls["post"].Invoke(job, "http", "post", server.URL, plugin.Options{"upload": fields})
+		_, err := module.Calls["post"].Scripted(job, "http", "post", server.URL, plugin.Options{"upload": fields})
 		return err
 	}
 	field := "a\"; filename=\"x\r\nX-Made-Up: 1\r\n\r\nbody"
@@ -268,10 +270,10 @@ func TestOnlyRequestTakesAMethod(t *testing.T) {
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("http")
-	if _, err := module.Calls["get"].Invoke(job, "http", "get", server.URL, plugin.Options{"method": "DELETE"}); err == nil || !strings.Contains(err.Error(), `does not know the option "method"`) {
+	if _, err := module.Calls["get"].Scripted(job, "http", "get", server.URL, plugin.Options{"method": "DELETE"}); err == nil || !strings.Contains(err.Error(), `does not know the option "method"`) {
 		t.Fatalf("a get given a method gave %v, and sent %v", err, sent)
 	}
-	if _, err := module.Calls["request"].Invoke(job, "http", "request", server.URL, plugin.Options{"method": "delete"}); err != nil || strings.Join(sent, " ") != "DELETE" {
+	if _, err := module.Calls["request"].Scripted(job, "http", "request", server.URL, plugin.Options{"method": "delete"}); err != nil || strings.Join(sent, " ") != "DELETE" {
 		t.Fatalf("a request given the method delete gave %v, and sent %v", err, sent)
 	}
 }

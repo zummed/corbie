@@ -34,7 +34,8 @@ the run as `running`, with `waiting on 1 timer`, until `corbie run cancel <id>`
 ends it.
 
 A changed `nightly.yaml` submitted again cancels the run and starts a new one
-on the new file, with no input.
+on the new file, with no input. A machine that keeps data across that writes
+it to a file of its own with `fs.write`, and reads it as it starts.
 
 A timer's time is a length of time or a time of day.
 

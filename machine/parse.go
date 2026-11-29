@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -511,8 +512,11 @@ func (p *Parser) MachineType(name string) string {
 func (p *Parser) CleanPath(name string) string { return p.cleanPath(name) }
 
 // File loads a file a type's definition names beside its jobs, from the
-// context, as a job's files are loaded.
-func (p *Parser) File(place, name string) { p.file(place, name) }
+// context, as a job's files are loaded, and gives its text.
+func (p *Parser) File(place, name string) string {
+	p.file(place, name)
+	return string(p.draft.Files[name])
+}
 
 // MachineNamed gives the definition of a machine the definition names, as
 // a job names it, or nothing for one that is not known until it runs.
@@ -750,7 +754,14 @@ func (p *Parser) file(place, name string) {
 	// Named once, it is in the definition's table, read or not: what is
 	// wrong with it is said here and not again by the check.
 	p.draft.Definition.Scripts[name] = blob.Ref{}
-	if contents, ok := p.read(place, name, kept(name)); ok {
+	// A problem names the path from the context, which is where the file was
+	// looked for; every file a job lists is given to its script as text.
+	contents, ok := p.read(place, kept(name), kept(name))
+	switch {
+	case !ok:
+	case !utf8.Valid(contents):
+		p.Problem(place, "%q is not UTF-8 text", kept(name))
+	default:
 		p.draft.Files[name] = contents
 	}
 }
@@ -766,7 +777,7 @@ func (p *Parser) machineFile(place, name string) {
 		return
 	}
 	full := kept(name)
-	src, ok := p.open(place, name, full)
+	src, ok := p.open(place, full, full)
 	if !ok {
 		p.draft.Definition.Machines[name] = blob.Ref{}
 		return

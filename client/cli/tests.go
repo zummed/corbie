@@ -46,10 +46,11 @@ func testsText(all []tested) string {
 		return ""
 	}
 	var b strings.Builder
-	cases, ok, findings := 0, 0, 0
+	cases, ok, findings, unread := 0, 0, 0, 0
 	for _, t := range all {
-		fmt.Fprintf(&b, "%s\n", t.File)
+		fmt.Fprintf(&b, "%s\n", shown(t.File))
 		if t.Problem != "" {
+			unread++
 			for _, line := range strings.Split(t.Problem, "\n") {
 				fmt.Fprintf(&b, "    %s\n", line)
 			}
@@ -80,6 +81,9 @@ func testsText(all []tested) string {
 	fmt.Fprintf(&b, "%d of %d cases ok", ok, cases)
 	if findings > 0 {
 		fmt.Fprintf(&b, ", %d findings", findings)
+	}
+	if unread > 0 {
+		fmt.Fprintf(&b, ", and %d of the test files cannot be read", unread)
 	}
 	b.WriteString("\n")
 	return b.String()

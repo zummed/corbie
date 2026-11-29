@@ -65,8 +65,8 @@ The detailed rules behind the [Runner overview](../runner.md).
 **R-run-20** When the script returns, the runner writes any blobs in its output into the instance's record and then sends the output to the controller as the job's result, along with the permissions it used.
 *Accept:* a script returns `{ a: 1, f: <a file> }` having read one file and connected to one host: when the result is in the controller's inbox, the blob is already complete in the instance's record; the machine receives `done` with `a` as 1 and `f` as a reference; and the result lists that read and that connection and nothing else.
 
-**R-run-23** If the script throws, or is refused something, or runs out of time, the result says so. A thrown error's text is its message and nothing more. The line and column where it was thrown are a line of the job's log, after the file's name when it was thrown in a file the script loads.
-*Accept:* `throw new Error("no")` gives the machine `failed` with the error `no`, and the job logs `thrown at line 1, column 7`. A script that calls `sum([])` of `./lib/sum.js`, whose line 3 is `  return list.reduce((a, b) => a + b)`, gives the error `No initial value` and logs `thrown at lib/sum.js line 3, column 21`. A script allowed nothing reads a file: the result has the status denied and carries the refusal. A script that never returns, in a job with a one-second time limit: the result has the status timeout.
+**R-run-23** If the script throws, or a promise is rejected with no handler, the result's status is `error`; if the script is refused something it is `denied`, and if it runs out of time, `timeout`. A thrown error's text is its message and nothing more. The line and column where it was thrown are a line of the job's log, after the file's name when it was thrown in a file the script loads.
+*Accept:* `throw new Error("no")` gives the machine `failed` with the error `no`, and the job logs `thrown at line 1, column 7`. `throw new Error("a\n  b")` gives the error `a\n  b`. `throw "no"` gives the error `no`, and the job logs `thrown at line 1, column 1`. `async function f() { throw new Error("no") }` and then `f()` gives the error `no`, and `Promise.reject(new Error("no")).catch(() => 1)` fails nothing. A script that calls `sum([])` of `./lib/sum.js`, whose line 3 is `  return list.reduce((a, b) => a + b)`, gives the error `No initial value` and logs `thrown at lib/sum.js line 3, column 21`. A script allowed nothing reads a file: the result has the status denied and carries the refusal. A script that never returns, in a job with a one-second time limit: the result has the status timeout.
 
 **R-run-26** The runner deletes a job from its inbox only when the job's result is written.
 *Accept:* stop the runner after a script has returned and before its result is written: the job is still in the inbox. Let another job finish as usual: its result is in the controller's inbox, and the job is gone from the runner's.
@@ -89,6 +89,8 @@ The detailed rules behind the [Runner overview](../runner.md).
 **C-run-21** A memory limit is enforced twice: inside the process, by interrupting the script at the limit, and from outside, on Linux, by killing the process when the memory it really holds goes well past it. The script engine counts only its own values, and what a plugin holds is not seen from inside. *Test:* `run_memory_limit_enforced_from_outside`
 
 **C-run-22** A result too large to send is sent as an error that says so and says to put large output in a blob. With no result at all the controller waits out the due time, and the machine learns only of a timeout. *Test:* `run_result_too_large_is_an_error_result`
+
+**C-run-61** An emitted value the machine acts on that is too large to send fails the job with status `error`, whose text gives the value's name and its size in bytes and names a blob for large values. Sent as it is, it brings a value of any size into the controller's step and the run's output, past the limit every other message is held to. *Test:* `run_emitted_value_too_large_fails_the_job`
 
 **C-run-23** A job's result is written only after every emit of that job has been written. A result that overtakes its emits shows the machine a finished job before its values, and the values then arrive for a job nobody is waiting on. *Test:* `run_result_written_after_all_emits`
 
@@ -115,8 +117,10 @@ The detailed rules behind the [Runner overview](../runner.md).
 **R-run-33** A script is JavaScript and is the body of a function: its `input` is the job's input, and what it returns is the job's output.
 *Accept:* the script `return input.a + 1` with the input `{ "a": 1 }` gives the output 2.
 
+**C-run-62** A plugin is given a map a script gives it with its keys in the order the script wrote them, at every depth and in the options. A plugin that writes the map out, as the entries of an archive or the fields of a form, would otherwise write them in an order the script did not choose. *Test:* `run_script_map_reaches_a_plugin_in_its_order`
+
 **R-run-37** `emit(name, value)` sends a named value up while the script runs; `log(text)` and `progress(done, total)` are emits for a watcher's benefit.
-*Accept:* a script emits `a`, logs `half way`, reports `progress(5, 10)` and then waits a minute inside a call: a watcher of the record sees the value, the log line and the note of progress in that order while the job is still running, and no message goes to the controller for the log or the progress.
+*Accept:* a script emits `a`, logs `half way`, reports `progress(5, 10)` and then waits a minute inside a call: a watcher of the record sees the value, the log line and the note of progress in that order while the job is still running, and no message goes to the controller for the log or the progress. `log("failed:", { a: 1 }, new Error("boom"))` writes `failed: {"a":1} Error: boom` and the job goes on. *Test:* `LogWritesDataAsJSONAndAnyOtherValueAsJavaScriptDoes`
 
 **R-run-41** `job` says which request this is, and every attempt at one job is told the same request name. A restart after a job ended well is a new job, and has a new one.
 *Accept:* a script returns what `job` says, in a job that takes two attempts: both attempts see the same request name, and another job sees a different one. A job with `{ after: always, limit: 2 }` sees a new name each time.
@@ -132,7 +136,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 **C-run-34** A job's emit entries are numbered from one with none left out, an entry may carry several emits in the order they were made, and each attempt, being sent to a runner separately, begins again at one. A watcher and the controller tell what they have seen, and what they have missed, by the number alone. *Test:* `run_emit_entries_numbered_from_one_without_gaps`
 
 **R-run-54** `require` of one of the job's files whose path ends in `.yaml`, `.yml` or `.json` gives the file's data, read as the `yaml` plugin reads a document; of one ending in `.js` or `.cjs`, its `exports`; of any other text file, its text as written. None needs a permission.
-*Accept:* a job allowed nothing names `./bridge/who.js` and lists `./people.yaml` and `./bridge/groups.json`: `require("../people.yaml")` gives its data, with a date left as the text written, `require("./groups.json")` gives its list, and two requires of one file give the same value. A listed `.yml` file that is not YAML fails the call with an error naming the file and the line. A listed `./prompts/system.md` holding `${input.room}` gives its text with the `${` left as written, a listed file with no extension gives its text, and a listed `.cjs` file runs.
+*Accept:* a job allowed nothing names `./bridge/who.js` and lists `./people.yaml` and `./bridge/groups.json`: `require("../people.yaml")` gives its data, with a date left as the text written, `require("./groups.json")` gives its list, and two requires of one file give the same value. A listed `.js` file that throws while it loads throws at every require of it. A listed `.yml` file that is not YAML fails the call with an error naming the file and the line. A listed `./prompts/system.md` holding `${input.room}` gives its text with the `${` left as written, a listed file with no extension gives its text, and a listed `.cjs` file runs.
 
 **R-run-55** A script's local time is UTC: `Date`'s local methods give what its UTC methods give, whatever zone the runner's computer is set to.
 *Accept:* on a computer set to a zone nine hours east of UTC, a script reads 12:30 UTC on 1 July 2026: `getHours()` gives 12, `getTimezoneOffset()` gives 0, and `new Date(2026, 0, 1)` is `Date.UTC(2026, 0, 1)`.
@@ -157,7 +161,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 
 **C-run-47** A file opened this way is held open until the job ends. A system gives a deleted file's identity to the next file made, so a file known only by its identity can be another file passing for the one that was checked. *Test:* `run_opened_file_held_until_job_ends`
 
-**C-run-60** A value a script returns, emits or gives a plugin that is not data (`NaN`, `Infinity`, a BigInt, a Symbol, a function) fails the job with status `error`, and the error names the value. JSON has no such value: let through, it becomes text the script did not write, or a result that cannot be sent and a job that ends with no reason. *Test:* `run_value_that_is_not_data_fails_the_job`
+**C-run-60** A value a script returns, emits or gives a plugin that is not data (`NaN`, `Infinity`, a BigInt, a Symbol, a function, an invalid `Date`, an object other than a plain object, a list or bytes) fails the job with status `error`, and the error names the value and its place in the value. JSON has no such value: let through, it becomes text the script did not write, a map with nothing in it, or a result that cannot be sent and a job that ends with no reason. *Test:* `run_value_that_is_not_data_fails_the_job`
 
 ## Programs a job starts
 

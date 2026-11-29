@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ func newJob(t *testing.T) *plugin.Job {
 func call(t *testing.T, name string, first any, opt plugin.Options) (any, error) {
 	t.Helper()
 	module, _ := plugin.Find("compress")
-	return module.Calls[name].Invoke(newJob(t), "compress", name, first, opt)
+	return module.Calls[name].Scripted(newJob(t), "compress", name, first, opt)
 }
 
 func must(t *testing.T, name string, first any, opt plugin.Options) any {
@@ -112,6 +113,22 @@ func Test_compress_archive_list_and_read(t *testing.T) {
 	}
 }
 
+func Test_compress_entry_has_a_fixed_date_and_mode(t *testing.T) {
+	zipped := must(t, "archive", map[string]any{"a.txt": "one"}, nil).(plugin.Bytes)
+	z, err := zip.NewReader(bytes.NewReader(zipped), int64(len(zipped)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := z.File[0]; !f.Modified.Equal(packedAt) || f.Mode() != 0o644 {
+		t.Fatalf("a zip's entry has the date %v and mode %v", f.Modified, f.Mode())
+	}
+	tarred := must(t, "archive", map[string]any{"a.txt": "one"}, plugin.Options{"format": "tar"}).(plugin.Bytes)
+	header, err := tar.NewReader(bytes.NewReader(tarred)).Next()
+	if err != nil || !header.ModTime.Equal(packedAt) || header.Mode != 0o644 {
+		t.Fatalf("a tar's entry has the date %v and mode %o, %v", header.ModTime, header.Mode, err)
+	}
+}
+
 func Test_compress_one_entry_read_without_the_rest(t *testing.T) {
 	// The second file's contents are broken; the first is still read.
 	var out bytes.Buffer
@@ -154,6 +171,14 @@ func Test_blob_archive_item_name_cannot_leave_its_directory(t *testing.T) {
 			}
 			if _, err := call(t, "read", plugin.Bytes(data), plugin.Options{"entry": name}); code(err) != plugin.BadInput {
 				t.Fatalf("reading %q from a %s gave %v", name, format, err)
+			}
+		}
+	}
+	// Only files are items: a directory's name, which ends with /, is refused.
+	for _, files := range []map[string]any{{"d/": ""}, {"d/": "x"}, {`d\`: "x"}} {
+		for _, format := range []string{"zip", "tar"} {
+			if _, err := call(t, "archive", files, plugin.Options{"format": format}); code(err) != plugin.BadInput {
+				t.Fatalf("writing %v into a %s gave %v", files, format, err)
 			}
 		}
 	}
@@ -226,12 +251,12 @@ func Test_blob_item_read_on_demand(t *testing.T) {
 
 	// Listing it fetches its list of contents, and one file its own bytes:
 	// neither fetches the archive.
-	listed, err := module.Calls["list"].Invoke(job, "compress", "list", archive, nil)
+	listed, err := module.Calls["list"].Scripted(job, "compress", "list", archive, nil)
 	if err != nil || len(listed.([]any)) != 10 || store.fetched > 5<<20 {
 		t.Fatalf("listing gave %v, %v, and fetched %d bytes of %d", listed, err, store.fetched, packed.Len())
 	}
 	store.fetched = 0
-	got, err := module.Calls["read"].Invoke(job, "compress", "read", archive, plugin.Options{"entry": "part3.bin"})
+	got, err := module.Calls["read"].Scripted(job, "compress", "read", archive, plugin.Options{"entry": "part3.bin"})
 	if err != nil || !bytes.Equal(got.(plugin.Bytes), want) {
 		t.Fatalf("reading one file: %v", err)
 	}
@@ -253,11 +278,11 @@ func TestLargeAnswerGoesIntoABlobAsItIsMade(t *testing.T) {
 	job := newJob(t)
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("compress")
-	_, err := module.Calls["gunzip"].Invoke(job, "compress", "gunzip", plugin.Bytes(packed.Bytes()), nil)
+	_, err := module.Calls["gunzip"].Scripted(job, "compress", "gunzip", plugin.Bytes(packed.Bytes()), nil)
 	if err == nil || !strings.Contains(err.Error(), `ask for it as a blob, with { as: "blob" }`) {
 		t.Fatalf("seventy megabytes held whole gave %v", err)
 	}
-	got, err := module.Calls["gunzip"].Invoke(job, "compress", "gunzip", plugin.Bytes(packed.Bytes()), plugin.Options{"as": "blob"})
+	got, err := module.Calls["gunzip"].Scripted(job, "compress", "gunzip", plugin.Bytes(packed.Bytes()), plugin.Options{"as": "blob"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,5 +292,20 @@ func TestLargeAnswerGoesIntoABlobAsItIsMade(t *testing.T) {
 	files, _ := os.ReadDir(job.Scratch)
 	if len(files) != 1 {
 		t.Fatalf("the scratch directory holds %d files", len(files))
+	}
+}
+
+// An archive's entries are in the order the script wrote the files, so one
+// whose format wants a file first, as an EPUB wants mimetype, can be made.
+func Test_plug_map_written_out_in_its_order(t *testing.T) {
+	files := plugin.NewOrdered().Set("mimetype", "application/epub+zip").Set("META-INF/container.xml", "<container/>").Set("book.opf", "<package/>")
+	for _, format := range []string{"zip", "tar", "tar.gz"} {
+		var names []string
+		for _, entry := range must(t, "list", must(t, "archive", files, plugin.Options{"format": format}), nil).([]any) {
+			names = append(names, entry.(map[string]any)["name"].(string))
+		}
+		if !slices.Equal(names, files.Keys) {
+			t.Errorf("%s: the entries are %v, and the script wrote %v", format, names, files.Keys)
+		}
 	}
 }

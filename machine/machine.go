@@ -72,16 +72,19 @@ type Error struct {
 	Refused string `json:"refused,omitzero"`
 	Layer   string `json:"layer,omitzero"`
 	Fix     string `json:"fix,omitzero"`
+	// Job is the job whose failure failed the machine, as its events name
+	// it.
+	Job string `json:"job,omitzero"`
 }
 
-// Unhandled gives the failure of a machine that had no rule for the
-// failure of one of its jobs: its error names the job and then gives the
-// job's own. A denial passes through unchanged, with what was refused,
-// which layer refused it and what would fix it; anything else that failed
-// a job fails its machine with an error.
-func Unhandled(job string, data any) *Error {
-	failed, _ := data.(map[string]any)
-	e := &Error{Status: StatusError, Error: fmt.Sprintf("%s: %v", job, failed["error"])}
+// Unhandled gives the failure of a machine that had no rule for a job's
+// failed event: its error names the job and then gives the job's own. A
+// denial passes through unchanged, with what was refused, which layer
+// refused it and what would fix it; anything else that failed a job fails
+// its machine with an error.
+func Unhandled(job string, event Event) *Error {
+	failed, _ := event.Data.(map[string]any)
+	e := &Error{Status: StatusError, Error: fmt.Sprintf("%s: %v", job, failed["error"]), Job: event.From}
 	if failed["status"] == StatusDenied {
 		e.Status = StatusDenied
 		e.Refused, _ = failed["refused"].(string)

@@ -130,7 +130,7 @@ Following from a terminal is one flag, `--watch`. It prints what the command pri
 
 `run send` to a key with no running run starts one, as the file's `lifetime: keyed` says, and `run send` to a transient location starts a new run of it. A client sends to the runs of its own trees with no `send:` entry, and only it cancels them. A send to another tree needs `send:` in the client's ceiling and `client:<its name>` in the receiver's `receive:` (see permission.md).
 
-For a run a script's error failed, `run show` prints `thrown at:` and the place the job logged, as `line 2, column 7`, and `--json` gives it as `thrown`. Where the job that failed the run is a machine or a call, the place is that of the run the job started, and a call into a tree of another client that this client cannot read gives none. `run show` prints a run's title, and `run ls` does not, since a listing reads only the heads. For a run another run started, `run show` prints `cause: <id> step <n>`. For a run a client's message started for a principal, it prints `principal:`, and `--record` writes the principal after each event a client sent for one. In `--json`, a listing's row and `run show` give `cause`, and each step of a record gives the cause of each event and the run's `state` (see instance.md). `run show` can also print one step, one job's input and output, or the definition, can save a result's files to a directory, and with `--wait` stays until the run ends and prints its result.
+For a run a script's error failed, `run show` prints `thrown at:` and the place logged by the job the run's error names, or by the hook that failed that job, as `line 2, column 7`, and `--json` gives it as `thrown`. For a job that restarted or ran more than once, the place is that of its last script. Where the job that failed the run is a machine or a call, the place is that of the run the job started, and a call into a tree of another client that this client cannot read gives none. `run show` prints a run's title, and `run ls` does not, since a listing reads only the heads. For a run another run started, `run show` prints `cause: <id> step <n>`. For a run a client's message started for a principal, it prints `principal:`, and `--record` writes the principal after each event a client sent for one. In `--json`, a listing's row and `run show` give `cause`, and each step of a record gives the cause of each event and the run's `state` (see instance.md). `run show` can also print one step, one job's input and output, or the definition, can save a result's files to a directory, and with `--wait` stays until the run ends and prints its result.
 
 `run start <location>` sends a start. Once the start is taken it prints the run's ID; a refused start prints the refusal, as `refused:`, `by:` and `fix:` lines for a permission, and fails. `run start --wait` then waits for the run and `run start --watch` follows it. The tree's client starts a transient location with no `send:` entry. Another client's start is a call: its ceiling needs `send:` for the location, the file's `receive:` must list `client:<its name>`, and the start takes no labels or `--allow`. Under the ID it printed, it is shown only the call's result: the run's status and its output or error, and the result's files. A cancel of that ID is refused, naming the run the call started and its tree's client, which alone cancels it.
 
@@ -495,7 +495,9 @@ The fields of a test file, its paths from its own directory:
 | `at` | the tree's prefix, as `corbie run submit --at` |
 | `files` | a script's `files:`, as `corbie test --files` |
 | `allow` | the permissions a script's job is given, as `corbie test --allow` |
-| `cases` | each case, by its name, run in the order written |
+| `cases` | each case, named by its key as written, run in the order written |
+
+A case is run from the test file's directory. A machine or script outside it has its own directory as its context, as for `corbie test <file>`, and its `files:` are named from there. A file of a case's or a stand-in's `files:` is named from the test file's directory, and an absolute path fails the case.
 
 The fields of a case:
 
@@ -505,20 +507,24 @@ The fields of a case:
 | `values` | `NAME: text`, set at `/`, and `/location/NAME: text`, set at the location |
 | `secrets` | `NAME: VARIABLE`, each value read from the environment variable, set as `values` are |
 | `clock` | the time the clock of every role of the case starts at, as `2026-11-30T21:59:00Z`; the computer's by default |
+| `files` | `place: path`, a file given as input at each place, as `--input-file` gives one |
 | `jobs` | a stand-in for each job, by its name |
 | `steps` | what a client does while the run runs, in order |
 | `expect` | how the run ends |
 | `finding` | a fault of Corbie's the case shows |
 
-A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's model and `decide` for a decision's. A stand-in is a script with no permission in place of the job of that name, in every machine of the case's tree and every machine they run by their file:
+A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's model and `decide` for a decision's. A stand-in is a script with no permission in place of the job of that name, in the machine tested and every machine it runs: by its file, and at a location of the tree its `call:` or `send:` names:
 
 | Stand-in | The job |
 |---|---|
 | `{ output: <value> }` | gives the value |
 | `{ error: <text> }` | fails, and its error is the text |
+| `{ failure: timeout }` | fails with status `timeout`, or with `denied`, as its runner fails it |
 | `{ replies: [<reply>] }` | for `turn`: gives the model's `text:` and `calls:` of each turn, in order |
 
+- A stand-in with `output:` or `error:` emits each `{ name, data }` of its `emit:` first, and one with `output:` gives a blob of a file at each place its `files:` names.
 - A name no job has, and a name the jobs of two machines have, fail the case before it runs, naming them.
+- A machine that a stood-in job would run does not run, and its jobs are not counted.
 - The job keeps its `input:`, `approve:`, `meta:`, `restart:` and `timeout:`.
 - A model needs no key under a stand-in, since nothing reaches it.
 
@@ -545,7 +551,7 @@ A step does one thing, on the run tested by default:
 A step is taken once its run can take it:
 
 - A reply waits until its run waits on its ticket.
-- A send and a wait wait until no job runs and nothing but a timer, a timeout, a call that waits for its answer or a ticket is outstanding.
+- A send and a wait wait until no job runs and nothing but a timer, a timeout, a restart's delay, a call that waits for its answer or a ticket is outstanding.
 - A step with `ticket:` or `status:` waits for that.
 - A step with none of `reply:`, `send:`, `cancel:`, `wait:`, `values:`, `secrets:`, `submit:` and `remove:` only waits.
 - A step that waits for what nothing in the case can bring fails the case at once, and the steps stop.

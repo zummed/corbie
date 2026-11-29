@@ -39,8 +39,9 @@ var (
 		// A program is started by the Job; a plugin reads how it ended.
 		"os/exec": {"ExitError"},
 		"os":      {"ErrDeadlineExceeded"},
-		// Encryption is put over a connection the Job opened.
-		"crypto/tls": {"Config", "Client"},
+		// Encryption is put over a connection the Job opened, and a plugin
+		// reads why a certificate was not trusted.
+		"crypto/tls": {"Config", "Client", "CertificateVerificationError"},
 		// A key is read from text a script gave. The certificates the
 		// machine trusts are in its files, and are not a plugin's to read.
 		"crypto/x509": {"ParsePKCS8PrivateKey", "ParsePKCS1PrivateKey", "ParseECPrivateKey", "ParsePKIXPublicKey"},

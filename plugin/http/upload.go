@@ -5,17 +5,16 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"io"
-	"slices"
 	"strings"
 
 	"github.com/zummed/corbie/plugin"
 )
 
 // upload builds an upload form (multipart/form-data) from a map of fields,
-// in the order of their names. A field is text, or a file: bytes, a blob,
-// or { data, name, type }. A blob in it is sent as it is read, so a form
+// in the order the script wrote them. A field is text, or a file: bytes, a
+// blob, or { data, name, type }. A blob in it is sent as it is read, so a form
 // has no largest size, and its length is known before it is sent.
-func upload(job *plugin.Job, fields map[string]any, reveal func(any) (string, error)) (io.Reader, int64, string, error) {
+func upload(job *plugin.Job, fields *plugin.Ordered, reveal func(any) (string, error)) (io.Reader, int64, string, error) {
 	var raw [15]byte
 	rand.Read(raw[:])
 	boundary := "corbie-" + hex.EncodeToString(raw[:])
@@ -25,23 +24,18 @@ func upload(job *plugin.Job, fields map[string]any, reveal func(any) (string, er
 		parts = append(parts, strings.NewReader(head), data, strings.NewReader("\r\n"))
 		size += int64(len(head)) + length + 2
 	}
-	names := make([]string, 0, len(fields))
-	for name := range fields {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
+	for name, value := range fields.All() {
 		head := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + quoted(name) + "\""
-		value, file, typ := fields[name], "", ""
-		if m, ok := value.(map[string]any); ok {
-			for key := range m {
+		file, typ := "", ""
+		if m, ok := value.(*plugin.Ordered); ok {
+			for key := range m.All() {
 				if key != "data" && key != "name" && key != "type" {
 					return nil, 0, "", plugin.Errorf(plugin.BadInput, "upload: the file %q has the field %q, and a file is { data, name, type }", name, key)
 				}
 			}
-			value = m["data"]
-			file, _ = m["name"].(string)
-			typ, _ = m["type"].(string)
+			value = m.Get("data")
+			file, _ = m.Get("name").(string)
+			typ, _ = m.Get("type").(string)
 			if file == "" {
 				return nil, 0, "", plugin.Errorf(plugin.BadInput, "upload: the file %q has no name", name)
 			}
@@ -66,7 +60,11 @@ func upload(job *plugin.Job, fields map[string]any, reveal func(any) (string, er
 				break
 			}
 			// A text field, which may hold a secret.
-			text, err := reveal(plugin.TextOf(value))
+			field, err := plugin.TextOf(value, "the option upload: "+name)
+			if err != nil {
+				return nil, 0, "", err
+			}
+			text, err := reveal(field)
 			if err != nil {
 				return nil, 0, "", err
 			}

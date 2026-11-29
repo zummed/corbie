@@ -570,7 +570,7 @@ func add(ctx context.Context, s store.Store, name string, value []byte) error {
 // answer in a row.
 const lostTries = 5
 
-// maxResult is the largest a result's message may be.
+// maxResult is the largest a result's message, or an emitted value's, may be.
 const maxResult = 256 << 10
 
 // sweep removes each mark whose job's due time has passed, allowing for

@@ -1473,6 +1473,15 @@ func cmdValueList(e *Env, args []string) error {
 	return e.printValues(entries)
 }
 
+// shown is text as a line of output gives it: as it is, or in quotes with
+// its control characters escaped, so that it stays in its line.
+func shown(text string) string {
+	if strings.ContainsFunc(text, unicode.IsControl) {
+		return strconv.Quote(text)
+	}
+	return text
+}
+
 // printValues prints values, where each is set and what it is.
 func (e *Env) printValues(entries []secret.Entry) error {
 	type listed struct {
@@ -1483,11 +1492,7 @@ func (e *Env) printValues(entries []secret.Entry) error {
 	printed, rows := []listed{}, [][]string{}
 	for _, entry := range entries {
 		printed = append(printed, listed{entry.Name, entry.At, entry.Value})
-		value := entry.Value
-		if strings.ContainsFunc(value, unicode.IsControl) {
-			value = strconv.Quote(value)
-		}
-		rows = append(rows, []string{entry.Name, entry.At, value})
+		rows = append(rows, []string{entry.Name, entry.At, shown(entry.Value)})
 	}
 	return e.Print(printed, func() string { return aligned(rows) })
 }

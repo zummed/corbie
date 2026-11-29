@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/instance"
@@ -459,7 +460,7 @@ func recordIn(e *Env, file, dir string) (*client.Tree, *client.Machine, error) {
 	if err != nil {
 		return nil, nil, Mistake("%v", err)
 	}
-	rel, inside, err := within(tree.Directory, file)
+	rel, inside, err := client.Within(tree.Directory, file)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -822,51 +823,14 @@ func cmdRemoveTree(e *Env, args []string) error {
 	})
 }
 
-// contextOf gives the context of a file and its path from there: the current
-// directory, or the file's own directory for a file outside it.
+// contextOf gives the context of a file named from the current directory,
+// and its path from there.
 func contextOf(file string) (context, rel string, err error) {
-	if context, err = os.Getwd(); err != nil {
-		return "", "", err
-	}
-	rel, inside, err := within(context, file)
+	dir, err := os.Getwd()
 	if err != nil {
 		return "", "", err
 	}
-	if inside {
-		return context, rel, nil
-	}
-	full, err := filepath.Abs(file)
-	if err != nil {
-		return "", "", err
-	}
-	return filepath.Dir(full), filepath.Base(full), nil
-}
-
-// within gives a file's path from a directory, and says whether it is inside
-// it. Their real paths are compared, since a directory can be reached by a link.
-func within(dir, name string) (string, bool, error) {
-	full, err := filepath.Abs(name)
-	if err != nil {
-		return "", false, err
-	}
-	root, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return "", false, err
-	}
-	// A directory is followed. A file's own name stays as it is: a link is the
-	// file, which its reader refuses or takes.
-	real, base := full, ""
-	if info, err := os.Stat(full); err != nil || !info.IsDir() {
-		real, base = filepath.Dir(full), filepath.Base(full)
-	}
-	if real, err = filepath.EvalSymlinks(real); err != nil {
-		return "", false, err
-	}
-	rel, err := filepath.Rel(root, filepath.Join(real, base))
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false, nil
-	}
-	return filepath.ToSlash(rel), true, nil
+	return client.ContextOf(dir, file)
 }
 
 // checkMachines prints each machine of each directory ok or its problems,
@@ -920,10 +884,10 @@ func (e *Env) checkMachines(names []string) error {
 	}{map[string]string{}, listed, nothing, e.runTests(tests)}
 	width := 0
 	for _, path := range listed {
-		width = max(width, len(path))
+		width = max(width, len(shown(path)))
 	}
 	for i, path := range paths {
-		width = max(width, len(path))
+		width = max(width, len(shown(path)))
 		report.Files[path] = "ok"
 		if problems[i] != "" {
 			bad++
@@ -934,16 +898,16 @@ func (e *Env) checkMachines(names []string) error {
 		var b strings.Builder
 		for i, path := range paths {
 			if problems[i] == "" {
-				fmt.Fprintf(&b, "%-*s  ok\n", width, path)
+				fmt.Fprintf(&b, "%-*s  ok\n", width, shown(path))
 				continue
 			}
-			fmt.Fprintf(&b, "%s\n", path)
+			fmt.Fprintf(&b, "%s\n", shown(path))
 			for _, line := range strings.Split(problems[i], "\n") {
 				fmt.Fprintf(&b, "    %s\n", line)
 			}
 		}
 		for _, path := range listed {
-			fmt.Fprintf(&b, "%-*s  listed\n", width, path)
+			fmt.Fprintf(&b, "%-*s  listed\n", width, shown(path))
 		}
 		for _, at := range slices.Sorted(maps.Keys(nothing)) {
 			fmt.Fprintf(&b, "nothing in the tree is at %s, named by %s\n", at, strings.Join(nothing[at], ", "))
@@ -1100,7 +1064,11 @@ func runText(run *client.Run, script bool) string {
 		fmt.Fprintf(&b, "  output: %s\n", out)
 	}
 	if len(run.Used) > 0 {
-		fmt.Fprintf(&b, "  used: %s\n", strings.Join(run.Used, " "))
+		b.WriteString("  used:")
+		for _, entry := range run.Used {
+			b.WriteString(" " + shown(entry))
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -1246,10 +1214,14 @@ func (e *Env) entry(entry client.Entry) {
 }
 
 func clip(text string) string {
-	if len(text) > 200 {
-		return text[:200] + "…"
+	if len(text) <= 200 {
+		return text
 	}
-	return text
+	n := 200
+	for n > 0 && !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return text[:n] + "…"
 }
 
 func cmdLs(e *Env, args []string) error {

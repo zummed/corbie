@@ -33,13 +33,14 @@ Every plugin is written the same way and reads the same way to a script.
 - A call is `module.call(first, options)`: the one obvious thing first, then named options. An option the plugin does not know is refused.
 - Calls wait for their answer.
 - What goes in and comes out is plain data: text, numbers, lists, maps, bytes, handles to secrets, references to blobs. Bytes are one type everywhere.
-- A map read from YAML, JSON or a table keeps its keys in the order they were written, as Node's `JSON.parse` keeps them.
+- Text is UTF-8. In a text given to a script, each byte sequence that is not UTF-8 reads as U+FFFD; a call that gives bytes gives them exactly.
+- A map keeps its keys in the order they were written, as Node's `JSON.parse` keeps them. A plugin gives a script a map it read from YAML, JSON or a table in the document's order. A plugin is given a script's map in the script's order, and a plugin that writes it out writes its keys in that order.
 - Something that stays open, such as a connection, is an object with its calls and a `close`.
 - An error is one shape, with a short code from a short list: not found, refused by the other side, timed out, not permitted, bad input, and failed for anything else.
 
 Corbie's names are its own. Where a script's standard language already has a thing, such as `URL` or `JSON`, a script has that.
 
-Scripts have neither `Intl` nor `Temporal`, so a time zone comes from the `time` plugin.
+Scripts have neither `Intl` nor `Temporal`, so a time zone comes from the `time` plugin. A call that writes a date or a number for a locale, such as `toLocaleString`, throws when it is given a locale or options.
 
 A plugin's page in the manual is its specification. It lists each call, its options, and the permissions it needs, and its examples are run as tests.
 
@@ -52,11 +53,11 @@ A plugin's page in the manual is its specification. It lists each call, its opti
 | `fs` | files and directories |
 | `exec` | starting a program and getting what it printed |
 | `env` | the runner's variables |
-| `crypto` | hashes, keyed hashes, random bytes, signing and checking, encryption |
+| `crypto` | hashes, keyed hashes, random bytes, signing and checking, encryption, bytes as text and back, comparing in constant time |
 | `compress` | packing and unpacking |
 | `html`, `xml` | reading a page or a document as a tree |
 | `yaml` | reading a YAML document as data, and writing data as YAML |
-| `time` | the date and time of day an instant has in a time zone, and the instant of a date and time in one |
+| `time` | the date and time of day an instant has in a time zone, the instant of a date and time in one, and a wait |
 | `websocket` | a connection that carries messages both ways, kept alive while the script works |
 | `ssh` | running a command on another computer |
 | `blobs` | making and reading blobs |

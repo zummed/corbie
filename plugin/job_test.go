@@ -228,3 +228,35 @@ func Test_perm_one_path_rule_for_every_kind(t *testing.T) {
 		}
 	}
 }
+
+// A value of the wrong kind is named as a script writes it, never by its
+// type in Go.
+func TestAWrongValueIsNamedAsAScriptWritesIt(t *testing.T) {
+	j := allowed(t, nil, nil)
+	for value, kind := range map[any]string{5.0: "a number", true: "true or false"} {
+		if _, err := (Options{"as": value}).Text("as", ""); err == nil || err.Error() != "the option as should be text, and is "+kind {
+			t.Errorf("an option of %v gave %v", value, err)
+		}
+	}
+	for _, value := range []any{[]any{1.0}, map[string]any{"a": 1.0}, Bytes("x")} {
+		_, err := j.Reveal(value, "*")
+		if want := "this should be text or a secret, and is " + KindOf(value); err == nil || err.Error() != want {
+			t.Errorf("revealing %v gave %v", value, err)
+		}
+	}
+	if KindOf([]any{}) != "a list" || KindOf(map[string]any{}) != "a map" || KindOf(Bytes{}) != "bytes" {
+		t.Error("a list, a map or bytes is not named as a script writes it")
+	}
+}
+
+// A port is matched as its number, however it is written: a denied port
+// written with a leading 0 or + is still denied.
+func Test_perm_port_is_matched_as_its_number(t *testing.T) {
+	names(t, []string{"127.0.0.1"})
+	for _, port := range []string{"443", "0443", "+443"} {
+		j := allowed(t, []string{"network"}, []string{"net:svc.test:443"})
+		if _, err := j.Dial(context.Background(), "svc.test:"+port); !refused(err) {
+			t.Fatalf("port %q with 443 denied: %v", port, err)
+		}
+	}
+}

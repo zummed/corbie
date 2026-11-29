@@ -3,6 +3,7 @@ package time_test
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ func call(t *testing.T, name string, first any, opt plugin.Options) (any, error)
 		Scratch: t.TempDir(),
 	}
 	module, _ := plugin.Find("time")
-	return module.Calls[name].Invoke(job, "time", name, first, opt)
+	return module.Calls[name].Scripted(job, "time", name, first, opt)
 }
 
 func ms(at time.Time) float64 { return float64(at.UnixMilli()) }
@@ -59,8 +60,10 @@ func TestBadInput(t *testing.T) {
 		"a clock with another field": func() (any, error) {
 			return call(t, "instant", map[string]any{"date": "2026-02-27", "time": "07:30", "day": "fri"}, nil)
 		},
-		"a clock with no time": func() (any, error) { return call(t, "instant", map[string]any{"date": "2026-02-27"}, nil) },
-		"an unknown zone":      func() (any, error) { return call(t, "clock", 0.0, plugin.Options{"zone": "Nowhere/Atall"}) },
+		"a clock that is a text": func() (any, error) { return call(t, "instant", "2026-02-27 07:30", nil) },
+		"no clock":               func() (any, error) { return call(t, "instant", nil, nil) },
+		"a clock with no time":   func() (any, error) { return call(t, "instant", map[string]any{"date": "2026-02-27"}, nil) },
+		"an unknown zone":        func() (any, error) { return call(t, "clock", 0.0, plugin.Options{"zone": "Nowhere/Atall"}) },
 		"Local": func() (any, error) {
 			return call(t, "instant", clock("2026-02-27", "07:30"), plugin.Options{"zone": "Local"})
 		},
@@ -121,6 +124,21 @@ states:
 		got, err := call(t, "instant", map[string]any{"date": c.date, "time": c.time}, plugin.Options{"zone": c.zone})
 		if err != nil || got != ms(timer) {
 			t.Errorf("%s %s in %s: a timer is due %v, and time.instant gives %v, %v", c.date, c.time, c.zone, timer, got, err)
+		}
+	}
+}
+
+func TestWaitReturnsAfterTheTime(t *testing.T) {
+	start := time.Now()
+	if _, err := call(t, "wait", 60.0, nil); err != nil || time.Since(start) < 60*time.Millisecond {
+		t.Fatalf("a wait of 60 ms returned after %s, %v", time.Since(start), err)
+	}
+	// A wait longer than a Duration holds is refused, and does not return
+	// at once.
+	for _, bad := range []any{-1.0, "1s", nil, 1e13, 9.3e12, 8.64e15, math.Inf(1)} {
+		var e *plugin.Error
+		if _, err := call(t, "wait", bad, nil); !errors.As(err, &e) || e.Code != plugin.BadInput {
+			t.Fatalf("a wait of %v gave %v", bad, err)
 		}
 	}
 }

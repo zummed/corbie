@@ -4,9 +4,9 @@ An agent's turns are calls to a model, made through the `llm` plugin. This area 
 
 ## Chat
 
-A script calls a model with one call: it gives the model's name, the conversation so far, the tools on offer and what shape of answer is wanted, and gets back what the model said, the tools it asked for, why it stopped, and how many tokens were used. A tool's arguments and the shape of answer are each a JSON Schema, and the plugin takes no other form. A field marked `format: blob` with no `description` is described to the model as the name of a blob as it was shown. A service that has a way of its own to hold an answer to a shape is given the shape that way, and any other is told it in the system text. The model's text is emitted as it arrives, a few pieces at a time, so a watcher sees a reply being written.
+A script calls a model with one call: it gives the model's name, the conversation so far, the tools on offer and what shape of answer is wanted, and gets back what the model said, the tools it asked for, why it stopped, and how many tokens were used. The conversation is a list of parts of role `user`, `assistant` or `tool`, and a part of any other role fails the call before anything is sent. A message's content and a tool's result are text, or data the plugin writes as JSON. A tool's arguments and the shape of answer are each a JSON Schema, and the plugin takes no other form. A field marked `format: blob` with no `description` is described to the model as the name of a blob as it was shown. A service that has a way of its own to hold an answer to a shape is given the shape that way, and any other is told it in the system text, and its text is given as the model wrote it, unchecked. The model's text is emitted as it arrives, a few pieces at a time, so a watcher sees a reply being written.
 
-Why the model stopped is always passed on. A reply that ended because it ran out of room is told apart from one that was finished.
+Why the model stopped is always passed on. A reply that ended because it ran out of room is told apart from one that was finished. A reply the model refused to give, and a tool call whose arguments are not a JSON object, fail the call.
 
 The tokens used are given as `usage`, with three counts:
 
@@ -64,7 +64,7 @@ Each model service is an extension, kept apart from the rest and from each other
 
 A model's part of a definition holds what its service's models hold, and nothing else. One of a service on the web has an address and may be held to a size of reply; one of a program has neither, and has tools of its own. A field its service's models do not hold is refused when the definition is checked.
 
-There are two kinds. A service **on the web** speaks one service's way of talking, and is reached with two things: an address and a key.
+There are two kinds. A service **on the web** speaks one service's way of talking, and is reached with two things: an address and a key. The address is the service's scheme, host and port, and the plugin adds the path. An address that starts `http://` sends the key over a connection that is not encrypted.
 
 Corbie comes with four ways of talking: Anthropic's, OpenAI's two, and the System One format. Each knows where its service usually lives, so a definition that names a `claude-…` or `gpt-…` model need say nothing more. A model anywhere else that speaks one of these ways, self-hosted or offered by a cloud, is named by the way it speaks and its own address.
 
@@ -78,7 +78,7 @@ A service that is **a program** starts that program on the runner's computer and
 
 ## Content beside text
 
-A conversation may carry images and documents. One of a type the service takes is sent to the model as it is, under the name the model knows it by; one too large for the service, or of a type it does not take, is refused before anything is sent.
+A conversation may carry images and documents. One of a type the service takes is sent to the model as it is, under the name the model knows it by; one too large for the service, of a type it does not take, or that is not a blob, is refused before anything is sent.
 
 ## A program's own tools
 

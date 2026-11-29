@@ -15,6 +15,8 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -34,7 +36,7 @@ func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Jo
 
 func do(job *plugin.Job, name string, first any, opt plugin.Options) (any, error) {
 	module, _ := plugin.Find("crypto")
-	return module.Calls[name].Invoke(job, "crypto", name, first, opt)
+	return module.Calls[name].Scripted(job, "crypto", name, first, opt)
 }
 
 func codeOf(err error) string {
@@ -149,7 +151,7 @@ func TestSignatureChecksAsGoodAndAsBadOnceAByteChanges(t *testing.T) {
 			t.Errorf("%s: its own signature checks as %v, %v", p.what, good, err)
 		}
 		// One byte of the data changed, and one byte of the signature.
-		changed := bytes.Clone(data)
+		changed := plugin.Bytes(bytes.Clone(data))
 		changed[3] ^= 1
 		spoilt := bytes.Clone(signature)
 		spoilt[len(spoilt)/2] ^= 1
@@ -371,5 +373,79 @@ func TestKeysAndSignaturesThatAreNotOnesAreRefused(t *testing.T) {
 		if got, err := try(); codeOf(err) != plugin.BadInput || got != nil {
 			t.Errorf("%s gave %v, %v", what, got, err)
 		}
+	}
+}
+
+func TestDataThatIsNotTextBytesOrABlobIsRefused(t *testing.T) {
+	job := newJob(t, nil)
+	for _, data := range []any{nil, 123.0, true, []any{1.0}, map[string]any{"a": 1.0}} {
+		if got, err := do(job, "hmac", data, plugin.Options{"key": "k"}); codeOf(err) != plugin.BadInput {
+			t.Errorf("the keyed hash of %#v is %v, %v", data, got, err)
+		}
+	}
+}
+
+// A blob of any size is hashed a part at a time, and never held whole.
+func TestABlobOverTheWholeLimitIsHashed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "big")
+	file, _ := os.Create(path)
+	file.Truncate(plugin.MaxWhole + 1)
+	file.Close()
+	job := newJob(t, nil, "fs.read:"+path)
+	large, err := job.FileBlob(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := do(job, "hash", large, plugin.Options{"algorithm": "md5"}); err != nil || len(got.(string)) != 32 {
+		t.Fatalf("the hash of a blob over 64 MiB is %v, %v", got, err)
+	}
+	if got, err := do(job, "hmac", large, plugin.Options{"key": "k", "algorithm": "sha384"}); err != nil || len(got.(string)) != 96 {
+		t.Fatalf("the HMAC of a blob over 64 MiB is %v, %v", got, err)
+	}
+}
+
+// Base64 decodes with its padding or without, a secret decodes to a handle
+// that is used as a key, and two values compare in constant time.
+func TestDecodeAndEqual(t *testing.T) {
+	job := newJob(t, map[string]string{"K": "gP8BAg=="}, "secret:K@*")
+	for _, c := range []struct{ text, from string }{{"aGk", "base64"}, {"aGk=", "base64"}, {"aGk=", "base64url"}, {"aGk", "base64url"}, {"6869", "hex"}} {
+		if got, err := do(job, "decode", c.text, plugin.Options{"from": c.from, "as": "text"}); err != nil || got != "hi" {
+			t.Errorf("%q from %s is %v, %v", c.text, c.from, got, err)
+		}
+	}
+	for text, want := range map[string]string{"a!k": "the text is not base64 at character 2", "686": "the text is not hex: it has an odd number of characters"} {
+		from := "base64"
+		if len(text) == 3 && text[0] == '6' {
+			from = "hex"
+		}
+		if _, err := do(job, "decode", text, plugin.Options{"from": from}); codeOf(err) != plugin.BadInput || err.Error() != want {
+			t.Errorf("%q gave %v", text, err)
+		}
+	}
+	key, err := do(job, "decode", plugin.NewSecret("K"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withHandle, err := do(job, "hmac", "a", plugin.Options{"key": key})
+	withBytes, _ := do(job, "hmac", "a", plugin.Options{"key": plugin.Bytes{0x80, 0xff, 1, 2}})
+	if err != nil || withHandle != withBytes {
+		t.Fatalf("an HMAC under a decoded secret is %v, %v; under its bytes %v", withHandle, err, withBytes)
+	}
+	if _, err := do(job, "decode", plugin.NewSecret("K"), plugin.Options{"as": "text"}); codeOf(err) != plugin.BadInput {
+		t.Errorf("a decoded secret as text gave %v", err)
+	}
+	for _, c := range []struct {
+		a, b any
+		want bool
+	}{{"abc", "abc", true}, {"abc", plugin.Bytes("abc"), true}, {"abc", "abd", false}, {"abc", "ab", false}} {
+		if got, err := do(job, "equal", c.a, plugin.Options{"to": c.b}); err != nil || got != c.want {
+			t.Errorf("equal(%v, %v) is %v, %v", c.a, c.b, got, err)
+		}
+	}
+	if got, err := do(job, "encode", plugin.Bytes("hi"), plugin.Options{"as": "text"}); err != nil || got != "hi" {
+		t.Errorf("bytes as text are %v, %v", got, err)
+	}
+	if _, err := do(job, "uuid", 5.0, nil); codeOf(err) != plugin.BadInput {
+		t.Errorf("crypto.uuid(5) gave %v", err)
 	}
 }

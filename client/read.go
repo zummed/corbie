@@ -210,8 +210,6 @@ func (c *Client) Show(ctx context.Context, id string) (*Run, error) {
 		run.Error, run.Refused, run.Layer, run.Fix = st.Error.Error, st.Error.Refused, st.Error.Layer, st.Error.Fix
 		if st.Status == instance.Failed {
 			run.Failure = st.Error.Status
-		}
-		if st.Status == instance.Failed && st.Error.Status == machine.StatusError {
 			if run.Thrown, err = c.thrown(ctx, id, latest); err != nil {
 				return nil, err
 			}
@@ -220,21 +218,22 @@ func (c *Client) Show(ctx context.Context, id string) (*Run, error) {
 	return run, nil
 }
 
-// thrown gives where the script of the job whose failure ended a run threw
-// its error, as the job's last log line gives it, or "" where it logged
-// none. Where the job is a machine or a call, it is where the run the job
+// thrown gives where the script of the job whose failure ended a run, or
+// of the hook that failed the job, threw its error, as its last log line
+// gives it, or "" where it logged none. Where the job is a machine or a call, it is where the run the job
 // started gives it, when this client may read that run.
 func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (string, error) {
-	job := ""
-	for _, event := range latest.Events {
-		if event.Name == machine.Failed && event.From != "" {
-			job = event.From
-		}
-	}
-	if job == "" {
+	if latest.State.Error == nil || latest.State.Error.Job == "" {
 		return "", nil
 	}
-	sent, number, started, err := c.sentAs(ctx, id, job, latest.Number)
+	// The script sent last for the job is its own or that of one of its
+	// hooks: a hook after a job runs once the job has ended done. The
+	// error names the job without its attempt, and the last attempt
+	// failed the run.
+	job := latest.State.Error.Job
+	sent, number, started, err := c.sentAs(ctx, id, func(ask *instance.Ask) bool {
+		return ask.Job != nil && (ask.Job.Name == job || ask.Job.Hook != "" && ask.Job.Name == job+"."+ask.Job.Hook)
+	}, latest.Number)
 	if err != nil {
 		return "", err
 	}

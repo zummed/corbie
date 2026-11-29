@@ -300,7 +300,7 @@ func (agentType) Shape() *machine.Shape {
 	tool := &machine.Shape{Name: "tool", What: "a tool", Fields: []machine.Field{
 		{Name: "description", Kind: machine.KindText, Description: "what the tool is for, for the model to choose by"},
 		{Name: "args", Kind: machine.KindTypes, Description: "the shape of its arguments: each name with the type of its value, or a JSON Schema with type: object"},
-		{Name: "job", Kind: machine.KindJob, Description: "the job that is started when the model picks it; it reads input and args"},
+		{Name: "job", Kind: machine.KindJob, Description: "the job that is started when the model picks it; its input: reads input and args"},
 		{Name: "machine", Kind: machine.KindWord, Path: true,
 			Description: "the file of a machine, in place of description, args and job: the description is that machine's. A toolkit is a toolkit the model opens; any other machine is one tool, whose arguments are its input"},
 		{Name: "call", Kind: machine.KindWord,

@@ -43,7 +43,7 @@ func Test_blob_large_never_held_whole(t *testing.T) {
 
 	// A blob larger than is ever held whole goes into a file a part at a
 	// time: in a bucket, a few requests, and never one for all of it.
-	if _, err := module.Calls["write"].Invoke(job, "fs", "write", "in.bin", plugin.Options{"blob": large}); err != nil {
+	if _, err := module.Calls["write"].Scripted(job, "fs", "write", "in.bin", plugin.Options{"blob": large}); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(job.Scratch, "in.bin"))
@@ -58,8 +58,32 @@ func Test_blob_large_never_held_whole(t *testing.T) {
 		t.Fatal("a blob too large to hold was read whole")
 	}
 	// And the file, as a blob, is read where it lies.
-	made, err := module.Calls["read"].Invoke(job, "fs", "read", "in.bin", plugin.Options{"as": "blob"})
+	made, err := module.Calls["read"].Scripted(job, "fs", "read", "in.bin", plugin.Options{"as": "blob"})
 	if err != nil || made.(*plugin.Blob).Size != size {
 		t.Fatalf("the file as a blob: %v, %v", made, err)
+	}
+}
+
+func TestWriteJSONWritesJSON(t *testing.T) {
+	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), Channel: &kept{},
+		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"fs.write:**"}}}}}
+	job.Perms.Scratch = job.Scratch
+	t.Cleanup(job.End)
+	module, _ := plugin.Find("fs")
+	write := func(opt plugin.Options) (string, error) {
+		_, err := module.Calls["write"].Scripted(job, "fs", "write", "a", opt)
+		data, _ := os.ReadFile(filepath.Join(job.Scratch, "a"))
+		return string(data), err
+	}
+	for value, want := range map[string]string{"hi": `"hi"`, "": `""`} {
+		if got, err := write(plugin.Options{"json": value}); err != nil || got != want {
+			t.Errorf("json: %q wrote %s, %v", value, got, err)
+		}
+	}
+	if got, err := write(plugin.Options{"json": map[string]any{"a": 1.0}}); err != nil || got != `{"a":1}` {
+		t.Errorf("json: a map wrote %s, %v", got, err)
+	}
+	if _, err := write(plugin.Options{"text": map[string]any{"a": 1.0}}); err == nil {
+		t.Error("text: a map was written")
 	}
 }

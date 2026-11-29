@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 // A definition's input, a tool's arguments and an agent's reply are each
@@ -141,6 +142,13 @@ func wrong(err error) error {
 			return
 		}
 		line := u.Error.String()
+		if wanted, ok := u.Error.Kind.(*kind.Type); ok {
+			want := make([]string, len(wanted.Want))
+			for i, name := range wanted.Want {
+				want[i] = valueType(name)
+			}
+			line = "got " + valueType(wanted.Got) + ", want " + strings.Join(want, " or ")
+		}
 		if u.InstanceLocation != "" {
 			line = "at " + u.InstanceLocation + ": " + line
 		}
@@ -150,7 +158,19 @@ func wrong(err error) error {
 		}
 	}
 	leaves(*invalid.DetailedOutput())
+	sort.Strings(said)
 	return errors.New(strings.Join(said, "; "))
+}
+
+// valueType gives a JSON Schema type by the short form's word for it.
+func valueType(name string) string {
+	switch name {
+	case "array":
+		return "list"
+	case "object":
+		return "map"
+	}
+	return name
 }
 
 // Input gives what an instance of a definition is started with: the input

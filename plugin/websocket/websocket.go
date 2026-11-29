@@ -31,7 +31,7 @@ const (
 
 func init() {
 	plugin.Register(&plugin.Module{Name: "websocket", Page: page, Calls: map[string]*plugin.Call{
-		"connect": {Options: []string{"headers", "timeout"}, Do: connect},
+		"connect": {Options: []string{"headers", "trust", "timeout"}, Do: connect},
 	}})
 }
 
@@ -96,10 +96,15 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	trusted, err := job.Trust(opt)
+	if err != nil {
+		return nil, err
+	}
 	client := &http.Client{
 		Transport: &http.Transport{
 			Proxy:             nil, // nothing of the machine's own settings is used
 			DisableKeepAlives: true,
+			TLSClientConfig:   trusted,
 			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 				return job.Dial(ctx, address)
 			},
@@ -123,7 +128,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		stop()
 		conn.CloseNow()
 	})
-	return &plugin.Object{Close: s.close, Calls: map[string]*plugin.Call{
+	return &plugin.Object{Name: "ws", Close: s.close, Calls: map[string]*plugin.Call{
 		"send":    {Options: []string{"timeout"}, Do: s.send},
 		"receive": named("receive", []string{"timeout"}, s.receive),
 	}}, nil
@@ -137,11 +142,14 @@ func named(name string, options []string, do func(*plugin.Job, plugin.Options) (
 		return do(job, opt)
 	}}
 	return &plugin.Call{Do: func(job *plugin.Job, first any, _ plugin.Options) (any, error) {
-		opt, ok := first.(map[string]any)
+		opt, ok := first.(*plugin.Ordered)
 		if first != nil && !ok {
 			return nil, plugin.Errorf(plugin.BadInput, "%s takes only named options, as %s({ timeout: 5 })", name, name)
 		}
-		return inner.Invoke(job, "connection", name, nil, opt)
+		if opt == nil {
+			opt = plugin.NewOrdered()
+		}
+		return inner.Invoke(job, "ws", name, nil, opt.Values)
 	}}
 }
 
@@ -283,10 +291,10 @@ func (s *socket) close() error {
 
 const page = `websocket: this plugin opens a WebSocket connection, which carries messages in both directions.
 
-  websocket.connect(address, { headers, timeout })    returns a connection, ws
-  ws.send(message, { timeout })                       sends text or a handle as text, bytes or a blob as binary
-  ws.receive({ timeout })                             returns the next message as text or bytes, or null
-  ws.close()                                          closes the connection
+  websocket.connect(address, { headers, trust, timeout })   returns a connection, ws
+  ws.send(message, { timeout })                             sends text or a handle as text, bytes or a blob as binary
+  ws.receive({ timeout })                                   returns the next message as text or bytes, or null
+  ws.close()                                                closes the connection, waiting up to 5s for the other side
 
 address is a URL that starts ws:// or wss://. The plugin percent-encodes its
 spaces, its non-ASCII characters and the characters a path cannot contain, and
@@ -295,6 +303,7 @@ keeps an escape already in it, such as %2F.
 Options:
   headers   headers for the request that opens the connection, sent as written;
             a value may be a handle to a secret
+  trust     certificates in PEM, the only ones then trusted
   timeout   seconds, or text such as "5m"; default 30s
 
 - A script cannot set Host, Connection, Content-Length, Transfer-Encoding,
@@ -302,14 +311,15 @@ Options:
 - The plugin reads messages and answers pings while the script does other
   work, and pings the other side every 30 seconds.
 - receive returns messages in the order they arrived, and null once the other
-  side has closed the connection.
+  side has closed the connection with code 1000 or 1001. After another code,
+  receive fails with refused.
 - The plugin keeps up to 256 unread messages, and reads no more until the
   script receives one.
 - The plugin follows no redirect.
 
 Errors:
   timeout     the call waited past its timeout; after a receive the connection
-              stays open and no message is lost
+              stays open and no message is lost, and after a send it is closed
   refused     the connection could not be opened, or it broke
   not_found   the host's name could not be resolved
 

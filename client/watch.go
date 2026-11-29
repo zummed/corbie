@@ -731,18 +731,19 @@ func (c *Client) emit(ctx context.Context, name string, job sent, jobNumber, num
 	return &emit, nil
 }
 
-// sentAs gives the script a step sent under a full name, and its number,
-// from the step that asked for it, looking from the latest step back. For
-// a job that is a machine or a call, it gives the run the job started.
-func (c *Client) sentAs(ctx context.Context, name, job string, latest int) (script sent, number int, started string, err error) {
+// sentAs gives the script a step sent for a job, and its number, from the
+// step that asked for it, looking from the latest step back. For a job
+// that is a machine or a call, it gives the run the job started. is says
+// an ask is the job's.
+func (c *Client) sentAs(ctx context.Context, name string, is func(*instance.Ask) bool, latest int) (script sent, number int, started string, err error) {
 	for number := latest; number > 0; number-- {
 		step, err := instance.ReadStep(ctx, c.Store, c.Controller, c.ID, name, number)
 		if err != nil || step == nil {
 			return sent{}, 0, "", err // below here the steps are trimmed
 		}
-		for _, ask := range step.Asks {
+		for _, ask := range slices.Backward(step.Asks) {
 			switch {
-			case ask.Name != job:
+			case !is(&ask):
 			case ask.Kind == instance.AskScript:
 				return sent{name: ask.Name, runner: ask.Card}, ask.Number, "", nil
 			case ask.Kind == instance.AskChild:
@@ -827,7 +828,7 @@ func (c *Client) find(ctx context.Context, id, path string) (blob.Ref, error) {
 		var job sent
 		var jobNumber int
 		holder = nil
-		if job, jobNumber, _, err = c.sentAs(ctx, id, parts[1], latest.Number); err == nil && jobNumber > 0 {
+		if job, jobNumber, _, err = c.sentAs(ctx, id, func(ask *instance.Ask) bool { return ask.Name == parts[1] }, latest.Number); err == nil && jobNumber > 0 {
 			holder, err = c.emit(ctx, id, job, jobNumber, number)
 		}
 		in = parts[3]

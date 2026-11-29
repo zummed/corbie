@@ -8,15 +8,16 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
+
+	"github.com/zummed/corbie/blob"
 )
 
 // Contents gives the bytes of something a script hands a plugin as
-// contents: text, bytes, a blob, or any other data, which is written as
-// JSON. The second result is the type such contents have.
+// contents: text, bytes or a blob. The second result is the type such
+// contents have.
 func (j *Job) Contents(v any) ([]byte, string, error) {
 	switch v := v.(type) {
-	case nil:
-		return nil, "", nil
 	case string:
 		return []byte(v), "text/plain", nil
 	case Bytes:
@@ -27,31 +28,154 @@ func (j *Job) Contents(v any) ([]byte, string, error) {
 	case *Secret:
 		return nil, "", Errorf(BadInput, "a secret is not contents: it can go only where a plugin's page says a secret may")
 	}
-	data, err := JSON(v)
-	return data, "application/json", err
+	return nil, "", Errorf(BadInput, "contents are text, bytes or a blob, and this is %s", KindOf(v))
 }
 
-// JSON writes data as JSON. A handle anywhere in it is refused, as it is
-// wherever a handle would be written out as data.
+// KindOf names a value a script gives a plugin as the script writes it.
+func KindOf(v any) string {
+	switch v.(type) {
+	case nil:
+		return "null or undefined"
+	case string:
+		return "text"
+	case float64:
+		return "a number"
+	case bool:
+		return "true or false"
+	case []any:
+		return "a list"
+	case *Ordered, map[string]any:
+		return "a map"
+	case Bytes:
+		return "bytes"
+	case *Blob:
+		return "a blob"
+	case *Secret:
+		return "a secret"
+	case *Object:
+		return "an object a plugin gives"
+	}
+	return "a handle"
+}
+
+// JSON writes data as JSON: a map a script gave with its keys in their
+// order, and a Go map with them sorted. Bytes, a blob or a handle anywhere
+// in it is refused, with its place in the data.
 func JSON(v any) ([]byte, error) {
-	data, err := json.Marshal(Plain(v), json.Deterministic(true))
+	if err := plain(v, ""); err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(v, json.Deterministic(true))
 	if err != nil {
 		return nil, Errorf(BadInput, "this cannot be written as data: %v", err)
 	}
 	return data, nil
 }
 
-// TextOf gives a number or a true or false as the text it is written as,
-// and anything else as it is. It is for a place that takes text or a
-// handle, where a script may as well write a number.
-func TextOf(v any) any {
+// plain refuses what cannot be written as JSON. at is the place in the
+// data, as a JSON pointer.
+func plain(v any, at string) error {
+	switch v := v.(type) {
+	case nil, string, float64, bool:
+		return nil
+	case *Ordered:
+		for k, item := range v.All() {
+			if err := plain(item, at+"/"+k); err != nil {
+				return err
+			}
+		}
+		return nil
+	case map[string]any:
+		for k, item := range v {
+			if err := plain(item, at+"/"+k); err != nil {
+				return err
+			}
+		}
+		return nil
+	case []any:
+		for i, item := range v {
+			if err := plain(item, at+"/"+strconv.Itoa(i)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	place := ""
+	if at != "" {
+		place = " at " + at
+	}
+	switch v.(type) {
+	case Bytes:
+		return Errorf(BadInput, "bytes%s cannot be written as JSON: crypto.encode makes them text", place)
+	case *Blob:
+		return Errorf(BadInput, "a blob%s cannot be written as JSON: blobs.read gives its contents", place)
+	case *Secret:
+		return Errorf(BadInput, "a secret%s cannot be written as JSON: a handle can go only where a plugin's page says a secret may", place)
+	}
+	return Errorf(BadInput, "%s%s cannot be written as JSON", KindOf(v), place)
+}
+
+// Leaving gives data as it leaves the job for the store, in an emit, in the
+// result or in a blob of data. A blob the job made is sent to the store now,
+// and its reference is written in its place; bytes are sent as a blob; text
+// is masked.
+func (j *Job) Leaving(v any) (any, error) {
+	switch v := v.(type) {
+	case *Blob:
+		ref, err := v.Store(j)
+		if err != nil {
+			return nil, err
+		}
+		return ref.Value(), nil
+	case *Secret:
+		return nil, Errorf(BadInput, "a secret cannot leave a job: a handle can go only into a plugin's call")
+	case *Object:
+		return nil, Errorf(BadInput, "an object a plugin gives, such as a connection or a parsed page, cannot leave a job: return data read from it")
+	case Bytes:
+		return j.Leaving(NewBlob(blob.Bytes, v))
+	case *Ordered:
+		// What leaves for the store is a Go map, written with its keys sorted.
+		return j.Leaving(v.Values)
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			w, err := j.Leaving(item)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = w
+		}
+		return out, nil
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			w, err := j.Leaving(item)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = w
+		}
+		return out, nil
+	case string:
+		return j.Mask(v), nil
+	}
+	return v, nil
+}
+
+// TextOf reads a value of a place that takes text or a handle, where a
+// script may as well write a number: a number or true or false is given as
+// the text it is written as, and text, a handle or null as it is. Anything
+// else is refused, naming the place.
+func TextOf(v any, place string) (any, error) {
 	switch v := v.(type) {
 	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64)
+		return strconv.FormatFloat(v+0, 'f', -1, 64), nil
 	case bool:
-		return strconv.FormatBool(v)
+		return strconv.FormatBool(v), nil
+	case nil, string, *Secret:
+		return v, nil
 	}
-	return v
+	return nil, Errorf(BadInput, "%s should be text, a number, true or false, or a secret, and is %s", place, KindOf(v))
 }
 
 // Reading gives something a script hands a plugin as contents to be read
@@ -98,8 +222,8 @@ func (j *Job) Give(form, typ, what string, fill func(w io.Writer) error) (any, e
 		if err != nil {
 			return nil, fileError(err, "the job's scratch directory")
 		}
-		if typ == "" {
-			typ = "application/octet-stream"
+		if typ = blob.Media(typ); typ == "" {
+			typ = blob.Bytes
 		}
 		return &Blob{Type: typ, Size: info.Size(), file: file}, nil
 	}
@@ -154,33 +278,6 @@ func (d *Draining) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Plain gives data with every blob in it as its reference, which a blob
-// has only once it is in the store, so that it can be written as JSON.
-func Plain(v any) any {
-	switch v := v.(type) {
-	case *Blob:
-		if v.Ref != nil {
-			return v.Ref.Value()
-		}
-		return map[string]any{"type": v.Type, "size": v.Size}
-	case Bytes:
-		return string(v)
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for k, item := range v {
-			out[k] = Plain(item)
-		}
-		return out
-	case []any:
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = Plain(item)
-		}
-		return out
-	}
-	return v
-}
-
 // As gives bytes to a script in the form it asked for: "text", "bytes",
 // "json" or "blob". A byte order mark at the start of text or data is
 // dropped.
@@ -196,7 +293,7 @@ func (j *Job) As(data []byte, form, typ string) (any, error) {
 	case "json":
 		v, err := ParseJSON(bytes.TrimPrefix(data, bom))
 		if err != nil {
-			return nil, Errorf(BadInput, "it is not JSON: %v", err)
+			return nil, Errorf(BadInput, "it is not JSON: %s", strings.TrimPrefix(err.Error(), "jsontext: "))
 		}
 		return v, nil
 	}

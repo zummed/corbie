@@ -44,7 +44,7 @@ A machine only ever holds a secret's name. A file brought in by `include:` is pa
 
 A definition names each secret a job uses. When the controller builds a job, it puts in the values of the secrets the job names, and no others. If a layer the controller knows of does not allow one of them, the job is denied before anything is sent, and the refusal names the layer. An entry that covers secrets by a pattern permits and sends nothing. The job is sealed to its runner, whose own ceiling is applied when the script acts.
 
-Each attempt at a job is built afresh, so it gets the value current at that time. A job that names a secret not set at its run's location or above fails before anything is sent, naming the name and the location:
+Each attempt at a job is built afresh, so it gets the value current at that time. A job that names a secret not set at its run's location or above fails before anything is sent, naming each such secret and the location:
 
 ```
 BOILER_PASSWORD is not set at /home/thermostats/kitchen or above

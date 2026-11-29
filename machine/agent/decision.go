@@ -154,7 +154,7 @@ func (decisionType) Step(in *machine.StepIn) (*machine.StepOut, error) {
 		case event.From == decideJob && event.Name == machine.Done:
 			out.Requests = append(out.Requests, machine.Request{End: &machine.Ending{Output: event.Data}})
 		case event.From == decideJob && event.Name == machine.Failed:
-			out.Requests = append(out.Requests, machine.Request{End: &machine.Ending{Error: machine.Unhandled(decideJob, event.Data)}})
+			out.Requests = append(out.Requests, machine.Request{End: &machine.Ending{Error: machine.Unhandled(decideJob, event)}})
 		default:
 			out.Ignored = append(out.Ignored, i)
 		}

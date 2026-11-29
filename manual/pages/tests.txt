@@ -101,9 +101,9 @@ With `receipt: r-78` wanted, the case fails and so does the command:
 A directory
 -----------
 
-Given a directory, `corbie test` checks every machine in it, then runs every
-test file in it. The flow's rates come over HTTP, and its total is worked out
-by a script, which runs.
+Given a directory, `corbie test` checks every machine in it, with the
+directory as their tree, then runs every test file in it. The flow's rates
+come over HTTP, and its total is worked out by a script, which runs.
 
     # prices/price.yaml
     flow: price
@@ -160,9 +160,15 @@ The fields of a test file, its paths from its own directory:
   allow    the permissions a script's job is given, as corbie test --allow
   cases    each case, by its name
 
+A case runs from the test file's directory. A machine or script outside it has
+its own directory as its context, and its files: are named from there.
+A file of a case's or a stand-in's files: is named from the test file's
+directory, and an absolute path fails the case.
+
 The fields of a case:
 
   input      the run's input; a singleton and a keyed file take none
+  files      { place: path }, a file given as input at each place, as corbie test --input-file
   values     { NAME: text } set at /, and { /location/NAME: text } at the location
   secrets    { NAME: VARIABLE }, each value read from the environment variable
   clock      the time every clock of the case starts at, as 2026-11-30T21:59:00Z
@@ -173,13 +179,23 @@ The fields of a case:
 
 A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's
 model and `decide` for a decision's. The stand-in takes the place of the job
-of that name in every machine of the tree, and needs no permission:
+of that name in the machine tested and each machine it runs, by its file or
+at a location its call: or send: names, and needs no permission:
 
   { output: <value> }       the job gives the value
   { error: <text> }         the job fails, and its error is the text
+  { failure: timeout }      the job fails with status timeout, or with denied
   { replies: [<reply>] }    turn only: the model's text: and calls: for each turn in order
 
+A stand-in with output: or error: takes these too:
+
+  emit: [{ name, data }]    the job emits each value first, in order
+  files: { place: path }    with output: a blob of the file at each place of the output
+
 - A name that no job has, or that the jobs of two machines have, fails the case.
+- A hook's stand-in is named by the hook, as `small`, and is in place of it at
+  every job, though the record names each of its jobs as `refund.0.small`.
+- A machine that a stood-in job would run does not run, and its jobs are not counted.
 - The job keeps its input:, approve:, meta:, restart: and timeout:.
 
 A step does one thing:
@@ -191,6 +207,9 @@ A step does one thing:
   values:, secrets:  sets them, as a case's are
   submit: <dir>      submits the directory in place of the tree
   remove: <file>     submits the tree again without the file
+
+`to:` is an address as `corbie run send` writes it, from / with the tree's
+prefix, as `/shop/tokens#app1`, or a run's ID.
 
 The run a step acts on is the run tested, by default. These fields of a step
 name another and say what to wait for:
@@ -209,8 +228,9 @@ The fields of expect:
 
   status     done, failed, cancelled or running; done by default
   failure    error, timeout or denied
-  output     the output; "<any>" is any value, "<blob>" any blob, and { <contains>: text } a text that holds it
-  error      text the error holds, or a list of texts
+  output     the whole output, a map with no other key; "<any>" is any value, "<blob>" any blob,
+             and { <contains>: text } a text that holds it
+  error      text the error holds, or a list of texts; a denied job's error holds the permission
   refused    text the machine's refusal holds, when it is refused before it runs
   record     a list of what the records of the case's runs hold
 
@@ -222,11 +242,18 @@ Each item of record: is of the runs of one machine:
 
   { machine, event: <value> }    a run of it was given an event that holds the value
   { machine, ask: <value> }      a step of it asked for what holds the value, as { kind: script, name: paying }
-  { machine, emit: <value> }     a job of it emitted what holds the value
+  { machine, emit: <value> }     a job of it emitted what holds the value, as { name: fetched, data: { size: 5 } }
   { machine, status }            every run of it has the status
   { machine, order: [<name>] }   of the events so named, it was given these, in this order
   absent: true                   there is no such event, ask or emit
   not_before: <value>            with ask:, no step asked for it before an event that holds the value
   finding: <text>                the check fails, as the finding says
+
+A value is matched against an entry of the record, as `corbie manual runs`
+gives them: an event is { name, from, data }, an emit { job, name, data }, and
+an ask { kind, name, job }, whose kind is script, child or call and whose job
+holds the input the job was given, as { job: { input: { order: A1 } } }. The
+timer `again` of the state `waiting` is the event
+{ name: timer, from: again.waiting }, and in order: it is `timer`.
 
 Next: `corbie manual a-directory` puts machines in a tree, beside their test files.

@@ -741,7 +741,7 @@ func (c *Client) sentAs(ctx context.Context, name string, is func(*instance.Ask)
 		if err != nil || step == nil {
 			return sent{}, 0, "", err // below here the steps are trimmed
 		}
-		for _, ask := range step.Asks {
+		for _, ask := range slices.Backward(step.Asks) {
 			switch {
 			case !is(&ask):
 			case ask.Kind == instance.AskScript:

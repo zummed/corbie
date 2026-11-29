@@ -153,6 +153,30 @@ func TestShowGivesWhereAHooksScriptThrew(t *testing.T) {
 	}
 }
 
+// A run failed by a job that restarted, or that its state asked for
+// again, shows where the last of its scripts threw.
+func TestShowGivesWhereTheLastAttemptThrew(t *testing.T) {
+	l := local(t, "all")
+	src := "if (job.attempt == 1) throw new Error(\"first\")\n\nthrow new Error(\"last\")"
+	r := run(t, l, "flow: again\nstages:\n  rd: { job: { script: ./rd.js, restart: { limit: 1, delay: 10ms } } }\n",
+		map[string]string{"rd.js": src}, nil)
+	if r.Status != "failed" || r.Error != "rd: last" || r.Thrown != "line 3, column 7" {
+		t.Errorf("the restarted job ended %s with %q, thrown at %q", r.Status, r.Error, r.Thrown)
+	}
+	chart := `statechart: twice
+initial: a
+states:
+  a:
+    job: { script: ./a.js }
+    on: { again: a }
+`
+	src = "if (job.request.endsWith(\"#2\")) throw new Error(\"second\")\nemit(\"again\")\nthrow new Error(\"x\")"
+	r = run(t, l, chart, map[string]string{"a.js": src}, nil)
+	if r.Status != "failed" || r.Error != "a: second" || r.Thrown != "line 1, column 39" {
+		t.Errorf("the job asked for again ended %s with %q, thrown at %q", r.Status, r.Error, r.Thrown)
+	}
+}
+
 // A run failed by a job that is a machine or a call shows where the script
 // threw in the run the job started. A call into a tree of another client,
 // which this client cannot read, shows no place.

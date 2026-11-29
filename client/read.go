@@ -227,10 +227,12 @@ func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (
 		return "", nil
 	}
 	// The script sent last for the job is its own or that of one of its
-	// hooks: a hook after a job runs once the job has ended done.
+	// hooks: a hook after a job runs once the job has ended done. The
+	// error names the job without its attempt, and the last attempt
+	// failed the run.
 	job := latest.State.Error.Job
 	sent, number, started, err := c.sentAs(ctx, id, func(ask *instance.Ask) bool {
-		return ask.Name == job || ask.Job != nil && ask.Job.Hook != "" && ask.Job.Name == job+"."+ask.Job.Hook
+		return ask.Job != nil && (ask.Job.Name == job || ask.Job.Hook != "" && ask.Job.Name == job+"."+ask.Job.Hook)
 	}, latest.Number)
 	if err != nil {
 		return "", err

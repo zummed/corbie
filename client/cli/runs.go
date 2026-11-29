@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/instance"
@@ -1209,10 +1210,14 @@ func (e *Env) entry(entry client.Entry) {
 }
 
 func clip(text string) string {
-	if len(text) > 200 {
-		return text[:200] + "…"
+	if len(text) <= 200 {
+		return text
 	}
-	return text
+	n := 200
+	for n > 0 && !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return text[:n] + "…"
 }
 
 func cmdLs(e *Env, args []string) error {

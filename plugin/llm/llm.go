@@ -278,8 +278,12 @@ func chat(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		return nil, plugin.Errorf(plugin.BadInput, "llm.chat: the service %q has no way to be sent a change of tools in a message, and takes no tool_changes:", name)
 	}
 	// Content the service does not take, or that is too large for it, is
-	// refused before anything is sent.
+	// refused before anything is sent, and so is a handle where data is
+	// written.
 	for _, part := range said {
+		if _, err := plugin.JSON(part); err != nil {
+			return nil, err
+		}
 		for _, holder := range append([]any{part}, list(field(part, "results"))...) {
 			for _, file := range Files(holder) {
 				if err := svc.Takes(file.Blob.Type, file.Blob.Size); err != nil {
@@ -657,7 +661,7 @@ func described(v any) any {
 }
 
 // text gives a part of the conversation as text for a service that takes
-// only text there.
+// only text there: data is written as JSON.
 func text(v any) string {
 	if s, ok := v.(string); ok {
 		return s
@@ -665,7 +669,7 @@ func text(v any) string {
 	if v == nil {
 		return ""
 	}
-	data, _ := json.Marshal(v, json.Deterministic(true))
+	data, _ := plugin.JSON(v)
 	return string(data)
 }
 
@@ -721,6 +725,6 @@ func argsText(args any) string {
 	if args == nil {
 		return "{}"
 	}
-	data, _ := json.Marshal(args, json.Deterministic(true))
+	data, _ := plugin.JSON(args)
 	return string(data)
 }

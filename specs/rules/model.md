@@ -5,7 +5,7 @@ The detailed rules behind the [Models overview](../model.md). Requirements are `
 ## Chat
 
 **R-model-01** A script holds a conversation with a model with the `llm` plugin's `chat`, giving the conversation so far, the tools on offer and what shape of answer is wanted.
-*Accept:* a script makes the call with a conversation of two messages, one tool and a shape. The stand-in service receives all three. The `llm` page of the manual lists the call, and the standard turn of an agent uses it.
+*Accept:* a script makes the call with a conversation of two messages, one tool and a shape. The stand-in service receives all three. The `llm` page of the manual lists the call, and the standard turn of an agent uses it. `TestContentAndResultsAreWrittenAsData`: a blob in a message's content and in a tool's result reaches the stand-in as its type and size, and a secret in the content fails the call as bad input, with nothing sent.
 
 **R-model-02** The call gives back what the model said, the tools it asked for, why it stopped, and how many tokens were used.
 *Accept:* the stand-in answers with a sentence and a request for one tool. The script's result holds the sentence, the tool's name and arguments, the reason the model stopped, and the tokens in, out and read from the cache.

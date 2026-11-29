@@ -584,6 +584,8 @@ conversation is a list of parts, each one of these.
   { role: "assistant", content, calls, kept, offered }               a reply of the model's
   { role: "tool", results: [{ id, name, result, error, files }] }    the results of its tool calls
 
+content and result are text, or data the plugin writes as JSON.
+
 files maps a name to a blob: an image (png, jpeg, gif or webp, up to 5 MiB) or
 a PDF (up to 32 MiB). The plugin sends each to the model after a line that
 gives its name. Any other blob fails the call before anything is sent.
@@ -683,7 +685,7 @@ Returns, for decide:
 
 Errors:
   bad_input   the service does not accept a blob in files, or does not make
-              the call
+              the call, or the conversation holds a secret
   refused     the service could not be reached, returned an error, or stopped
               before the reply was complete
   timeout     the reply was not complete within the timeout

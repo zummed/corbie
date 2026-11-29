@@ -507,10 +507,13 @@ func (s *Set) matches(entry, kind, value string) bool {
 
 // A pathScope is a path scope ready to be matched: its fixed leading part,
 // resolved through links as a value is and taken as it is, and the rest,
-// from its first part with a * in it, which is a pattern.
+// from its first part with a * in it, which is a pattern. A scope with no
+// * names its last name in its real directory too: a link removed or
+// moved is checked itself.
 type pathScope struct {
 	fixed   []string
 	pattern []string
+	entry   []string
 	none    bool // the scope names no place, and matches nothing
 }
 
@@ -545,17 +548,12 @@ func (s *Set) pathScope(scope string) pathScope {
 			break
 		}
 	}
-	lead := strings.Join(parts[:split], "/")
-	if lead == "" {
-		lead = "/"
-	} else if split == 1 {
-		lead += "/" // a drive alone: C:/
-	}
-	if real, err := RealPath(filepath.FromSlash(lead)); err == nil {
-		lead = filepath.ToSlash(real)
-	}
-	fixed, _ := splitPath(lead)
+	fixed, _ := splitPath(resolved(joinPath(parts[:split])))
 	ps = pathScope{fixed: fixed, pattern: parts[split:]}
+	if split == len(parts) && split > 1 {
+		directory := resolved(joinPath(parts[:split-1]))
+		ps.entry, _ = splitPath(strings.TrimSuffix(directory, "/") + "/" + parts[split-1])
+	}
 	s.mu.Lock()
 	if s.scopes == nil {
 		s.scopes = map[string]pathScope{}
@@ -565,13 +563,36 @@ func (s *Set) pathScope(scope string) pathScope {
 	return ps
 }
 
+// joinPath writes the leading parts of a path with /.
+func joinPath(parts []string) string {
+	joined := strings.Join(parts, "/")
+	if joined == "" {
+		return "/"
+	} else if len(parts) == 1 {
+		return joined + "/" // a drive alone: C:/
+	}
+	return joined
+}
+
+// resolved gives where a path, written with /, really points, or the path
+// as it is when it has no real location.
+func resolved(p string) string {
+	if real, err := RealPath(filepath.FromSlash(p)); err == nil {
+		return filepath.ToSlash(real)
+	}
+	return p
+}
+
 func (ps pathScope) matches(value string) bool {
 	parts, ok := splitPath(value)
-	if ps.none || !ok || len(parts) < len(ps.fixed) {
+	if ps.none || !ok {
 		return false
 	}
 	same := func(a, b string) bool { return fold(a) == fold(b) }
-	if !slices.EqualFunc(parts[:len(ps.fixed)], ps.fixed, same) {
+	if ps.entry != nil && slices.EqualFunc(parts, ps.entry, same) {
+		return true
+	}
+	if len(parts) < len(ps.fixed) || !slices.EqualFunc(parts[:len(ps.fixed)], ps.fixed, same) {
 		return false
 	}
 	return matchParts(foldAll(ps.pattern), foldAll(parts[len(ps.fixed):]))

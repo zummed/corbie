@@ -342,6 +342,21 @@ func Test_perm_scope_leading_part_resolved(t *testing.T) {
 	if got, err := RealPath(filepath.Join(dir, "link", "sub", "not-there-yet")); err != nil || got != filepath.Join(dir, "real", "sub", "not-there-yet") {
 		t.Fatalf("a path through a link resolves to %s (%v)", got, err)
 	}
+	// A scope with no * that names a link matches where it points, and the
+	// link itself, as a removal or a move checks it.
+	os.WriteFile(filepath.Join(dir, "real", "file"), nil, 0o644)
+	os.Symlink(filepath.Join(dir, "real", "file"), filepath.Join(dir, "real", "to-file"))
+	s = set(allow("fs.write:" + filepath.Join(dir, "link", "to-file")))
+	for _, value := range []string{filepath.Join(dir, "real", "file"), filepath.Join(dir, "real", "to-file")} {
+		if r := s.Check(Write, value); r != nil {
+			t.Fatalf("a scope naming a link refused %s: %v", value, r)
+		}
+	}
+	for _, value := range []string{filepath.Join(dir, "link", "to-file"), filepath.Join(dir, "real", "other")} {
+		if s.Check(Write, value) == nil {
+			t.Fatalf("a scope naming a link passed %s", value)
+		}
+	}
 }
 
 func Test_perm_resolved_name_is_not_a_pattern(t *testing.T) {

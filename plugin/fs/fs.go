@@ -356,7 +356,7 @@ Needs these permissions, at the path's real location after links are followed:
   secret:NAME@fs.write:path   a secret written to the file
 
 - fs.remove and fs.move act on the name: a link is removed or moved, not what
-  it points to.
+  it points to. fs.write:path for the link's own path allows it.
 - A directory removed or moved needs fs.write:path for every entry inside, at
   the old path and the new. If one is refused, nothing is removed or moved.
 - fs.list(path) is a read of path, and gives every entry in it but those a

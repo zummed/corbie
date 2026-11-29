@@ -47,6 +47,29 @@ func tree(t *testing.T, root string, files ...string) func() string {
 	}
 }
 
+// An entry naming a link exactly allows removing and moving the link, and
+// what it points to stays.
+func Test_plug_fs_link_allowed_by_its_own_path(t *testing.T) {
+	scratch := t.TempDir()
+	kept := tree(t, scratch, "file")
+	at := func(name string) string { return filepath.Join(scratch, name) }
+	os.Symlink(at("file"), at("rel"))
+	os.Symlink("file", at("lnk"))
+	job := newJob(t, []string{"fs.write:" + at("rel"), "fs.write:" + at("lnk"), "fs.write:" + at("lnk2")}, nil)
+	if _, err := do(job, "remove", at("rel"), nil); err != nil {
+		t.Fatalf("removing the link: %v", err)
+	}
+	if _, err := do(job, "move", at("lnk"), plugin.Options{"to": at("lnk2")}); err != nil {
+		t.Fatalf("moving the link: %v", err)
+	}
+	if target, err := os.Readlink(at("lnk2")); err != nil || target != "file" {
+		t.Fatalf("the moved link points to %q (%v)", target, err)
+	}
+	if kept() != "file" {
+		t.Fatal("what the link points to was taken away")
+	}
+}
+
 func Test_plug_fs_remove_link_not_target(t *testing.T) {
 	// Everything on the disk is allowed, so nothing but the plugin stands
 	// between a link and what it points to.

@@ -196,6 +196,8 @@ send that needs its result.
   not a call to something built in that is under way.
 - In a permission's scope an expression reads `input` and `values` and nothing
   else.
+- A name with a `-` in it is read in brackets, as
+  `${stages.d.output.answers['is-urgent']}`.
 - A value is read by its name, as `values.HUB` or `values['HUB']`.
   `values[input.name]` and `values` alone are refused.
 - An expression that reads a value not set at the run's location or above
@@ -229,7 +231,7 @@ of its own whose result is the job's output.
   approve: true                the job needs approval: it starts only after a `before` hook
   meta: { team: orders }       data hooks read as `job.meta`, and nothing else reads
   files: [./lib.js]            script only: files the script loads with require("./lib.js")
-  memory: 256MB                script only: the most memory it may use, in B, KB, MB or GB
+  memory: 256MB                script only: the most memory it may use, in B, KB, MB or GB; 64 is 64 bytes
   tags: [gpu]                  script only: the job goes to a runner that has every tag
 
   job: ./fetch.js                                         short for job: { script: ./fetch.js }

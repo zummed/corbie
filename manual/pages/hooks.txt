@@ -54,7 +54,8 @@ What a hook returns
   { ok: false, note }    before a job: it fails with status `denied`. After a job: it fails
   any other result       as `{ ok: false }`, and so is a hook that fails
 
-A hook that is a send returns nothing, and refuses nothing.
+A key other than these is ignored, as is `output` before a job and `input`
+after one. A hook that is a send returns nothing, and refuses nothing.
 
 What a hook reads
 -----------------

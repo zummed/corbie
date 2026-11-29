@@ -12,10 +12,11 @@ through these eight kinds, and Corbie checks each use.
   send:thermostats/*         send to or call a location; no leading / means under the tree's prefix
   at:/home                   submit a tree at a prefix, and send within it; in a client's ceiling only
 
-  *     any characters in one part of a path or location, between two /, or of a host, between two dots
+  *     any characters in one part of a path or location, between two /, of a host, between two dots, or of a name
   **    any number of parts of a path or location
 
-A host of `*` alone, as in `net:*`, is every host.
+A host of `*` alone, as in `net:*`, is every host. A `*` has no escape, so an
+entry for a file named `a*b` allows `aXb` too.
 
 - A path in an entry is followed through links up to its first `*`, as the
   path a job names is: `fs.read:/srv/latest`, a link to `/etc/passwd`, allows

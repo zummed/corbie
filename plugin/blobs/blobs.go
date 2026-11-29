@@ -73,7 +73,7 @@ func init() {
 			if from < 0 || length < 0 {
 				return nil, plugin.Errorf(plugin.BadInput, "from and length are 0 or more")
 			}
-			part := io.NewSectionReader(b.Source(job), start, min(int64(length), b.Size-start))
+			part := b.Part(job, start, min(int64(length), b.Size-start))
 			return job.Give(form, b.Type, "the part read", func(w io.Writer) error {
 				_, err := io.Copy(w, part)
 				return err

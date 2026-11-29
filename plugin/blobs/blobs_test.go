@@ -176,7 +176,8 @@ func TestMakeWritesDataThatIsNotTextAsJSON(t *testing.T) {
 // read; a part read as a blob may be any size.
 func TestReadHoldsOnlyThePartRead(t *testing.T) {
 	const size = 70_000_000
-	job := newJob(&kept{contents: strings.Repeat("x", size)})
+	store := &kept{contents: strings.Repeat("x", size)}
+	job := newJob(store)
 	job.Scratch = t.TempDir()
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("blobs")
@@ -186,6 +187,10 @@ func TestReadHoldsOnlyThePartRead(t *testing.T) {
 	}
 	if got, err := read(plugin.Options{"from": float64(size - 10)}); err != nil || got != "xxxxxxxxxx" {
 		t.Errorf("the last ten bytes are %v, %v", got, err)
+	}
+	// Only the part read is fetched.
+	if got, err := read(plugin.Options{"from": 5.0, "length": 10.0}); err != nil || got != "xxxxxxxxxx" || store.fetched != 20 {
+		t.Errorf("ten bytes are %v, %v, and %d bytes were fetched for two reads of ten", got, err, store.fetched)
 	}
 	got, err := read(plugin.Options{"as": "blob", "from": 1.0, "length": float64(size - 1)})
 	if err != nil || got.(*plugin.Blob).Size != size-1 {

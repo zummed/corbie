@@ -109,11 +109,12 @@ func (b *Blob) All(j *Job) ([]byte, error) {
 	return b.Read(j, 0, b.Size)
 }
 
-// parts reads a blob where it lies, a part at a time. One part is held,
-// and a read that falls inside it fetches nothing.
+// parts reads a blob where it lies, a part at a time, up to end. One part
+// is held, and a read that falls inside it fetches nothing.
 type parts struct {
 	b    *Blob
 	j    *Job
+	end  int64 // nothing past it is fetched
 	from int64 // where the held part starts
 	held []byte
 }
@@ -121,19 +122,18 @@ type parts struct {
 func (p *parts) ReadAt(buf []byte, at int64) (int, error) {
 	n := 0
 	for n < len(buf) {
-		if at >= p.b.Size {
+		if at >= p.end {
 			return n, io.EOF
 		}
 		if at < p.from || at >= p.from+int64(len(p.held)) {
-			from := at - at%partSize
-			held, err := p.b.Read(p.j, from, partSize)
+			held, err := p.b.Read(p.j, at, min(partSize, p.end-at))
 			if err != nil {
 				return n, err
 			}
 			if len(held) == 0 {
 				return n, io.ErrUnexpectedEOF
 			}
-			p.from, p.held = from, held
+			p.from, p.held = at, held
 		}
 		c := copy(buf[n:], p.held[at-p.from:])
 		n, at = n+c, at+int64(c)
@@ -142,10 +142,16 @@ func (p *parts) ReadAt(buf []byte, at int64) (int, error) {
 }
 
 // Source gives the blob to be read at any place in it, a part at a time.
-func (b *Blob) Source(j *Job) io.ReaderAt { return &parts{b: b, j: j} }
+func (b *Blob) Source(j *Job) io.ReaderAt { return &parts{b: b, j: j, end: b.Size} }
+
+// Part gives length bytes of the blob from from, to be read from start to
+// end, a part at a time. Nothing outside them is fetched.
+func (b *Blob) Part(j *Job, from, length int64) io.Reader {
+	return io.NewSectionReader(&parts{b: b, j: j, end: from + length}, from, length)
+}
 
 // Reader gives the blob to be read from start to end, a part at a time.
-func (b *Blob) Reader(j *Job) io.Reader { return io.NewSectionReader(b.Source(j), 0, b.Size) }
+func (b *Blob) Reader(j *Job) io.Reader { return b.Part(j, 0, b.Size) }
 
 // Store sends the blob to the store, if it is not there yet, and gives its
 // reference.

@@ -82,7 +82,8 @@ the error was made, which for `throw new Error(...)` is where it was thrown:
 `thrown at line 2, column 9` in the script, and
 `thrown at lib.js line 2, column 9` in a loaded file. A run that job failed
 prints the place as `thrown at:` below its `error:`, as does a run whose
-`machine:` or `call:` job started that run.
+`machine:` or `call:` job started that run. A run that a hook's script failed
+prints the place in the hook's script.
 
 A file whose path ends in `.yaml`, `.yml` or `.json` gives its data, read as
 `corbie manual yaml` says. One ending in `.js` or `.cjs` runs and gives its

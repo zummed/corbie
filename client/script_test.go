@@ -134,6 +134,25 @@ func Test_run_error_position_matches_script_as_written(t *testing.T) {
 	wantError(t, run(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected end at line 1, column 14`)
 }
 
+// A run failed by a hook whose script threw, before or after a job, shows
+// where the hook's script threw.
+func TestShowGivesWhereAHooksScriptThrew(t *testing.T) {
+	l := local(t, "all")
+	for when, failure := range map[string]string{"before": "denied", "after": "error"} {
+		def := "flow: hooked\nhooks: { b: { " + when + ": ./b.js } }\nstages:\n  s: { job: ./s.js }\n"
+		r := run(t, l, def, map[string]string{"s.js": "return 1", "b.js": "const a = 1\n  throw new Error(\"late\")"}, nil)
+		if r.Status != "failed" || r.Failure != failure || r.Error != "s: the hook b failed: late" || r.Thrown != "line 2, column 9" {
+			t.Errorf("with a hook %s the job, the run ended %s (%s) with %q, thrown at %q", when, r.Status, r.Failure, r.Error, r.Thrown)
+		}
+	}
+	// A hook that says no threw nothing.
+	def := "flow: hooked\nhooks: { b: { before: ./b.js } }\nstages:\n  s: { job: ./s.js }\n"
+	r := run(t, l, def, map[string]string{"s.js": "throw new Error('never')", "b.js": "return { ok: false, note: 'no' }"}, nil)
+	if r.Failure != "denied" || r.Thrown != "" {
+		t.Errorf("a hook that said no: the run ended %s (%s) with %q, thrown at %q", r.Status, r.Failure, r.Error, r.Thrown)
+	}
+}
+
 // A run failed by a job that is a machine or a call shows where the script
 // threw in the run the job started. A call into a tree of another client,
 // which this client cannot read, shows no place.

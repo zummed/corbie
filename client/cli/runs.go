@@ -884,10 +884,10 @@ func (e *Env) checkMachines(names []string) error {
 	}{map[string]string{}, listed, nothing, e.runTests(tests)}
 	width := 0
 	for _, path := range listed {
-		width = max(width, len(path))
+		width = max(width, len(shown(path)))
 	}
 	for i, path := range paths {
-		width = max(width, len(path))
+		width = max(width, len(shown(path)))
 		report.Files[path] = "ok"
 		if problems[i] != "" {
 			bad++
@@ -898,16 +898,16 @@ func (e *Env) checkMachines(names []string) error {
 		var b strings.Builder
 		for i, path := range paths {
 			if problems[i] == "" {
-				fmt.Fprintf(&b, "%-*s  ok\n", width, path)
+				fmt.Fprintf(&b, "%-*s  ok\n", width, shown(path))
 				continue
 			}
-			fmt.Fprintf(&b, "%s\n", path)
+			fmt.Fprintf(&b, "%s\n", shown(path))
 			for _, line := range strings.Split(problems[i], "\n") {
 				fmt.Fprintf(&b, "    %s\n", line)
 			}
 		}
 		for _, path := range listed {
-			fmt.Fprintf(&b, "%-*s  listed\n", width, path)
+			fmt.Fprintf(&b, "%-*s  listed\n", width, shown(path))
 		}
 		for _, at := range slices.Sorted(maps.Keys(nothing)) {
 			fmt.Fprintf(&b, "nothing in the tree is at %s, named by %s\n", at, strings.Join(nothing[at], ", "))
@@ -1064,7 +1064,11 @@ func runText(run *client.Run, script bool) string {
 		fmt.Fprintf(&b, "  output: %s\n", out)
 	}
 	if len(run.Used) > 0 {
-		fmt.Fprintf(&b, "  used: %s\n", strings.Join(run.Used, " "))
+		b.WriteString("  used:")
+		for _, entry := range run.Used {
+			b.WriteString(" " + shown(entry))
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }

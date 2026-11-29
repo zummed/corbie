@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -146,5 +147,24 @@ shop/refund.test.yaml
 	if status != 1 || !strings.Contains(out, "shop/broken.yaml\n    it gives no type") || !strings.HasSuffix(out, "2 of 2 cases ok\n") ||
 		!strings.Contains(said, "1 of 2 files have problems") {
 		t.Errorf("corbie test <dir> with a broken machine ended %d and printed:\n%s%s", status, out, said)
+	}
+}
+
+// A path and a used entry with a control character are printed in quotes,
+// escaped, each in its own line.
+func TestAControlCharacterIsPrintedEscaped(t *testing.T) {
+	m := machine{t, filepath.Join(t.TempDir(), "config")}
+	dir := files(t, map[string]string{
+		"t/c\rd.yaml": "flow: d\nstages: { s: { job: { script: ./w.js } } }\n",
+		"t/w.js":      "return 1\n",
+		"w.js":        "fs.write('n\\r\\nm.txt', { text: 'x' })\nreturn 1\n",
+	})
+	status, out, said := m.run("", "test", filepath.Join(dir, "t"))
+	if want := strconv.Quote(filepath.ToSlash(filepath.Join(dir, "t", "c\rd.yaml"))) + "\n    not a name a store can hold"; status != 1 || !strings.HasPrefix(out, want) {
+		t.Errorf("corbie test of a directory ended %d and printed:\n%q%s\nwant:\n%q", status, out, said, want)
+	}
+	status, out, said = m.run("", "test", filepath.Join(dir, "w.js"), "--allow", "all")
+	if want := `  used: "fs.write:n\r\nm.txt"` + "\n"; status != 0 || !strings.HasSuffix(out, want) {
+		t.Errorf("corbie test of a script ended %d and printed:\n%q%s", status, out, said)
 	}
 }

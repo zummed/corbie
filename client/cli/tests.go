@@ -48,7 +48,7 @@ func testsText(all []tested) string {
 	var b strings.Builder
 	cases, ok, findings, unread := 0, 0, 0, 0
 	for _, t := range all {
-		fmt.Fprintf(&b, "%s\n", t.File)
+		fmt.Fprintf(&b, "%s\n", shown(t.File))
 		if t.Problem != "" {
 			unread++
 			for _, line := range strings.Split(t.Problem, "\n") {

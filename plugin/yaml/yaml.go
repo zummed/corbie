@@ -166,13 +166,16 @@ document is text, bytes or a blob, and holds one YAML document.
 - A value YAML would read as a date or a time stays the text written.
 - An alias gives a copy of the value its anchor names. A merge key, <<, is an
   ordinary key.
-- write writes a map's keys in order, with an indent of two spaces, and puts
-  text in quotes where it would otherwise read as another value.
+- A number with a leading 0 is octal, and a _ in a number is dropped: 010
+  gives 8 and 1_000 gives 1000. A code such as a postcode is quoted: "01234".
+- write writes a map's keys sorted by name, with an indent of two spaces, and
+  puts text in quotes where it would otherwise read as another value.
 
 Errors:
-  bad_input   the document is not YAML, it holds more than one document, or a
-              key is a map, a list or written twice (the message gives the
-              key's line); or write was given something that is not plain data
+  bad_input   the document is not YAML, it holds more than one document, it
+              starts with a %YAML directive other than 1.1, or a key is a map,
+              a list or written twice (the message gives the key's line); or
+              write was given something that is not plain data
 
 Needs nothing.
 

@@ -163,10 +163,8 @@ func TestThrownErrorGivesItsMessage(t *testing.T) {
 	wantThrown(t, l, script(t, l, `try { throw new Error("first") } catch (e) { throw new Error("again: " + e.message) }`, "timeout: 5s"),
 		"again: first", "thrown at line 1, column 52")
 	wantThrown(t, l, script(t, l, `throw new TypeError("not a list")`, "timeout: 5s"), "not a list", "thrown at line 1, column 7")
-	r := script(t, l, `throw "plain text"`, "timeout: 5s")
-	if r.Error != "it: plain text" || len(logged(t, l, r.ID)) != 0 {
-		t.Fatalf("a thrown text gave the error %q and the log %q", r.Error, logged(t, l, r.ID))
-	}
+	wantThrown(t, l, script(t, l, `throw "plain text"`, "timeout: 5s"), "plain text", "thrown at line 1, column 1")
+	wantThrown(t, l, script(t, l, "const a = 1\n  throw { a: 1 }", "timeout: 5s"), "[object Object]", "thrown at line 2, column 3")
 	wantThrown(t, l, script(t, l, `throw new Error("first\n  second")`, "timeout: 5s"), "first\n  second", "thrown at line 1, column 7")
 }
 

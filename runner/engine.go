@@ -212,7 +212,7 @@ func (e *engine) failure(err error) *instance.Result {
 	}
 	var thrown *goja.Exception
 	if errors.As(err, &thrown) {
-		text := thrown.Value().String()
+		text := thrown.String()
 		if obj, ok := thrown.Value().(*goja.Object); ok {
 			if stack := obj.Get("stack"); stack != nil && !goja.IsUndefined(stack) {
 				text = stack.String()

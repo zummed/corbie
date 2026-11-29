@@ -460,12 +460,15 @@ func (e *engine) wrap(module, name string, c *plugin.Call) func(goja.FunctionCal
 		if len(call.Arguments) > 2 {
 			e.throw(plugin.Errorf(plugin.BadInput, "%s.%s takes one thing and then named options", module, name))
 		}
-		// Nothing is noted as used until every check for the call has
-		// passed.
+		// A call refused partway notes nothing as used. One that passed
+		// every check and then failed keeps what it used.
 		mark := e.job.Perms.Mark()
 		result, err := c.Invoke(e.job, module, name, first, options)
 		if err != nil {
-			e.job.Perms.Reset(mark)
+			var refusal *permission.Refusal
+			if errors.As(err, &refusal) {
+				e.job.Perms.Reset(mark)
+			}
 			e.throw(err)
 		}
 		value, err := e.toJS(result, e.job.Mask)

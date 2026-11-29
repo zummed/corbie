@@ -209,8 +209,8 @@ script that changes what the model is sent makes those calls itself.
 
 A turn's input has these fields.
 
-  model    { name, service, address, key, effort, reply, own, tool_changes }; key is
-           a secret's name
+  model    { name, service, address, secret, effort, reply_tokens, own,
+           tool_changes }; secret is a secret's name
   system   the system prompt
   tools    [{ name, description, args }]
   turns    the blobs that hold the conversation so far

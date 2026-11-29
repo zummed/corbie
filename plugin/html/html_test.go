@@ -141,6 +141,16 @@ func Test_html_bytes_in_another_character_set(t *testing.T) {
 	}
 }
 
+// The type option gives the character set of a page that names none.
+func Test_html_type_gives_the_character_set(t *testing.T) {
+	module, _ := plugin.Find("html")
+	page := plugin.Bytes("<p>\x8a\xbf\x8e\x9a</p>")
+	got, err := module.Calls["text"].Invoke(newJob(t), "html", "text", page, plugin.Options{"type": "text/html; charset=Shift_JIS"})
+	if err != nil || got != "漢字" {
+		t.Fatalf("the text is %q, %v", got, err)
+	}
+}
+
 func Test_html_empty_page(t *testing.T) {
 	module, _ := plugin.Find("html")
 	for _, page := range []any{"", plugin.Bytes{}, plugin.NewBlob("text/html", nil)} {

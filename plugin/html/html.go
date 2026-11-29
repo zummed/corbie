@@ -15,21 +15,25 @@ import (
 
 func init() {
 	plugin.Register(&plugin.Module{Name: "html", Page: page, Calls: map[string]*plugin.Call{
-		"parse": {Do: parse},
-		"text":  {Do: text},
+		"parse": {Options: []string{"type"}, Do: parse},
+		"text":  {Options: []string{"type"}, Do: text},
 	}})
 }
 
 // read reads a page. Text is read as it is; bytes and a blob are read in
-// the character set their start or the page itself names.
-func read(job *plugin.Job, first any) (*html.Node, error) {
+// the character set their start, the type option or the page itself names.
+func read(job *plugin.Job, first any, opt plugin.Options) (*html.Node, error) {
 	data, _, err := job.Contents(first)
+	if err != nil {
+		return nil, err
+	}
+	typ, err := opt.Text("type", "")
 	if err != nil {
 		return nil, err
 	}
 	page := io.Reader(bytes.NewReader(data))
 	if _, isText := first.(string); !isText {
-		e, _, _ := charset.DetermineEncoding(data, "")
+		e, _, _ := charset.DetermineEncoding(data, typ)
 		page = e.NewDecoder().Reader(page)
 	}
 	doc, err := html.Parse(page)
@@ -40,7 +44,7 @@ func read(job *plugin.Job, first any) (*html.Node, error) {
 }
 
 func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-	doc, err := read(job, first)
+	doc, err := read(job, first, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +259,7 @@ var breaks = []string{
 // text gives the text of a page as a reader sees it: a line for each
 // block, with the space inside a line made one space.
 func text(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-	doc, err := read(job, first)
+	doc, err := read(job, first, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -292,14 +296,18 @@ func text(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 
 const page = `html: this plugin parses an HTML page into a tree of elements.
 
-  html.parse(page)     the parsed page, doc, which has the next three calls
-  doc.find(selector)   the first element that matches, or null
-  doc.all(selector)    every element that matches, in the page's order
-  doc.tree()           the page's root element
-  html.text(page)      the page's text, a line for each block
+  html.parse(page, { type })   the parsed page, doc, which has the next three calls
+  doc.find(selector)           the first element that matches, or null
+  doc.all(selector)            every element that matches, in the page's order
+  doc.tree()                   the page's root element
+  html.text(page, { type })    the page's text, a line for each block
 
-page is text, bytes or a blob of at most 64 MiB. Bytes and a blob are decoded
-from the character set that a byte order mark or the page's meta tag names.
+page is text, bytes, or a blob of at most 64 MiB. Bytes and a blob are decoded
+from the character set that a byte order mark names, or type, or the page's
+meta tag, in that order.
+
+Options:
+  type   the page's media type with its charset, as an http answer's content-type header gives it
 
 A page parses as in a browser: html, head and body are added when the page
 omits them, and an element left open is closed. No script on the page runs.

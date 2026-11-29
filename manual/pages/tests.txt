@@ -101,9 +101,9 @@ With `receipt: r-78` wanted, the case fails and so does the command:
 A directory
 -----------
 
-Given a directory, `corbie test` checks every machine in it, then runs every
-test file in it. The flow's rates come over HTTP, and its total is worked out
-by a script, which runs.
+Given a directory, `corbie test` checks every machine in it, with the
+directory as their tree, then runs every test file in it. The flow's rates
+come over HTTP, and its total is worked out by a script, which runs.
 
     # prices/price.yaml
     flow: price
@@ -191,6 +191,8 @@ A stand-in with output: or error: takes these too:
   files: { place: path }    with output: a blob of the file at each place of the output
 
 - A name that no job has, or that the jobs of two machines have, fails the case.
+- A hook's stand-in is named by the hook, as `small`, and stands in for it at
+  every job, though the record names each of its jobs as `refund.0.small`.
 - A machine that a stood-in job would run does not run, and its jobs are not counted.
 - The job keeps its input:, approve:, meta:, restart: and timeout:.
 
@@ -203,6 +205,9 @@ A step does one thing:
   values:, secrets:  sets them, as a case's are
   submit: <dir>      submits the directory in place of the tree
   remove: <file>     submits the tree again without the file
+
+`to:` is an address as `corbie run send` writes it, from / with the tree's
+prefix, as `/shop/tokens#app1`, or a run's ID.
 
 The run a step acts on is the run tested, by default. These fields of a step
 name another and say what to wait for:
@@ -245,6 +250,8 @@ Each item of record: is of the runs of one machine:
 A value is matched against an entry of the record, as `corbie manual runs`
 gives them: an event is { name, from, data }, an emit { job, name, data }, and
 an ask { kind, name, job }, whose kind is script, child or call and whose job
-holds the input the job was given, as { job: { input: { order: A1 } } }.
+holds the input the job was given, as { job: { input: { order: A1 } } }. The
+timer `again` of the state `waiting` is the event
+{ name: timer, from: again.waiting }, and in order: it is `timer`.
 
 Next: `corbie manual a-directory` puts machines in a tree, beside their test files.

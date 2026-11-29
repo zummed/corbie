@@ -19,9 +19,9 @@ What a script has
 -----------------
 
   input                    the job's input
-  job.name                 the job's name; a restart adds its attempt, as in get_title@2
-  job.attempt              the number of this attempt, from 1
-  job.request              the run's ID and the job's name, the same in every attempt
+  job.name                 the job's name; a restart after a failure adds @2, and one after success #2
+  job.attempt              the number of this attempt, from 1; get_title#2 is a new job, at 1
+  job.request              the run's ID and the job's name without @2, the same in every attempt
   job.instance             the run's ID
   emit(name, value)        sends the machine a named value while the script runs
   log(text, ...)           writes a line to the run's record, which `--watch` prints; data as JSON
@@ -105,7 +105,8 @@ one value, then named options.
 - A call refuses an option it does not know. An option that is `null` or
   `undefined` is one not given.
 - Arguments and results are plain data: text, numbers, lists, maps, bytes (a
-  `Uint8Array`), blobs and handles to secrets.
+  `Uint8Array`, or from a script any typed array, a `DataView` or an
+  `ArrayBuffer`), blobs and handles to secrets.
 - Text is UTF-8: a byte sequence that is not UTF-8 reads as U+FFFD, and a
   byte order mark at the start is dropped. A call that gives bytes gives them
   exactly.
@@ -142,7 +143,7 @@ is not data, and the error names its place, as `k.deep[1].x: -Infinity is not
 data`.
 
   no value                 null
-  bytes                    a blob
+  bytes                    a blob, of any size; blobs.read(blob, { as: "bytes" }) reads it back
   a Date                   text, such as 2026-10-13T20:00:00Z
   NaN or Infinity          the job fails with status `error`
   a BigInt or a Symbol     the job fails with status `error`
@@ -203,6 +204,9 @@ given with `--files`.
 
     corbie test text-check.js --files ./text.js
       output: "checked"
+
+A test file with `test: text-check.js` and `files: [./text.js]` runs the
+check with the others under `corbie test <directory>`.
 
 Limits
 ------

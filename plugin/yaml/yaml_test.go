@@ -101,11 +101,13 @@ func Test_yaml_document_as_data(t *testing.T) {
 
 func Test_yaml_not_a_document(t *testing.T) {
 	for document, why := range map[string]string{
-		"a: [1, 2":          "did not find expected",
-		"a: 1\n---\nb: 2\n": "more than one document",
-		"? [a]\n: 1\n":      "line 1: a key is plain text",
-		"a: 1\na: 2\n":      "", // the library refuses it, with its own words
-		"a: &x [*x]\n":      "",
+		"a: [1, 2":           "did not find expected",
+		"a: 1\n---\nb: 2\n":  "more than one document",
+		"? [a]\n: 1\n":       "line 1: a key is plain text",
+		"a: 1\na: 2\n":       "line 2: the key \"a\" is written twice",
+		"a:\n  b: 1\n  b: 2": "line 3: the key \"b\" is written twice",
+		"a: 1\n? [a]\n: 1\n": "line 2: a key is plain text",
+		"a: &x [*x]\n":       "",
 		"a: &a [1]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\nc: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\nd: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]\ne: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]\nf: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]\ng: [*f, *f, *f, *f, *f, *f, *f, *f, *f, *f]\n": "far larger",
 	} {
 		_, err := call(t, "parse", document)

@@ -50,16 +50,16 @@ func Data(data []byte) (any, error) {
 // plain turns a node into plain data. Aliases may not grow a document far
 // beyond what was written, nor contain themselves.
 func plain(n *yaml.Node, budget *int, inside map[*yaml.Node]bool) (any, error) {
-	bad := func(why string) (any, error) {
-		return nil, plugin.Errorf(plugin.BadInput, "the document cannot be read: line %d: %s", n.Line, why)
+	bad := func(at *yaml.Node, why string) (any, error) {
+		return nil, plugin.Errorf(plugin.BadInput, "the document cannot be read: line %d: %s", at.Line, why)
 	}
 	if *budget--; *budget < 0 {
-		return bad("its aliases make it far larger than what is written")
+		return bad(n, "its aliases make it far larger than what is written")
 	}
 	switch n.Kind {
 	case yaml.AliasNode:
 		if inside[n.Alias] {
-			return bad("an alias contains itself")
+			return bad(n, "an alias contains itself")
 		}
 		inside[n.Alias] = true
 		defer delete(inside, n.Alias)
@@ -69,10 +69,10 @@ func plain(n *yaml.Node, budget *int, inside map[*yaml.Node]bool) (any, error) {
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k := n.Content[i]
 			if k.Kind != yaml.ScalarNode {
-				return bad("a key is plain text, a number or true or false")
+				return bad(k, "a key is plain text, a number or true or false")
 			}
 			if _, dup := m.Values[k.Value]; dup {
-				return bad(fmt.Sprintf("the key %q is written twice", k.Value))
+				return bad(k, fmt.Sprintf("the key %q is written twice", k.Value))
 			}
 			v, err := plain(n.Content[i+1], budget, inside)
 			if err != nil {
@@ -109,7 +109,7 @@ func plain(n *yaml.Node, budget *int, inside map[*yaml.Node]bool) (any, error) {
 		}
 		return n.Value, nil
 	}
-	return bad("this part cannot be read")
+	return bad(n, "this part cannot be read")
 }
 
 func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
@@ -180,9 +180,9 @@ document is text, bytes or a blob, and holds one YAML document.
   text in quotes where it would otherwise read as another value.
 
 Errors:
-  bad_input   the document is not YAML (the message gives the line), it holds
-              more than one document, or a key is a map, a list or written
-              twice; or write was given something that is not plain data
+  bad_input   the document is not YAML, it holds more than one document, or a
+              key is a map, a list or written twice (the message gives the
+              key's line); or write was given something that is not plain data
 
 Needs nothing.
 

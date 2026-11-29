@@ -120,3 +120,30 @@ func TestSecretGoesToAProgramNamedByItsPath(t *testing.T) {
 		t.Error("the secret went to a program it is not bound to")
 	}
 }
+
+// A program that exits while a process it started keeps stdout open gives
+// its status and what it printed, and is not taken for a timeout or for a
+// program that could not be started.
+func TestProgramThatLeavesAProcessRunningGivesItsStatus(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("no shell on this machine")
+	}
+	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: "/usr/bin:/bin",
+		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:sh"}}}}}
+	job.Perms.Scratch = job.Scratch
+	t.Cleanup(job.End)
+	for _, c := range []struct {
+		script  string
+		timeout float64
+		status  float64
+		out     string
+	}{
+		{"(sleep 4; echo late) & echo now", 10, 0, "now\n"},
+		{"echo hi; sleep 4 & exit 3", 1, 3, "hi\n"},
+	} {
+		out, err := start(t, job, "sh", plugin.Options{"args": []any{"-c", c.script}, "timeout": c.timeout})
+		if err != nil || out["status"] != c.status || out["out"] != c.out {
+			t.Errorf("%q gave %v, %v", c.script, out, err)
+		}
+	}
+}

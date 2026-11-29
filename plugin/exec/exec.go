@@ -104,10 +104,13 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	})
 	var exit *osexec.ExitError
 	switch {
+	case cmd.ProcessState != nil && cmd.ProcessState.Exited():
+		// One that ran and exited is an answer, with its status, even when
+		// a process it left running kept stdout or stderr open.
 	case ctx.Err() == context.DeadlineExceeded:
 		return nil, plugin.Errorf(plugin.TimedOut, "the program %q ran past the %s its call gave it", name, limit)
 	case errors.As(err, &exit):
-		// One that ran and ended badly is an answer, with its status.
+		// One ended by a signal is an answer, with its status.
 	case err != nil:
 		return nil, plugin.Errorf(plugin.NotFound, "the program %q could not be started: %v", name, err)
 	}
@@ -153,6 +156,8 @@ Needs these permissions:
   secret:NAME@exec:program   a secret sent to the program
 
 The program runs as the runner's user, and Corbie does not limit what it does.
+A process the program leaves running is cut off from stdout and stderr 2s after
+the program exits.
 
 This script reads stdout as a blob, and writes a blob to a file for a program.
 

@@ -507,3 +507,21 @@ func TestAScriptsTestFileGivesItsPermissions(t *testing.T) {
 		t.Errorf("a definition's test file with allow: is refused with %v", err)
 	}
 }
+
+// A test file's directory is the directory its case is run from: a script
+// outside it is read in its own directory, as corbie test reads one.
+func TestATestFileReadsAScriptOutsideItsDirectory(t *testing.T) {
+	dir := written(t, map[string]string{
+		"src/sq.js":           `return require("./lib/m.js").sq(input.n)`,
+		"src/lib/m.js":        `exports.sq = n => n * n`,
+		"tests/sq.test.yaml":  "test: ../src/sq.js\nfiles: [./lib/m.js]\ncases:\n  nine: { input: { n: 3 }, expect: { output: 9 } }\n",
+		"tests/bad.yaml":      "flow: bad\nstages:\n  s: { job: { script: ./s.js } }\n  t: { nope: 1 }\n",
+		"tests/bad.test.yaml": "test: bad.yaml\ncases:\n  stood: { jobs: { s: { output: 1 } } }\n",
+	})
+	went(t, cases(t, filepath.Join(dir, "tests", "sq.test.yaml")), map[string][2]string{"nine": {client.CaseOK, ""}})
+	// A machine with a problem gives its problem, not that a stand-in has no job.
+	got := cases(t, filepath.Join(dir, "tests", "bad.test.yaml"))
+	if why := strings.Join(got["stood"].Why, "\n"); strings.Contains(why, "no job") || !strings.Contains(why, "nope") {
+		t.Errorf("the machine with a problem gave %s", why)
+	}
+}

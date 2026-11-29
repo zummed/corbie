@@ -160,6 +160,9 @@ The fields of a test file, its paths from its own directory:
   allow    the permissions a script's job is given, as corbie test --allow
   cases    each case, by its name
 
+A case runs from the test file's directory. A machine or script outside it has
+its own directory as its context, and its files: are named from there.
+
 The fields of a case:
 
   input      the run's input; a singleton and a keyed file take none

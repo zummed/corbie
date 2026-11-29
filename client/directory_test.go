@@ -305,7 +305,7 @@ func TestLinksStayInTheContext(t *testing.T) {
 	}
 	// A script read alone is a file of the directory too.
 	for _, script := range []string{"../outside/s.js", "s.js"} {
-		if _, err := client.ReadFile(filepath.Join(dir, "house"), script, "/alone", client.ScriptJob{}); err == nil || !strings.Contains(err.Error(), "outside the directory") {
+		if _, err := client.ReadFile(filepath.Join(dir, "house"), script, "/alone", client.ScriptJob{}); err == nil || !strings.Contains(err.Error(), script+" is outside the directory") {
 			t.Errorf("the script %s outside the directory was read: %v", script, err)
 		}
 	}

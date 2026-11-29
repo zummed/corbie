@@ -170,7 +170,12 @@ func (t *tester) read(dir string, first bool) (*Tree, *Machine, error) {
 		if at == "" {
 			at = "/" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(tested), ".js"), ".yaml")
 		}
-		tree, err = ReadFile(absolute(dir), filepath.ToSlash(t.f.Test), at, ScriptJob{Files: t.f.Files, Allow: t.f.Allow})
+		// The test file's directory is the directory the case is run from.
+		var context, rel string
+		if context, rel, err = ContextOf(dir, tested); err != nil {
+			return nil, nil, err
+		}
+		tree, err = ReadFile(absolute(context), rel, at, ScriptJob{Files: t.f.Files, Allow: t.f.Allow})
 	case t.f.In == "":
 		return nil, nil, errors.New("submit: needs in:, the directory of the tree the machine tested is in")
 	case first:
@@ -193,6 +198,11 @@ func (t *tester) read(dir string, first bool) (*Tree, *Machine, error) {
 	}
 	if m == nil && first {
 		return nil, nil, fmt.Errorf("%s is no machine of the tree in %s", t.f.Test, t.f.In)
+	}
+	if m != nil && m.Problem != nil {
+		// A machine with a problem has no jobs to stand in for: its problem
+		// is what the case reports.
+		return tree, m, nil
 	}
 	return tree, m, standIns(tree, t.c.Jobs)
 }

@@ -248,11 +248,10 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		}
 		defer resp.Body.Close()
 		out := map[string]any{"status": float64(resp.StatusCode), "url": target.String(), "headers": headersOf(resp.Header)}
-		contentTypeOf := strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0])
 		// A body going into a blob is passed on as it arrives, whatever its
 		// size; one handed to the script is held whole, and has a largest
 		// size.
-		out["body"], err = job.Give(form, contentTypeOf, "the body", func(w io.Writer) error {
+		out["body"], err = job.Give(form, resp.Header.Get("Content-Type"), "the body", func(w io.Writer) error {
 			if _, err := io.Copy(w, resp.Body); err != nil && !errors.Is(err, io.ErrShortWrite) {
 				return failure(err, target, limit)
 			}

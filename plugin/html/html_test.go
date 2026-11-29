@@ -126,7 +126,7 @@ func Test_html_bytes_in_another_character_set(t *testing.T) {
 	if got, _ := parsed(t, page)("find", "p"); got.(map[string]any)["text"] != "café" {
 		t.Fatalf("the element is %v", got)
 	}
-	blob := plugin.NewBlob("text/html; charset=windows-1252", []byte("<p>\x80 5</p>"))
+	blob := plugin.NewBlob("text/html", []byte("<meta charset=windows-1252><p>\x80 5</p>"))
 	if got, _ := parsed(t, blob)("find", "p"); got.(map[string]any)["text"] != "€ 5" {
 		t.Fatalf("the element is %v", got)
 	}

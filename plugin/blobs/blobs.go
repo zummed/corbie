@@ -303,8 +303,9 @@ script emits or returns it.
   blobs.items(blob, { from, count })       an iterator over the items, reading one at a time
 
 Options:
-  type     the media type; default text/plain for text, application/octet-stream for bytes,
-           application/json for data, and by its extension for a file
+  type     the media type, kept in lower case without its parameters; default text/plain
+           for text, application/octet-stream for bytes, application/json for data,
+           and by its extension for a file
   as       "text", "bytes", "json" or "blob"; default "text"
   from     the first byte to read, or the number of items to skip; default 0
   length   the number of bytes to read; default to the end
@@ -315,7 +316,7 @@ A blob's items depend on its type.
   text/csv, text/tab-separated-values   the rows after the header, each a map from the header's names
   application/json                      the entries of a list; any other value is one item
   application/jsonl                     the values, one on each line
-  any other text type                   the lines
+  any other text/* type                 the lines
   any other type                        none
 
 Sizes:

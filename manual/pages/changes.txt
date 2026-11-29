@@ -53,6 +53,12 @@ value is refused the same way.
   return new Map(pairs)   return Object.fromEntries(pairs)
   return { error: e }     return { error: e.message }
 
+Change a script that compares a blob's `type` with a type that has capitals
+or parameters. A blob's type is its media type in lower case without
+parameters: `blobs.make("a,b\n", { type: "Text/CSV; charset=utf-8" }).type`
+is `text/csv`. `html.parse` decodes bytes and a blob from a byte order mark
+or the page's meta tag, never from a blob's type.
+
 After 0.45.0
 ------------
 

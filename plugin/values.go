@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"strconv"
+
+	"github.com/zummed/corbie/blob"
 )
 
 // Contents gives the bytes of something a script hands a plugin as
@@ -120,8 +122,8 @@ func (j *Job) Give(form, typ, what string, fill func(w io.Writer) error) (any, e
 		if err != nil {
 			return nil, fileError(err, "the job's scratch directory")
 		}
-		if typ == "" {
-			typ = "application/octet-stream"
+		if typ = blob.Media(typ); typ == "" {
+			typ = blob.Bytes
 		}
 		return &Blob{Type: typ, Size: info.Size(), file: file}, nil
 	}

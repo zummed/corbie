@@ -67,6 +67,8 @@ func TestItemsOfEachType(t *testing.T) {
 		{"text/csv", "name,n\na,1\n\"b, c\",2\n", "map[name:a n:1]|map[name:b, c n:2]"},
 		{"text/csv", "name,n\n", ""},
 		{"text/tab-separated-values", "name\tn\na\t1\n", "map[name:a n:1]"},
+		// A type is its media type, whatever its case and parameters.
+		{"Text/CSV; charset=utf-8", "name\n\"a\"\n", "map[name:a]"},
 		{"application/json", `[1, "two", {"three": 3}, [4]]`, "1|two|map[three:3]|[4]"},
 		{"application/json", `[]`, ""},
 		{"application/json", `{"only": "one"}`, "map[only:one]"},

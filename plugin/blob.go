@@ -24,7 +24,7 @@ type Blob struct {
 
 // NewBlob makes a blob of contents the job holds.
 func NewBlob(typ string, contents []byte) *Blob {
-	if typ == "" {
+	if typ = blob.Media(typ); typ == "" {
 		typ = blob.Bytes
 	}
 	return &Blob{Type: typ, Size: int64(len(contents)), data: contents}
@@ -56,7 +56,7 @@ func (j *Job) FileBlob(path, typ string) (*Blob, error) {
 		return nil, Errorf(BadInput, "%s is not a file", path)
 	}
 	j.OnEnd(func() { file.Close() })
-	if typ == "" {
+	if typ = blob.Media(typ); typ == "" {
 		typ = TypeOf(path)
 	}
 	return &Blob{Type: typ, Size: info.Size(), file: file}, nil

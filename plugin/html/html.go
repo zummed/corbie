@@ -23,13 +23,13 @@ func init() {
 // read reads a page. Text is read as it is; bytes and a blob are read in
 // the character set their start or the page itself names.
 func read(job *plugin.Job, first any) (*html.Node, error) {
-	data, typ, err := job.Contents(first)
+	data, _, err := job.Contents(first)
 	if err != nil {
 		return nil, err
 	}
 	page := io.Reader(bytes.NewReader(data))
 	if _, isText := first.(string); !isText {
-		e, _, _ := charset.DetermineEncoding(data, typ)
+		e, _, _ := charset.DetermineEncoding(data, "")
 		page = e.NewDecoder().Reader(page)
 	}
 	doc, err := html.Parse(page)
@@ -271,8 +271,7 @@ const page = `html: this plugin parses an HTML page into a tree of elements.
   html.text(page)      the page's text, a line for each block
 
 page is text, bytes or a blob of at most 64 MiB. Bytes and a blob are decoded
-from the character set that a byte order mark, a blob's type or the page's
-meta tag names.
+from the character set that a byte order mark or the page's meta tag names.
 
 Any page parses, as in a browser: html, head and body are added when the page
 omits them, and an element left open is closed. No script on the page runs.

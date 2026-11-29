@@ -158,6 +158,7 @@ func wrong(err error) error {
 		}
 	}
 	leaves(*invalid.DetailedOutput())
+	sort.Strings(said)
 	return errors.New(strings.Join(said, "; "))
 }
 

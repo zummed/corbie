@@ -133,8 +133,8 @@ type Look struct {
 	NotBefore map[string]any `yaml:"not_before" json:"not_before,omitempty"`
 }
 
-// written is a test file as it is written: its fields, and its cases by
-// their names.
+// written is the shape of a test file as it is written: its fields, and its
+// cases by their names.
 type written struct {
 	TestFile `yaml:",inline"`
 	Cases    map[string]*Case `yaml:"cases"`
@@ -229,32 +229,21 @@ func ReadTests(file string) (*TestFile, error) {
 	if err := yaml.Unmarshal(src, &doc); err != nil {
 		return nil, errors.New(strings.TrimPrefix(err.Error(), "yaml: "))
 	}
-	var whole written
+	f := &TestFile{}
 	if len(doc.Content) > 0 {
 		var wrong []string
 		misshapen(doc.Content[0], reflect.TypeFor[written](), "the file", &wrong)
 		if len(wrong) > 0 {
 			return nil, errors.New(strings.Join(wrong, "\n"))
 		}
-		if err := doc.Content[0].Decode(&whole); err != nil {
-			var each *yaml.TypeError
-			if errors.As(err, &each) {
-				return nil, errors.New(strings.Join(each.Errors, "\n"))
-			}
+		if err := decode(doc.Content[0], f); err != nil {
+			return nil, err
+		}
+		if f.Cases, err = readCases(doc.Content[0]); err != nil {
 			return nil, err
 		}
 	}
-	f := &whole.TestFile
 	f.Path = file
-	// The cases are run in the order they are written.
-	for _, name := range caseNames(&doc) {
-		c := whole.Cases[name]
-		if c == nil {
-			c = &Case{}
-		}
-		c.Name = name
-		f.Cases = append(f.Cases, c)
-	}
 	var wrong []string
 	switch {
 	case f.Test == "":
@@ -280,24 +269,36 @@ func ReadTests(file string) (*TestFile, error) {
 	return f, nil
 }
 
-// caseNames gives the names of a test file's cases, in the order they are
-// written.
-func caseNames(doc *yaml.Node) []string {
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return nil
+// decode decodes a node into a value, and gives each value of the wrong
+// type on a line of its own.
+func decode(node *yaml.Node, v any) error {
+	err := node.Decode(v)
+	var each *yaml.TypeError
+	if errors.As(err, &each) {
+		return errors.New(strings.Join(each.Errors, "\n"))
 	}
-	top := doc.Content[0].Content
-	for i := 0; i+1 < len(top); i += 2 {
-		if top[i].Value != "cases" || top[i+1].Kind != yaml.MappingNode {
+	return err
+}
+
+// readCases reads a test file's cases in the order they are written, each
+// named by its key as written.
+func readCases(top *yaml.Node) ([]*Case, error) {
+	var cases []*Case
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value != "cases" || top.Content[i+1].Kind != yaml.MappingNode {
 			continue
 		}
-		var names []string
-		for j := 0; j+1 < len(top[i+1].Content); j += 2 {
-			names = append(names, top[i+1].Content[j].Value)
+		all := top.Content[i+1].Content
+		for j := 0; j+1 < len(all); j += 2 {
+			c := &Case{}
+			if err := decode(all[j+1], c); err != nil {
+				return nil, err
+			}
+			c.Name = all[j].Value
+			cases = append(cases, c)
 		}
-		return names
 	}
-	return nil
+	return cases, nil
 }
 
 // check says what is wrong with a case as it is written.

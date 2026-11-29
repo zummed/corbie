@@ -551,3 +551,27 @@ func TestATestFileReadsAScriptOutsideItsDirectory(t *testing.T) {
 		t.Errorf("the machine with a problem gave %s", why)
 	}
 }
+
+// A case is named by its key as it is written, and keeps what it is given.
+func TestACaseIsNamedAsItsKeyIsWritten(t *testing.T) {
+	dir := written(t, map[string]string{
+		"echo.yaml": "flow: echo\ninput: { v: number }\nstages:\n  e: { job: { script: ./e.js, input: \"${input}\" } }\noutput: ${stages.e.output}\n",
+		"e.js":      "return input.v\n",
+		"echo.test.yaml": `test: echo.yaml
+cases:
+  null: { input: { v: 5 }, expect: { output: 5 } }
+  ~: { input: { v: 6 }, expect: { output: 6 } }
+`,
+	})
+	f, err := client.ReadTests(filepath.Join(dir, "echo.test.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Cases) != 2 || f.Cases[0].Name != "null" || f.Cases[1].Name != "~" {
+		t.Fatalf("the cases are %+v", f.Cases)
+	}
+	went(t, cases(t, filepath.Join(dir, "echo.test.yaml")), map[string][2]string{
+		"null": {client.CaseOK, ""},
+		"~":    {client.CaseOK, ""},
+	})
+}

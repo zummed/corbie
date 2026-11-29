@@ -179,6 +179,9 @@ func read(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if entry == "" {
 		return nil, plugin.Errorf(plugin.BadInput, "compress.read needs entry: the name of the file to read")
 	}
+	if err := checkName(entry); err != nil {
+		return nil, err
+	}
 	form, err := opt.Text("as", "bytes")
 	if err != nil {
 		return nil, err

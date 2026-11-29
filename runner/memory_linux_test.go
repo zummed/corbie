@@ -22,7 +22,7 @@ func Test_run_memory_limit_enforced_from_outside(t *testing.T) {
 	// is interrupted from inside.
 	w.job(w.ctl, "script", `const held = []; while (held.length < 24) held.push("x".repeat(1 << 20) + held.length); for (;;) {}`, limited)
 	pass(t, w.runner("all"))
-	if got := w.results()["script"]; got == nil || got.Status != machine.StatusError || !strings.Contains(got.Error.Error, "the script went past its memory limit of 16777216 bytes") {
+	if got := w.results()["script"]; got == nil || got.Status != machine.StatusError || !strings.Contains(got.Error.Error, "the job went past its memory limit of 16777216 bytes") {
 		t.Fatalf("a script that made values past its limit: %+v", got)
 	}
 	// A process that holds memory no script made, where nothing inside it

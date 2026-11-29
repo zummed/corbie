@@ -512,7 +512,7 @@ func (j *Job) reveal(value any, destination string, encrypted bool) (string, err
 				}
 			}
 			if r := j.bound([]*Secret{v}, permission.Unencrypted+":"+address); r != nil {
-				r.Fix += "; the connection to " + address + " is not encrypted, and a secret bound with net: goes only over an encrypted one"
+				r.Fix += "; the connection to " + address + " is not encrypted, which a secret's net.unencrypted: entry for the host allows and its net: entry does not"
 				return "", r
 			}
 			return v.reveal(j.Secrets, j.Note)

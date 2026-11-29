@@ -165,6 +165,9 @@ gives `blobs.items` a negative `from:` or `count:`. Each is refused as
 Change a script that tests for `refused` after it connects to a port that is
 not a number from 1 to 65535, which is `bad_input`.
 
+Change a script that tests for `not_found` after `compress.read` of an entry
+whose name starts with `/` or holds `..`, which is `bad_input`.
+
 After 0.45.0
 ------------
 

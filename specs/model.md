@@ -4,7 +4,7 @@ An agent's turns are calls to a model, made through the `llm` plugin. This area 
 
 ## Chat
 
-A script calls a model with one call: it gives the model's name, the conversation so far, the tools on offer and what shape of answer is wanted, and gets back what the model said, the tools it asked for, why it stopped, and how many tokens were used. A message's content and a tool's result are text, or data the plugin writes as JSON. A tool's arguments and the shape of answer are each a JSON Schema, and the plugin takes no other form. A field marked `format: blob` with no `description` is described to the model as the name of a blob as it was shown. A service that has a way of its own to hold an answer to a shape is given the shape that way, and any other is told it in the system text. The model's text is emitted as it arrives, a few pieces at a time, so a watcher sees a reply being written.
+A script calls a model with one call: it gives the model's name, the conversation so far, the tools on offer and what shape of answer is wanted, and gets back what the model said, the tools it asked for, why it stopped, and how many tokens were used. The conversation is a list of parts of role `user`, `assistant` or `tool`, and a part of any other role fails the call before anything is sent. A message's content and a tool's result are text, or data the plugin writes as JSON. A tool's arguments and the shape of answer are each a JSON Schema, and the plugin takes no other form. A field marked `format: blob` with no `description` is described to the model as the name of a blob as it was shown. A service that has a way of its own to hold an answer to a shape is given the shape that way, and any other is told it in the system text. The model's text is emitted as it arrives, a few pieces at a time, so a watcher sees a reply being written.
 
 Why the model stopped is always passed on. A reply that ended because it ran out of room is told apart from one that was finished.
 
@@ -78,7 +78,7 @@ A service that is **a program** starts that program on the runner's computer and
 
 ## Content beside text
 
-A conversation may carry images and documents. One of a type the service takes is sent to the model as it is, under the name the model knows it by; one too large for the service, or of a type it does not take, is refused before anything is sent.
+A conversation may carry images and documents. One of a type the service takes is sent to the model as it is, under the name the model knows it by; one too large for the service, of a type it does not take, or that is not a blob, is refused before anything is sent.
 
 ## A program's own tools
 

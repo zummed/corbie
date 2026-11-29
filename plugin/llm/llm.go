@@ -277,20 +277,8 @@ func chat(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if c.ToolChanges && !svc.ToolChanges {
 		return nil, plugin.Errorf(plugin.BadInput, "llm.chat: the service %q has no way to be sent a change of tools in a message, and takes no tool_changes:", name)
 	}
-	// Content the service does not take, or that is too large for it, is
-	// refused before anything is sent, and so is a handle where data is
-	// written.
-	for _, part := range said {
-		if _, err := plugin.JSON(part); err != nil {
-			return nil, err
-		}
-		for _, holder := range append([]any{part}, list(field(part, "results"))...) {
-			for _, file := range Files(holder) {
-				if err := svc.Takes(file.Blob.Type, file.Blob.Size); err != nil {
-					return nil, err
-				}
-			}
-		}
+	if err := check(svc, said); err != nil {
+		return nil, err
 	}
 	r, err := svc.Chat(job, c)
 	if err != nil {
@@ -356,6 +344,37 @@ func decide(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"answers": a.Answers, "model": a.Model, "usage": a.Usage}, nil
+}
+
+// check refuses, before anything is sent, a conversation the plugin does
+// not take: a part of another role, a handle where data is written, and
+// files that are not blobs or that the service does not take.
+func check(svc *Service, said []any) error {
+	for _, part := range said {
+		if role := field(part, "role"); role != "user" && role != "assistant" && role != "tool" {
+			return plugin.Errorf(plugin.BadInput, `llm.chat: a part of the conversation has role "user", "assistant" or "tool", not %q`, text(role))
+		}
+		if _, err := plugin.JSON(part); err != nil {
+			return err
+		}
+		for _, holder := range append([]any{part}, list(field(part, "results"))...) {
+			given := field(holder, "files")
+			if given != nil && fields(given) == nil {
+				return plugin.Errorf(plugin.BadInput, "llm.chat: files maps a name to a blob")
+			}
+			for name, b := range fields(given) {
+				if _, ok := b.(*plugin.Blob); !ok {
+					return plugin.Errorf(plugin.BadInput, "llm.chat: files maps a name to a blob, and %q is not one", name)
+				}
+			}
+			for _, file := range Files(holder) {
+				if err := svc.Takes(file.Blob.Type, file.Blob.Size); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // wanted says what shape of answer is wanted, as the model is told it.

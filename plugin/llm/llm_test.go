@@ -771,3 +771,19 @@ func codeOf(err error) string {
 	}
 	return ""
 }
+
+// A part of a role other than user, assistant and tool, and a file that is
+// not a blob, fail the call as bad input before anything is sent.
+func TestChatRefusesAPartOfAnotherRoleAndAFileThatIsNoBlob(t *testing.T) {
+	for _, part := range []map[string]any{
+		{"role": "system", "content": "be terse"},
+		{"content": "no role"},
+		{"role": "user", "content": "see", "files": map[string]any{"doc": "/srv/chart.png"}},
+		{"role": "user", "content": "see", "files": []any{"/srv/chart.png"}},
+	} {
+		s := newStandIn(t, arriving3["anthropic"]...)
+		if _, err := s.send("anthropic", []any{part}); codeOf(err) != plugin.BadInput || len(s.sent) != 0 {
+			t.Fatalf("%v gave %v, and %d calls were sent", part, err, len(s.sent))
+		}
+	}
+}

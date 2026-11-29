@@ -102,6 +102,11 @@ Change a script that puts bytes inside data given to http's `json:`,
 bytes text with `crypto.encode`, and read a blob's contents with
 `blobs.read`.
 
+Change a script that gives `llm.chat` a part of role `system`, or of no role:
+the call is refused as `bad_input`. Give the system prompt as `system:`, and
+each part role `user`, `assistant` or `tool`. A value under `files:` that is
+not a blob is refused too, where it was dropped.
+
 After 0.45.0
 ------------
 

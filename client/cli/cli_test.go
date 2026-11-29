@@ -134,8 +134,11 @@ func TestTestNeedsNothingSetUp(t *testing.T) {
 func TestTestPrintsOneValueInJSON(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{
-		"shop.yaml": "flow: shop\nallow: [send:box]\nstages:\n  add: { job: { send: { to: { at: box, key: ann }, event: add } } }\n",
-		"box.yaml":  "statechart: box\nlifetime: keyed\ninitial: open\nstates:\n  open: { on: { add: open } }\n",
+		// The flow waits for the keyed run's answer, so that run is there
+		// when the flow ends.
+		"shop.yaml": "flow: shop\nallow: [send:box]\nstages:\n  ask: { job: { call: box, key: ann } }\n",
+		"box.yaml": "statechart: box\nlifetime: keyed\ninitial: open\nstates:\n" +
+			"  open: { on: { call: { go: open, send: { to: \"${event.from}\", event: total, data: 2 } } } }\n",
 	})
 	out := m.ok("", "test", filepath.Join(dir, "shop.yaml"), "--in", dir, "--json")
 	var run struct {

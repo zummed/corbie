@@ -6,6 +6,7 @@ package plugin
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -180,15 +181,17 @@ func (o Options) Bool(name string, otherwise bool) (bool, error) {
 }
 
 // Duration reads a length of time: a number of seconds, or text such as
-// "30s" or "5m".
+// "30s" or "5m". It is more than none, and no more than a Duration holds.
 func (o Options) Duration(name string, otherwise time.Duration) (time.Duration, error) {
 	switch v := o[name].(type) {
 	case nil:
 		return otherwise, nil
 	case float64:
-		return time.Duration(v * float64(time.Second)), nil
+		if seconds := v * float64(time.Second); seconds >= 1 && seconds < math.MaxInt64 {
+			return time.Duration(seconds), nil
+		}
 	case string:
-		if d, err := time.ParseDuration(v); err == nil && d >= 0 {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			return d, nil
 		}
 	}

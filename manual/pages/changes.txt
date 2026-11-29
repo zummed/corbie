@@ -88,6 +88,9 @@ Change an http call that gives more than one of `body:`, `json:`, `form:` and
 `upload:`, which is refused as `bad_input`. It sent one of them and dropped
 the others.
 
+Change a `timeout:` of 0 or less, as a number or as text, which is refused as
+`bad_input`. It timed out before the call was made.
+
 After 0.45.0
 ------------
 

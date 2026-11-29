@@ -161,6 +161,12 @@ func TestShowFollowsAThrownErrorToTheRunThatThrew(t *testing.T) {
 			t.Errorf("the run at %s ended %s with %q, thrown at %q; want it thrown at %q", at, r.Status, r.Error, r.Thrown, place)
 		}
 	}
+	// Of two items that fail, the place is that of the item the error names.
+	items := "flow: items\nstages:\n  t: { each: [0, 1], job: { script: ./t.js, input: \"${item}\" } }\n"
+	r := run(t, l, items, map[string]string{"t.js": "if (input == 0) throw new Error(\"zero\")\nthrow new Error(\"one\")"}, nil)
+	if want := map[string]string{"t item 0: zero": "line 1, column 23", "t item 1: one": "line 2, column 7"}; want[r.Error] != r.Thrown || r.Thrown == "" {
+		t.Errorf("the flow of two items failed with %q, thrown at %q", r.Error, r.Thrown)
+	}
 }
 
 // A thrown error gives its message, with no "Error: " before it, so a

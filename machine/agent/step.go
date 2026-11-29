@@ -1376,7 +1376,7 @@ func (s *stepper) end(e *machine.Error) {
 
 // fail fails the agent with the failure of one of its own jobs.
 func (s *stepper) fail(event machine.Event, what string) {
-	s.end(machine.Unhandled(what, event.Data))
+	s.end(machine.Unhandled(what, event))
 }
 
 // shaped reads a reply that should be data: JSON, which may be wrapped in

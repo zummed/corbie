@@ -225,15 +225,10 @@ func (c *Client) Show(ctx context.Context, id string) (*Run, error) {
 // none. Where the job is a machine or a call, it is where the run the job
 // started gives it, when this client may read that run.
 func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (string, error) {
-	job := ""
-	for _, event := range latest.Events {
-		if event.Name == machine.Failed && event.From != "" {
-			job = event.From
-		}
-	}
-	if job == "" {
+	if latest.State.Error == nil || latest.State.Error.Job == "" {
 		return "", nil
 	}
+	job := latest.State.Error.Job
 	sent, number, started, err := c.sentAs(ctx, id, job, latest.Number)
 	if err != nil {
 		return "", err

@@ -453,7 +453,7 @@ func (toolkitType) Step(in *machine.StepIn) (*machine.StepOut, error) {
 			input["request"] = request
 			ask(input)
 		case machine.Failed:
-			end(&machine.Ending{Error: machine.Unhandled(event.From, event.Data)})
+			end(&machine.Ending{Error: machine.Unhandled(event.From, event)})
 		default:
 			out.Ignored = append(out.Ignored, i)
 		}

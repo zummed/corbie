@@ -607,13 +607,15 @@ func (s *stepper) itemFailed(name string) bool {
 func (s *stepper) fail(name string, st *stageState, skippedReaders []string) {
 	text := st.Error
 	denial := st.Denial
+	job := name
 	for i, item := range st.Items {
 		if item.Status == failed && st.Status != failed {
+			job = fmt.Sprintf("%s.%d", name, i)
 			name, text, denial = fmt.Sprintf("%s item %d", name, i), item.Error, item.Denial
 			break
 		}
 	}
-	e := machine.Unhandled(name, denial)
+	e := machine.Unhandled(name, machine.Event{From: job, Data: denial})
 	e.Error = fmt.Sprintf("%s: %v", name, text)
 	switch len(skippedReaders) {
 	case 0:

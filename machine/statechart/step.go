@@ -235,7 +235,7 @@ func (s *stepper) failed(name string, event machine.Event) error {
 	if err != nil || taken {
 		return err
 	}
-	e := machine.Unhandled(event.From, event.Data)
+	e := machine.Unhandled(event.From, event)
 	s.end(&machine.Ending{Error: e})
 	return nil
 }

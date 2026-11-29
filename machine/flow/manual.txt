@@ -63,7 +63,8 @@ An expression reads `input`, `values`, `run` and these.
   stages.<name>.status     the failed job's status: error, timeout, denied or
                            cancelled; null if the stage did not fail
   stages.<name>.skipped    true if the stage was skipped
-  stages.<name>.emitted    the values its job has emitted so far
+  stages.<name>.emitted    every value its job emitted, in order; a stage that
+                           reads it runs once that job has ended
 
 A read of a stage the flow does not have, or of a part not in this list, is
 refused when the definition is checked.
@@ -185,8 +186,16 @@ Once for each item
   `summarise.js` does. If nothing reads the list, a failed item fails the flow.
 - With `{ emitted: fetch }`, an item is the emitted value without its name.
   An event that a child machine sends to its parent is an item too.
+- When the emitting stage fails, no more items start, and the items started
+  finish.
 - The record names an item's job `fetch.0`, `fetch.1` and so on.
 - To run several jobs for each item, make the stage's job a machine.
+- Each item is a job in a process of its own, and every step of the run
+  records every item, so `each:` suits lists of hundreds: 1000 small items
+  make a record of about 75 MB, and 2000 one of 470 MB. For thousands of
+  items, give each job a batch of them, or read and write blobs in one job.
+- A list given to a stage, and a stage's output read by another job, is one
+  value of at most 256 KiB.
 
 Following what a stage emits
 ----------------------------

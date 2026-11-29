@@ -1,7 +1,7 @@
 Scripts: a script is a JavaScript file that reads its input, calls plugins and returns the job's output.
 
-A script is the body of a JavaScript function. `input` is the job's input, and
-the value the script returns is the job's output.
+A script is the body of a JavaScript function, in strict mode. `input` is the
+job's input, and the value the script returns is the job's output.
 
     // title.js
     const page = http.get(input.url)
@@ -28,7 +28,7 @@ What a script has
   progress(done, total)    writes { done, total } to the run's record; total is optional
   http, fs, html, ...      every plugin and library is a global name
   require("http")          the same plugin or library, by name
-  require("./lib.js")      one of the job's `files:`, which assigns to `exports`
+  require("./lib.js")      one of the job's `files:`, which sets names on `exports`
   require("./data.yaml")   the data of one of the job's `files:` of YAML or JSON
   require("./prompt.md")   the text of one of the job's other text `files:`
 
@@ -77,14 +77,17 @@ A path given to `require` is read from the directory of the file that calls
 it. A loaded file has the plugins and `require`, and not `input`, `job`,
 `emit`, `log` or `progress`.
 
-A job's error is the message its script threw, unchanged. The job logs where:
+A job's error is the message its script threw, unchanged. The job logs where
+the error was made, which for `throw new Error(...)` is where it was thrown:
 `thrown at line 2, column 9` in the script, and
 `thrown at lib.js line 2, column 9` in a loaded file. A run that job failed
 prints the place as `thrown at:` below its `error:`, as does a run whose
 `machine:` or `call:` job started that run.
 
 A file whose path ends in `.yaml`, `.yml` or `.json` gives its data, read as
-`corbie manual yaml` says. It needs no permission.
+`corbie manual yaml` says. One ending in `.js` or `.cjs` runs and gives its
+`exports`, and any other gives its text. Each is UTF-8 text, and needs no
+permission.
 
 A script's `Date` is the clock of the runner's computer, and its local time
 is UTC. The date and time in a time zone come from the `time` plugin; see
@@ -99,12 +102,17 @@ Plugins
 `corbie manual http`. Every call is `module.call(first, { option: value })`:
 one value, then named options.
 
-- A call refuses an option it does not know.
+- A call refuses an option it does not know. An option that is `null` or
+  `undefined` is one not given.
 - Arguments and results are plain data: text, numbers, lists, maps, bytes (a
   `Uint8Array`), blobs and handles to secrets.
-- Text is UTF-8: a byte sequence that is not UTF-8 reads as U+FFFD. A call
-  that gives bytes gives them exactly.
-- A map read from YAML, JSON or a table keeps its keys in the order written.
+- Text is UTF-8: a byte sequence that is not UTF-8 reads as U+FFFD, and a
+  byte order mark at the start is dropped. A call that gives bytes gives them
+  exactly.
+- A map a plugin reads from YAML, JSON or a table keeps its keys in the order
+  written, as `JSON.parse` does: keys that are whole numbers come first.
+- A map a script gives a plugin, returns or emits arrives with its keys
+  sorted by name.
 - A call that fails throws an error with a `code`.
 
   not_found        what the call asked for does not exist
@@ -145,6 +153,9 @@ data`.
   a handle to a secret     the job fails with status `error`
   a connection or a doc    the job fails with status `error`, as does any object a plugin gives
   an error not caught      the job fails with status `error`, in a promise too; the error is its message and line
+
+`Number(n)` of a BigInt of 2**63 or more gives a wrong number, a fault of the
+engine. `Number(String(n))` gives the right one.
 
 A blob is a large value, such as a file, a long text or an image. To a script
 it is an object with `type` and `size`, and the `blobs` plugin reads and makes
@@ -199,7 +210,8 @@ Limits
   time         the job's `timeout:`, default 5m; past it the job fails with status `timeout`
   memory       the job's `memory:`, default no limit; past it the job fails with status `error`
   size         4 MiB for a definition as it is stored; 16 MiB for a script in a blob
-  message      256 KiB for the output and each emitted value the machine acts on; use a blob
+  message      256 KiB for the input, the output and each emitted value the machine acts on; use a blob
+  depth        about 2000 nested calls; past it the job fails with status `error`, which no `catch` stops
   process      each job runs in its own process
   directory    each job has its own scratch directory, removed when the job ends;
                a path with no leading / is in it

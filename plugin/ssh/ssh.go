@@ -154,7 +154,7 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		return nil, printed
 	}
 	if errOut.Over {
-		return nil, plugin.TooLarge("what the command printed as errors")
+		return nil, plugin.Errorf(plugin.BadInput, "what the command printed as errors is larger than %d MiB: send it to a file, as with 2> file", plugin.MaxWhole>>20)
 	}
 	return map[string]any{"status": float64(status), "out": out, "err": errOut.Text()}, nil
 }

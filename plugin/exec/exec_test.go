@@ -59,6 +59,12 @@ func TestInputIsReadThroughAndOutputIsBounded(t *testing.T) {
 	if err != nil || out["out"].(*plugin.Blob).Size != plugin.MaxWhole+1<<20 {
 		t.Fatalf("the same as a blob gave %v, %v", out, err)
 	}
+	// stderr is held whole whatever the form of out, and the way out is a
+	// file.
+	_, err = start(t, job, "sh", plugin.Options{"args": []any{"-c", "cat huge.bin >&2"}, "as": "blob"})
+	if err == nil || !strings.Contains(err.Error(), "send it to a file, as with 2> file") {
+		t.Fatalf("a program that printed more errors than are held whole gave %v", err)
+	}
 }
 
 func Test_plug_exec_relative_program_from_scratch(t *testing.T) {

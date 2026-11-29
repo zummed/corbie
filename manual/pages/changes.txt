@@ -68,6 +68,10 @@ Change a script that gives `html.parse` a selector with `!=`, which is
 `bad_input`, where it matched nothing. A selector with `^=`, `$=`, `*=`, `~=`
 or `|=` matches as in CSS, where it matched nothing.
 
+Change a YAML document a script parses with a tag that does not fit its
+value, such as `!!int abc`. `yaml.parse` refuses it with `bad_input`, where
+it gave the text `abc`.
+
 Change a script that parses XML with an attribute written twice, text after
 the top element, or an XML declaration after its start. `xml.parse` refuses
 such a document with `bad_input`, where it took the last value, dropped the

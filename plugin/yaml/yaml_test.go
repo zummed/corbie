@@ -117,6 +117,27 @@ func Test_yaml_not_a_document(t *testing.T) {
 	}
 }
 
+// A tag that does not fit its value is refused, and a tag that is not one of
+// the five is ignored.
+func Test_yaml_tags(t *testing.T) {
+	for document, why := range map[string]string{
+		"a: !!int abc":       `line 1: the tag !!int does not fit the value "abc"`,
+		"a: 1\nb: !!float x": `line 2: the tag !!float does not fit the value "x"`,
+		"a: !!bool abc":      `line 1: the tag !!bool does not fit the value "abc"`,
+		"a: !!null abc":      `line 1: the tag !!null does not fit the value "abc"`,
+	} {
+		_, err := call(t, "parse", document)
+		if code(err) != plugin.BadInput || !strings.Contains(err.Error(), why) {
+			t.Errorf("parse of %q gave %v", document, err)
+		}
+	}
+	doc, err := call(t, "parse", "a: !!int \"5\"\nb: !!str 5\nc: !foo bar\nd: !!null ~\ne: !!binary aGk=\nf: !!float 1\n")
+	want := map[string]any{"a": 5.0, "b": "5", "c": "bar", "d": nil, "e": "aGk=", "f": 1.0}
+	if err != nil || !reflect.DeepEqual(unordered(doc), want) {
+		t.Errorf("parse gave %v, %v", doc, err)
+	}
+}
+
 func Test_yaml_write(t *testing.T) {
 	out, err := call(t, "write", map[string]any{"name": "tea", "sizes": []any{1.0, 2.5}, "hot": "true", "none": nil, "deep": map[string]any{"b": "x", "a": "w"}})
 	if err != nil {

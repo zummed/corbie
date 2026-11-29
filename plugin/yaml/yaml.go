@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -93,19 +94,25 @@ func plain(n *yaml.Node, budget *int, inside map[*yaml.Node]bool) (any, error) {
 		return list, nil
 	case yaml.ScalarNode:
 		// A plain value YAML would read as a date stays the text written.
+		fits := true
 		switch n.ShortTag() {
 		case "!!null":
-			return nil, nil
+			if fits = slices.Contains([]string{"", "~", "null", "Null", "NULL"}, n.Value); fits {
+				return nil, nil
+			}
 		case "!!bool":
 			var b bool
-			if err := n.Decode(&b); err == nil {
+			if fits = n.Decode(&b) == nil; fits {
 				return b, nil
 			}
 		case "!!int", "!!float":
 			var f float64
-			if err := n.Decode(&f); err == nil {
+			if fits = n.Decode(&f) == nil; fits {
 				return f, nil
 			}
+		}
+		if !fits {
+			return bad(n, fmt.Sprintf("the tag %s does not fit the value %q", n.ShortTag(), n.Value))
 		}
 		return n.Value, nil
 	}
@@ -164,8 +171,8 @@ document is text, bytes or a blob, and holds one YAML document.
 - parse gives maps, lists, text, numbers, true or false, and null. A map's
   keys are in the order the document writes them.
 - A value YAML would read as a date or a time stays the text written.
-- A tag other than !!str, !!int, !!float, !!bool and !!null is ignored, and so
-  is one that does not fit its value: "!!int abc" gives "abc".
+- A tag other than !!str, !!int, !!float, !!bool and !!null is ignored. One
+  of these that does not fit its value is refused: "!!int abc".
 - An alias gives a copy of the value its anchor names. A merge key, <<, is an
   ordinary key.
 - A number with a leading 0 is octal, and a _ in a number is dropped: 010
@@ -176,7 +183,8 @@ document is text, bytes or a blob, and holds one YAML document.
 Errors:
   bad_input   the document is not YAML, it holds more than one document, it
               starts with a %YAML directive other than 1.1, or a key is a map,
-              a list or written twice (the message gives the key's line); or
+              a list or written twice, or a tag does not fit its value (the
+              message gives the line); or
               write was given something that is not plain data
 
 Needs nothing.

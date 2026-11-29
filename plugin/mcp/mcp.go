@@ -1004,7 +1004,9 @@ Options:
   state       the state the server gave with its requests for input
 
 - The plugin speaks MCP 2026-07-28, and the earlier version a server has if
-  it does not speak that one.
+  it does not speak that one. A program that does not answer the request
+  server/discover within half the timeout is sent the handshake of an
+  earlier version.
 - tools gives the server's tools. args is the tool's input schema as the
   server wrote it. Over the web, a tool whose schema puts an argument in a
   header where no header can carry it is left out.
@@ -1021,8 +1023,9 @@ Options:
   { do: "resume", tool, state, responses }   gives the same three
   { do: "cancel", tool, state }              gives { result }
   entries are the server's tools, each { kind: "tool", name, description,
-  args }. result is what call gives. state is what the call ended with, and
-  responses are as for call. A request's said is not sent to the server.
+  args }. result is what call gives. state is what the toolkit's call or
+  resume gave, and not server.call's. responses are as for call. A
+  request's said is not sent to the server.
 - A server with the Skills extension gives each skill in an open as
   { kind: "toolkit", name, description }. A request with toolkit: [name]
   is for that skill: an open gives its SKILL.md as the instructions and one

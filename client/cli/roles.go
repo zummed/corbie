@@ -21,6 +21,7 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/manual"
+	"github.com/zummed/corbie/pack"
 	"github.com/zummed/corbie/plugin"
 	"github.com/zummed/corbie/role"
 	"github.com/zummed/corbie/runner"
@@ -257,7 +258,7 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 				return err
 			}
 			if it.name == "gateway" && role.Serverless() && len(named) > 1 && !e.whole {
-				return fmt.Errorf("on a serverless host a gateway is a function of its own: the host calls it for each request, and a controller or a runner for each pass")
+				return fmt.Errorf("on a serverless host a gateway is a function of its own: the host calls it for each request, and a controller or a runner when it has work")
 			}
 			continue
 		}
@@ -536,7 +537,10 @@ func cmdManual(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	pages := e.table.pages()
+	pages, err := withPacks(e.table.pages())
+	if err != nil {
+		return err
+	}
 	if len(rest) == 0 {
 		return e.Print(pages, func() string {
 			var b strings.Builder
@@ -564,6 +568,23 @@ func cmdManual(e *Env, args []string) error {
 	}
 	page := pages[at]
 	return e.Print(page, func() string { return strings.TrimRight(page.Text, "\n") + "\n" })
+}
+
+// withPacks gives the pages of the manual with, first, the pages of each
+// pack the project in this directory has added, in a group named for the
+// pack. A pack's page whose name the manual has is left out.
+func withPacks(pages []manual.Page) ([]manual.Page, error) {
+	found, err := pack.Pages(".")
+	if err != nil {
+		return nil, err
+	}
+	var packs []manual.Page
+	for _, p := range found {
+		if manual.Named(pages, p.Name) < 0 && manual.Named(packs, p.Name) < 0 {
+			packs = append(packs, manual.Of(p.Name, p.Pack, p.Text))
+		}
+	}
+	return append(packs, pages...), nil
 }
 
 func cmdManualWeb(e *Env, args []string) error {

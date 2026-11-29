@@ -61,6 +61,138 @@ A ticket is a random value that lets whoever holds it answer once.
 - A statechart run as a child hands the ticket to its parent with a send,
   such as `send: { to: parent, event: review_wanted, data: "${tickets.verdict}" }`.
 
+Replying after a job
+--------------------
+
+A statechart with `lifetime: singleton` runs until it ends, and takes work
+sent to its location.
+
+1. `work` enters `taken`, whose output keeps the sender and the number.
+2. `working` squares the number. A `work` sent meanwhile is kept under `defer:`.
+3. On `done` or `failed`, the statechart replies to the kept sender and goes
+   back to `ready`.
+
+    # work/squares.yaml
+    statechart: squares
+    lifetime: singleton
+    allow: ["send:**"]
+    initial: ready
+
+    states:
+      ready:
+        on: { work: taken }
+      taken:
+        output: { from: "${event.from}", n: "${event.data}" }
+        on: { done: working }
+      working:
+        job: { script: ./square.js, input: { n: "${states.taken.output.n}" } }
+        defer: [work]
+        on:
+          done: { go: ready, send: { to: "${states.taken.output.from}", event: square, data: "${event.data}" } }
+          failed: { go: ready, send: { to: "${states.taken.output.from}", event: no_square, data: "${event.data.error}" } }
+
+    // work/square.js
+    return input.n * input.n
+
+    # work/asker.yaml
+    statechart: asker
+    allow: [send:squares]
+    initial: asking
+
+    states:
+      asking:
+        entry: { send: { to: { at: squares }, event: work, data: 7 } }
+        on: { square: answered, no_square: answered }
+      answered: { end: done, output: "${event.data}" }
+
+    corbie test work/asker.yaml --in work --watch
+      step 1  -> send work to /work/squares · <id>
+      step 2  <- square from /work/squares <id> 49
+      output: 49
+
+- In the job's `done` and `failed`, `event.from` names the state `working`, so
+  the sender is read from `taken`.
+- `send:**` lets the statechart reply to a sender anywhere in its tree.
+
+Keeping data by key
+-------------------
+
+A statechart with `lifetime: keyed` has one run for each key, and its states
+keep that key's data. This one keeps a cart for each user.
+
+1. A send of `set` to `{ at: carts, key: ann }` starts the run for `ann`, or
+   goes to the one running.
+2. `merging` runs `merge.js` with the cart so far and the change. A `set` or a
+   `call` that comes meanwhile is kept under `defer:`, so changes to a key run
+   one at a time.
+3. `holding` keeps the cart as its output, and answers a `call` with it.
+4. With no `set` for 30 days, the timer `expire` ends the run.
+
+    # store/carts.yaml
+    statechart: carts
+    lifetime: keyed
+    initial: empty
+
+    states:
+      empty:
+        on:
+          set: merging
+          call: { go: over, send: { to: "${event.from}", event: cart, data: {} } }
+      merging:
+        job: { script: ./merge.js, input: { cart: "${states.holding.output}", change: "${event.data}" } }
+        defer: [set, call]
+        on: { done: holding }
+      holding:
+        output: "${event.data}"
+        timers: { expire: 30d }
+        on:
+          set: merging
+          call: { send: { to: "${event.from}", event: cart, data: "${states.holding.output}" } }
+          expire: over
+      over: { end: done }
+
+    // store/merge.js
+    const cart = Object.assign({}, input.cart)
+    for (const [item, n] of Object.entries(input.change)) cart[item] = (cart[item] || 0) + n
+    return cart
+
+    # store/shop.yaml
+    flow: shop
+    allow: [send:carts]
+    input: { user: string }
+    stages:
+      add:
+        job: { send: { to: { at: carts, key: "${input.user}" }, event: set, data: { fig: 2 } } }
+      more:
+        follows: [add]
+        job: { send: { to: { at: carts, key: "${input.user}" }, event: set, data: { fig: 1, pear: 1 } } }
+      read:
+        follows: [more]
+        job: { call: carts, key: "${input.user}" }
+    output: ${stages.read.output}
+
+    corbie test store/shop.yaml --in store --input '{"user": "ann"}'
+      output: {"fig":3,"pear":1}
+
+- The call gives the run the event `call`. Its send to `${event.from}` is the
+  call's output, and needs no `send:` entry.
+- The flow's sends and its call come from one run, so they go to one run and
+  arrive in order, and the call reads both changes.
+- A call for a key with no cart is answered `{}`, and the run it started ends.
+- A call fails when the run has no rule for `call`, ends without answering,
+  or answers after the job's `timeout:`, by default 5m.
+
+A cart lives as long as its run, and goes when the run ends:
+
+- The timer `expire` ends it after 30 days with no `set`.
+- `corbie run cancel /store/carts#ann` ends the run of `ann`.
+- `corbie run remove`, and a submit without `carts.yaml`, end every run.
+- A submit of a changed `carts.yaml` with `update: restart` ends every run.
+
+A changed `carts.yaml` with `update: drain`, the default for a keyed file,
+leaves each running cart on the definition it started with. A key whose run
+starts after the submit takes the new file.
+
 Fields
 ------
 
@@ -98,6 +230,8 @@ The events under `on:` are these.
   failed     a job has failed
   <timer>    a timer of the state is due
   <ticket>   the state's ticket is answered
+  call       a call of the run's keyed location or singleton; a send to
+             event.from answers it
   <other>    an event from the parent or a child, one sent to the run by its
              address, or a value a job emitted
 
@@ -115,7 +249,9 @@ first one whose `when:` is true is taken.
 
 A transition to the state that has the rule, or to a state holding it,
 leaves that state and enters it again: its jobs and timers start afresh,
-and it has a new ticket.
+it has a new ticket, and its `output:` is given again. A last branch that
+names the state it is in does this. To stay, give the last branch a `send:`
+and no `go:`, or leave it out: an event no branch takes is dropped.
 
 An address names a run at a location, as in `corbie manual
 machines-together`.
@@ -131,8 +267,10 @@ machines-together`.
 - A send that no run takes is noted in the record as undelivered, and fails
   nothing.
 
-- An event that the active state has no transition for goes to the state it
-  is inside, and so on outward.
+- A state's `done` goes to that state only. With no transition for it, the
+  state stays, inside a state with a transition for `done` too.
+- An event other than `done` that the active state has no transition for
+  goes to the state it is inside, and so on outward.
 - A job's failure that no state has a transition for fails the statechart.
 - Any other event that no state has a transition for is dropped, unless an
   active state names it under `defer:`. A chart keeps at most 100 events.
@@ -146,7 +284,7 @@ machines-together`.
   A client sends the run an event with `corbie run send <id> <event> <data>`.
 - A ticket's name is used once in a statechart. No send to the statechart is
   taken under a ticket's or a timer's name.
-- A send cannot be named start, done, failed or timer.
+- A send cannot be named start, done, failed, timer or call.
 
 A timer's time is one of these.
 
@@ -182,6 +320,7 @@ What an expression reads
   an event from the parent     its data                     "parent"
   an event sent by address     its data                     the sender: { at, run }, with
                                                             key for a keyed run, or { client }
+  call                         the call's input             the caller: { at, run, job }
 
 The state that a transition enters reads the same `event` in its job's input,
 its `entry:` and its `output:`. A final state returns a ticket's answer with
@@ -189,6 +328,15 @@ its `entry:` and its `output:`. A final state returns a ticket's answer with
 
 A statechart has no variables. A state with no job may give `output:`: the
 value is filled in as the state is entered and is the state's output, and the
-state is then given `done`. To build a value over a loop, enter such a state
-on each round with `output: "${(states.gathering.output ?? []).concat(event.data)}"`,
-or pass the value through a script job.
+state is then given `done`. An output stays until its state gives another, so
+a list is started afresh in the state that each round enters first:
+
+- `first` gives `output: "${[event.data]}"`, the round's first item, and goes
+  to `open` on `done`.
+- `open` gives `output: "${event.data}"`, the list so far, and goes to
+  `adding` on the next item.
+- `adding` gives `output: "${states.open.output.concat([event.data])}"`, and
+  goes to `open` on `done`.
+
+A value that needs more than a short expression is computed by a script job,
+which is given the value so far in its input.

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
+	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
@@ -477,10 +479,7 @@ func (e *Evaluator) run(program *goja.Program, args []goja.Value) (text string, 
 	if err == nil {
 		stringify, _ := goja.AssertFunction(e.vm.Get("JSON").ToObject(e.vm).Get("stringify"))
 		var out goja.Value
-		if out, err = stringify(goja.Undefined(), result); err == nil {
-			if goja.IsUndefined(out) {
-				return "null", nil
-			}
+		if out, err = stringify(goja.Undefined(), result, e.vm.ToValue(e.data)); err == nil {
 			return out.String(), nil
 		}
 	}
@@ -497,6 +496,34 @@ func (e *Evaluator) run(program *goja.Program, args []goja.Value) (text string, 
 	return "", err
 }
 
+// data is the replacer an expression's value is written out with, as a
+// script's value is turned into data: undefined is null, and NaN,
+// Infinity, a BigInt, a Symbol and a function are refused.
+func (e *Evaluator) data(call goja.FunctionCall) goja.Value {
+	v := call.Argument(1)
+	if _, isFunction := goja.AssertFunction(v); isFunction {
+		panic(e.vm.ToValue("a function is not data"))
+	}
+	if _, isObject := v.(*goja.Object); isObject {
+		return v
+	}
+	if goja.IsUndefined(v) {
+		return goja.Null()
+	}
+	if _, isSymbol := v.(*goja.Symbol); isSymbol {
+		panic(e.vm.ToValue("a Symbol is not data"))
+	}
+	switch x := v.Export().(type) {
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			panic(e.vm.ToValue(v.String() + " is not data"))
+		}
+	case *big.Int:
+		panic(e.vm.ToValue("a BigInt is not data"))
+	}
+	return v
+}
+
 func scopeNames(scope Scope) []string {
 	names := make([]string, 0, len(scope))
 	for name := range scope {
@@ -507,29 +534,34 @@ func scopeNames(scope Scope) []string {
 }
 
 // Fill gives a value with every expression in it filled in. Place says
-// where in the definition the value is, for an error to name.
+// where in the definition the value is, for an error to name. A value
+// that cannot be filled gives the error of every expression that failed.
 func (e *Evaluator) Fill(value any, scope Scope, place string) (any, error) {
 	switch v := value.(type) {
 	case string:
 		return e.Text(v, scope, place)
 	case map[string]any:
 		out := make(map[string]any, len(v))
-		for k, item := range v {
-			filled, err := e.Fill(item, scope, place+"."+k)
-			if err != nil {
-				return nil, err
-			}
+		var errs []error
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			filled, err := e.Fill(v[k], scope, place+"."+k)
+			errs = append(errs, err)
 			out[k] = filled
+		}
+		if err := errors.Join(errs...); err != nil {
+			return nil, err
 		}
 		return out, nil
 	case []any:
 		out := make([]any, len(v))
+		var errs []error
 		for i, item := range v {
 			filled, err := e.Fill(item, scope, fmt.Sprintf("%s[%d]", place, i))
-			if err != nil {
-				return nil, err
-			}
+			errs = append(errs, err)
 			out[i] = filled
+		}
+		if err := errors.Join(errs...); err != nil {
+			return nil, err
 		}
 		return out, nil
 	}
@@ -547,6 +579,7 @@ func (e *Evaluator) Text(text string, scope Scope, place string) (any, error) {
 		return nil, fmt.Errorf("%s: %w", place, err)
 	}
 	var b strings.Builder
+	var errs []error
 	for _, p := range parts {
 		if !p.expr {
 			b.WriteString(p.text)
@@ -554,7 +587,8 @@ func (e *Evaluator) Text(text string, scope Scope, place string) (any, error) {
 		}
 		v, err := e.Eval(p.text, scope)
 		if err != nil {
-			return nil, fmt.Errorf("%s: ${%s}: %w", place, shown(p.text), err)
+			errs = append(errs, fmt.Errorf("%s: ${%s}: %w", place, shown(p.text), err))
+			continue
 		}
 		if len(parts) == 1 {
 			return v, nil
@@ -565,6 +599,9 @@ func (e *Evaluator) Text(text string, scope Scope, place string) (any, error) {
 			shown, _ := json.Marshal(v, json.Deterministic(true))
 			b.Write(shown)
 		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
 	}
 	return b.String(), nil
 }
@@ -585,7 +622,7 @@ func truthy(v any) bool {
 	case bool:
 		return v
 	case float64:
-		return v != 0 && v == v
+		return v != 0
 	case string:
 		return v != ""
 	}

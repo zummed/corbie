@@ -1,0 +1,18 @@
+# R-ctl-126, C-ctl-111: a later step of a run sends to the run of the key an
+# earlier step started, also before that run has begun, and the sender's
+# record holds no note.
+test: root.yaml
+in: .
+at: /case
+cases:
+  keyed later step sends to the run it started:
+    input: {user: ann}
+    expect:
+      output: {fig: 3, pear: 1}
+      record:
+        - machine: carts
+          order: [set, set, call]
+        - {machine: carts, status: running}
+        - machine: shop
+          ask: {kind: note}
+          absent: true

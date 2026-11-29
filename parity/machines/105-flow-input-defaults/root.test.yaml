@@ -1,0 +1,20 @@
+# R-mach-10
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow input defaults:
+    input:
+      urls: [a]
+      fetch: {timeout: 5}
+      pages:
+        - {}
+        - {size: 3}
+    expect:
+      output:
+        urls: [a]
+        depth: 2
+        fetch: {retries: 3, timeout: 5}
+        pages:
+          - {size: 10}
+          - {size: 3}

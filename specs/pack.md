@@ -8,6 +8,7 @@ A pack is a directory of ready-made machines, in a git repository or on this com
 notes/chat/post.yaml                       a machine, written to .packs/notes/chat/post.yaml
 notes/notes.js                             a script its machines use
 notes/AGENTS.md                            what a model is told about the pack
+notes/pages/notes-design.txt               a page of the manual, written to .packs/notes/pages/
 notes/starter/TEAM/notes/TEAM.yaml         a starting file, written to ops/notes/ops.yaml
 notes/starter/TEAM/notes/chat/post.yaml    a starting file of one line: include: .packs/notes/chat/post.yaml
 ```
@@ -15,6 +16,9 @@ notes/starter/TEAM/notes/chat/post.yaml    a starting file of one line: include:
 - Every file of a pack outside `starter/` is written under `.packs/<pack>/`. `.corbieignore` lists `.packs/`, so none of them has a location.
 - A starting file is a file of the project. It places a machine of the pack at a location with `include:`, or holds what a person changes.
 - A pack holds no file that Corbie reads as configuration.
+- Each `.txt` file under the pack's `pages/` is a page of the manual. Run in the project, `corbie manual` and the model server's manual tool list it in a group named for the pack (see manual.md).
+
+Corbie's own packs are in the repository `github.com/zummed/corbie-packs`: `bot`, the conversation, the lookup, the approval and the question, and `telegram`, `slack`, `gitlab` and `jira`, each a service's listener and calls. A project adds `bot` first and then a service's pack, and `shared` comes with any pack that needs it.
 
 ## Naming a pack
 

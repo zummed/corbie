@@ -1,0 +1,11 @@
+# R-chart-72: events an active state defers are kept, and offered again in the
+# order they arrived once no active state defers them.
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart defer keeps events until free:
+    input: {}
+    expect:
+      output:
+        said: [a, b, c]

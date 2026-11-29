@@ -112,6 +112,7 @@ type located struct {
 const (
 	didStart   = "started"
 	didRestart = "restarted"
+	didChange  = "changed"
 	didRecord  = "recorded"
 	didRemove  = "removed"
 	didProblem = "problem"
@@ -383,8 +384,13 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 		// A file whose lifetime changed is one removed and one new.
 		restart := recorded && (was.Lifetime != lifetime || changed && (def.Update == machine.UpdateRestart || lifetime == machine.LifetimeSingleton))
 		done := instance.Recorded{Location: location, Lifetime: lifetime, What: didRecord}
+		if recorded && changed {
+			done.What = didChange
+		}
 		if restart {
 			d.Cancel = append(d.Cancel, location)
+		}
+		if restart && lifetime == machine.LifetimeSingleton {
 			done.What = didRestart
 		}
 		if lifetime == machine.LifetimeSingleton {
@@ -506,7 +512,8 @@ func (p *pass) holds(location string) (bool, error) {
 	if err != nil && !isAltered(err) || file == nil {
 		return false, err
 	}
-	return p.live(file)
+	has, _, err := p.live(file)
+	return has, err
 }
 
 // carryTree does what a submit's entry says it does.
@@ -926,7 +933,7 @@ func (b *build) located(start *arrival) (*instance.Start, error) {
 		return no("%s is not transient", s.Location)
 	case sent:
 	case call && file.Lifetime != machine.LifetimeTransient:
-		return no("%s is %s: a call starts a run only of a transient location", s.Location, file.Lifetime)
+		return no("%s is no longer transient: it is %s", s.Location, file.Lifetime)
 	case call:
 	case start.kind == identity.Client && file.Lifetime == machine.LifetimeSingleton:
 		return no("the file at %s is a singleton: its run starts when its tree is submitted", s.Location)

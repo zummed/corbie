@@ -122,7 +122,7 @@ func Test_runs_trouble_in_the_browser(t *testing.T) {
 		for _, c := range []struct {
 			run, lead, rest, facts, row string
 		}{
-			{"fails", "failed (error)", "at stage check", "error", "stage check failed"},
+			{"fails", "failed (error)", "at stage check", "error thrown at", "stage check failed"},
 			{"denied", "failed (denied)", "at stage read", "refused by fix", "stage read failed"},
 			{"slow-child", "failed (error)", "at stage wait", "error timeout child", "stage wait failed"},
 			{"stuck", "waiting", "on ticket verdict", "", ""},

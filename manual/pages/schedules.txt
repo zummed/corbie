@@ -44,6 +44,39 @@ A timer's time is a length of time or a time of day.
   "09:00 Europe/London"    a time of day in a named time zone
   "${input.at}"            one of these, from input, when the state is entered
 
+A timer is due only while the statechart is in its state.
+
+- A length of time in `idle` counts from when the job ends, so each round
+  starts later by the time the job took.
+- A time of day that occurs while the statechart is in `working` is not due
+  until its next occurrence.
+
+For a steady period, the timer is in a state that holds the working state,
+and its rule enters that state again.
+
+    # quarter.yaml
+    statechart: quarter
+    lifetime: singleton
+    initial: round
+
+    states:
+      round:
+        timers: { tick: 15m }
+        on: { tick: round }
+        initial: working
+        states:
+          working:
+            job: { script: ./work.js }
+            on: { done: waiting, failed: waiting }
+          waiting: {}
+
+    corbie run submit quarter.yaml
+      /quarter   singleton   started <id>
+
+`tick` counts from when the statechart enters `round`, so the job starts
+every 15 minutes, however long it takes. A job still running when `tick` is
+due is cancelled.
+
 No job runs while the statechart waits. A timer that came due while no
 controller was running is delivered when one starts. A running controller
 delivers a timer at most this late.

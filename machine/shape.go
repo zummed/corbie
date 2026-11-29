@@ -82,9 +82,8 @@ const (
 	// size in bytes, written like 256MB.
 	KindDuration Kind = "duration"
 	KindSize     Kind = "size"
-	// KindList is a list of texts; one text alone is a list of one. Where
-	// its reader takes one, a mapping of names, each with such a list,
-	// gives a list for each name.
+	// KindList is a list of texts. Where its reader takes one, a mapping
+	// of names, each with such a list, gives a list for each name.
 	KindList Kind = "list"
 	// KindFields is a mapping with a shape of its own, and KindNamed a
 	// mapping of names, each of which holds a thing of one shape.
@@ -145,7 +144,7 @@ var shared = []Field{
 	{Name: "keep", Kind: KindDuration, Description: "how long its instances are kept after they end (a week)"},
 	{Name: "allow", Kind: KindList, Description: "permissions for every script the definition runs"},
 	{Name: "deny", Kind: KindList, Description: "what no script the definition runs may do"},
-	{Name: "approve", Kind: KindList, Description: "permissions that mark a job for approval: a job that declares one starts only after a hook before it"},
+	{Name: "approve", Kind: KindList, Description: "permissions a job needs approval to use: a job that declares one starts only after a hook before it"},
 	{Name: "hooks", Kind: KindNamed, Of: hookShape, Description: "jobs that run before or after the jobs of the machine and of the machines below it, by name"},
 	{Name: "title", Kind: KindText, Description: "what a run is called, filled in from its input when it starts; only the client of its tree sees it"},
 	{Name: "meta", Kind: KindValue, Description: "data of any kind, which Corbie keeps with the definition and never reads"},
@@ -174,11 +173,6 @@ var AddressShape = &Shape{Name: "address", What: "an address", Fields: []Field{
 	{Name: "run", Kind: KindWord, Description: "one run at the location, by its ID"},
 }}
 
-// CallShape is the shape of a call: the location whose run a job starts.
-var CallShape = &Shape{Name: "call", What: "a call", Fields: []Field{
-	{Name: "at", Kind: KindWord, Description: "the location, which is transient: read from the tree's prefix, or a full path from /"},
-}}
-
 // SendShape is the shape of the event a job sends.
 var SendShape = &Shape{Name: "sent", What: "an event a job sends", Fields: []Field{
 	{Name: "to", Kind: KindValue, Of: AddressShape, Description: "the run it goes to: an address, or one expression that gives one, such as ${event.from}"},
@@ -199,7 +193,8 @@ var JobShape = &Shape{Name: "job", What: "a job", Fields: []Field{
 	{Name: "files", Kind: KindList, Path: true, Description: "files the script loads with require"},
 	{Name: "machine", Kind: KindValue, Path: true, Description: "a machine, which the controller starts as a child: a definition beside this one, or written in place"},
 	{Name: "send", Kind: KindFields, Of: SendShape, Description: "an event sent to a run by its address; the job ends done once it is sent"},
-	{Name: "call", Kind: KindFields, Of: CallShape, Description: "a location whose run is started with the input; the job waits, and its output is that run's result"},
+	{Name: "call", Kind: KindWord, Description: "a location, read from the tree's prefix or a full path from /: a transient one's run is started with the input, and its result is the job's output; a keyed or a singleton run is given the event call, and its answer is the job's output"},
+	{Name: "key", Kind: KindWord, Description: "of a call of a keyed location: the key, whose run is given the call, started if none is running"},
 	{Name: "input", Kind: KindValue, Description: "what the script, the machine or the called run is given"},
 	{Name: "allow", Kind: KindList, Description: "what the job may do, with the definition's allow; for a machine, it narrows everything the child does"},
 	{Name: "deny", Kind: KindList, Description: "what the job may not do"},
@@ -207,7 +202,7 @@ var JobShape = &Shape{Name: "job", What: "a job", Fields: []Field{
 	{Name: "restart", Kind: KindFields, Description: "what happens when the job ends", Of: restartShape},
 	{Name: "memory", Kind: KindSize, Description: "the most memory the job may use"},
 	{Name: "tags", Kind: KindList, Description: "chooses runners: one that has every tag"},
-	{Name: "approve", Kind: KindFlag, Description: "marks the job for approval: it starts only after a hook before it"},
+	{Name: "approve", Kind: KindFlag, Description: "the job needs approval: it starts only after a hook before it"},
 	{Name: "meta", Kind: KindValue, Description: "data of any kind, which hooks read as job.meta and nothing else reads"},
 }}
 

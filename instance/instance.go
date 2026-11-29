@@ -186,7 +186,14 @@ type State struct {
 	// Answered remembers, by a short mark, the last few tickets answered, so a
 	// second answer can be told it came second.
 	Answered []string `json:"answered,omitzero"`
+	// Callers are the calls the run has taken and not answered, oldest
+	// first: each caller's address, with its calling job.
+	Callers []machine.Address `json:"callers,omitzero"`
 }
+
+// MaxCallers is how many calls a run keeps unanswered. Past it, the oldest
+// call's job fails.
+const MaxCallers = 256
 
 // Above is what an instance was started under: who started it and the
 // limits that came with the start.
@@ -284,6 +291,9 @@ type Going struct {
 	Child string `json:"child,omitzero"`
 	// Called is the run a call job started.
 	Called string `json:"called,omitzero"`
+	// Answer says a call job waits for the answer of a keyed run or a
+	// singleton, from whichever run took the call.
+	Answer bool `json:"answer,omitzero"`
 	// Due is when a job's result is due.
 	Due time.Time `json:"due,omitzero"`
 	// Began is when this attempt was sent on its way.
@@ -344,7 +354,8 @@ type Ticket struct {
 const (
 	AskScript  = "script"  // send a script to a runner
 	AskChild   = "child"   // start a child machine
-	AskCall    = "call"    // start a run at a location for a call job
+	AskCall    = "call"    // start a run at a location for a call job, or give a keyed run or a singleton its call
+	AskAnswer  = "answer"  // give a call job the answer of the run it called, or why there is none
 	AskCancel  = "cancel"  // cancel a job
 	AskEvent   = "event"   // send an event to the parent or a child
 	AskWake    = "wake"    // be woken at a time
@@ -384,6 +395,8 @@ type Ask struct {
 	Run      string `json:"run,omitzero"`
 	// Client is the client an event was addressed to, which has no inbox.
 	Client string `json:"client,omitzero"`
+	// Answer is the calling job of the run To that an answer goes to.
+	Answer string `json:"answer,omitzero"`
 	// Direct says the event was sent to one run by its ID, which is To.
 	Direct bool `json:"direct,omitzero"`
 	// Undelivered says the event was for a child that is not running, or
@@ -452,7 +465,7 @@ type Submitted struct {
 }
 
 // Recorded is what a submit did at one location: started, restarted,
-// recorded, removed or problem. Run is the run it started.
+// changed, recorded, removed or problem. Run is the run it started.
 type Recorded struct {
 	Location string `json:"location"`
 	Lifetime string `json:"lifetime,omitzero"`
@@ -510,10 +523,10 @@ func ReadHead(ctx context.Context, s store.Store, ctl identity.Card, name string
 		}
 		var head Head
 		if _, err := identity.Read(data, at, ctl, nil, &head); err != nil {
-			return nil, store.None, fmt.Errorf("the head of %s: %w", name, err)
+			return nil, store.None, fmt.Errorf("the summary of %s: %w", name, err)
 		}
 		if head.Name != name {
-			return nil, store.None, fmt.Errorf("the head of %s: %w", name, identity.ErrAltered)
+			return nil, store.None, fmt.Errorf("the summary of %s: %w", name, identity.ErrAltered)
 		}
 		return &head, mark, nil
 	}

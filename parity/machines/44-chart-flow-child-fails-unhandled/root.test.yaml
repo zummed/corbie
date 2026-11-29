@@ -1,0 +1,10 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart flow child fails unhandled:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      error: ['running: ', 'two: ', told to fail]

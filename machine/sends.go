@@ -46,7 +46,7 @@ func Addressable(at, lifetime string, keyed bool) string {
 // ReceivesFrom says whether a definition's receive: lists a sender for an
 // event, its locations read from the prefix of the tree the definition is
 // in. With no receive:, every location of the tree is listed. A call is the
-// event "": a list takes it, and a mapping, which names events, does not.
+// event call.
 // The tree's own client, which is always listed, is the caller's to know.
 func ReceivesFrom(def *Definition, tree string, sender *Address, event string) bool {
 	if sender == nil {

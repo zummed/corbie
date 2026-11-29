@@ -1,0 +1,12 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart timers:
+    input: {}
+    expect:
+      output: {came_by: soon}
+      record:
+        - {machine: sleeper, status: cancelled}
+        - machine: timers
+          order: [timer, done]

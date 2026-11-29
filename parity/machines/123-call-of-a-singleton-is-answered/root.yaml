@@ -1,0 +1,7 @@
+# A call of a singleton gives its run the event call, with the input as its
+# data, and the data of the run's answer to event.from is the job's output.
+flow: caller
+allow: [send:lookup]
+stages:
+  look: { job: { call: lookup, input: { n: 2 } } }
+output: ${stages.look.output}

@@ -21,21 +21,23 @@ output: ${stages.summarise.output}
 
 ## Stages and order
 
-Each stage has a job. A stage that uses another stage's output runs after it, so the arrows of a flow come from its data and are not written separately. `follows:` orders two stages that pass nothing. Stages that do not depend on each other run at the same time. A flow with a cycle is refused.
+Each stage has a job. A stage that uses another stage's output runs after it, so the arrows of a flow come from its data and are not written separately. `follows:` orders two stages that pass nothing: the stage runs once each stage it names is done or skipped. Stages that do not depend on each other run at the same time. A flow with a cycle is refused, and so is a read of a stage the flow does not have or of a part a stage does not have, in a stage or in `output:`.
 
 A flow's `output:` is its result, filled in once every stage has settled. It reads the flow's input and its stages. A flow of one stage needs no `output:`, and gives that stage's output. A stage with `each:` is the exception: its flow writes `output:` to read the items, since reading them handles their failures.
 
 ## Skipping
 
-`when:` makes a stage optional: it runs only if its condition holds. A skip spreads along the arrows, `follows:` included. A stage that needs something from a skipped stage is skipped as well, unless its own condition asks whether that stage was skipped, in which case it runs if its condition holds.
+`when:` makes a stage optional: it runs only if its condition holds. A stage that depends on a skipped stage for its output, by reading its output or emitted items or following its emits, is skipped as well, unless its own condition asks whether that stage was skipped. A skipped stage has no output, so `${stages.small.output ?? stages.big.output}` gives the output of the one that ran.
+
+A stage that reads only a skipped stage's `failed`, `error`, `status` or `skipped`, or only names it in `follows:`, is not skipped for it. `when: ${!stages.a.skipped}` skips a stage with `a`. A skipped stage's `failed` reads false, `error` and `status` null, and `skipped` true, so `when: ${stages.charge.failed || stages.ship.failed}` runs when `charge` fails and `ship` is skipped.
 
 ## Failure
 
 A stage fails when its job fails after whatever restarts it was given.
 
-A stage handles another's failure when its `when:` reads whether that stage failed, or its error. A failure counts as handled only when such a stage actually runs, or when the flow's `output:` reads it. If neither reads a failure, the flow fails the moment it arrives, and if only a stage does and it is then skipped, the flow fails then.
+A stage handles another's failure when its `when:` reads whether that stage failed, its error, or its status, which is the failed job's: `error`, `timeout`, `denied` or `cancelled`. A failure counts as handled only when such a stage actually runs, or when the flow's `output:` reads it. If neither reads a failure, the flow fails the moment it arrives, and if only a stage does and it is then skipped, the flow fails then, with an error that names the skipped stages.
 
-A stage that depends on a failed stage for its output, and whose `when:` does not read the failure, is skipped.
+A stage that depends on a failed stage for its output or names it in `follows:`, and whose `when:` does not read the failure, is skipped.
 
 ## Once per item
 
@@ -69,14 +71,14 @@ flow: away
 allow: [send:devices/boiler, send:services/weather]
 stages:
   forecast:
-    job: { call: { at: services/weather }, input: { days: 2 } }        # gives { target: 12 }
+    job: { call: services/weather, input: { days: 2 } }               # gives { target: 12 }
   lower:
     job: { send: { to: { at: devices/boiler }, event: set, data: { target: "${stages.forecast.output.target}" } } }
 ```
 
 - `job: { send: … }` ends `done` once the message is written. A send the receiver refuses, or that finds no run able to take it, is noted as undelivered in the flow's record and fails nothing.
-- `job: { call: { at }, input }` starts a run of a `transient` location and waits. The job's output is that run's result.
-- A call fails if the receiver refuses it, if the location is not `transient`, or if the called run fails.
-- The called run is a root of its own tree's client and counts one level below the flow. It is cancelled when the calling job is cancelled.
+- `job: { call: <location>, input }` starts a run of a `transient` location and waits. The job's output is that run's result. The called run is a root of its own tree's client, counts one level below the flow, and is cancelled when the calling job is cancelled.
+- `job: { call: <location>, key, input }` of a keyed location, or a call of a singleton, gives the run there the event `call`, and the job's output is that run's answer (see machine.md).
+- A call fails if the receiver refuses it, if the called run fails or ends without answering, or if no answer comes within the job's `timeout:`.
 - Both need `send:` in every layer of the flow, and the receiver's `receive:` must accept the flow (see permission.md). A refused `send:` stops the job with the status `denied`.
 - Both are jobs, so `approve: [send:…]` marks them, and hooks run for them.

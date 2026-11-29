@@ -1,0 +1,12 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart failed final with output:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      output:
+        why: {<contains>: failed on purpose}
+      error: reached gave_up

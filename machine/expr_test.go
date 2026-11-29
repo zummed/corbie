@@ -118,6 +118,32 @@ func TestTimeAndRandom(t *testing.T) {
 	}
 }
 
+// The fields of a mapping are filled in the order of their names, so the
+// step taken again gives each field the same random number and fails at
+// the same field.
+func TestFillOrderIsFixed(t *testing.T) {
+	scope := Scope{"input": nil}
+	draws := map[string]any{"a": "${Math.random()}", "b": "${Math.random()}", "c": "${Math.random()}", "d": "${Math.random()}"}
+	first, err := eval(t).Fill(draws, scope, "input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fails := map[string]any{"a": "${input.x.y}", "b": "${input.x.y}", "c": "${input.x.y}", "d": "${input.x.y}"}
+	_, firstErr := eval(t).Fill(fails, scope, "input")
+	for range 20 {
+		again, err := eval(t).Fill(draws, scope, "input")
+		if err != nil || !reflect.DeepEqual(again, first) {
+			t.Fatalf("the step taken again filled %v, not %v (%v)", again, first, err)
+		}
+		if _, err := eval(t).Fill(fails, scope, "input"); err == nil || err.Error() != firstErr.Error() {
+			t.Fatalf("the step taken again failed with %v, not %v", err, firstErr)
+		}
+	}
+	if !strings.Contains(firstErr.Error(), "input.a") {
+		t.Fatalf("the fill failed with %v, not at input.a", firstErr)
+	}
+}
+
 // An expression on a computer set to a zone nine hours east reads the
 // step's time in UTC. The test runs itself again in that zone.
 func TestLocalTimeIsUTC(t *testing.T) {
@@ -167,6 +193,35 @@ func Test_mach_thrown_value_is_shown_within_the_limit(t *testing.T) {
 	}
 }
 
+func Test_mach_expression_value_that_is_not_data_fails(t *testing.T) {
+	e := eval(t)
+	scope := Scope{"input": map[string]any{"items": []any{map[string]any{"price": 4.0, "qty": 2.0}, map[string]any{"price": 3.0}}}}
+	for text, want := range map[string]string{
+		"${input.items.reduce((s, i) => s + i.price * i.qty, 0)}": "stages.total.job.input.total: ${input.items.reduce((s, i) => s + i.price * i.qty, 0)}: NaN is not data",
+		"${ {a: [1, 1 / 0]} }":  "stages.total.job.input.total: ${{a: [1, 1 / 0]}}: Infinity is not data",
+		"n is ${-1 / 0}":        "stages.total.job.input.total: ${-1 / 0}: -Infinity is not data",
+		"${10n}":                "stages.total.job.input.total: ${10n}: a BigInt is not data",
+		"${input.n > 0 || NaN}": "stages.total.job.input.total: ${input.n > 0 || NaN}: NaN is not data",
+		"${ {f: () => 1} }":     "stages.total.job.input.total: ${{f: () => 1}}: a function is not data",
+		"${[Math.max]}":         "stages.total.job.input.total: ${[Math.max]}: a function is not data",
+		"${Symbol('x')}":        "stages.total.job.input.total: ${Symbol('x')}: a Symbol is not data",
+		"${ {s: Symbol()} }":    "stages.total.job.input.total: ${{s: Symbol()}}: a Symbol is not data",
+	} {
+		if got, err := e.Fill(text, scope, "stages.total.job.input.total"); err == nil || err.Error() != want {
+			t.Errorf("%s gave %v (%v)\nwant: %s", text, got, err, want)
+		}
+	}
+	for text, want := range map[string]any{
+		"${input.missing}":                    nil,
+		"${ {u: input.missing, n: 1} }":       map[string]any{"u": nil, "n": 1.0},
+		"${[undefined, {a: {b: undefined}}]}": []any{nil, map[string]any{"a": map[string]any{"b": nil}}},
+	} {
+		if got, err := e.Fill(text, scope, "place"); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s gave %v (%v), want %v", text, got, err, want)
+		}
+	}
+}
+
 func Test_mach_expression_depth_is_bounded(t *testing.T) {
 	e := eval(t)
 	_, err := e.Eval("(function f() { return f() })()", Scope{"input": nil})
@@ -211,6 +266,26 @@ func Test_perm_filled_scope_refuses_missing_empty_nontext_nested(t *testing.T) {
 	for _, entry := range []string{"fs.read:${input.missing}/**", "fs.read:${input.empty}/**", "fs.read:${input.list}/**", "fs.read:${input.nested}/**"} {
 		if got, err := e.Entry(entry, scope, "allow[0]"); err == nil || !strings.Contains(err.Error(), entry) {
 			t.Errorf("%s was filled as %q (%v)", entry, got, err)
+		}
+	}
+}
+
+func Test_mach_step_reports_every_failing_expression(t *testing.T) {
+	spec := &JobSpec{Script: "./a.js", Timeout: "${input.t.s}", Input: map[string]any{
+		"y": "${input.c.d}", "x": "${input.a.b}", "ok": "${input.n}",
+		"list": []any{"${1n}", "at ${input.e.f} and ${input.g.h}"}}}
+	want := strings.Join([]string{
+		`stages.s.job.input.list[0]: ${1n}: a BigInt is not data`,
+		`stages.s.job.input.list[1]: ${input.e.f}: TypeError: Cannot read property 'f' of undefined`,
+		`stages.s.job.input.list[1]: ${input.g.h}: TypeError: Cannot read property 'h' of undefined`,
+		`stages.s.job.input.x: ${input.a.b}: TypeError: Cannot read property 'b' of undefined`,
+		`stages.s.job.input.y: ${input.c.d}: TypeError: Cannot read property 'd' of undefined`,
+		`stages.s.job.timeout: ${input.t.s}: TypeError: Cannot read property 's' of undefined`,
+	}, "\n")
+	for range 5 {
+		_, err := spec.Fill(eval(t), Scope{"input": map[string]any{"n": 1.0}}, "stages.s.job", "s")
+		if err == nil || err.Error() != want {
+			t.Fatalf("the job's error reads\n%v\nwant\n%s", err, want)
 		}
 	}
 }

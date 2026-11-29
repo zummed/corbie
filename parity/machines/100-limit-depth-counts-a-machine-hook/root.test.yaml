@@ -1,0 +1,10 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  limit depth counts a machine hook:
+    input: {}
+    expect:
+      output:
+        note:
+          error: {<contains>: depth limit reached}

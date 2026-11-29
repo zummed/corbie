@@ -274,7 +274,7 @@ func TestControllerRefusesWhatTheClientLetThroughInTheSameWords(t *testing.T) {
 		t.Fatalf("the client's check says: %v", err)
 	}
 	words := machine.Problem{Place: said[0].Place, Text: said[0].Text}.String()
-	if r.Status != "failed" || !strings.Contains(r.Error, "the definition did not pass its check") || !strings.Contains(r.Error, words) {
+	if r.Status != "failed" || !strings.Contains(r.Error, "the definition failed its check") || !strings.Contains(r.Error, words) {
 		t.Fatalf("the run ended %s: %s\nthe client's check says:\n%v", r.Status, r.Error, err)
 	}
 	runs, listErr := l.List(ctx, client.Filter{})
@@ -530,6 +530,26 @@ func Test_mach_approve_is_a_list_on_a_definition_and_a_flag_on_a_job(t *testing.
 		"flow: f\nhooks: { no: { before: ./ask.js } }\napprove: [exec]\nstages:\n  a: { job: { script: ./add.js, approve: true } }\n": "",
 	} {
 		_, err := machineParse(def, map[string]string{"add.js": scripts["add.js"], "ask.js": "return { ok: false }"})
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%s was refused: %v", def, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
+			t.Errorf("%s was not refused with %q: %v", def, want, err)
+		}
+	}
+}
+
+// A field that takes a list is written as a list: one text in its place is
+// refused at that place.
+func TestListFieldWrittenAsOneTextIsRefused(t *testing.T) {
+	for def, want := range map[string]string{
+		"flow: f\nallow: net:example.com\nstages:\n  a: { job: ./add.js }\n":                                         "allow: this should be a list, and is text",
+		"flow: f\nstages:\n  a: { job: { script: ./add.js, deny: fs.read:/etc/hostname } }\n":                        "stages.a.job.deny: this should be a list, and is text",
+		"flow: f\nstages:\n  a: { job: ./add.js }\n  b: { follows: a, job: ./add.js }\n":                             "stages.b.follows: this should be a list, and is text",
+		"flow: f\nreceive: { stop: client:panel }\nstages:\n  a: { job: ./add.js }\n":                                "receive.stop: this should be a list of locations and client:<name>, and is text",
+		"flow: f\nallow: [net:example.com]\nstages:\n  a: { job: ./add.js }\n  b: { follows: [a], job: ./add.js }\n": "",
+	} {
+		_, err := machineParse(def, scripts)
 		switch {
 		case want == "" && err != nil:
 			t.Errorf("%s was refused: %v", def, err)

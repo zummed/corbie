@@ -1,0 +1,15 @@
+# A flow sends to a key with no run in one stage, and again in the next, then
+# calls the key. The first send starts the run, and the rest go to it.
+flow: shop
+allow: [send:carts]
+input: { user: string }
+stages:
+  add:
+    job: { send: { to: { at: carts, key: "${input.user}" }, event: set, data: { fig: 2 } } }
+  more:
+    follows: [add]
+    job: { send: { to: { at: carts, key: "${input.user}" }, event: set, data: { fig: 1, pear: 1 } } }
+  read:
+    follows: [more]
+    job: { call: carts, key: "${input.user}" }
+output: ${stages.read.output}

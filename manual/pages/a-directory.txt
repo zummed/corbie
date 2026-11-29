@@ -33,10 +33,10 @@ Reference
 
   corbie run submit <directory> --at <prefix>   records the directory as a tree at the prefix
   corbie run remove <prefix>                    removes the tree at the prefix
-  corbie test <directory>...                    reads every machine, and starts nothing
+  corbie test <directory>...                    reads every machine, and runs every test file
   corbie test <file> --in <directory>           runs one machine with the tree it is in
 
-It reads every *.yaml in the directory and below it as a machine, but for .git, .corbie and what .corbieignore lists. A machine's location is its path under the prefix, without .yaml.
+It reads every *.yaml in the directory and below it as a machine, but for .git, .corbie, test files and what .corbieignore lists. A machine's location is its path under the prefix, without .yaml.
 
   schedules/evening.yaml at /schedules   /schedules/evening
   house/devices/boiler.yaml at /home     /home/devices/boiler
@@ -45,12 +45,13 @@ It reads every *.yaml in the directory and below it as a machine, but for .git, 
 
   shared/       a directory, and everything below it
   notes.yaml    one file
-  # a note      passed over, as an empty line is
+  # a note      ignored, as an empty line is
 
 - A listed file has no location: nothing runs there, and nothing can be sent to it.
 - A machine still includes a listed file, runs it with machine:, and reads it with files:.
 - A *.yaml that is no machine, such as one in .github/, is a problem until it is listed.
 - A line is a path, not a pattern: one holding *, ? or [, or starting with !, fails the submit.
+- A test file, named *.test.yaml, has no location either: `corbie manual tests`.
 
 A file of one line places a listed machine at its own location. It takes the type, the name and every field from the listed file:
 
@@ -89,6 +90,17 @@ What the submit does at a location:
   a changed file, update: drain      leaves its runs on the definition they started with
   a file gone from the tree          cancels every run at its location
   a file with a problem              reports it, and the location keeps what was recorded before
+
+It prints each location's lifetime and one of these:
+
+  started <id>      a singleton's run started
+  restarted <id>    a changed singleton's run cancelled and started again
+  changed           a changed keyed or transient file
+  recorded          a new keyed or transient file, or one unchanged
+  removed           a file gone from the tree
+  problem           a file with a problem
+
+Then it prints cancelled: <id> for each run it cancelled.
 
 - `--at` is / and the directory's name by default. A tree is not inside or above another, and / is never a tree.
 - A tree belongs to the client that first submitted it. Only that client reads and cancels the runs at its locations.

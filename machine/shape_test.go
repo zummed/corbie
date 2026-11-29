@@ -72,7 +72,7 @@ func Test_mach_a_type_is_described_by_what_its_reader_reads(t *testing.T) {
 	if got := strings.Join(names, " "); got != "probe description input keep limits allow deny approve hooks title meta lifetime update receive read work value" {
 		t.Errorf("a probe's definition holds: %s", got)
 	}
-	if d.Shapes["job"] != JobShape || d.Shapes["address"] != AddressShape || d.Shapes["limits"] == nil || len(d.Shapes) != 9 {
+	if d.Shapes["job"] != JobShape || d.Shapes["address"] != AddressShape || d.Shapes["limits"] == nil || len(d.Shapes) != 8 {
 		t.Errorf("its shapes are %v", d.Shapes)
 	}
 	if _, ok := Describe("nothing"); ok {

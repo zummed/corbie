@@ -1,0 +1,7 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart does not settle:
+    input: {}
+    expect: {status: failed, failure: error, error: does not come to rest}

@@ -14,39 +14,39 @@ The detailed rules behind the [Flow overview](../flow.md). Area code: `flow`. Wh
 *Accept:* a flow of three stages with no arrows between them asks for all three jobs in its first step.
 
 **R-flow-06** A flow with a cycle is refused.
-*Accept:* stage `a` reads `b`'s output and `b` has `follows: a`; the definition is refused when checked, and the refusal names both stages.
+*Accept:* stage `a` reads `b`'s output and `b` has `follows: [a]`; the definition is refused when checked, and the refusal names both stages.
 
 **R-flow-07** A flow's `output:` is its result, filled in once every stage has settled; it reads the flow's input and its stages. A flow of one stage that has no `each:`, with no `output:`, gives that stage's output, and any other flow with no `output:` ends well with no output.
 *Accept:* parity case 54. The digest flow's `output: ${stages.summarise.output}` gives the summary, and an `output:` of `${input.urls.length}` gives the number of addresses. Parity case 15. Parity case 141.
 
 **C-flow-01** Two ways of writing one reference to a stage draw the same arrow. An arrow the check misses lets a stage run before the one it reads. *Test:* `flow_reference_spellings_draw_the_same_arrow`
 
-**C-flow-02** A reference to a stage the flow does not have is reported when the definition is checked. The arrows come from the data, and an arrow to nothing leaves a stage waiting for ever. *Test:* `flow_reference_to_missing_stage_is_refused`
+**C-flow-02** A reference to a stage the flow does not have, or to a part a stage does not have, is reported when the definition is checked, in a stage and in `output:`. The arrows come from the data, and an arrow to nothing leaves a stage waiting for ever; a part a stage does not have reads as null. *Test:* `flow_reference_to_missing_stage_is_refused`
 
 ## Skipping
 
 **R-flow-10** A stage with `when:` runs only if its condition holds.
 *Accept:* parity case 02: `gate` is skipped and no job is asked for it.
 
-**R-flow-11** A skip spreads along the arrows, `follows:` included: a stage that needs something from a skipped stage is skipped as well, unless its own condition asks whether that stage was skipped, in which case it runs if its condition holds.
-*Accept:* parity case 02: the stage that reads `gate`'s output is skipped, so is the stage that reads that stage's, and the stage whose condition asks whether `gate` was skipped runs. The same written with `follows:`.
+**R-flow-11** A stage that depends on a skipped stage for its output, by reading its output or emitted items or following its emits, is skipped as well, unless its own condition asks whether that stage was skipped. A stage that reads only a skipped stage's `failed`, `error`, `status` or `skipped`, or only names it in `follows:`, is not skipped for it, and runs once that stage is skipped: the skipped stage's `failed` reads false, `error` and `status` null, and `skipped` true.
+*Accept:* parity case 02: the stage that reads `gate`'s output is skipped, so is the stage that reads that stage's, and the stage that names `gate` in `follows:` and the stage whose condition asks whether `gate` was skipped run. Parity case 193: in a flow of three bookings and two undos, the hotel fails, `cancel_hotel` is skipped, and `cancel_flight`, which names `cancel_hotel` in `follows:`, runs. Parity case 164: `ship` reads the failed `charge`'s output and is skipped, and `apologise`, whose `when:` reads `stages.charge.failed || stages.ship.failed`, runs and reads `stages.ship.failed` as false; the flow's `output:` reads `ship`'s `failed`, `error`, `status` and `skipped` as false, null, null and true.
 
 **R-flow-14** A skipped stage has settled, and a flow whose stages have all run or been skipped ends well.
 *Accept:* parity case 02: the flow ends well, and its output says which stages were skipped.
 
 ## Failure
 
-**R-flow-16** A stage handles another's failure when its `when:` reads whether that stage failed, or its error, and so does the flow's `output:` when it reads them; reading them elsewhere, such as in a stage's input, handles nothing.
-*Accept:* parity case 04. Parity case 05's flow is run; the only stage that reads the error reads it in its input, and the flow fails with `bad`'s error. A flow whose only reader of `bad`'s failure is its `output:`, which reads `stages.bad.error`, ends well with the error in its output.
+**R-flow-16** A stage handles another's failure when its `when:` reads whether that stage failed, its error, or its status, and so does the flow's `output:` when it reads them; reading them elsewhere, such as in a stage's input, handles nothing.
+*Accept:* parity case 04. Parity case 165: each failure is handled by a stage whose `when:` reads only its status. Parity case 05's flow is run; the only stage that reads the error reads it in its input, and the flow fails with `bad`'s error. A flow whose only reader of `bad`'s failure is its `output:`, which reads `stages.bad.error`, ends well with the error in its output.
 
-**R-flow-18** A failure counts as handled only when a stage whose `when:` reads it actually runs, or when the flow's `output:` reads it: if neither reads it, the flow fails the moment it arrives, and if only a stage does and it is then skipped, the flow fails then.
-*Accept:* parity case 03: the flow fails at once with an error that names the stage, and the child still running is cancelled. Parity case 29's flow is run and fails, with the failed stage's error. `bad` fails while `slow` is still running, and the only reader of the failure also needs the output of a stage that is skipped once `slow` has ended: the flow is still running until that stage is skipped, and fails then, with `bad`'s error.
+**R-flow-18** A failure counts as handled only when a stage whose `when:` reads it actually runs, or when the flow's `output:` reads it: if neither reads it, the flow fails the moment it arrives, and if only a stage does and it is then skipped, the flow fails then, with an error that names the skipped stages.
+*Accept:* parity case 03: the flow fails at once with an error that names the stage, and the child still running is cancelled. Parity case 29's flow is run and fails, with the failed stage's error and the name of the skipped `handler`. `bad` fails while `slow` is still running, and the only reader of the failure also needs the output of a stage that is skipped once `slow` has ended: the flow is still running until that stage is skipped, and fails then, with `bad`'s error.
 
 **R-flow-21** A stage that depends on a failed stage for its output, and whose `when:` does not read the failure, is skipped.
 *Accept:* parity cases 04 and 56.
 
-**R-flow-22** A stage that handles a failure can read the failed stage's error and whatever output it still gave.
-*Accept:* parity case 48's flow is run; the handling stage reads `reached gave_up` as the error and the failed final state's output as the output.
+**R-flow-22** A stage that handles a failure can read the failed stage's error, whatever output it still gave, and its status: the failed job's status, `error`, `timeout`, `denied` or `cancelled`.
+*Accept:* parity case 48's flow is run; the handling stage reads `reached gave_up` as the error and the failed final state's output as the output. Parity case 165: the stages read `timeout`, `denied` and `error`, and a `when:` that compares `denied` with `timeout` is false.
 
 ## Once per item
 
@@ -94,8 +94,8 @@ The detailed rules behind the [Flow overview](../flow.md). Area code: `flow`. Wh
 **R-flow-45** A flow does not wait on tickets or timers, and ignores events sent down to it. A send to a flow run by its address is noted as undelivered in the sender's record, and one to a transient flow's `{ at }` starts a new run of it with the event's data as its input.
 *Accept:* a flow written with a `ticket:` or a `timers:` is refused when checked; a running flow's head never names a ticket or counts a timer. Parity case 45: the flow receives the event, carries on and finishes. For a root flow, the receipt of the client that sent the event says the flow had no rule for it. Parity case 119: a send to a flow run by its address is noted as undelivered. Parity case 137: a send to a transient flow's location starts a run of it, given only its start.
 
-**R-flow-46** A stage's job may call a location: it starts a run of the `transient` location and waits, and the stage's output is that run's result. The call fails if the receiver refuses it, if the location is not `transient`, or if the called run fails, and a stage that reads the failure runs. The called run is a root of its own tree's client, one level below the flow, and is cancelled with the stage's job.
-*Accept:* parity cases 122, 123, 125 and 126.
+**R-flow-46** A stage's job may call a location and wait: a run of a `transient` location, whose result is the stage's output, or the run of a keyed location or a singleton, whose answer is. The call fails if the receiver refuses it, if the called run fails or ends without answering, or if no answer comes in time, and a stage that reads the failure runs. A transient called run is a root of its own tree's client, one level below the flow, and is cancelled with the stage's job.
+*Accept:* parity cases 122, 123, 125, 126, 188 and 189.
 
 ## Interfaces
 

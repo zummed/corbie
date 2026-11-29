@@ -81,7 +81,7 @@ func Test_ctl_send_job_is_done_once_written(t *testing.T) {
 }
 
 // A send job whose event is too large to write fails, saying so, and
-// nothing reaches the receiver.
+// nothing reaches the receiver: no run, and no file for the key.
 func Test_ctl_send_job_too_large_to_write_fails(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/tell": `
@@ -99,6 +99,9 @@ func Test_ctl_send_job_too_large_to_write_fails(t *testing.T) {
 	}
 	if rooms := w.runsOf("talk"); len(rooms) != 0 {
 		t.Fatalf("the event started the rooms %v", rooms)
+	}
+	if entry := w.entry("/t/room", "chat:1"); entry != nil {
+		t.Fatalf("the key's file is %+v", entry)
 	}
 }
 
@@ -387,7 +390,7 @@ func Test_ctl_hook_reads_a_held_call_or_send(t *testing.T) {
 		approve: ["send:**"]
 		hooks: { ask: { before: ./ask.js, when: "${job.approve}" } }
 		stages:
-		  c: { job: { call: { at: lookup }, input: { n: 5 } } }
+		  c: { job: { call: lookup, input: { n: 5 } } }
 		  s: { job: { send: { to: { at: room, key: "chat:1" }, event: said, data: { text: hello } } } }
 	`
 	w := newWorld(t)
@@ -402,10 +405,9 @@ func Test_ctl_hook_reads_a_held_call_or_send(t *testing.T) {
 			got[j["name"].(string)] = j
 		}
 	}
-	call, _ := got["c"]["call"].(map[string]any)
 	send, _ := got["s"]["send"].(map[string]any)
 	to, _ := send["to"].(map[string]any)
-	if call["at"] != "/t/lookup" || got["c"]["script"] != nil || to["at"] != "/t/room" || to["key"] != "chat:1" || send["event"] != "said" || got["s"]["script"] != nil {
+	if got["c"]["call"] != "/t/lookup" || got["c"]["script"] != nil || to["at"] != "/t/room" || to["key"] != "chat:1" || send["event"] != "said" || got["s"]["script"] != nil {
 		t.Fatalf("the hooks read %v", got)
 	}
 }

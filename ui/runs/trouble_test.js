@@ -22,8 +22,9 @@ if (which === "fails") {
   test("runs_why_says_where_a_run_failed", async () => {
     await streamed();
     equal(why(), "failed (error) at stage check", "the line");
-    equal(Object.keys(facts()), ["error"], "the facts under it");
+    equal(Object.keys(facts()), ["error", "thrown at"], "the facts under it");
     assert(text(facts().error).startsWith("no such person: ada"), `the error is ${text(facts().error)}`);
+    equal(text(facts()["thrown at"]), "line 1, column 7", "where the script threw it");
   });
 
   test("runs_a_failed_run_opens_on_its_deepest_failure", async () => {

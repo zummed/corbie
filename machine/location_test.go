@@ -120,7 +120,7 @@ func Test_mach_receive_says_who_may_send(t *testing.T) {
 	if got := d.Definition.Receive[""]; !slices.Equal(got, []string{"thermostats/*", "/work/**", "client:panel"}) {
 		t.Errorf("a list is stored as %v", d.Definition.Receive)
 	}
-	d = parsed(t, "probe: p\nreceive: { set: [thermostats/*, client:panel], stop: client:panel }\n", nil)
+	d = parsed(t, "probe: p\nreceive: { set: [thermostats/*, client:panel], stop: [client:panel] }\n", nil)
 	if got := d.Definition.Receive; len(got) != 2 || !slices.Equal(got["stop"], []string{"client:panel"}) {
 		t.Errorf("a mapping is stored as %v", got)
 	}
@@ -317,15 +317,21 @@ func Test_mach_a_job_sends(t *testing.T) {
 
 // A job may call a location, with an input, and waits for its run's result.
 func Test_mach_a_job_calls(t *testing.T) {
-	d := parsed(t, "probe: p\nwork:\n  a: { call: { at: services/weather }, input: { days: \"${input.days}\" }, timeout: 1m }\n", nil)
+	d := parsed(t, "probe: p\nwork:\n  a: { call: services/weather, input: { days: \"${input.days}\" }, timeout: 1m }\n", nil)
 	var body probeBody
 	unmarshalBody(d.Definition, &body)
 	job, err := body.Jobs["a"].Fill(eval(t), Scope{"input": map[string]any{"days": 2.0}}, "work.a", "a")
 	if err != nil || !job.IsCall() || job.Call.At != "services/weather" || job.IsMachine() || job.Input.(map[string]any)["days"] != 2.0 {
 		t.Errorf("the call was filled as %+v (%v)", job, err)
 	}
-	got := problems(t, "probe: p\nwork:\n  a: { call: { at: x }, tags: [gpu] }\n  b: { call: { at: \"x/../y\" } }\n", nil)
-	for _, want := range []string{"work.a: memory, tags and files belong to a script; a call has none", `work.b.call.at: "x/../y"`} {
+	d = parsed(t, "probe: p\nwork:\n  a: { call: sessions, key: \"${input.user}\" }\n", nil)
+	unmarshalBody(d.Definition, &body)
+	job, err = body.Jobs["a"].Fill(eval(t), Scope{"input": map[string]any{"user": "ann"}}, "work.a", "a")
+	if err != nil || job.Call.At != "sessions" || job.Call.Key == nil || *job.Call.Key != "ann" {
+		t.Errorf("the keyed call was filled as %+v (%v)", job, err)
+	}
+	got := problems(t, "probe: p\nwork:\n  a: { call: x, tags: [gpu] }\n  b: { call: \"x/../y\" }\n  c: { script: ./c.js, key: k }\n  d: { call: { at: services/weather } }\n", map[string]string{"c.js": ""})
+	for _, want := range []string{"work.a: memory, tags and files belong to a script; a call has none", `work.b.call: "x/../y"`, "work.c.key: key: is the key of the run a call: goes to, and belongs with call:", "work.d.call: a call is written as its location: call: services/weather"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the mistake %q is not said in:\n%s", want, got)
 		}

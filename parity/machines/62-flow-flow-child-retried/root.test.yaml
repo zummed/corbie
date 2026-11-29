@@ -1,0 +1,18 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow flow child retried:
+    input: {}
+    expect:
+      output:
+        kid:
+          try: {ok: true}
+      record:
+        - machine: parent
+          ask: {kind: child, name: kid, attempt: 1}
+        - machine: parent
+          ask: {kind: child, name: kid@2, attempt: 2}
+        - machine: parent
+          ask: {kind: child, name: kid@3}
+          absent: true

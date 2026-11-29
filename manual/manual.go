@@ -44,6 +44,7 @@ var order = []struct{ name, group string }{
 	{"bucket", "Where it runs"},
 	{"functions", "Where it runs"},
 
+	{"tests", "Tasks"},
 	{"tightening", "Tasks"},
 	{"using-secrets", "Tasks"},
 	{"schedules", "Tasks"},
@@ -70,6 +71,12 @@ var more []func() []Page
 // Add has more pages made when the manual is read: the command line adds
 // its commands' pages this way, from its one table.
 func Add(pages func() []Page) { more = append(more, pages) }
+
+// Of gives a page that is a text of its own, such as a pack's: its summary
+// is the text's first line.
+func Of(name, group, text string) Page {
+	return Page{Name: name, Group: group, Summary: summary(text), Text: text}
+}
 
 // summary is a page's first line.
 func summary(text string) string {

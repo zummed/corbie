@@ -88,6 +88,11 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-29** An expression may run for one second.
 *Accept:* a stage's input holds an expression that loops for ever; the instance fails after about a second with an error that names the expression's place.
 
+**C-mach-171** An expression whose value holds `NaN`, `Infinity`, a BigInt, a Symbol or a function fails, and the error names the expression's place and the value, as `NaN is not data`. JSON has no such value: let through, `NaN` and `Infinity` become null, a function is dropped, and the run goes on with a value nothing wrote. `undefined` in a list or a map is null, and the map keeps its key, as in a script's value. *Test:* `mach_expression_value_that_is_not_data_fails`
+
+**R-mach-172** A step that cannot fill in its values fails with the error of every expression that failed, each naming its place, in the same order every time the step is taken.
+*Accept:* parity case 172: a stage whose input holds two expressions that fail fails with both errors, `x` before `y`. A job whose `timeout:`, input mapping and input list hold failing expressions gives every one, with the same text on every fill. *Test:* `mach_step_reports_every_failing_expression`
+
 **R-mach-30** The time an expression sees is the time of the step, in UTC, taken from the step's inputs; random numbers differ from one expression to the next but are the same if the step is taken again.
 *Accept:* two expressions in one step read the time and get the same value, and each asks for a random number and gets a different one. The step taken again, by another copy of the controller at a later moment, gives the same time and the same two numbers. On a computer set to another zone, `new Date().getHours()` gives the step's hour in UTC.
 
@@ -139,7 +144,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-51** A script sends an event up while it runs by emitting a named value, and a child machine by sending to its parent; the two arrive the same way, as an event with that name from that job.
 *Accept:* parity case 26 with the emitted value's own name in `on:`. A parent chart has a rule for `page` on a state with a job; once with the job a script that emits `page`, and once with the job a child chart that sends `page` to its parent, the parent's record shows an event of the same shape and the same transition taken.
 
-**R-mach-53** A parent can send a named event down to a child machine, and any other run is sent to by its address. No client, machine or script can send an event named `start`, `done`, `failed` or `timer`.
+**R-mach-53** A parent can send a named event down to a child machine, and any other run is sent to by its address. No client, machine or script can send an event named `start`, `done`, `failed`, `timer` or `call`.
 *Accept:* parity case 33. Parity case 38: the bottom chart's event reaches the top only because the middle chart passes it on, and the answer comes down the same way. *Test:* `mach_no_event_takes_a_name_of_corbies`, `mach_emitted_value_takes_no_name_of_corbies` and `run_emit_cannot_take_a_name_of_corbies`
 
 **R-mach-55** A value a script emits goes to the machine that asked for the script, and to no machine above it unless that machine sends it on.
@@ -176,7 +181,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 *Accept:* a keyed chart and a transient chart with `runs: 50` are stored with 50; `runs: 0` and `runs:` on a singleton are refused at `limits.runs`. Parity case 138. *Test:* `mach_runs_limits_a_keyed_or_transient_file`
 
 **R-mach-156** A file's `receive:` is a list, for every event, or a mapping from an event's name to a list. An entry is a location pattern or `client:<name>`, written out; a pattern is read from the tree's prefix unless it starts with `/`, and holds no `..`, `.`, empty name, `+` name, `#`, backslash or control character. An event's name in it is written out and is none that Corbie gives a machine itself.
-*Accept:* `receive: [thermostats/*, /work/**, client:panel]` is stored for every event and `{ set: […], stop: client:panel }` by name; an entry with an expression, `client:`, `../up`, `a//b`, `x#y` or `+/z`, and the event `done`, are each refused at their place. *Test:* `mach_receive_says_who_may_send`
+*Accept:* `receive: [thermostats/*, /work/**, client:panel]` is stored for every event and `{ set: […], stop: [client:panel] }` by name; an entry with an expression, `client:`, `../up`, `a//b`, `x#y` or `+/z`, and the event `done`, are each refused at their place. *Test:* `mach_receive_says_who_may_send`
 
 **R-mach-164** A file's `read:` is a list of `client:<name>` entries, written out, each once.
 *Accept:* `read: [client:wall, client:phone]` is stored as written; `wall`, `client:`, `client:${input.who}` and a second `client:wall` are each refused at their place, and so is `read:` in a machine written in place and in one made while running. *Test:* `mach_read_names_clients`
@@ -193,8 +198,8 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-159** A send, written `send: { to, event, data }` inside `job:`, delivers an event to a run by its address and returns nothing (R-mach-33). Beside `send:` it takes `approve:`, `meta:`, `allow:` and `deny:`, and no other field of a job. A job writes exactly one of `script:`, `machine:`, `call:` and `send:`, and a sent event's name is written out and none that Corbie gives a machine itself.
 *Accept:* a send with `approve:`, `meta:` and `allow:` passes; a send with `input:` and `timeout:`, a send with a script, a send of `done` and a send whose event is an expression are each refused at their place. *Test:* `mach_a_job_sends`
 
-**R-mach-160** A job may be `call: { at }` with an input: it starts a run of that location and waits, and its output is that run's result. A call names its location with `at` alone, and takes no memory, tags, files or key.
-*Accept:* a call filled from the input names `services/weather` with its input and is no machine; a call with `tags:` and one at `x/../y` are refused. *Test:* `mach_a_job_calls`
+**R-mach-160** A job may be `call: <location>`, with `key:` for a keyed location, and an input. A call of a transient location starts a run there and waits, and its output is that run's result. A call of a keyed location or a singleton gives the run there the event `call`, its data the input and its `event.from` the calling job, and the job's output is the data of that run's first send to `event.from`. `call:` and `key:` are text or expressions, and a call takes no memory, tags or files.
+*Accept:* a call filled from the input names `services/weather` with its input and is no machine; a call with a key filled from the input names it; a call with `tags:`, one at `x/../y`, a `key:` with no `call:` and a `call:` written as a mapping are refused, the last naming the location as `call:` writes it. Parity cases 123 and 188, and 192: a hook's job calls a keyed location with its key. *Test:* `mach_a_job_calls`
 
 **C-mach-32** A key is any text of 1 to 256 characters. Past that, or empty, the send is noted as undelivered in the sender's record, and nothing is read or written for it. A key comes from outside, so one that is wrong fails the send and not the machine. *Test:* `mach_key_past_its_bound_writes_nothing`
 
@@ -220,6 +225,8 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 
 **R-mach-162** A file of one line, `include: <file>`, places the machine that file holds at its own location: it takes the type, the name and every field from it, `lifetime:` and `receive:` among them, and a field it writes itself wins. Two placements of one file are two locations with one name, and a change to the included file changes each (R-mach-152).
 *Accept:* `.corbieignore` lists `.packs/`, and `bot/chat/post.yaml` is `include: .packs/slack/chat/post.yaml`, which holds a flow named `post` that receives from `bot` and runs `./post.js`. Submitted at `/x`, it is a flow named `post` at `/x/bot/chat/post` that receives from `bot` and runs `.packs/slack/chat/post.js`, it is written out with `flow: post` first, and nothing is at a location below `/x/.packs`. `ops/chat/post.yaml` places the same file and writes `receive: [ops]`: it is a second location, named `post`, that receives from `ops`. Read alone from the top of the tree, the placed file runs. *Test:* `TestOneLinePlacement`
+
+**R-mach-173** A file whose name ends in `.test.yaml` is a test file: it has no location and is no machine of its tree, whatever it holds. *Test:* `TestTestFileHasNoLocation`
 
 **R-mach-152** A file is changed when the machine written out from it differs: its stored form, with each file it names by its contents and each child definition the same way. Where each value is written takes no part, so moving a line changes nothing.
 *Accept:* adding a comment above the values of an included file leaves the hash as it was; changing a text piece it includes changes it. *Test:* `mach_hash_leaves_out_lines`
@@ -298,13 +305,13 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-97** Every hook whose `when:` holds runs for a job: its own machine's in the order of their names, then those of each machine above it, the nearest first. A machine adds hooks and takes none away.
 *Accept:* parity case 73: the child's own hook says yes and the root's says no, and the job is denied. Parity case 70 (one level up, yes), parity case 71 (one level up, no) and parity case 72 (two levels up, through a machine that writes no hook). Parity case 152: `finance` runs before `team` for a refund over 100, and its no denies the call.
 
-**R-mach-169** A hook's expressions read the `input`, `values` and `run` of the machine that declares it, and `job`: its `name`, `run: { id, machine }`, `input`, `allow`, `approve`, `meta`, what it runs and, for an agent's tool call, `tool`. An `after` hook's read `output`, the job's output. A hook that writes no `input:` is given `{ job }`, and after a job `{ job, output }`.
-*Accept:* parity case 63: the hook is given the job, its input and its script. Parity case 70: `job.run.machine` names each child. Parity case 89: `job.tool` holds the tool's name, the model's arguments and what the model said. A held call job is read as `call: { at }` and a held send job as `send: { to, event, data }` (`Test_ctl_hook_reads_a_held_call_or_send`). A root's hook that runs for a child's job reads the root's `run.id` and has the root definition's `allow:`. *Test:* `mach_hook_from_above_is_a_job_of_the_declaring_definition`
+**R-mach-169** A hook's expressions read the `input`, `values` and `run` of the machine that declares it, and `job`: its `name`, `run: { id, machine }`, `input`, `allow`, `approve`, `meta`, what it runs and, for an agent's tool call, `tool`. An `after` hook's read `output`, the job's output. A hook that writes no `input:` is given `{ job }`, and after a job `{ job, output }`. `job.run.machine` is the name the run's definition gives, as `report` for `flow: report`.
+*Accept:* parity case 63: the hook is given the job, its input and its script. Parity case 70: `job.run.machine` names each child. Parity case 89: `job.tool` holds the tool's name, the model's arguments and what the model said. A held call job is read as `call: <location>` and a held send job as `send: { to, event, data }` (`Test_ctl_hook_reads_a_held_call_or_send`). A root's hook that runs for a child's job reads the root's `run.id` and has the root definition's `allow:`. *Test:* `mach_hook_from_above_is_a_job_of_the_declaring_definition`
 
 **R-mach-170** A job may write `meta:`, data of any kind, which hooks read as `job.meta` and nothing else reads. A job of a machine made while running gives hooks no `meta`.
 *Accept:* parity case 152: each tool says in `meta:` where it is approved, one hook asks there, and a marked tool with no `meta:` is denied, since the hook cannot be filled in. *Test:* `mach_made_machine_gives_hooks_no_meta`
 
-**R-mach-91** A job marked for approval, by `approve: true` or by a permission its machine or a machine above it lists in `approve:` (see Permissions, R-perm-42), starts only after a `before` hook. With no `before` hook for it, it is denied.
+**R-mach-91** A job marked for approval, by `approve: true` or by a permission its machine or a machine above it lists in `approve:` (see Permissions, R-perm-42), starts only after a `before` hook. With no `before` hook whose `when:` holds for it, it is denied.
 *Accept:* parity case 63. Parity case 148: the one hook's `when:` does not hold for the marked job, which is denied.
 
 **R-mach-109** A hook has no time limit of its own; its job's timeout is how long it may take.
@@ -316,8 +323,8 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-113** A job that starts a child is held like any other, before the child exists.
 *Accept:* parity case 96.
 
-**R-mach-114** A definition a client starts that marks a job for approval and has no `before` hook is refused when checked as it starts. A file in a tree is recorded all the same, since it may run as another machine's child, under that machine's hooks.
-*Accept:* a root flow that marks a stage for approval and writes no hook is refused when started, and nothing is started; submitted in a tree, it is recorded at its location.
+**R-mach-114** A run whose definition marks a job for approval, and that has no `before` hook in its definition or in a machine above it, is refused as it starts: a client's start starts nothing, and a child run, or one a call or a send starts, fails with status `error`. A machine made while running is the exception (R-mach-163). A file in a tree is recorded all the same, since it may run as another machine's child, under that machine's hooks.
+*Accept:* a root flow that marks a stage for approval and writes no hook is refused when started, and nothing is started; submitted in a tree, it is recorded at its location. Parity case 182: such a child under a parent with no hook fails as it starts, and the parent's stage fails. A called location with no hook of its own fails as it starts though its caller has a hook (`Test_ctl_called_run_takes_only_its_own_files_hooks`).
 
 **R-mach-115** A machine run as a hook takes no hook from above it, and the `approve:` lists above it mark none of its jobs: one that marks a job and has no `before` hook of its own is refused.
 *Accept:* parity case 77.

@@ -34,16 +34,20 @@ func (p *pass) finish(inst string, step *instance.Step) error {
 			return err
 		}
 	}
+	if err := p.reserved(step); err != nil {
+		return err
+	}
 	// What does not depend on anything else is written side by side. A step's
-	// events go after it, one after another in the order sent, since a run
-	// takes what sorts before an event it has heard as a copy. The ending is
-	// written last, after the step's events.
+	// events, and its calls of a keyed run or a singleton, which are events
+	// sent there, go after it, one after another in the order sent, since a
+	// run takes what sorts before an event it has heard as a copy. The ending
+	// is written last, after the step's events.
 	var last, rest, events []instance.Ask
 	for _, ask := range step.Asks {
-		switch ask.Kind {
-		case instance.AskEnd:
+		switch {
+		case ask.Kind == instance.AskEnd:
 			last = append(last, ask)
-		case instance.AskEvent:
+		case ask.Kind == instance.AskEvent || ask.Kind == instance.AskCall && ask.To != "":
 			events = append(events, ask)
 		default:
 			rest = append(rest, ask)
@@ -235,7 +239,19 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		return err
 
 	case instance.AskCall:
-		return p.called(inst, step, ask)
+		if ask.To == "" {
+			return p.called(inst, step, ask)
+		}
+		// A call of a keyed location or a singleton is an event sent there.
+		_, failure, err := p.addressed(inst, step, ask)
+		if err != nil || failure == nil {
+			return err
+		}
+		failure.Error = "the call could not be made: " + failure.Error
+		return p.failJob(inst, ask.Name, ask.Message+".failed", failure)
+
+	case instance.AskAnswer:
+		return p.giveAnswer(inst, step, ask)
 
 	case instance.AskResult:
 		return p.result(ask)
@@ -311,7 +327,7 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 			return err
 		}
 		// A result that cannot be delivered fails the job it belongs to.
-		failure.Error = "the result could not be passed to its parent: " + failure.Error
+		failure.Error = "the result could not be given to its parent: " + failure.Error
 		msg.Result = &instance.Result{Job: ask.Name, Status: machine.StatusError, Error: failure, Final: true}
 		_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, msg, p.c.ID.Card)
 		return err
@@ -370,7 +386,7 @@ func (p *pass) send(name string, until time.Time, msg *instance.Message, to iden
 	}
 	if len(data) > MaxMessage {
 		return &machine.Error{Status: machine.StatusError,
-			Error: fmt.Sprintf("it is too large: it is %d bytes and a message may be %d; pass large values as blobs", len(data), MaxMessage)}, nil
+			Error: fmt.Sprintf("it is too large: it is %d bytes and a message may be %d; give large values as blobs", len(data), MaxMessage)}, nil
 	}
 	written, err := p.store.Write(p.ctx, name, data, store.OnlyIfNew)
 	if err != nil || written || to.Name != p.ctl {

@@ -102,7 +102,7 @@ The names and times come from the latest step of a run in a tree of the UI's cli
 
 ### Narrowing
 
-The page is narrowed by location prefix, `?at=/home`, and by label, as `--label` narrows `corbie run ls`. A prefix keeps the runs at it and below it: `/home` keeps `/home/rooms/thermostat` and not `/homes/x`. A root or ended run the narrowing leaves is listed with every run under it.
+The page is narrowed by location prefix, `?at=/home`, and by label, as `--label` narrows `corbie run ls`; a label that `corbie run ls` refuses is answered with the same refusal. A prefix keeps the runs at it and below it: `/home` keeps `/home/rooms/thermostat` and not `/homes/x`. A root or ended run the narrowing leaves is listed with every run under it.
 
 ### One location
 
@@ -134,11 +134,12 @@ waiting on ticket verdict in statechart review    a ticket or a timer, where no 
 waiting on an event in resting                    a statechart with nothing going
 ```
 
-A failed run's line is the row that failed it: a job's failure before a run's own end, the deepest of those. The facts under it are what the record gives:
+A failed run's line is the row that failed it: a job's failure before a run's own end, the deepest of those. The facts under it are what the record gives, with `thrown at`, the place `corbie run show` prints, for a run a script's error failed:
 
 ```
 failed (error) at stage check
-  error     no such person: ada at line 1, column 7
+  error       no such person: ada
+  thrown at   line 1, column 7
 
 failed (denied) at stage read
   refused   fs.read:/etc/hostname
@@ -146,7 +147,7 @@ failed (denied) at stage read
   fix       add the line fs.read:/etc/hostname to the allow list of the job "read" in the definition of "denied"
 
 failed (error) at stage wait
-  error     the timeout passed
+  error     the run ran past its timeout
   timeout   1s
   child     statechart stuck failed (timeout)
 ```

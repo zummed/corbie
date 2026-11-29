@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -155,13 +156,14 @@ func Test_client_flag_without_effect_refused(t *testing.T) {
 	dir := files(t, map[string]string{"hello.yaml": hello, "greet.js": `return 1`,
 		"steady.yaml": "statechart: steady\nlifetime: singleton\ninitial: waiting\nstates:\n  waiting: {}\n", "a#b.yaml": hello})
 	definition := filepath.Join(dir, "hello.yaml")
-	// With no controller, the start waits.
-	id := strings.TrimSpace(m.ok("", "run", "start", "/hello", "--input", `{"name": "x"}`))
+	// A flag is read before the run is looked for.
+	const id = "box-client/20200101T000000.000Z-0000000000"
 	before := stored(t, storeDir)
 	for flag, mistaken := range map[string][]string{
 		// For a script file only: a definition gives its jobs their own.
 		"--memory applies only to a script file": {"run", "submit", definition, "--memory", "64MB"},
 		"--tag applies only to a script file":    {"run", "submit", definition, "--tag", "gpu"},
+		"--files applies only to a script file":  {"test", definition, "--files", "./greet.js"},
 		// A location's file gives its jobs their own, and a start carries no
 		// secret. A file is not a location.
 		"hello.yaml is not a location":               {"run", "start", "hello.yaml"},
@@ -285,23 +287,25 @@ func Test_client_results_on_stdout_progress_on_stderr(t *testing.T) {
 	}
 }
 
-// corbie run submit of a location with neither --wait nor --watch prints the
-// run's ID and nothing else. With no controller, the run waits.
+// corbie run start with neither --wait nor --watch prints the run's ID and
+// nothing else, once a controller has taken the start.
 func Test_client_submit_prints_only_the_id(t *testing.T) {
-	m := machine{t, filepath.Join(t.TempDir(), "config")}
-	m.ok("", "init", "--store", filepath.Join(t.TempDir(), "store"), "--name", "box")
+	m, _ := working(t, "all")
+	dir := files(t, map[string]string{"hello.yaml": hello, "greet.js": `return 1`})
+	m.ok("", "run", "submit", filepath.Join(dir, "hello.yaml"))
+	m.ok("", "run", "submit", filepath.Join(dir, "hello.yaml"), "--at", "/tools/double")
 	shape := regexp.MustCompile(`^box-client/\d{8}T\d{6}\.\d{3}Z-[0-9a-f]{10}\n$`)
 	for _, command := range [][]string{
 		{"run", "start", "/hello", "--input", `{"name": "x"}`},
 		{"run", "start", "/hello", "--input", `{"name": "x"}`, "--label", "team=ops", "--timeout", "1h", "--life", "10m", "--allow", "network"},
-		{"run", "start", "/tools/double", "--input", `{"n": 2}`, "--timeout", "5s"},
+		{"run", "start", "/tools/double", "--input", `{"name": "y"}`, "--timeout", "5s"},
 	} {
 		status, out, errOut := m.run("", command...)
 		if status != 0 || !shape.MatchString(out) || errOut != "" {
 			t.Fatalf("corbie %s ended %d, printed %q and said %q", strings.Join(command, " "), status, out, errOut)
 		}
 		// The ID is taken by other commands as it was printed.
-		if shown := m.ok("", "run", "show", strings.TrimSpace(out)); !strings.Contains(shown, strings.TrimSpace(out)+"  waiting") {
+		if shown := m.ok("", "run", "show", strings.TrimSpace(out)); !strings.HasPrefix(shown, strings.TrimSpace(out)+"  ") {
 			t.Fatalf("show of the ID printed %s", shown)
 		}
 	}
@@ -347,10 +351,10 @@ func Test_client_run_name_is_one_field_everywhere(t *testing.T) {
 	kind = form.FormDataContentType()
 	started := get("POST", "/runs", request.String())
 	kind = ""
-	var answer map[string]string
+	var answer map[string]any
 	json.Unmarshal([]byte(started), &answer)
-	two := answer["id"]
-	if two == "" || len(answer) != 1 {
+	two, _ := answer["id"].(string)
+	if two == "" || answer["taken"] != true || len(answer) != 2 {
 		t.Fatalf("a start over HTTP was answered %s", started)
 	}
 	m.ok("", "run", "show", two, "--wait")
@@ -586,6 +590,36 @@ output: { failed: "${stages.read.failed}" }
 	}
 }
 
+// A denial that no stage handled, because the stage that reads it was
+// skipped, prints that stage under the refusal.
+func TestDeniedRunPrintsTheSkippedHandler(t *testing.T) {
+	m := machine{t, t.TempDir()}
+	dir := files(t, map[string]string{
+		"reads.js": `return fs.read("/etc/hostname")`,
+		"echo.js":  `return input`,
+		"order.yaml": `flow: order
+stages:
+  read:
+    job: { script: ./reads.js }
+  off:
+    when: ${false}
+    job: { script: ./echo.js }
+  handler:
+    when: ${stages.read.failed}
+    job: { script: ./echo.js, input: { off: "${stages.off.output}" } }
+`})
+	for _, command := range [][]string{
+		{"test", filepath.Join(dir, "order.yaml")},
+		{"test", filepath.Join(dir, "order.yaml"), "--watch"},
+	} {
+		status, out, errOut := m.run("", command...)
+		if status != 1 || strings.Count(out, "refused: fs.read:/etc/hostname") != 1 ||
+			!strings.Contains(out, "\n  the stage that reads it was skipped: handler\n") {
+			t.Errorf("corbie %s ended %d and printed:\n%s%s", strings.Join(command, " "), status, out, errOut)
+		}
+	}
+}
+
 // Saving a result's files checks every name before it writes any file.
 func Test_client_saved_file_names_checked_first(t *testing.T) {
 	m, _ := working(t, "all")
@@ -733,10 +767,12 @@ func Test_client_store_flag_beats_environment_beats_config(t *testing.T) {
 	counts := func() [3]int {
 		return [3]int{len(stored(t, recorded)), len(stored(t, fromEnv)), len(stored(t, fromFlag))}
 	}
+	// No controller runs: each start is stopped while it waits for its
+	// receipt, and what it wrote stays.
 	submit := func(extra ...string) [3]int {
 		t.Helper()
 		before := counts()
-		m.ok("", append([]string{"run", "start", "/hello", "--input", `{"name": "x"}`}, extra...)...)
+		m.runFor(time.Second, "", append([]string{"run", "start", "/hello", "--input", `{"name": "x"}`}, extra...)...)
 		after := counts()
 		return [3]int{after[0] - before[0], after[1] - before[1], after[2] - before[2]}
 	}
@@ -1245,6 +1281,41 @@ func TestShowRecordIsWatchWithoutStaying(t *testing.T) {
 	}
 }
 
+// run show of a running run prints its state after its latest step and the
+// outputs so far, as text and as JSON; a run that has ended gives neither.
+func TestShowPrintsARunningRunsState(t *testing.T) {
+	m, _ := working(t, "all")
+	dir := files(t, map[string]string{"count.yaml": `statechart: count
+lifetime: singleton
+initial: idle
+states:
+  idle:
+    on: { tick: counting }
+  counting:
+    output: ${(states.counting.output ?? 0) + 1}
+    on: { done: idle }
+`})
+	m.ok("", "run", "submit", filepath.Join(dir, "count.yaml"))
+	shownAt(t, m, "/count")
+	m.ok("", "run", "send", "/count", "tick")
+	m.ok("", "run", "send", "/count", "tick")
+	if out := m.ok("", "run", "show", "/count"); !strings.Contains(out, "  step 3\n  states: idle\n  at: /count\n  outputs: {\"counting\":2}\n") {
+		t.Fatalf("show of the running chart printed:\n%s", out)
+	}
+	var run struct {
+		ID    string
+		State map[string]any
+	}
+	if err := json.Unmarshal([]byte(m.ok("", "run", "show", "/count", "--json")), &run); err != nil ||
+		!reflect.DeepEqual(run.State, map[string]any{"states": []any{"idle"}, "outputs": map[string]any{"counting": 2.0}}) {
+		t.Fatalf("show --json of the running chart gave the state %v (%v)", run.State, err)
+	}
+	m.ok("", "run", "cancel", run.ID)
+	if _, out, _ := m.run("", "run", "show", run.ID, "--wait"); !strings.Contains(out, "cancelled") || strings.Contains(out, "states:") || strings.Contains(out, "outputs:") {
+		t.Fatalf("show of the cancelled chart printed:\n%s", out)
+	}
+}
+
 // What a model is told of a command that stays says that it stays.
 func Test_client_model_told_which_commands_stay(t *testing.T) {
 	m := machine{t, t.TempDir()}
@@ -1340,10 +1411,11 @@ return input.at + " " + input.host + " " + r.body`,
 		t.Fatalf("a test given no value ended %d: %s", status, out)
 	}
 	for says, flags := range map[string][]string{
-		"--value takes NAME=VALUE":          {"--value", "HOST"},
-		`the value "HOST" is given twice`:   {"--value", "HOST=a", "--value", "HOST=b"},
-		"--value: ":                         {"--value", "A B=c"},
-		"--value applies to one definition": {dir, "--value", "HOST=a"},
+		"--value takes NAME=VALUE":        {"--value", "HOST"},
+		`the value "HOST" is given twice`: {"--value", "HOST=a", "--value", "HOST=b"},
+		"--value: ":                       {"--value", "A B=c"},
+		`--value: "/loc/NAME" is not a name a value can have`: {"--value", "/loc/NAME=x"},
+		"--value applies to one definition":                   {dir, "--value", "HOST=a"},
 	} {
 		args := append([]string{"test", uses}, flags...)
 		if flags[0] == dir {

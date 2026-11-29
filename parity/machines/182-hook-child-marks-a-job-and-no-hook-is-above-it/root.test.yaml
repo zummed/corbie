@@ -1,0 +1,13 @@
+# R-mach-114: a child run whose definition marks a job, with no before hook in
+# it or in a machine above it, is refused as it starts with status error, and
+# its parent's stage fails.
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook child marks a job and no hook is above it:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      error: ['kid: ', no hook runs before it]

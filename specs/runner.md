@@ -22,7 +22,7 @@ The job names its script, the script's files and its input, and the runner reads
 
 Every job has a scratch directory of its own, made for it and removed when it ends. A runner that starts removes the scratch directories left by one that was killed before it could. A path a script writes without a leading `/`, or on Windows without a drive, is in that directory; on Windows one with a leading `/` and no drive is refused. Everything a job starts is stopped when the job ends, however it ends.
 
-When the script returns, the runner writes any blobs in the output into the instance's record and sends the output to the controller as the job's result, along with the permissions it used. If the script throws, or is refused something, or runs out of time, the result says so. A thrown error's text is its `message`, as Node's `err.message` has it, then the line and column where it was thrown. Everything a job writes for the controller is under a name that is that job's alone, so a write whose answer was lost is sent again. Only when the result is written does the runner delete the job from its inbox. It removes the mark once the job's due time has passed.
+When the script returns, the runner writes any blobs in the output into the instance's record and sends the output to the controller as the job's result, along with the permissions it used. If the script throws, or is refused something, or runs out of time, the result says so. A thrown error's text is its `message`, as Node's `err.message` has it, and nothing more, so a machine reads the message as the script threw it. The runner writes where it was thrown as a line of the job's log, which `--watch` and the record print, and `run show` prints for a run the job failed: `thrown at line 3, column 9` in the script, and `thrown at lib.js line 11, column 22` in a file the script loads, named by its path in the job's `files:` without the leading `./`. A call inside a plugin's own library, or in code the script makes as it runs, is given as the line that made it. A script that cannot be read gives the line and column in its error. Everything a job writes for the controller is under a name that is that job's alone, so a write whose answer was lost is sent again. Only when the result is written does the runner delete the job from its inbox. It removes the mark once the job's due time has passed.
 
 ## A machine a script defines
 
@@ -49,7 +49,7 @@ return { title: html.parse(page.body).find("title").text }
 
 A script starts with nothing: no files, no network, no environment. Everything it can do is a call to a plugin, and every call that reaches outside is checked (see Permissions). Calls wait for their answer, so a script reads from top to bottom with no callbacks.
 
-Besides plugins, a script has a few things of its own:
+Besides plugins, a script has JavaScript's own objects, such as `Math`, `JSON`, `Date` and `Map`, and none of a browser's or Node's: no `console`, `TextEncoder`, `URL` or `setTimeout`. It has a few things of its own:
 
 - `emit(name, value)` sends a named value up while the script runs. `log(text)` and `progress(done, total)` are emits for a watcher's benefit. Emits are written to the record a few at a time, not one write each.
 - `job` says which request this is. Every attempt after a failure has the same request name, so a script can use it to avoid doing something twice. A restart after a job ended well has a new one.
@@ -57,7 +57,9 @@ Besides plugins, a script has a few things of its own:
 
 A job's input and output pass through the store as JSON, so their maps reach the next script with their keys sorted.
 
-`Date` is the runner's clock, and its local time is UTC on every runner.
+A value a script returns, emits or gives a plugin is data: text, a number, `true` or `false`, `null`, a list, a map, bytes, or a handle a plugin gave. `undefined` becomes `null`, and a `Date` becomes text. `NaN`, `Infinity`, a BigInt, a Symbol and a function are not data: the job fails with status `error`, and the error names the value.
+
+`Date` is the clock of the runner's computer, and its local time is UTC on every runner.
 
 A script cannot start a job. Deciding what runs is a machine's work.
 

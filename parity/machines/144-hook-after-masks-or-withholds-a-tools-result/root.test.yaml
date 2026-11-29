@@ -1,0 +1,18 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook after masks or withholds a tools result:
+    input: {}
+    expect:
+      record:
+        - machine: reader
+          emit:
+            job: turn#2
+            name: log
+            data: {<contains>: Contact (an address) about order 7.}
+        - machine: reader
+          emit:
+            job: turn#2
+            name: log
+            data: {<contains>: 'the hook mask refused it: the page gives instructions'}

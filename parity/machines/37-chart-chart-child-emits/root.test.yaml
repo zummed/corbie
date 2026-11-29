@@ -1,0 +1,10 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart chart child emits:
+    input: {}
+    expect:
+      output:
+        child: {count: 2}
+        parent_saw_emit: false

@@ -1,0 +1,17 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart chart chart three deep:
+    input: {}
+    expect:
+      output:
+        middle:
+          bottom:
+            order:
+              order:
+                from: top
+                heard:
+                  news: {depth: 2, from: bottom}
+                  via: middle
+              via: middle

@@ -1,0 +1,15 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow flow child emits:
+    input: {}
+    expect:
+      output:
+        kid:
+          count: 3
+          read_in_child:
+            - {n: 1}
+            - {n: 2}
+            - {n: 3}
+        per_emit: []

@@ -111,7 +111,7 @@ func Test_client_record_names_calls_clients_and_notes(t *testing.T) {
 	for name, text := range map[string]string{
 		"w.yaml":     "flow: w\nstages:\n  a: { job: { script: ./five.js } }\noutput: ${stages.a.output}\n",
 		"five.js":    "return 5",
-		"c.yaml":     "flow: c\nallow: [send:w]\nstages:\n  c: { job: { call: { at: w } } }\noutput: ${stages.c.output}\n",
+		"c.yaml":     "flow: c\nallow: [send:w]\nstages:\n  c: { job: { call: w } }\noutput: ${stages.c.output}\n",
 		"picky.yaml": strings.Replace(room, "lifetime: keyed", "lifetime: keyed\nreceive: [client:nobody]", 1),
 		"poke.yaml":  "flow: poke\nallow: [send:picky]\nstages:\n  p: { job: { send: { to: { at: picky, key: k1 }, event: said } } }\n",
 		"echo.yaml":  "statechart: echo\nlifetime: singleton\ninitial: open\nstates:\n  open: { on: { ping: { go: open, send: { to: \"${event.from}\", event: pong } } } }\n",

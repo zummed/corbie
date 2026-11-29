@@ -51,7 +51,9 @@ A transition names the state to go to, and may have a condition and may send eve
 
 A transition to the state that has the rule, or to a state holding it, leaves that state and enters it again: its jobs and timers start afresh, and it has a new ticket.
 
-An event is taken by at most one rule. One the current state has no rule for is offered to the state that holds it, and so on outward. A failure nobody takes fails the chart. Any other event nobody takes is dropped.
+An event is taken by at most one rule. A state's `done` is offered to that state only, so a holder's rule for `done` is taken when a final state inside it is reached. Any other event the current state has no rule for is offered to the state that holds it, and so on outward.
+
+A failure nobody takes fails the chart. Any other event nobody takes is dropped.
 
 One event may set off a chain of transitions. A chain that does not come to rest fails the chart.
 
@@ -69,14 +71,25 @@ A state with no job that gives `output:` is done as it is entered:
 
 ```yaml
 states:
-  listening:
-    on: { message: gathering }
-  gathering:
-    output: "${(states.gathering.output ?? []).concat(event.data)}"
-    on: { done: listening }
+  idle:
+    on: { message: first }
+  first:
+    output: "${[event.data]}"
+    on: { done: open }
+  open:
+    output: "${event.data}"
+    on: { message: adding, close: sending }
+  adding:
+    output: "${states.open.output.concat([event.data])}"
+    on: { done: open }
+  sending:
+    job: { machine: ./send.yaml, input: { messages: "${states.open.output}" } }
+    on: { done: idle, failed: idle }
 ```
 
-Each `message` adds its data to the list `states.gathering.output` holds. A value built up over a loop is kept this way, or goes through a script: in as its input and out as its output.
+Each round of messages starts at `first`, which gives a list of the round's first message. `open` gives the list so far, and `adding` gives it with one message more. An output stays until its state gives another, so a state whose list reads its own output, as `${(states.adding.output ?? []).concat([event.data])}`, keeps every earlier round's messages.
+
+A value that needs more than a short expression is computed by a script job: it is given the value so far in its input, and gives the new value as its output.
 
 ## Sending
 
@@ -86,7 +99,7 @@ A send made on entering a state to that state's own child is delivered once the 
 
 An event sent to a chart goes to the chart and to nothing below it. A child hears only what its parent chooses to send on.
 
-`to:` is `parent`, a state or a named job, or an address as machine.md says. `to: "${event.from}"` replies to the sender of the event being taken.
+`to:` is `parent`, a state or a named job, or an address as machine.md says. Of an event sent by address, `to: "${event.from}"` replies to the sender, and of the event `call` it answers the call. Of a job's `done` or `failed`, a timer or the parent's event, `event.from` is a name, and a send to it fails the chart.
 
 ```yaml
 # house/thermostats/kitchen.yaml        location /home/thermostats/kitchen
@@ -132,24 +145,30 @@ Corbie has no scheduler. Work that recurs is done by a chart that waits on a tim
 
 ## A chart that waits for work
 
-A chart with `lifetime: singleton` starts when its tree is submitted and runs until it ends. Senders address it by its location. On each event it moves to a state that runs the work as a child, and comes back when the child is done.
+A chart with `lifetime: singleton` starts when its tree is submitted and runs until it ends. Senders address it by its location. On each event it moves to a state that runs the work as a child, replies to the sender when the child is done or has failed, and comes back.
 
 ```yaml
-# work/reports/nightly.yaml             location /work/reports/nightly
-statechart: nightly-report
+# work/squares.yaml                    location /work/squares
+statechart: squares
 lifetime: singleton
+allow: ["send:**"]
 initial: ready
 
 states:
   ready:
-    on: { work: working }
+    on: { work: taken }
+  taken:
+    output: { from: "${event.from}", n: "${event.data}" }
+    on: { done: working }
   working:
-    job: { machine: ./report.yaml, input: "${event.data}" }
+    job: { machine: ./square.yaml, input: { n: "${states.taken.output.n}" } }
     defer: [work]
     on:
-      done: ready
-      failed: ready
+      done: { go: ready, send: { to: "${states.taken.output.from}", event: square, data: "${event.data}" } }
+      failed: { go: ready, send: { to: "${states.taken.output.from}", event: no_square, data: "${event.data.error}" } }
 ```
+
+`taken` keeps the sender: in the job's `done` and `failed`, `event.from` names the state. `send:**` lets the chart reply to a sender anywhere in its tree.
 
 Such a chart does one piece of work at a time. An event that arrives while it is busy finds no rule and is dropped, unless an active state names it under `defer:`. A client sender's receipt says so; a run sender is told nothing.
 
@@ -196,3 +215,34 @@ The bridge sends `send: { to: { at: agents/chat, key: "${event.data.thread}" }, 
 - `limits: { runs: N }` caps how many of the location's runs are running at once, as it does at a transient location (see machine.md). With the cap reached, a send to a new key is not delivered and is noted in the sender's record; sends to running keys still go through. There is no default cap.
 - A run started by a send counts one level below its sender, and fails as it starts if that passes its own file's depth limit.
 - The run's authority comes from its location. The sender adds nothing to it and takes nothing away (see permission.md).
+
+A keyed chart keeps data by key: a state's output is the key's value, which lives as long as the key's run. This one keeps a cart for each user:
+
+```yaml
+# shop/carts.yaml                       location /shop/carts
+statechart: carts
+lifetime: keyed
+initial: empty
+states:
+  empty:
+    on:
+      set: merging
+      call: { go: over, send: { to: "${event.from}", event: cart, data: {} } }
+  merging:
+    job: { script: ./merge.js, input: { cart: "${states.holding.output}", change: "${event.data}" } }
+    defer: [set, call]
+    on: { done: holding }
+  holding:
+    output: "${event.data}"
+    timers: { expire: 30d }
+    on:
+      set: merging
+      call: { send: { to: "${event.from}", event: cart, data: "${states.holding.output}" } }
+      expire: over
+  over: { end: done }
+```
+
+- A sender writes `send: { to: { at: carts, key: ann }, event: set, data: { fig: 2 } }`, and a flow or an agent reads the cart with `job: { call: carts, key: ann }`.
+- `merge.js` is given the cart and the change and gives the new cart. A `set` or a `call` that comes while it runs is kept under `defer:`, so changes to a key run one at a time.
+- A `set` enters `holding` again, which starts its timer afresh.
+- The cart goes with its run: at `expire`, at a cancel, when the file is removed, and at a submit of a changed file with `update: restart`. With `update: drain`, the default, a running cart keeps the definition it started with.

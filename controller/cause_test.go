@@ -20,7 +20,7 @@ const front = `
 	  idle:
 	    on: { go: asking }
 	  asking:
-	    job: { call: { at: helper }, input: "${event.data}" }
+	    job: { call: helper, input: "${event.data}" }
 	    on:
 	      done: { go: idle, send: { to: { at: room, key: a }, event: said, data: { text: hi } } }
 `

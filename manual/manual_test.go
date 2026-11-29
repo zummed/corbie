@@ -1061,3 +1061,54 @@ func TestModelServersManualToolTakesNoFlag(t *testing.T) {
 		}
 	}
 }
+
+// Run in a project that has added packs, corbie manual lists each pack's
+// pages in a group named for the pack, before Corbie's, and prints each;
+// a pack's page named as one of the manual's is left out. The model
+// server's manual tool gives the same, and its briefing says to read them.
+func Test_man_a_packs_pages_join_the_manual(t *testing.T) {
+	project := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Chdir(project)
+	for file, text := range map[string]string{
+		".packs/notes/pages/notes-design.txt":  "Notes design: how the notes pack keeps a team's notes.\n\nIt keeps them.\n",
+		".packs/notes/pages/scripts.txt":       "Scripts: a page named as one of Corbie's.\n",
+		".packs/notes/add.yaml":                "flow: add\nstages: { a: { job: ./add.js } }\n",
+		".packs/shared/pages/shared-calls.txt": "Shared calls: what the shared pack's scripts call.\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, list, said := corbie("", "manual")
+	if status != 0 {
+		t.Fatalf("corbie manual ended %d: %s", status, said)
+	}
+	notes := strings.Index(list, "notes\n  notes-design")
+	shared := strings.Index(list, "shared\n  shared-calls")
+	start := strings.Index(list, "Start\n")
+	if notes < 0 || shared < notes || start < shared {
+		t.Fatalf("corbie manual lists:\n%s", list)
+	}
+	if _, page, _ := corbie("", "manual", "notes-design"); page != "Notes design: how the notes pack keeps a team's notes.\n\nIt keeps them.\n" {
+		t.Fatalf("corbie manual notes-design printed %q", page)
+	}
+	if _, page, _ := corbie("", "manual", "scripts"); strings.HasPrefix(page, "Scripts: a page named") {
+		t.Fatal("a pack's page took the place of Corbie's")
+	}
+	call, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "manual", "arguments": map[string]any{"page": "shared-calls"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, out, _ := corbie(string(call)+"\n", "mcp"); status != 0 || !strings.Contains(out, "Shared calls: what the shared pack") {
+		t.Fatalf("the model server ended %d and answered %s", status, out)
+	}
+	hello, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{}})
+	if _, out, _ := corbie(string(hello)+"\n", "mcp"); !strings.Contains(out, "read the pages of each pack") || !strings.Contains(out, "github.com/zummed/corbie-packs/bot") {
+		t.Fatalf("the model server's briefing is %s", out)
+	}
+}

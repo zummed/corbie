@@ -18,4 +18,12 @@ The pages for commands are made from the one table of commands, and the list of 
 
 `corbie manual` lists the pages and `corbie manual <page>` prints one. `corbie mcp` gives a model the same two things. A program read with `cli.Program` has the same manual, with its own commands' pages and any it adds, the pages it adds before Corbie's. `corbie mcp`, allowed a command of the program, adds the program's pages to the manual it gives a model.
 
-`corbie manual web` serves the same pages to a browser on this computer, each as the text that is printed. A page that another page names is shown there as a link, by its title. It serves until it is stopped. It reads no config and no store, and is no part of a running system.
+Run in a project that has added packs, `corbie manual` and the model server's manual tool give each pack's pages too:
+
+1. A pack's pages are the `.txt` files under `.packs/<pack>/pages/` of the directory the command runs in.
+2. They are listed in a group named for the pack, before Corbie's pages, and printed as Corbie's are.
+3. A pack's page whose name the manual already has is left out.
+
+The model server's briefing tells the model to read them in a project with `.packs/`, and to add Corbie's own packs, from `github.com/zummed/corbie-packs`, for a chat bot, a service or a person's approval.
+
+`corbie manual web` serves the binary's pages to a browser on this computer, each as the text that is printed. A page that another page names is shown there as a link, by its title. It serves until it is stopped. It reads no config and no store, and is no part of a running system.

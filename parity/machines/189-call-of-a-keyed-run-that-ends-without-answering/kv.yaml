@@ -1,0 +1,7 @@
+# The run for a key ends at a call, and answers nothing.
+statechart: kv
+lifetime: keyed
+initial: open
+states:
+  open: { on: { call: over } }
+  over: { end: done }

@@ -1,0 +1,12 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow flow each children one fails unread:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      error: [kids, item 1, 'bad: ', failed on purpose]
+      record:
+        - {machine: sleeper, status: cancelled}

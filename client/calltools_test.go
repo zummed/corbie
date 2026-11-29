@@ -249,7 +249,7 @@ func TestAgentCallToolIsRefused(t *testing.T) {
 		{"job beside call", "{ call: gitlab/files/read, job: ./x.js }", "tools.t.job: an entry with machine: or call: has no job: the description and arguments come from the machine it names", nil},
 		{"args beside call", "{ call: gitlab/files/read, args: { a: string } }", "tools.t.args: an entry with machine: or call: has no args:", nil},
 		{"description beside call", "{ call: gitlab/files/read, description: Read }", "tools.t.description: an entry with machine: or call: has no description:", nil},
-		{"a singleton", "{ call: always }", "tools.t.call: the machine at always is singleton: a call starts a run only of a transient location",
+		{"a singleton", "{ call: always }", "tools.t.call: the machine at always is singleton: an entry calls a transient location only",
 			map[string]string{"always.yaml": "statechart: always\ndescription: Always.\nlifetime: singleton\ninitial: a\nstates: { a: {} }\n"}},
 		{"an expression", `{ call: "${input.where}" }`, "tools.t.call: \"${input.where}\": the location is written out", nil},
 		{"input without call", `{ description: D, args: {}, job: gitlab/files/given.js, input: { a: 1 } }`, "tools.t.input: input: belongs to an entry with machine: or call:", nil},

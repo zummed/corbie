@@ -1,12 +1,37 @@
 package cli_test
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+// A submit prints changed for a changed keyed or transient file, restarted
+// and the new run for a changed singleton, recorded for an unchanged file,
+// and each run it cancelled.
+func TestSubmitPrintsWhatChanged(t *testing.T) {
+	m, _ := working(t, "all")
+	steady := "statechart: steady\nlifetime: singleton\ninitial: waiting\nstates:\n  waiting: {}\n"
+	waits := "statechart: waits\ninitial: w\nstates:\n  w: {}\n"
+	dir := files(t, map[string]string{"steady.yaml": steady, "waits.yaml": waits, "same.yaml": waits})
+	first := regexp.MustCompile(`started (\S+)`).FindStringSubmatch(m.ok("", "run", "submit", dir, "--at", "/d"))
+	if first == nil {
+		t.Fatal("the first submit started no singleton")
+	}
+	for name, text := range map[string]string{"steady.yaml": steady + "title: changed\n", "waits.yaml": waits + "title: changed\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := m.ok("", "run", "submit", dir, "--at", "/d")
+	want := regexp.MustCompile(`^/d/same     transient   recorded\n/d/steady   singleton   restarted box-client/\S+\n/d/waits    transient   changed\ncancelled: ` + regexp.QuoteMeta(first[1]) + "\n$")
+	if !want.MatchString(out) || strings.Contains(out, "restarted "+first[1]) {
+		t.Fatalf("the second submit printed:\n%s", out)
+	}
+}
 
 // A file given alone is a tree of one file, whose location is its prefix,
 // and a location given is started there, with the run's ID printed and
@@ -66,7 +91,16 @@ states:
 	if status, out, said := m.run("", "run", "submit", filepath.Join(dir, "broken.yaml")); status != 1 || out != "" || !strings.Contains(said, "stages") {
 		t.Errorf("a file with a problem submitted alone ended %d, printed %q and said:\n%s", status, out, said)
 	}
-	if status, out, said := m.run("", "run", "start", "/broken", "--wait"); status != 1 || !strings.Contains(out+said, "/broken") {
-		t.Errorf("a start of a location where nothing was recorded ended %d, printed:\n%s\nand said:\n%s", status, out, said)
+	// A start where nothing is recorded is refused, with --wait and without.
+	for _, wait := range [][]string{nil, {"--wait"}} {
+		if status, out, said := m.run("", append([]string{"run", "start", "/broken"}, wait...)...); status != 1 || !strings.HasPrefix(out, "refused: nothing is recorded at /broken") || said != "" {
+			t.Errorf("a start of a location where nothing was recorded, with %v, ended %d, printed:\n%s\nand said:\n%s", wait, status, out, said)
+		}
+	}
+	// A start a permission refuses prints what was refused, the layer and
+	// the fix.
+	other := m.second("other", "network")
+	if status, out, said := other.run("", "run", "start", "/hello"); status != 1 || !regexp.MustCompile(`^refused: send:/hello\n  by: .+\n  fix: .+\n$`).MatchString(out) || said != "" {
+		t.Errorf("a start the ceiling refuses ended %d, printed:\n%s\nand said:\n%s", status, out, said)
 	}
 }

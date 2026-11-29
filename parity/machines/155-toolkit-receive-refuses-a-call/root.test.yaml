@@ -1,0 +1,7 @@
+# R-ctl-128, R-perm-67: a toolkit's receive: says which runs call it.
+test: root.yaml
+in: .
+at: /case
+cases:
+  toolkit receive refuses a call:
+    expect: {status: failed, failure: error, error: /case/notes does not receive a call from the run}

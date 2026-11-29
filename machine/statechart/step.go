@@ -169,8 +169,7 @@ func (s *stepper) handle(i int, event machine.Event) error {
 			s.event = event
 		}
 		s.setOutput(name, event.Data)
-		_, err := s.offer(name, func(st *State) []Transition { return st.On[machine.Done] })
-		return err
+		return s.done(name)
 	case machine.Timer:
 		at, ok := s.st.Timers[event.From]
 		due, _ := event.Data.(string)
@@ -185,7 +184,7 @@ func (s *stepper) handle(i int, event machine.Event) error {
 			return nil
 		}
 		s.event = machine.Event{Name: timer, From: name}
-		_, err := s.offer(name, func(st *State) []Transition { return st.On[timer] })
+		_, err := s.offer(name, timer)
 		return err
 	}
 	// Any other event: an answer to a ticket goes to the state that issued
@@ -202,34 +201,37 @@ func (s *stepper) handle(i int, event machine.Event) error {
 		}
 		from = event.From
 	} else if s.taken(event.Name) {
-		s.ignore(i)
+		s.ignore(i, event)
 		return nil
 	}
-	taken, err := s.offer(from, func(st *State) []Transition { return st.On[event.Name] })
+	taken, err := s.offer(from, event.Name)
 	switch {
 	case err != nil || taken:
 		return err
 	case s.deferred(event.Name) && len(s.st.Kept) < maxKept:
 		s.st.Kept = append(s.st.Kept, event)
 	default:
-		s.ignore(i)
+		s.ignore(i, event)
 	}
 	return nil
 }
 
-// ignore notes that the chart did not act on an event given in this step.
-// A kept event offered again was given in an earlier step, and is -1.
-func (s *stepper) ignore(i int) {
+// ignore notes that the chart did not act on an event: one given in this
+// step by its place, and a kept event offered again, which was given in an
+// earlier step and is -1, as dropped.
+func (s *stepper) ignore(i int, event machine.Event) {
 	if i >= 0 {
 		s.out.Ignored = append(s.out.Ignored, i)
+		return
 	}
+	s.out.Dropped = append(s.out.Dropped, event)
 }
 
 // failed gives a job's failure to its state and outward. A failure nobody
 // takes fails the chart, whose error names the job and then gives the
 // job's error.
 func (s *stepper) failed(name string, event machine.Event) error {
-	taken, err := s.offer(name, func(st *State) []Transition { return st.On[machine.Failed] })
+	taken, err := s.offer(name, machine.Failed)
 	if err != nil || taken {
 		return err
 	}
@@ -238,12 +240,20 @@ func (s *stepper) failed(name string, event machine.Event) error {
 	return nil
 }
 
-// offer gives the current event to a state and, where it has no rule that
+// done gives a state its own done. Its holders are not offered it, and
+// with no rule for it the state stays.
+func (s *stepper) done(name string) error {
+	n := s.all[name]
+	_, err := s.take(name, n.place+".on."+machine.Done, n.state.On[machine.Done])
+	return err
+}
+
+// offer gives the current event to a state's rule for it and, where none
 // is taken, to the state that holds it, and so on outward.
-func (s *stepper) offer(name string, rules func(*State) []Transition) (bool, error) {
+func (s *stepper) offer(name, event string) (bool, error) {
 	for name != "" {
 		n := s.all[name]
-		if taken, err := s.take(name, n.place, rules(n.state)); err != nil || taken {
+		if taken, err := s.take(name, n.place+".on."+event, n.state.On[event]); err != nil || taken {
 			return taken, err
 		}
 		name = n.parent
@@ -498,7 +508,7 @@ func (s *stepper) settle() error {
 		n := s.all[name]
 		if n.state.End == "" {
 			s.event = machine.Event{Name: machine.Done, From: name, Data: s.st.Outputs[name]}
-			if _, err := s.offer(name, func(st *State) []Transition { return st.On[machine.Done] }); err != nil {
+			if err := s.done(name); err != nil {
 				return err
 			}
 			continue
@@ -516,7 +526,7 @@ func (s *stepper) settle() error {
 		default:
 			s.setOutput(n.parent, output)
 			s.event = machine.Event{Name: machine.Done, From: n.parent, Data: output}
-			if _, err := s.offer(n.parent, func(st *State) []Transition { return st.On[machine.Done] }); err != nil {
+			if err := s.done(n.parent); err != nil {
 				return err
 			}
 		}
@@ -563,7 +573,7 @@ func (s *stepper) scope(holder string) machine.Scope {
 		// A sent event's from is its sender's address, which a reply is
 		// sent to.
 		from := map[string]any{}
-		for name, part := range map[string]string{"at": a.At, "run": a.Run, "client": a.Client} {
+		for name, part := range map[string]string{"at": a.At, "run": a.Run, "client": a.Client, "job": a.Job} {
 			if part != "" {
 				from[name] = part
 			}

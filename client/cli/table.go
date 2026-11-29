@@ -14,10 +14,10 @@ const everywhere = "Every command takes --json, --config and --store: see corbie
 const starts = `
   --input <json>           the run's input; --input @file reads the JSON from
                            a file
-  --input-file name=path   a file as a blob in the input, under that name;
-                           repeatable
-  --label k=v              a label on the run, readable by anyone who can
-                           list runs; repeatable
+  --input-file place=path  a file as a blob at that place in the input, such
+                           as report or 'files[0].file'; repeatable
+  --label k=v              a label on the run, k=v or k, readable by anyone
+                           who can list runs; repeatable, each name once
   --allow <entry>          one permission the run's jobs may use; with
                            --allow or --deny they may use no other; repeatable
   --deny <entry>           one permission the run's jobs are refused,
@@ -25,23 +25,26 @@ const starts = `
   --timeout <time>         the longest the run may take, such as 1h; it
                            cannot extend the definition's timeout
   --life <time>            how long the start message is valid while no
-                           controller takes it; default 5m. --wait and
-                           --watch wait that long and 10m more for it to
-                           be taken, for clocks that differ, and say so
-                           while they wait`
+                           controller takes it; default 5m. The command
+                           waits that long and 10m more for the answer,
+                           for clocks that differ, and prints that it
+                           waits`
 
 // scripts is the help for a script file given where a definition is.
 const scripts = `
 
 A script file (.js) can be given in place of a definition. Corbie wraps it in
 a flow of one stage, and these flags set that stage's job. With a definition,
---memory and --tag are refused.
+--memory, --tag and --files are refused.
 
   --allow, --deny    the job's allow and deny lists
   --timeout <time>   the job's timeout; default 5m
   --memory <size>    the most memory the job may use, such as 256MB; default
                      no limit
   --tag <tag>        a tag the job's runner must have; repeatable
+  --files <path>     a file the script loads with require, its path as the
+                     job's files: writes it, with ./ from the script's
+                     directory; repeatable
 
   corbie manual permissions   the entries --allow and --deny take
   corbie manual runs          a run as JSON, and one run's file as another
@@ -66,7 +69,8 @@ ceiling with the one then given.
   --deny <entry>         a permission the ceiling refuses, whatever it
                          allows; repeatable
   --name <name>          names the three <name>-controller, <name>-runner and
-                         <name>-client; default this computer's host name
+                         <name>-client; default this computer's host name;
+                         only on a new config, or one with those names
 
 corbie init store sets up only the store's server, which gives other
 computers this computer's store directory, on a config that holds the
@@ -166,7 +170,7 @@ corbie start prints a warning that says why, and polls. In a bucket, only a
 controller and a runner in one process notify each other.
 
 The wrapper is started with these environment variables and with none that a
-script set. The variables a script gives a program are passed to it by the
+script set. The variables a script gives a program are given to it by the
 program env, which the wrapper must be able to start.
 
   CORBIE_SCRATCH   the job's scratch directory
@@ -246,18 +250,25 @@ The check reads only the store, so it is the same wherever Corbie runs.
                   default 90s
 
   corbie manual functions   the calls a serverless host must make`},
-		{Name: "test", Usage: "<definition or script> [--input <json>] [--value NAME=VALUE] [--watch] | <definition> --in <directory> | <definition> --definition | <directory>...", Summary: "run a definition or a script in this process, with no setup", Stays: true, Run: cmdTest, Help: `
+		{Name: "test", Usage: "<definition or script> [--input <json>] [--value NAME=VALUE] [--watch] | <definition> --in <directory> | <definition> [--in <directory>] --definition | <test file or directory>...", Summary: "run a definition or a script in this process, with no setup", Stays: true, Run: cmdTest, Help: `
 It runs a controller, a runner and a client in this process with the store in
 memory, records the file as a tree of one file, starts it, waits until the run
 ends and prints it. It reads no config and keeps nothing. It fails unless the
 run ends with status done.
+
+In this process only the runs send events, and nothing answers a ticket. When
+no run has a job, a timer, a timeout or a ticket outstanding, it prints each
+run still running and fails. Beside the run, it prints each other run that failed, and
+each run the submit or a send started at a singleton or keyed location. With --json
+it prints one value: the run, with those runs as others.
 
 A singleton is started by the submit, and takes no flag of a start. A keyed
 file is refused: its runs start when an event is sent to a key.
 
 With --in, it records the directory as corbie run submit does, which starts
 its singletons, and runs the definition at its location in that tree, where
-its call: and send: name the tree's machines.
+its call: and send: name the tree's machines. A file of the tree with a
+problem is printed, and nothing runs.
 
 The ceilings allow everything. Each job's own allow: list still applies.
 ` + starts + `
@@ -277,23 +288,30 @@ The ceilings allow everything. Each job's own allow: list still applies.
   --in <directory>         the directory whose tree the definition is in
 
 With --definition, it prints the definition as the client writes it out,
-each value with its file and line, and runs nothing.
+each value with its file and line, and runs nothing. With --in as well, it
+reads the definition at its location in that directory's tree.
 
 Given directories, it reads every machine in them as corbie run submit does,
 prints each one ok or its problems and each path .corbieignore lists, and
-starts nothing. It fails when a machine has a problem. Each directory is a
-tree: a send or a call to one of its locations is checked against the file
-there and the sender's own allow: and deny:, and a location with no machine
-is printed, which fails nothing.
+starts nothing. Each directory is a tree: a send or a call to one of its
+locations is checked against the file there and the sender's own allow: and
+deny:, and a location with no machine is printed, which fails nothing.
+
+Then it runs each case of each test file named, and of each *.test.yaml in the
+directories, with a store of its own, and prints each case ok or what is not
+as the case expects. It fails when a machine has a problem or a case fails.
+
+  corbie manual tests   the fields of a test file
 ` + scripts},
 		{Name: "run submit", Usage: "<directory or file> [--at <prefix>]", Summary: "record a directory or a file as a tree", Run: cmdSubmit, Help: `
 Given a directory, it records it as a tree. Each *.yaml in it and below it, but
-for .git and what the directory's .corbieignore lists, is a machine at a
-location: its path under the prefix, without .yaml. It starts each singleton with no running run,
+for .git, a test file *.test.yaml and what the directory's .corbieignore lists,
+is a machine at a location: its path under the prefix, without .yaml. It starts each singleton with no running run,
 and cancels the runs at a location whose file has gone. A changed file's
 running runs do as its update: says. A file with a problem is reported, and its
 location keeps what was recorded before. It prints what it did at each
-location, and the secrets and values the files use that are not set.
+location, each run it cancelled, and the secrets and values the files use
+that are not set.
 
 Given a file, it records it as a tree of one file.
 
@@ -323,8 +341,9 @@ Where the prefix holds no tree, it removes the secrets and values set there.
 `},
 		{Name: "run start", Usage: "<location> [--input <json>] [--wait | --watch]", Summary: "start a run of a transient location and print its ID", Run: cmdRunStart, Help: `
 It starts a run of the file recorded at the location: it uploads the input's
-files and sends the start message. It prints the run's ID and exits, unless
---wait or --watch is given.
+files and sends the start message. It prints the run's ID once a controller
+has taken the start, or the reason it was refused. It fails if the start is
+refused.
 ` + starts + `
   --wait                   wait until the run ends, then print it
   --watch                  print each entry of the run's record as it is
@@ -342,8 +361,8 @@ read: lists it, child runs included. A run with status waiting, which no control
 listed.
 
   --all               include runs that have ended and are still in the store
-  --label k=v         only runs with this label; --label k takes any value;
-                      repeatable
+  --label k=v         only runs with this label; --label k takes any value
+                      and --label k= the empty value; repeatable
   --status <status>   only runs with this status: running, done, failed or
                       cancelled; the last three are of runs that have ended
   --parent <id>       only the child runs that this run started
@@ -353,8 +372,9 @@ listed.
 
   corbie manual runs   a run as it is printed, and with --json`},
 		{Name: "run show", Usage: "<id> | <location>[#key] [--record | --watch | --wait | --tickets | --step n | --definition | --save <directory>]", Summary: "show one run: its status and its result", Run: cmdShow, Help: `
-It prints the run's status and input, and its output or its error when it has
-ended. A location, or a location and a key, names the one run of this
+It prints the run's status and input; while it runs, its states, stages or
+turn and the outputs so far, from its latest step; and its output or its error
+when it has ended. A location, or a location and a key, names the one run of this
 client's running there. It takes one of these flags at most.
 
   --record             print each entry of the run's record so far, child
@@ -383,7 +403,7 @@ running.
 
   --life <time>   how long the cancel is valid while no controller takes it;
                   default 5m. The command waits that long and 10m more for
-                  the answer, for clocks that differ, and says so while it
+                  the answer, for clocks that differ, and prints that it
                   waits`},
 		{Name: "run send", Usage: "<id> | <location>[#key] <event> [data] [--life 5m]", Summary: "send an event to a run by its address", Run: cmdSend, Help: `
 The address is the run's ID, a singleton's location, or a keyed location and
@@ -398,7 +418,7 @@ ceiling and client:<name> in the file's receive:.
 
   --life <time>   how long the event is valid while no controller takes it;
                   default 5m. The command waits that long and 10m more for
-                  the answer, for clocks that differ, and says so while it
+                  the answer, for clocks that differ, and prints that it
                   waits`},
 		{Name: "run reply", Usage: "<id> <ticket> [value] [--life 5m]", Summary: "answer a ticket that a run waits on", Run: cmdReply, Help: `
 The ticket is the value that corbie run show <id> --tickets prints, and <id>
@@ -411,7 +431,7 @@ is refused.
 
   --life <time>   how long the answer is valid while no controller takes it;
                   default 5m. The command waits that long and 10m more for
-                  the answer, for clocks that differ, and says so while it
+                  the answer, for clocks that differ, and prints that it
                   waits`},
 
 		{Name: "controller card", Usage: "--store <address> [--name <name>] [--identity <address>]", Summary: "create this computer's controller and print its card", Run: cmdCard(identity.Controller), Help: `
@@ -502,7 +522,7 @@ process reads and writes.
   <name>     the controller itself, or an enrolled runner or client
   --viewer   a key that can only list runs and read their status
 
-Where this config keeps a party's identity in a bucket, that party's policy
+Where this config keeps the identity of the one named in a bucket, its policy
 also allows reading it.
 
   corbie manual bucket   creating the keys`},
@@ -616,9 +636,11 @@ A value of the name set above the location is then the one used.
 		{Name: "client value list", Usage: "", Summary: "list the values set where this client may set them, and where each is set", Run: cmdClientValueList},
 
 		{Name: "manual", Usage: "[page]", Summary: "print a page of the manual, or list the pages", Run: cmdManual, Help: `
-With no page it lists the pages. It reads no config and no store.`},
+With no page it lists the pages. In a project, the pages of each pack under
+.packs/ come first, in a group named for the pack. It reads no config and no
+store.`},
 		{Name: "manual web", Usage: "[--listen host:port]", Summary: "serve the pages to a browser on this computer, until stopped", Stays: true, Run: cmdManualWeb, Help: `
-It reads no config and no store.
+It serves the binary's pages, and no pack's. It reads no config and no store.
 
   --listen host:port   where it listens; default 127.0.0.1:7403`},
 		{Name: "mcp", Usage: "[--allow <command>]…", Summary: "serve the manual and the commands to a model, as an MCP server", Stays: true, Run: cmdMCP, Help: `
@@ -634,7 +656,8 @@ runner running, and keeps no state.
                       Corbie's and no program's
 
 A program's command adds the program's pages to the manual, and the model is
-told the program's page named after it.
+told the program's page named after it. Started in a project, the manual tool
+gives the pages of the project's packs too.
 
   corbie mcp                                      every command
   corbie mcp --allow "run ls" --allow "run show"  those two only

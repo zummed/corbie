@@ -1,0 +1,11 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  limit runs come back from child:
+    input: {}
+    expect:
+      output:
+        a: {n: 3, which: a}
+        b: {n: 3, which: b}
+        c: {n: 3, which: c}

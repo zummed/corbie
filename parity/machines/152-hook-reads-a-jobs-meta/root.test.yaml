@@ -1,0 +1,36 @@
+# R-mach-170: each tool says in meta: where it is approved, one hook asks
+# there, a second hook is for a refund over 100, and a marked tool with no
+# meta is denied.
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook reads a jobs meta:
+    input: {}
+    expect:
+      record:
+        - machine: infra
+          emit:
+            job: restart.team
+            name: log
+            data: {<contains>: 'asked in #infra, of infra:approve'}
+        - machine: orders
+          emit:
+            job: refund.team
+            name: log
+            data: {<contains>: 'asked in #orders-team, of orders:approve'}
+        - machine: orders
+          emit:
+            job: refund.finance
+            name: log
+            data: {<contains>: 'asked in #finance'}
+        - machine: helper
+          emit:
+            job: turn#3
+            name: log
+            data: {<contains>: 'the hook finance refused it: finance said no'}
+        - machine: helper
+          emit:
+            job: turn#3
+            name: log
+            data: {<contains>: the hook team could not be started}

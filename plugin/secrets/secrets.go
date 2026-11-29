@@ -11,7 +11,7 @@ func init() {
 				return nil, err
 			}
 			if !job.Sent(name) {
-				return nil, plugin.Errorf(plugin.NotFound, "the job was not sent a secret named %q: a job names each secret it uses in its allow list, as secret:%s@net:host", name, name)
+				return nil, plugin.Errorf(plugin.NotFound, "the job was not sent a secret named %q: a job names each secret it uses in its allow list, as secret:%s@net:host for one sent to a host, or secret:%s@* for a key of crypto", name, name, name)
 			}
 			return plugin.NewSecret(name), nil
 		}},
@@ -50,8 +50,8 @@ func init() {
 
 const page = `secrets: this plugin gives a script handles to the job's secrets.
 
-A handle stands for a secret's value, which the script never has. A plugin
-that is passed a handle sends the value in its place.
+A handle names a secret's value, which the script never has. A plugin
+given a handle sends the value in its place.
 ` + "`corbie manual using-secrets`" + ` shows how a secret is set and named in a job.
 
   secrets.get(name)                  returns the handle to a secret the job's allow list names

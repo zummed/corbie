@@ -1,6 +1,7 @@
 package client
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json/v2"
@@ -22,9 +23,8 @@ import (
 // A Filter narrows a listing of runs, or widens it to take in those that
 // have ended.
 type Filter struct {
-	// Labels keeps runs that carry every one of these: a label with a
-	// value must match it, and one with none need only be there.
-	Labels map[string]string
+	// Labels keeps runs that carry every one of these.
+	Labels []Label
 	// Status keeps runs with this status.
 	Status string
 	// Parent keeps the runs this instance started.
@@ -59,8 +59,8 @@ func (f Filter) keeps(r *Run) bool {
 	if f.Key != "" && r.Key != f.Key {
 		return false
 	}
-	for name, want := range f.Labels {
-		if got, ok := r.Labels[name]; !ok || (want != "" && got != want) {
+	for _, l := range f.Labels {
+		if !l.Keeps(r.Labels) {
 			return false
 		}
 	}
@@ -160,7 +160,7 @@ func (c *Client) lists(head *instance.Head) bool { return c.ID == nil || c.reads
 func (c *Client) listHeads(ctx context.Context, place string) ([]store.Listed, error) {
 	listed, err := c.Store.List(ctx, place)
 	if errors.Is(err, store.ErrRefused) {
-		return nil, fmt.Errorf("the store gave this party nothing to read")
+		return nil, fmt.Errorf("the store gave this client nothing to read")
 	}
 	return listed, err
 }
@@ -348,7 +348,8 @@ type sent struct {
 // every instance below it, and ends when the run and everything below it
 // have ended, saying how the run ended. Each entry is read once. A look
 // that cannot reach the store is made again at the next interval. A follow
-// that is cut short gives the run as it stands.
+// that is cut short gives what is new in the record, then the run as it
+// stands.
 func (c *Client) Follow(ctx context.Context, id string, interval time.Duration, tell func(Entry)) (*Run, error) {
 	if c.remote != nil {
 		return c.remote.follow(ctx, id, tell)
@@ -370,7 +371,7 @@ func (c *Client) Follow(ctx context.Context, id string, interval time.Duration, 
 		run, err := c.look(ctx, id, all, tell)
 		switch {
 		case ctx.Err() != nil:
-			return c.Show(context.WithoutCancel(ctx), id)
+			return c.lastLook(ctx, id, all, tell)
 		case errors.Is(err, store.ErrUnreachable):
 			run = nil
 		case err != nil:
@@ -385,9 +386,19 @@ func (c *Client) Follow(ctx context.Context, id string, interval time.Duration, 
 			continue
 		}
 		if !pause(ctx, interval, notice) {
-			return c.Show(context.WithoutCancel(ctx), id)
+			return c.lastLook(ctx, id, all, tell)
 		}
 	}
+}
+
+// lastLook gives what is new in the record of a follow that was cut short,
+// then the run as it stands.
+func (c *Client) lastLook(ctx context.Context, id string, all map[string]*followed, tell func(Entry)) (*Run, error) {
+	ctx = context.WithoutCancel(ctx)
+	if run, err := c.look(ctx, id, all, tell); err != nil || run != nil {
+		return run, err
+	}
+	return c.Show(ctx, id)
 }
 
 // Record gives each entry of a run's record so far, with those of every
@@ -721,20 +732,27 @@ func (c *Client) emit(ctx context.Context, name string, job sent, jobNumber, num
 }
 
 // sentAs gives the script a step sent under a full name, and its number,
-// from the step that asked for it, looking from the latest step back.
-func (c *Client) sentAs(ctx context.Context, name, job string, latest int) (sent, int, error) {
+// from the step that asked for it, looking from the latest step back. For
+// a job that is a machine or a call, it gives the run the job started.
+func (c *Client) sentAs(ctx context.Context, name, job string, latest int) (script sent, number int, started string, err error) {
 	for number := latest; number > 0; number-- {
 		step, err := instance.ReadStep(ctx, c.Store, c.Controller, c.ID, name, number)
 		if err != nil || step == nil {
-			return sent{}, 0, err // below here the steps are trimmed
+			return sent{}, 0, "", err // below here the steps are trimmed
 		}
 		for _, ask := range step.Asks {
-			if ask.Kind == instance.AskScript && ask.Name == job {
-				return sent{name: ask.Name, runner: ask.Card}, ask.Number, nil
+			switch {
+			case ask.Name != job:
+			case ask.Kind == instance.AskScript:
+				return sent{name: ask.Name, runner: ask.Card}, ask.Number, "", nil
+			case ask.Kind == instance.AskChild:
+				return sent{}, 0, ask.Child, nil
+			case ask.Kind == instance.AskCall:
+				return sent{}, 0, cmp.Or(ask.Run, ask.To), nil
 			}
 		}
 	}
-	return sent{}, 0, nil
+	return sent{}, 0, "", nil
 }
 
 // A File is a blob of a run as it is shown: what it is and how large, and
@@ -809,7 +827,7 @@ func (c *Client) find(ctx context.Context, id, path string) (blob.Ref, error) {
 		var job sent
 		var jobNumber int
 		holder = nil
-		if job, jobNumber, err = c.sentAs(ctx, id, parts[1], latest.Number); err == nil && jobNumber > 0 {
+		if job, jobNumber, _, err = c.sentAs(ctx, id, parts[1], latest.Number); err == nil && jobNumber > 0 {
 			holder, err = c.emit(ctx, id, job, jobNumber, number)
 		}
 		in = parts[3]

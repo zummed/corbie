@@ -54,6 +54,12 @@ line 9: tools.tell.does: "does" is not a field that belongs here: a tool takes d
 line 3: model.colour: "colour" is not a field that belongs here: a model with service: anthropic takes name, secret, service, address, effort, reply_tokens
 ```
 
+Another kind of value written where a mapping should be is refused the same way. A job whose `send:` is text is refused for that alone:
+
+```
+line 5: stages.c.job.send: this should be a mapping of fields, and is text: an event a job sends takes to, event, data
+```
+
 A definition may take values from other files with `include:`, which names a file or a list of them. A name may end in `#path` to take one part of a file: `base.yaml#allow`, `base.yaml#tools.read_file`.
 
 ```yaml
@@ -116,7 +122,7 @@ An instance never changes its definition. A machine that wants to change how it 
 
 ## Locations
 
-A client submits a directory at a prefix, and the directory becomes a tree (see client.md). Each `*.yaml` in it is a machine with a location: its path under the prefix, without `.yaml`. A file the tree's `.corbieignore` lists has none: nothing runs there and nothing can be sent to it. A machine still includes it, runs it as a child and reads it with `files:`.
+A client submits a directory at a prefix, and the directory becomes a tree (see client.md). Each `*.yaml` in it is a machine with a location: its path under the prefix, without `.yaml`. A file the tree's `.corbieignore` lists has none: nothing runs there and nothing can be sent to it. A machine still includes it, runs it as a child and reads it with `files:`. A test file, whose name ends in `.test.yaml`, has none either: it is no machine, and `corbie test` runs its cases (see client.md).
 
 `lifetime:` says how runs start at a location:
 
@@ -183,7 +189,7 @@ A run keeps the definition it started with, and a submit changes what new runs g
 | `restart` | are cancelled; a singleton starts again on the new definition with no input, and a keyed run starts fresh on the next send to its key |
 | `drain` | finish on the definition they started with; the default for keyed and transient |
 
-- A file is changed when the machine written out from it differs. Where its values are written takes no part, so moving a line changes nothing.
+- A file is changed when the machine written out from it differs, with each file it names and each machine it runs with `machine:`. Where its values are written takes no part, so moving a line changes nothing.
 - A singleton always restarts, and `update: drain` on one is refused.
 - Removing a file from a tree, by deleting or renaming it and submitting, cancels every run at its location.
 - After a submit, `corbie run cancel <location>` ends a `drain` file's runs, so the next ones start on the new definition.
@@ -212,9 +218,20 @@ Expressions are JavaScript. They read `input`, which is what the machine was sta
 send: { to: { at: services/report }, event: make, data: { reply_to: "${run.address}" } }
 ```
 
+A field that a value does not have reads as `undefined`, as with a stage that has no output or a job with no `meta:`. A value that is exactly such an expression is null, and in text it is empty; in a list or a map it is null, and the map keeps its key, as in a script. Reading a field of `undefined` fails the expression, so `?.` reads a field that may be absent: `${stages.push.output?.url}`, `${job.meta?.limit}`.
+
+A value that holds `NaN`, `Infinity`, a BigInt, a Symbol or a function is not data, as in a script, and the expression fails, naming its place and the value. With the input `{ price: 3 }`, a stage `total` whose input is `total: "${input.price * input.qty}"` fails with `stages.total.job.input.total: ${input.price * input.qty}: NaN is not data`, and `${input.price * (input.qty ?? 1)}` gives 3.
+
+A step that cannot fill in its values fails with the error of every expression that failed, one to a line, as the check reports its problems. Each names its place, a mapping's keys in sorted order and a list's items by position. Started with `{}`, a stage `s` whose input is `{ x: "${input.a.b}", y: "${input.c.d}" }` fails with:
+
+```
+stages.s.job.input.x: ${input.a.b}: TypeError: Cannot read property 'b' of undefined
+stages.s.job.input.y: ${input.c.d}: TypeError: Cannot read property 'd' of undefined
+```
+
 Everything else that varies from one run of a definition to the next comes in through `input`, and from one tree to the next through `values`.
 
-A value is read by its name, as `values.HUB`. `values[name]` and `values` alone are refused, so the values a file reads can be listed. An expression that reads a value not set at the run's location or above fails, naming the value and the location.
+A value is read by its name, as `values.HUB` or `values['HUB']`. `values[input.name]` and `values` alone are refused, so the values a file reads can be listed. An expression that reads a value not set at the run's location or above fails, naming the value and the location.
 
 Some fields are names, not values, and an expression in them is refused: a thing's name, a type, a permission's kind, a deny entry, a secret's name, a tag, a ticket's name. The path of a script or a machine is a name too, with one exception: it may be exactly one expression that gives a stored definition or script.
 
@@ -290,7 +307,7 @@ A machine contains jobs, which do its work. A job is a script, a machine, or a s
 |---|---|
 | `script: ./fetch.js` | the script, on a runner |
 | `machine: ./child.yaml` | the machine of that file, as a child run |
-| `call: { at: services/weather }` | the machine at that location, as a run of its own whose result is the job's output (see Sending and calling) |
+| `call: services/weather` | the machine at that location, as a run of its own whose result is the job's output, or the run there that answers the call (see Sending and calling) |
 | `send: { to, event, data }` | nothing: the job delivers the event to a run and returns nothing |
 
 A script or a machine has an input, the permissions it may use, a limit on time, and optionally a restart policy. A script also has a limit on memory and tags that choose which runners may take it.
@@ -345,7 +362,7 @@ Each type handles an event in its own way, and its own area says which it acts o
 
 ## Sending and calling
 
-A machine sends an event to a run by its address, or calls a location and waits for the result.
+A machine sends an event to a run by its address, or calls a location and waits for the result or the answer.
 
 | Address | Sends to |
 |---|---|
@@ -360,14 +377,44 @@ send: { to: { at: rooms/thermostat, key: "${event.data.room}" }, event: set, dat
 send: { to: "${event.from}", event: applied, data: "${event.data}" }    # a reply to the sender
 # a job of a flow stage or an agent tool
 job: { send: { to: { at: devices/boiler }, event: set, data: { target: 12 } } }
-job: { call: { at: services/weather }, input: { days: 2 } }
+job: { call: services/weather, input: { days: 2 } }
+job: { call: sessions, key: "${input.user}" }
 ```
 
 - A location in an address, a `send:` entry or a `receive:` entry is read from the tree's prefix, unless it starts with `/`, which is a full path into any tree. A name in it is not empty, `.`, `..` or `+`, and holds no `#`, backslash or control character.
 - `job: { send: … }` ends `done`, with no output, once the message is written. An event too large to write, past 256 KiB, fails the job, as any job's message does. Beside `send:` it takes `approve:`, `meta:`, `allow:` and `deny:`, and no other field of a job.
 - `at`, `key` and `run` may hold expressions, and `to` may be one expression that gives an address. An address is checked once it is filled in.
-- `job: { call: { at }, input }` starts a run of a `transient` location and waits. The job's output is that run's result. The job fails if the receiver refuses it, if the location is not `transient` or is at its `limits: { runs }`, or if the run fails.
+- `job: { call: <location>, key, input }` calls a location and waits, as the next table says. `call:` and `key:` may hold expressions, and `key:` is given only for a keyed location. A `call:` written as a mapping is refused with its location as `call:` writes it: `stages.read.job.call: a call is written as its location: call: services/weather`.
 - A key is any text of 1 to 256 characters. It is written in the run's head, as a label is, so anyone who can list runs can read it, and it holds no secret.
+
+| A call of | Goes to | The job's output |
+|---|---|---|
+| a `transient` location | a new run, with the input | that run's result |
+| a `keyed` location, with `key:` | the run for the key, started with the input if none is running | the run's answer |
+| a `singleton` location | its run | the run's answer |
+
+A call of a keyed location or a singleton gives the run the event `call`, its data the input, as a send to `{ at, key }` or `{ at }` does:
+
+1. `event.from` names the calling job: `{ at, run, job }`.
+2. The data of the run's first send to that address is the job's output. That send needs no `send:` entry.
+3. The job fails when the call is not delivered, when the run has no rule for `call` in the state it is in, and when the run ends without answering.
+4. The job's `timeout:` limits the wait.
+
+```yaml
+# sessions.yaml: one run per user
+statechart: sessions
+lifetime: keyed
+initial: open
+states:
+  open:
+    on:
+      call: { send: { to: "${event.from}", event: answer, data: { user: "${run.key}" } } }
+```
+
+- Cancelling the calling job, or ending its run, leaves the run it called running.
+- A second send to the caller's address is noted as undelivered, and an answer that comes after the job was cancelled is dropped.
+- A run keeps at most 256 calls it has not answered. Past that, the oldest call's job fails.
+- No client, machine or script sends an event named `call`. A statechart's `on:` and `defer:`, and a file's `receive:`, may name it.
 
 A send to a transient location's `{ at }` is a send to a key no other send names: it always starts a new run.
 
@@ -388,10 +435,10 @@ receive: { set: [thermostats/*, client:panel], stop: [client:panel] }  # by even
 
 - With no `receive:`, a file accepts from every location of its own tree and from its tree's client.
 - A written `receive:` replaces that with exactly its list. The tree's own client is accepted whatever the list says.
-- A call is checked against a list. A mapping names events, and takes a call only from the tree's client.
+- A call is checked as the event `call`: a list takes it, and a mapping by its `call:` entry.
 - An entry is a location pattern or `client:<name>`.
 
-The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run, or `{ client }`. A send to it is a reply, and an address that names both a run and a key goes to the run. Anything about the sender in the data is only the sender's claim.
+The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`. A send to it is a reply, and an address that names both a run and a key goes to the run. Anything about the sender in the data is only the sender's claim.
 
 The controller writes the principal a client sent an event for into `event.principal`, and the principal a client started the run for into `run.principal` (see instance.md):
 
@@ -412,13 +459,13 @@ on:
 | no running statechart can take it: it names a run that is no statechart's, a run that has ended, or a key that is empty or past 256 characters | noted as undelivered |
 | it would start a run at a location at its `limits: { runs: }` | noted as undelivered |
 | a run kept it under `defer:` and was cancelled or restarted | noted as undelivered |
-| it is named `start`, `done`, `failed`, `timer`, a timer's name or a ticket's name | noted as undelivered |
+| it is named `start`, `done`, `failed`, `timer`, `call`, a timer's name or a ticket's name | noted as undelivered |
 
 An undelivered send fails nothing, and the sender goes on. Its note is written in the sender's record even after the sender has ended.
 
 A run started by a send or a call:
 
-- It is a root of its own tree's client and no child of its sender. Ending the sender does not cancel it, but cancelling a calling job cancels the run it called.
+- It is a root of its own tree's client and no child of its sender. Ending the sender does not cancel it, but cancelling a calling job cancels the transient run it called.
 - It counts one level below its sender, and fails as it starts if that passes its own file's depth limit. A run that fails as it starts, such as one given data that does not fit its input, adds the reason to the sender's record.
 - Its authority is its location's. The sender adds nothing to it and takes nothing away, but the input it gives may fill an allow scope within the receiver's own patterns and every ceiling.
 - Its jobs take only its own file's hooks (see Hooks).
@@ -508,7 +555,7 @@ A hook's expressions read the `input`, `values` and `run` of the machine that de
 | `job.` | What it is |
 |---|---|
 | `name` | the stage, state or tool that asked for the job |
-| `run` | the run the job is a job of: `{ id, machine }` |
+| `run` | the run the job is a job of: `{ id, machine }`, where `machine` is the name its definition gives, as `report` for `flow: report` |
 | `input` | the input the job is given |
 | `allow` | the permissions the job declares |
 | `approve` | true when the job is marked for approval |
@@ -557,8 +604,9 @@ return { ok: true, input: { ...input.job.input, channel: "#test" } }
 A job can be made to wait for a yes before it starts. A job is marked for approval by `approve: true`, or when it declares a permission that its machine, or a machine above it, lists in `approve:` (see permission.md). Being approved gives a job nothing it was not already allowed.
 
 - `job.approve` is true for a marked job, so a hook with `when: "${job.approve}"` is for the jobs that wait for a yes.
-- A marked job that no `before` hook is for is denied.
-- A definition a client starts, which marks a job and has no `before` hook, is refused. A file in a tree is recorded all the same, since it may run as a child under another machine's hooks.
+- A marked job that no `before` hook's `when:` holds for is denied.
+- A run whose definition marks a job, and that has no `before` hook in it or in a machine above it, is refused as it starts. A client's start starts nothing, and a child run, or one a call or a send starts, fails with status `error`. A machine made while running is not refused: its marked job is denied when it is asked for.
+- A file in a tree that marks a job and has no `before` hook is recorded all the same, since it may run as a child under another machine's hooks.
 - A call or a `job: { send }` is a job, and declares only `send:` to the location it names, so `approve: [send:…]` marks it when the list names that location. A statechart's send action is no job, and takes no hook.
 
 Waiting for a person happens inside the hook, typically a statechart that issues a ticket and ends with `{ ok }`.

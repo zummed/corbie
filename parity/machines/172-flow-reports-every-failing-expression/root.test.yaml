@@ -1,0 +1,14 @@
+# R-mach-172: a step that cannot fill its values reports every expression that
+# failed, each naming its place, in the order of their places.
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow reports every failing expression:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      error: ['stages.s.job.input.x: ${input.a.b}: TypeError: Cannot read property ''b'' of undefined
+
+          stages.s.job.input.y: ${input.c.d}: TypeError: Cannot read property ''d'' of undefined']

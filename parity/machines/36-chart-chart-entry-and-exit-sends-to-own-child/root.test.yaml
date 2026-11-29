@@ -1,0 +1,11 @@
+# R-chart-52: a send on leaving a state cannot address that state's own child,
+# and a definition that tries is refused. The chart with that send removed is
+# in entry-only.
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart chart entry and exit sends to own child:
+    input: {}
+    expect:
+      refused: [exit, running]

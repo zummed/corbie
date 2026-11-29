@@ -1,0 +1,15 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow flow parent cancelled from outside:
+    input: {}
+    steps:
+      - {machine: sleeper, status: running}
+      - {cancel: true}
+    expect:
+      status: cancelled
+      error: cancelled
+      record:
+        - {machine: middle, status: cancelled}
+        - {machine: sleeper, status: cancelled}

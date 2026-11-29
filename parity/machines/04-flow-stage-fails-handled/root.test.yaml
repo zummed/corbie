@@ -1,0 +1,13 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow stage fails handled:
+    input: {}
+    expect:
+      output:
+        bad_error: {<contains>: failed on purpose}
+        bad_failed: true
+        cleanup:
+          error: {<contains>: failed on purpose}
+        needs_bad_skipped: true

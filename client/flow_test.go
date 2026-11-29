@@ -85,7 +85,7 @@ func TestFlowSkipSpreads(t *testing.T) {
 		  notices_skip: ${stages.notices_skip.output}
 		  independent: ${stages.independent.output}
 	`, scripts, map[string]any{"go": false})
-	check(t, r.Status, r.Output, "done", `{"gate":true,"reads_gate":true,"after_gate":true,"reads_reader":true,
+	check(t, r.Status, r.Output, "done", `{"gate":true,"reads_gate":true,"after_gate":false,"reads_reader":true,
 		"notices_skip":{"saw_skip":true},"independent":{"ran":true}}`)
 }
 
@@ -105,7 +105,7 @@ func TestFlowFailureHandledByAStageThatReadsIt(t *testing.T) {
 		  cleanup: ${stages.cleanup.output}
 		  needs_bad_skipped: ${stages.needs_bad.skipped}
 	`, scripts, nil)
-	check(t, r.Status, r.Output, "done", `{"cleanup":{"error":"told to fail at line 1, column 7"},"needs_bad_skipped":true}`)
+	check(t, r.Status, r.Output, "done", `{"cleanup":{"error":"told to fail"},"needs_bad_skipped":true}`)
 }
 
 // The flow's output: that reads a failure handles it, as a stage's when:
@@ -119,7 +119,7 @@ func TestFlowFailureHandledByTheOutput(t *testing.T) {
 		    job: { script: ./fail.js }
 		output: { error: "${stages.bad.error}" }
 	`, scripts, nil)
-	check(t, r.Status, r.Output, "done", `{"error":"told to fail at line 1, column 7"}`)
+	check(t, r.Status, r.Output, "done", `{"error":"told to fail"}`)
 }
 
 func TestFlowFailureNobodyReadsFailsTheFlow(t *testing.T) {
@@ -156,7 +156,7 @@ func TestFlowEach(t *testing.T) {
 		`,
 		"echo.js": scripts["echo.js"],
 	}, map[string]any{"numbers": []any{1, 2, 3}})
-	check(t, r.Status, r.Output, "done", `[{"item":1,"output":10},{"item":2,"error":"two is refused at line 1, column 26"},{"item":3,"output":30}]`)
+	check(t, r.Status, r.Output, "done", `[{"item":1,"output":10},{"item":2,"error":"two is refused"},{"item":3,"output":30}]`)
 }
 
 func TestFlowEachFollowsEmits(t *testing.T) {
@@ -337,6 +337,19 @@ func Test_flow_reference_to_missing_stage_is_refused(t *testing.T) {
 		  a: { job: { script: ./add.js, input: { n: 1 } } }
 		output: ${stages["nowhere"].output}
 	`, scripts, `no stage named "nowhere"`)
+	// A part a stage does not have is refused in output: as in a stage.
+	flowRefused(t, `
+		flow: bad
+		stages:
+		  a: { job: { script: ./add.js, input: { n: 1 } } }
+		output: { failure: "${stages.a.failure}" }
+	`, scripts, `"stages.a.failure" reads a part a stage does not have`)
+	flowRefused(t, `
+		flow: bad
+		stages:
+		  a: { job: { script: ./add.js, input: { n: 1 } } }
+		output: ${stages.a.done}
+	`, scripts, `"stages.a.done" reads a part a stage does not have`)
 	// A send's data and a call's location are read as an input is.
 	flowRefused(t, `
 		flow: bad
@@ -346,7 +359,7 @@ func Test_flow_reference_to_missing_stage_is_refused(t *testing.T) {
 	flowRefused(t, `
 		flow: bad
 		stages:
-		  a: { job: { call: { at: "${stages.away.output}" } } }
+		  a: { job: { call: "${stages.away.output}" } }
 	`, scripts, `no stage named "away"`)
 	// A flow with a cycle is refused, and the refusal names both stages.
 	flowRefused(t, `

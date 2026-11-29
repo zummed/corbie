@@ -1,0 +1,11 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow chart child fails unhandled:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      output: null
+      error: ['kid: ', reached gave_up]

@@ -465,7 +465,7 @@ func (chartType) Check(c *machine.Checker, def *machine.Definition) {
 			at := fmt.Sprintf("%s.defer[%d]", n.place, i)
 			_, _, owners := ownersOf(all, event)
 			switch {
-			case machine.HasExpr(event) || machine.Reserved(event) || len(owners) > 0:
+			case machine.HasExpr(event) || machine.Reserved(event) && event != machine.Call || len(owners) > 0:
 				c.Problem(at, "%q cannot be deferred: a state defers an event's own name, written out, and not done, failed, a ticket's name or a timer's name", event)
 			case !ruled(all, event):
 				c.Problem(at, "no state has a rule for %q, so a kept one would only be dropped: give it a rule under on:", event)

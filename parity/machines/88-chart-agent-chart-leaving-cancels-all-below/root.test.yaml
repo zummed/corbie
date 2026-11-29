@@ -1,0 +1,20 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart agent chart leaving cancels all below:
+    input: {}
+    jobs:
+      turn:
+        replies:
+          - text: I will wait.
+            calls:
+              - id: call_1
+                name: wait
+                args: {}
+          - {text: Waited.}
+    expect:
+      output: {left_by: leave}
+      record:
+        - {machine: waiter, status: cancelled}
+        - {machine: sleeper, status: cancelled}

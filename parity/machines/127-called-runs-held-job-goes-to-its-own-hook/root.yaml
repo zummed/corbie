@@ -5,5 +5,5 @@ allow: [send:lookup]
 hooks:
   approval: { before: { script: ./no.js }, when: "${job.approve}" }
 stages:
-  look: { job: { call: { at: lookup }, input: { n: 1 } } }
+  look: { job: { call: lookup, input: { n: 1 } } }
 output: ${stages.look.output}

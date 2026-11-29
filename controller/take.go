@@ -54,6 +54,7 @@ const (
 	wakeTimeout = "timeout"
 	wakeTimer   = "timer."
 	wakeDue     = "due."
+	wakeAnswer  = "answer."
 	wakeAgain   = "again."
 )
 
@@ -115,7 +116,7 @@ func (p *pass) take(inst string, latest *instance.Step, waiting []*arrival) (*ta
 		b.step.Time = b.time
 		for _, a := range waiting {
 			switch {
-			case a.isSend() && (heard(&st, a) || a.starts(inst)):
+			case a.isSend() && (heard(&st, a) || ownStart(&st, inst, a)):
 				b.drop(a)
 			case a.movable():
 				b.move(a)
@@ -230,7 +231,7 @@ type endText struct{ status, text string }
 func (b *build) ending(a *arrival) (string, endText) {
 	switch {
 	case a.wake && a.what == wakeTimeout && sameTime(b.st.TimeoutAt, a.at):
-		return instance.Failed, endText{machine.StatusTimeout, "the timeout passed"}
+		return instance.Failed, endText{machine.StatusTimeout, "the run ran past its timeout"}
 	case !a.wake && a.msg.Kind == instance.KindCancel && a.good(b.p.now) && b.mayCancel(a):
 		return instance.Cancelled, endText{machine.StatusCancelled, "cancelled"}
 	}
@@ -449,7 +450,8 @@ func (b *build) jobOf(a *arrival, full string) *instance.Going {
 		case identity.Controller:
 			// From a child that is the job, or from the instance itself for
 			// a job that failed before anything was sent.
-			if a.msg.From == b.inst || (job.Child != "" && job.Child == a.msg.From) || (job.Called != "" && job.Called == a.msg.From) {
+			// A call's answer comes from whichever run took the call.
+			if a.msg.From == b.inst || (job.Child != "" && job.Child == a.msg.From) || (job.Called != "" && job.Called == a.msg.From) || job.Answer {
 				return job
 			}
 		}
@@ -522,7 +524,7 @@ func (b *build) restart(job *instance.Going, event machine.Event, a *arrival) {
 	}
 	var wait time.Duration
 	wait, job.Doubled = job.Restart.Wait(job.Doubled, b.time.Sub(job.Began))
-	job.Runner, job.Child, job.Called, job.Due = "", "", "", noEnd
+	job.Runner, job.Child, job.Called, job.Due, job.Answer = "", "", "", noEnd, false
 	job.Again = b.time.Add(wait)
 	job.Wake = b.wakeFor(wakeAgain, job.Key())
 	b.ask(instance.Ask{Kind: instance.AskWake, At: job.Again, What: job.Wake})
@@ -688,11 +690,14 @@ func (b *build) wake(a *arrival) {
 		case sameTime(job.Due, a.at):
 			// No result came in time. One that has arrived was taken first,
 			// and its job is no longer waited on.
-			full := job.Full()
+			full, what := job.Full(), "result"
+			if job.Answer {
+				what = "answer"
+			}
 			b.cancel(job)
 			job.Due, job.Wake = noEnd, ""
 			b.result(a, job, &instance.Result{Job: full, Status: machine.StatusTimeout, Error: &machine.Error{
-				Status: machine.StatusTimeout, Error: fmt.Sprintf("no result came within the job's time (%s)", timeout(job))}})
+				Status: machine.StatusTimeout, Error: fmt.Sprintf("no %s came within the job's time (%s)", what, timeout(job))}})
 			return
 		case sameTime(job.Again, a.at):
 			b.use(a)
@@ -744,6 +749,7 @@ func (b *build) machine() error {
 	if err != nil || !stepped {
 		return err
 	}
+	b.ignoredCalls(ignored)
 	for i, receipt := range sent {
 		acted := !slices.Contains(ignored, i)
 		receipt.Acted = &acted
@@ -796,7 +802,7 @@ func (b *build) readDefinition(s *instance.Start) *stepOut {
 		// A marked job of a machine made while running is denied when it is
 		// asked for, if no hook above runs before it.
 		if len(problems) == 0 && marks && !st.Above.Made && !b.hasBefore() {
-			problems = machine.Problems{{Text: "a job is marked for approval, or a permission is listed in approve:, and no hook runs before it: neither this definition nor any machine above it has a hook with before:"}}
+			problems = machine.Problems{{Text: "a job needs approval, by approve: true or a permission listed in approve:, and no hook runs before it: neither this definition nor any machine above it has a hook with before:"}}
 		}
 		if read.Problems = problems; len(problems) > 0 {
 			return read
@@ -836,7 +842,7 @@ func (b *build) readDefinition(s *instance.Start) *stepOut {
 		read.Failure = err.Error()
 		return read
 	}
-	read.Requests, read.Ignored = out.Requests, out.Ignored
+	read.Requests, read.Ignored, read.Dropped = out.Requests, out.Ignored, out.Dropped
 	b.readAllow(read)
 	return read
 }
@@ -1055,7 +1061,9 @@ func (b *build) begin(req *machine.Job, earlier *instance.Going) error {
 			b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"), Error: failure})
 			return nil
 		}
-		job.Call = &machine.Address{At: at}
+		call := *job.Call
+		call.At = at
+		job.Call = &call
 	} else {
 		var err error
 		if job.Found, err = found(&job.Job, b.def, b.st.Definition); err != nil {
@@ -1084,7 +1092,7 @@ func (b *build) begin(req *machine.Job, earlier *instance.Going) error {
 			b.startHook(job, nil)
 		case b.marked(job):
 			b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"),
-				Error: &machine.Error{Status: machine.StatusDenied, Error: "the job is marked for approval and no hook runs before it: give a hook with before: a when: that holds for it"}})
+				Error: &machine.Error{Status: machine.StatusDenied, Error: "the job needs approval and no hook runs before it: give a hook with before: a when: that holds for it"}})
 		default:
 			b.launch(job)
 		}
@@ -1294,6 +1302,13 @@ func (b *build) end(status string, output any, e *machine.Error) {
 		b.unwake(st.Timers[name].At, st.Timers[name].Wake)
 	}
 	b.unwake(st.TimeoutAt, wakeTimeout)
+	unanswered := fmt.Sprintf("the run %s ended without answering the call", b.inst)
+	if e != nil {
+		unanswered = fmt.Sprintf("the run %s ended %s without answering the call: %s", b.inst, status, e.Error)
+	}
+	for len(st.Callers) > 0 {
+		b.unanswered(st.Callers[0], unanswered)
+	}
 	st.Jobs, st.Timers, st.Tickets, st.Emitted = nil, nil, nil, nil
 	// When its keep has passed, the instance is due to be removed: a moment
 	// sooner for each machine above it, so that what is below is due first.
@@ -1332,6 +1347,9 @@ func (b *build) unkept() {
 	for _, event := range machine.Kept(b.st.Type, b.st.Inner) {
 		var sender string
 		switch {
+		case event.Sender != nil && event.Sender.Job != "":
+			// A kept call's job fails as the run ends.
+			continue
 		case event.Sender != nil:
 			sender = event.Sender.Run
 		case event.From == machine.Parent:
@@ -1444,6 +1462,7 @@ func (p *pass) begin(inst string, waiting []*arrival) (*taken, error) {
 		first.Principal = b.cause(start).Principal
 		b.events = []machine.Event{first}
 		b.hear(start)
+		b.took(start.msg.Sender)
 	}
 	refused, err := b.first(s, start)
 	if err != nil {
@@ -1522,7 +1541,7 @@ func (b *build) first(s *instance.Start, start *arrival) (refused bool, err erro
 	case gone:
 		failure = "its machine is no longer in the store"
 	case len(problems) > 0:
-		failure = "the definition did not pass its check: " + strings.ReplaceAll(problems.Error(), "\n", "; ")
+		failure = "the definition failed its check: " + strings.ReplaceAll(problems.Error(), "\n", "; ")
 	case st.Above.Depth > st.Above.MaxDepth:
 		failure = fmt.Sprintf("depth limit reached: the run counts %d levels below the run that began its chain of sends and calls, and its file allows %d", st.Above.Depth, st.Above.MaxDepth)
 	}
@@ -1548,6 +1567,9 @@ func (b *build) first(s *instance.Start, start *arrival) (refused bool, err erro
 	}
 	ignored, stepped, err := b.follow(read)
 	b.tookSend(start, ignored, stepped)
+	if stepped {
+		b.ignoredCalls(ignored)
+	}
 	return false, err
 }
 
@@ -1569,8 +1591,7 @@ func (b *build) checked(s *instance.Start) (*machine.Definition, machine.Problem
 // only where the file takes the event, and a call only where it takes the
 // caller. given says the run is given the event that started it: a flow or
 // an agent takes no sent event, so a send that starts one is its start
-// alone. A call's receive: is read as for every event: a mapping, which
-// names events, takes a call from no one but the tree's client.
+// alone. A call's receive: is read as for the event call.
 func (b *build) taken(start *arrival, def *machine.Definition, call bool) (given, refused bool) {
 	given = start.isSend()
 	if given {
@@ -1582,7 +1603,7 @@ func (b *build) taken(start *arrival, def *machine.Definition, call bool) (given
 			given, b.events = false, nil
 		}
 	}
-	if call && !b.receives(def, start.msg.Sender, "") {
+	if call && !b.receives(def, start.msg.Sender, machine.Call) {
 		b.noCall(start, fmt.Sprintf("%s does not receive a call from %s", b.st.Location, addressText(start.msg.Sender)))
 		return false, true
 	}
@@ -1661,11 +1682,11 @@ func (b *build) above(def *machine.Definition) {
 func (b *build) refusedStart(start *arrival, call bool, problems machine.Problems) bool {
 	switch {
 	case start.callJob():
-		b.noCall(start, fmt.Sprintf("the definition did not pass its check: %s", strings.ReplaceAll(problems.Error(), "\n", "; ")))
+		b.noCall(start, fmt.Sprintf("the definition failed its check: %s", strings.ReplaceAll(problems.Error(), "\n", "; ")))
 		return true
 	case start.kind == identity.Client || call:
 		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: &instance.Receipt{
-			Refused: "the definition did not pass its check", Problems: problems}})
+			Refused: "the definition failed its check", Problems: problems}})
 		return true
 	}
 	return false
@@ -1702,7 +1723,7 @@ func (b *build) narrowed(s *instance.Start, start *arrival) {
 	}
 	layer := *s.Allow
 	layer.Name = "the list the run was started with"
-	layer.Fix = "start the run with %s in its list as well (corbie run submit --allow)"
+	layer.Fix = "start the run with %s in its list as well (corbie run start --allow)"
 	b.st.Above.Layers = []permission.Layer{layer}
 }
 

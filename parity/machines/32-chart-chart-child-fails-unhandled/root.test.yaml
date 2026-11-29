@@ -1,0 +1,11 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart chart child fails unhandled:
+    input: {}
+    expect:
+      status: failed
+      failure: error
+      output: null
+      error: ['running: ', reached gave_up]

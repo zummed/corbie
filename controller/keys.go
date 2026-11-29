@@ -19,7 +19,9 @@ import (
 // An event sent to a run by its address is a message the controller writes
 // in its own inbox. These are the rules every part of this file keeps:
 //
-//  1. A run takes its key's file, only-if-new, before its first step is
+//  1. A message that starts a run at a key writes the key's file for that
+//     run before it is written, so every later send finds the run. The run
+//     takes the file, only-if-new or as its own, before its first step is
 //     written, so a run that loses has done nothing. A singleton's key is
 //     the empty key.
 //  2. The step that ends a run is written first and the file is deleted
@@ -178,9 +180,10 @@ func (p *pass) behind(a *arrival, seen *ahead) bool {
 // target is what the store says of a key at a location: the run that has
 // it, or, with none, the location's file and how many runs it has.
 type target struct {
-	holder string
-	file   *located
-	runs   int
+	holder  string
+	unbegun bool // the holder's start is still waiting
+	file    *located
+	runs    int
 }
 
 // aimAt reads what a send to { at } or { at, key } needs: the key's file
@@ -197,12 +200,14 @@ func (p *pass) aimAt(at, key string, live bool) (*target, error) {
 	if file != nil {
 		t.holder = file.Run
 		if live {
-			if has, err := p.live(file); err != nil || !has {
-				t.holder = ""
-				if err != nil {
-					return nil, err
-				}
+			has, begun, err := p.live(file)
+			if err != nil {
+				return nil, err
 			}
+			if !has {
+				t.holder = ""
+			}
+			t.unbegun = has && !begun
 		}
 	}
 	if t.holder != "" {
@@ -325,7 +330,7 @@ func ceilingOf(client *identity.Trust) permission.Layer {
 func (b *build) sendTo(s *machine.Send) (denied bool) {
 	ask := instance.Ask{Kind: instance.AskEvent, Event: &machine.Event{Name: s.Event, Data: s.Data}}
 	at, why := b.addressAt(s.At)
-	if why == "" {
+	if why == "" && s.At.Job == "" {
 		if b.read.Unfilled != "" {
 			b.end(instance.Failed, nil, b.p.failf("%s", b.read.Unfilled))
 			return true
@@ -383,6 +388,9 @@ func (b *build) aim(ask *instance.Ask, s *machine.Send, at, why string) {
 	case machine.Reserved(s.Event):
 		undelivered("no event can be sent under the name %q, which Corbie gives a machine itself", s.Event)
 		return
+	case addr.Job != "":
+		b.answerCall(ask, s)
+		return
 	}
 	name := func() {
 		if ask.Message == "" {
@@ -402,17 +410,10 @@ func (b *build) aim(ask *instance.Ask, s *machine.Send, at, why string) {
 			return
 		}
 	}
-	if b.targets == nil {
-		b.targets = map[addressed]*target{}
-	}
-	t := b.targets[addressed{at, ask.Key}]
-	if t == nil {
-		var err error
-		if t, err = b.p.aimAt(at, ask.Key, false); err != nil {
-			b.err = err
-			return
-		}
-		b.targets[addressed{at, ask.Key}] = t
+	t, err := b.targetAt(at, ask.Key)
+	if err != nil {
+		b.err = err
+		return
 	}
 	to, starts, why := t.aim(at, keyed)
 	if why != "" {
@@ -430,20 +431,49 @@ func (b *build) aim(ask *instance.Ask, s *machine.Send, at, why string) {
 		if keyed {
 			t.holder = to
 		}
-		for place, other := range b.targets {
-			if place.at == at && other != nil {
-				other.runs++
-			}
-		}
+		b.counted(at)
 	}
 	ask.To = to
 	b.ask(*ask)
 }
 
+// targetAt gives what the store says of { at } or { at, key }, read once in
+// a step.
+func (b *build) targetAt(at, key string) (*target, error) {
+	if b.targets == nil {
+		b.targets = map[addressed]*target{}
+	}
+	if t := b.targets[addressed{at, key}]; t != nil {
+		return t, nil
+	}
+	t, err := b.p.aimAt(at, key, false)
+	if err != nil {
+		return nil, err
+	}
+	b.targets[addressed{at, key}] = t
+	return t, nil
+}
+
+// counted counts a run the step starts at a location, for every key the
+// step reads there, so a later send or call in the step finds it.
+func (b *build) counted(at string) {
+	for place, other := range b.targets {
+		if place.at == at && other != nil {
+			other.runs++
+		}
+	}
+}
+
+// ownStart says a message is the one that started the run, here again
+// from a carry-out done again. Another that would have started it, had it
+// sorted first, is an event like any other.
+func ownStart(st *instance.State, inst string, a *arrival) bool {
+	return a.starts(inst) && a.msg.Cause != nil && *a.msg.Cause == st.Above.Cause
+}
+
 // sent takes an event sent to the run by its address.
 func (b *build) sent(a *arrival) {
-	// A message that starts this run has been taken: it is here again.
-	if a.starts(b.inst) || !b.hear(a) {
+	if ownStart(b.st, b.inst, a) || !b.hear(a) {
 		b.drop(a)
 		return
 	}
@@ -464,6 +494,7 @@ func (b *build) sent(a *arrival) {
 		b.undeliver(a, why)
 		return
 	}
+	b.took(a.msg.Sender)
 	b.give(machine.Event{Name: a.msg.Event.Name, Data: a.msg.Event.Data, Sender: a.msg.Sender}, a)
 }
 
@@ -472,20 +503,26 @@ func (b *build) sent(a *arrival) {
 // sent event, the event has a name of Corbie's or of its own, or its
 // receive: does not list the sender. It gives "" where it takes the event.
 func (b *build) refuses(msg *instance.Message, def *machine.Definition) string {
-	name := msg.Event.Name
+	name, call := msg.Event.Name, isCallEvent(msg)
 	switch {
 	case msg.To.At != b.st.Location && !(msg.To.At == "" && msg.Sender != nil && msg.Sender.Client == store.InstanceClient(b.inst)):
 		// The tree's client names a run of its own by its ID alone.
 		return fmt.Sprintf("the run %s is not at %s", b.inst, msg.To.At)
-	case !machine.Receives(def) && !(msg.Start != nil && msg.Start.Run == b.inst):
+	case !machine.Receives(def) && (call || !(msg.Start != nil && msg.Start.Run == b.inst)):
 		// A send that starts a run of a flow or an agent is its start.
 		return fmt.Sprintf("the run %s is a %s, which takes no sent event", b.inst, def.Type)
-	case machine.Reserved(name) || machine.Owns(def, name):
+	case machine.Reserved(name) && !call || machine.Owns(def, name):
 		return fmt.Sprintf("%q is the name of an event the run gives itself", name)
 	case !b.receives(def, msg.Sender, name):
 		return fmt.Sprintf("%s does not receive %s from %s", b.st.Location, name, addressText(msg.Sender))
 	}
 	return ""
+}
+
+// isCallEvent says a message is the event call that a call job sent: its
+// sender names the job. Only the controller writes the sender.
+func isCallEvent(msg *instance.Message) bool {
+	return msg.Event != nil && msg.Event.Name == machine.Call && msg.Sender != nil && msg.Sender.Job != ""
 }
 
 // receives says whether a definition's receive: lists a sender for an
@@ -510,12 +547,21 @@ func (b *build) move(a *arrival) { b.out.dropped = append(b.out.dropped, dropped
 // notDelivered is the note that tells the sender of an event why it was not
 // delivered.
 func notDelivered(msg *instance.Message, why string) string {
+	if isCallEvent(msg) {
+		return fmt.Sprintf("the call to %s was not delivered: %s", addressText(msg.To), why)
+	}
 	return fmt.Sprintf("the event %s sent to %s was not delivered: %s", msg.Event.Name, addressText(msg.To), why)
 }
 
 // told asks for what tells the sender of an event, which a step left out,
 // why it was not delivered.
 func (b *build) told(a *arrival, why string) {
+	if isCallEvent(a.msg) {
+		// A call that is not delivered fails its job.
+		b.ask(instance.Ask{Kind: instance.AskAnswer, To: a.msg.From, Answer: a.msg.Sender.Job, Message: b.message("answer"),
+			Error: &machine.Error{Status: machine.StatusError, Error: notDelivered(a.msg, why)}})
+		return
+	}
 	if client, message, ok := a.client(); ok {
 		b.ask(instance.Ask{Kind: instance.AskReceipt, Sender: client, Message: message, Receipt: &instance.Receipt{Refused: why}})
 		return
@@ -545,7 +591,7 @@ func (p *pass) claim(inst, at, key, start string) (string, error) {
 			if file.Run == inst {
 				return "", nil
 			}
-			live, err := p.live(file)
+			live, _, err := p.live(file)
 			if err != nil {
 				return "", err
 			}
@@ -565,17 +611,60 @@ func (p *pass) claim(inst, at, key, start string) (string, error) {
 }
 
 // live says whether the run a file names has the key: it is running, or
-// the message that starts it is still waiting.
-func (p *pass) live(file *instance.KeyFile) (bool, error) {
+// the message that starts it is still waiting. begun says it has a step.
+func (p *pass) live(file *instance.KeyFile) (has, begun bool, err error) {
 	step, err := instance.Current(p.ctx, p.store, p.c.ID.Card, p.c.ID, file.Run)
+	if err != nil && !isAltered(err) {
+		return false, false, err
+	}
+	if step != nil {
+		return step.State.Status == instance.Running, true, nil
+	}
+	waiting, err := p.store.ReadPart(p.ctx, file.Start, 0, 1)
+	return waiting != nil, false, err
+}
+
+// reserve writes a key's file for the run a message to the key starts,
+// before the message is written, so a later send to the key finds that run.
+// A run that has begun has taken its key already, or has ended and freed
+// it, and is left as it is. A file naming another run that has the key is
+// kept: the run loses as it starts, and its start moves on.
+func (p *pass) reserve(run, location, key, start string) error {
+	begun, err := p.begun(run)
+	if err != nil || begun {
+		return err
+	}
+	_, err = p.claim(run, store.Key(p.ctl, location, key), key, start)
+	return err
+}
+
+// begun says whether a run has a step.
+func (p *pass) begun(run string) (bool, error) {
+	step, err := instance.Current(p.ctx, p.store, p.c.ID.Card, p.c.ID, run)
 	if err != nil && !isAltered(err) {
 		return false, err
 	}
-	if step != nil {
-		return step.State.Status == instance.Running, nil
+	return step != nil, nil
+}
+
+// unreserve deletes the key's file written for the run a message starts,
+// where the message is not delivered: a run that never began holds no key,
+// and a file left would count against limits: { runs }.
+func (p *pass) unreserve(run, location, key, start string) error {
+	at := store.Key(p.ctl, location, key)
+	file, mark, err := instance.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, at, key)
+	if err != nil && !isAltered(err) || file == nil || file.Run != run || file.Start != start {
+		return err
 	}
-	waiting, err := p.store.ReadPart(p.ctx, file.Start, 0, 1)
-	return waiting != nil, err
+	_, err = p.store.Delete(p.ctx, at, store.OnlyIfUnchanged(mark))
+	return err
+}
+
+// startsAtKey gives the start of a message to a key that names the run it
+// starts, and says whether it is one.
+func startsAtKey(msg *instance.Message) (*instance.Start, bool) {
+	s := msg.Start
+	return s, msg.Kind == instance.KindSend && msg.To != nil && s != nil && s.Key != "" && s.Run != "" && s.Run == msg.Instance
 }
 
 // free deletes a key's file, named at, where it still names the run.
@@ -620,7 +709,8 @@ func (p *pass) sendJob(inst string, step *instance.Step, ask *instance.Ask) erro
 // event sent to a key carries the start of a run, so one that arrives after
 // the run with the key has ended starts a fresh one, and so does one that
 // starts a run of a transient location. It gives the message, and why it
-// could not be written, if it could not.
+// could not be written, if it could not. One that starts a run at a key and
+// cannot be written deletes the key's file written for that run.
 func (p *pass) addressed(inst string, step *instance.Step, ask *instance.Ask) (*instance.Message, *machine.Error, error) {
 	if ask.To == "" || ask.Undelivered {
 		return nil, nil, nil // written in the record, and nowhere else
@@ -631,6 +721,10 @@ func (p *pass) addressed(inst string, step *instance.Step, ask *instance.Ask) (*
 		return nil, nil, err
 	}
 	sender := runOf(inst, st).Address()
+	if ask.Kind == instance.AskCall {
+		// The call's answer goes to the calling job.
+		sender.Job = ask.Name
+	}
 	to := &machine.Address{At: ask.Location}
 	msg := &instance.Message{Kind: instance.KindSend, Instance: ask.To, From: inst, To: to, Sender: sender, Cause: asked(inst, step),
 		Event: &machine.Event{Name: ask.Event.Name, Data: data}}
@@ -647,8 +741,28 @@ func (p *pass) addressed(inst string, step *instance.Step, ask *instance.Ask) (*
 		msg.Start = &instance.Start{Location: ask.Location, Key: key, Run: ask.Run, Seed: mac.Sum(nil),
 			Above: &instance.Above{Depth: st.Above.Depth + 1}}
 	}
-	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
+	name := store.Message(p.ctl, p.ctl, ask.Message)
+	failure, err := p.send(name, noEnd, msg, p.c.ID.Card)
+	if err == nil && failure != nil && ask.Key != "" && ask.Run != "" {
+		err = p.unreserve(ask.Run, ask.Location, ask.Key, name)
+	}
 	return msg, failure, err
+}
+
+// reserved writes the key's file for each run the step's sends and calls
+// start at a key, side by side, before any of their messages is written.
+func (p *pass) reserved(step *instance.Step) error {
+	var asks []*instance.Ask
+	for i := range step.Asks {
+		ask := &step.Asks[i]
+		if (ask.Kind == instance.AskEvent || ask.Kind == instance.AskCall) && ask.Key != "" && ask.Run != "" {
+			asks = append(asks, ask)
+		}
+	}
+	return p.each(len(asks), func(i int) error {
+		ask := asks[i]
+		return p.reserve(ask.Run, ask.Location, ask.Key, store.Message(p.ctl, p.ctl, ask.Message))
+	})
 }
 
 // tell writes a note into a run's record, as a step of the controller's own,
@@ -665,8 +779,15 @@ func (p *pass) tell(to, from, message, text string, cause *instance.Cause) error
 //
 // A client is answered first, and then the message is deleted: stopped
 // between the two the other way round, the controller would leave it with no
-// answer and nothing waiting that would give one.
+// answer and nothing waiting that would give one. Before either, the key's
+// file written for the run the message starts is deleted: that run never
+// begins.
 func (p *pass) undeliver(a *arrival, why string) error {
+	if s, ok := startsAtKey(a.msg); ok {
+		if err := p.unreserve(s.Run, s.Location, s.Key, a.name); err != nil {
+			return err
+		}
+	}
 	if client, message, ok := a.client(); ok {
 		if err := p.writeReceipt(client, message, &instance.Receipt{Refused: why}); err != nil {
 			return err
@@ -676,6 +797,14 @@ func (p *pass) undeliver(a *arrival, why string) error {
 	}
 	gone, err := p.store.Delete(p.ctx, a.name, store.OnlyIfUnchanged(a.mark))
 	if err != nil || !gone {
+		return err
+	}
+	if isCallEvent(a.msg) {
+		// A call that is not delivered fails its job.
+		failure := &machine.Error{Status: machine.StatusError, Error: notDelivered(a.msg, why)}
+		msg := &instance.Message{Kind: instance.KindResult, Instance: a.msg.From, From: a.msg.Instance, Cause: a.msg.Cause,
+			Result: &instance.Result{Job: a.msg.Sender.Job, Status: failure.Status, Error: failure}}
+		_, err := p.send(store.Message(p.ctl, p.ctl, noteName(a.name)), noEnd, msg, p.c.ID.Card)
 		return err
 	}
 	return p.tell(a.msg.From, a.msg.Instance, noteName(a.name), notDelivered(a.msg, why), a.msg.Cause)
@@ -695,15 +824,22 @@ func (p *pass) redirect(a *arrival) error {
 	if err != nil {
 		return err
 	}
-	run := t.holder
+	run, starts := t.holder, false
 	switch {
 	case run != "" && run == msg.Instance:
 		p.later() // it has the key after all: the next pass gives it the event
 		return nil
-	case run == "" && keyed && msg.Start != nil && msg.Start.Run == msg.Instance:
-		p.later() // the run that won has ended: the next pass starts this one
-		return nil
 	case run == "":
+		from := ""
+		if keyed && msg.Start != nil {
+			if from, err = p.startedBy(&msg); err != nil {
+				return err
+			}
+		}
+		if from != "" && from == msg.Instance && msg.Start.Run == from {
+			p.later() // the run that won has ended: the next pass starts this one
+			return nil
+		}
 		_, _, why := t.aim(msg.To.At, keyed)
 		if why != "" || msg.Start == nil {
 			if why == "" {
@@ -712,10 +848,16 @@ func (p *pass) redirect(a *arrival) error {
 			return p.undeliver(a, why)
 		}
 		start := *msg.Start
-		if start.Run == "" {
+		if start.Run = from; from == "" {
 			start.Run = store.RootInstance(t.file.Client, p.now, a.name[strings.LastIndexByte(a.name, '/')+1:])
 		}
-		msg.Start, run = &start, start.Run
+		msg.Start, run, starts = &start, start.Run, true
+	case keyed && t.unbegun && msg.Start != nil:
+		// The run that has the key has not begun, and its start may have
+		// been sent after this event: the run begins with whichever of the
+		// two sorts first, so the sender's events reach it in order.
+		start := *msg.Start
+		start.Run, msg.Start = run, &start
 	}
 	data, err := p.handUp(msg.Event.Data, run)
 	if err != nil {
@@ -732,6 +874,11 @@ func (p *pass) redirect(a *arrival) error {
 	if err != nil || !written {
 		return err
 	}
+	if starts {
+		if err := p.reserve(run, msg.Start.Location, msg.Start.Key, a.name); err != nil {
+			return err
+		}
+	}
 	// The sender's record names the run the event was aimed at: it is told
 	// the run the event went to, in a note named for that run, so an event
 	// moved twice is noted twice. A client's receipt names that run itself.
@@ -740,6 +887,22 @@ func (p *pass) redirect(a *arrival) error {
 	}
 	base, tail := a.name[strings.LastIndexByte(a.name, '/')+1:], run[strings.LastIndexByte(run, '/')+1:]
 	return p.tell(msg.From, run, base+".moved."+tail, fmt.Sprintf("the event %s sent to %s went to the run %s, not %s", msg.Event.Name, addressText(msg.To), run, before), msg.Cause)
+}
+
+// startedBy gives the run a moved event to a key starts where no run has
+// the key: the run its start names, or else the run it went to, where that
+// has not begun. With both begun, it gives "", and the event starts a fresh
+// run.
+func (p *pass) startedBy(msg *instance.Message) (string, error) {
+	for _, run := range []string{msg.Start.Run, msg.Instance} {
+		if run == "" {
+			continue
+		}
+		if begun, err := p.begun(run); err != nil || !begun {
+			return run, err
+		}
+	}
+	return "", nil
 }
 
 // route takes a client's send to an address. The controller checks it as
@@ -840,11 +1003,23 @@ func (p *pass) route(a *arrival) error {
 			}
 		}
 	}
-	failure, err := p.send(store.Message(p.ctl, p.ctl, name), noEnd, out, p.c.ID.Card)
+	full := store.Message(p.ctl, p.ctl, name)
+	s, reserves := startsAtKey(out)
+	if reserves {
+		if err := p.reserve(s.Run, s.Location, s.Key, full); err != nil {
+			return err
+		}
+	}
+	failure, err := p.send(full, noEnd, out, p.c.ID.Card)
 	if err != nil {
 		return err
 	}
 	if failure != nil {
+		if reserves {
+			if err := p.unreserve(s.Run, s.Location, s.Key, full); err != nil {
+				return err
+			}
+		}
 		return refuse("%s", failure.Error)
 	}
 	p.later()

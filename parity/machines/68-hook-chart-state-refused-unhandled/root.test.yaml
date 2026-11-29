@@ -1,0 +1,10 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook chart state refused unhandled:
+    input: {}
+    expect:
+      status: failed
+      failure: denied
+      error: ['guarded: ', no to all]

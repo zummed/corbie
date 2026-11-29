@@ -1,0 +1,24 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow chart parent cancelled from outside:
+    input: {}
+    steps:
+      - reply: not-a-ticket-the-run-waits-on
+        value: {}
+        machine: child
+        ticket: answer
+        refused: not waiting on that ticket
+      - {machine: child, ticket: answer}
+      - {cancel: true}
+      - reply: answer
+        value: {said: too late}
+        machine: child
+        status: cancelled
+        refused: ended
+    expect:
+      status: cancelled
+      error: cancelled
+      record:
+        - {machine: child, status: cancelled}

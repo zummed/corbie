@@ -544,7 +544,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 				r.Group = g
 				add(r)
 			case instance.AskCall:
-				called := linkOf(a.Run, b.byID)
+				called := linkOf(callee(*a), b.byID)
 				r := stepRow{Kind: "send", What: say("⇢ called ", bold(a.Location), " · ", linked(&called)),
 					Facts: append(jobFacts(a, b.byID), fact{Name: "location", Text: a.Location}), Out: b.resultOf(own[i+1:], a.Name, false), Job: jobOf(a.Name), Full: a.Name, Cards: []string{jobOf(a.Name)}}
 				if a.Job != nil {
@@ -792,7 +792,7 @@ func causedBy(cause instance.Cause, id string, entries []client.Entry, byID map[
 			case instance.AskChild:
 				asked["job "+a.Name], asked["run "+a.Child] = e.Step, e.Step
 			case instance.AskCall:
-				asked["job "+a.Name], asked["run "+a.Run] = e.Step, e.Step
+				asked["job "+a.Name], asked["run "+callee(a)] = e.Step, e.Step
 			case instance.AskWake:
 				if name, ok := strings.CutPrefix(a.What, "timer."); ok {
 					asked["timer "+name] = e.Step

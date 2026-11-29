@@ -1,0 +1,10 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  limit runs child with its own limit:
+    input: {}
+    expect:
+      output:
+        first_kid: {n: 3, which: first}
+        second_kid: {n: 3, which: second}

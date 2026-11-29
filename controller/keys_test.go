@@ -1383,7 +1383,7 @@ func Test_ctl_direct_event_with_the_runs_end_is_taken_and_not_acted_on(t *testin
 // The event names Corbie gives a machine cannot be sent, and a run's own
 // timer and ticket names are undelivered at the run.
 func Test_chart_send_cannot_take_an_events_own_name(t *testing.T) {
-	for _, name := range []string{machine.Start, machine.Done, machine.Failed, machine.Timer} {
+	for _, name := range []string{machine.Start, machine.Done, machine.Failed, machine.Timer, machine.Call} {
 		_, err := machine.Parse([]byte(dedent(`
 			statechart: s
 			initial: a
@@ -1828,4 +1828,162 @@ func Test_ctl_sent_root_fails_at_start_and_tells_its_sender(t *testing.T) {
 			}
 		})
 	}
+}
+
+// twice is the transient flow at /t/twice. Its stages send said to chat:1 at
+// /t/room one after the other, as the steps of one run.
+const twice = `
+	flow: twice
+	allow: ["send:**"]
+	stages:
+	  one: { job: { send: { to: { at: room, key: "chat:1" }, event: said, data: { text: one } } } }
+	  two:
+	    follows: [one]
+	    job: { send: { to: { at: room, key: "chat:1" }, event: said, data: { text: two } } }
+`
+
+// startsRun says a message in the inbox is an event sent to an address that
+// starts a run.
+func (w *world) startsRun(name string) bool {
+	data, _, err := w.owner.Read(ctx, name)
+	if err != nil || data == nil {
+		return false
+	}
+	var msg instance.Message
+	_, err = identity.Read(data, name, w.ctl.Card, w.ctl, &msg)
+	return err == nil && msg.Kind == instance.KindSend && msg.Start != nil && msg.Start.Run == msg.Instance
+}
+
+// A send that starts the run of a key writes the key's file for that run
+// before its message, so a later step of the sender sends to that run, also
+// while its start is waiting. One run starts, it is told both events in
+// order, and the sender's record holds no note.
+func Test_ctl_later_step_sends_to_the_run_an_earlier_step_started(t *testing.T) {
+	w := newWorld(t)
+	w.rooms(map[string]string{"/t/twice": twice})
+	inner := w.ctrl.Store
+	w.afresh(&hiding{Store: inner, hide: w.startsRun})
+	run := w.startAt(w.client, "/t/twice", client.Start{})
+	w.settle()
+	if head := w.head(run); head.Status != instance.Done {
+		t.Fatalf("the flow is %s", head.Status)
+	}
+	asks := w.sentBy(run)
+	if len(asks) != 2 || asks[0].Run == "" || asks[0].To != asks[0].Run || asks[1].Run != "" || asks[1].To != asks[0].Run {
+		t.Fatalf("the flow's record says %+v", asks)
+	}
+	if entry := w.entry("/t/room", "chat:1"); entry == nil || entry.Run != asks[0].Run {
+		t.Fatalf("the key's file is %+v", entry)
+	}
+	w.afresh(inner)
+	w.settle()
+	runs := w.runsOf("talk")
+	if len(runs) != 1 || runs[0] != asks[0].Run || !slices.Equal(w.told(runs[0]), []string{"one", "two"}) {
+		t.Fatalf("the runs are %v", runs)
+	}
+	if notes := w.keyNotes(run); len(notes) != 0 {
+		t.Fatalf("the flow's record says %v", notes)
+	}
+
+	// A client's sends go the same way.
+	w = newWorld(t)
+	w.rooms(nil)
+	inner = w.ctrl.Store
+	w.afresh(&hiding{Store: inner, hide: w.startsRun})
+	to, err := w.client.Address(ctx, "/t/room#chat:2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"one", "two"} {
+		if _, err := w.client.Send(ctx, to, "said", map[string]any{"text": text}, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		w.settle()
+	}
+	if starts := slices.DeleteFunc(w.list(store.Inbox("ctl")), func(n string) bool { return !w.startsRun(n) }); len(starts) != 1 {
+		t.Fatalf("the starts waiting are %v", starts)
+	}
+	w.afresh(inner)
+	w.settle()
+	if runs := w.runsOf("talk"); len(runs) != 1 || !slices.Equal(w.told(runs[0]), []string{"one", "two"}) {
+		t.Fatalf("the runs are %v", runs)
+	}
+}
+
+// A send whose run is refused as it starts leaves no file for its key.
+func Test_ctl_refused_start_leaves_no_key_file(t *testing.T) {
+	w := newWorld(t)
+	w.rooms(map[string]string{
+		"/t/twice": twice,
+		"/t/room":  strings.Replace(talk, "lifetime: keyed", "lifetime: keyed\n\treceive: [client:b]", 1),
+	})
+	run := w.startAt(w.client, "/t/twice", client.Start{})
+	w.settle()
+	if notes := w.keyNotes(run); len(notes) != 2 || !strings.Contains(notes[0], "does not receive said") || !strings.Contains(notes[1], "does not receive said") {
+		t.Fatalf("the flow's record says %v", notes)
+	}
+	if entry := w.entry("/t/room", "chat:1"); entry != nil {
+		t.Fatalf("the key's file is %+v", entry)
+	}
+	if runs := w.runsOf("talk"); len(runs) != 0 {
+		t.Fatalf("the runs are %v", runs)
+	}
+}
+
+// An event on its way to a run that has ended, when a later event from the
+// same sender has started a run that has not begun, is taken by that run
+// first: the run begins with it.
+func Test_ctl_event_moved_to_a_run_not_yet_begun_is_taken_first(t *testing.T) {
+	w := newWorld(t)
+	sender := w.rooms(nil)
+	w.say(sender, "say", 1, "one")
+	w.settle()
+	gone := w.runsOf("talk")[0]
+	// The events to the room wait while the run that has the key ends.
+	inner := w.ctrl.Store
+	var held atomic.Bool
+	held.Store(true)
+	released := map[string]bool{}
+	w.afresh(&hiding{Store: inner, hide: func(n string) bool {
+		return held.Load() && !released[n] && w.keyedTo(n, "/t/room")
+	}})
+	w.say(sender, "say", 1, "bye")
+	w.settle()
+	w.say(sender, "say", 1, "two")
+	w.settle()
+	asks := w.sentBy(sender)
+	released[store.Message("ctl", "ctl", asks[len(asks)-2].Message)] = true
+	w.settle()
+	if head := w.head(gone); head.Status != instance.Done {
+		t.Fatalf("the run is %s", head.Status)
+	}
+	w.say(sender, "say", 1, "three")
+	w.settle()
+	held.Store(false)
+	w.settle()
+	var next string
+	for _, run := range w.runsOf("talk") {
+		if run != gone {
+			next = run
+		}
+	}
+	if runs := w.runsOf("talk"); len(runs) != 2 || !slices.Equal(w.told(next), []string{"two", "three"}) {
+		t.Fatalf("the runs are %v, and %s was told %v", runs, next, w.told(next))
+	}
+	// Only the event sent to the run that ended went elsewhere.
+	if notes := w.keyNotes(sender); len(notes) != 1 || !strings.Contains(notes[0], "went to the run "+next+", not "+gone) {
+		t.Fatalf("the record says %v", notes)
+	}
+}
+
+// keyedTo says a message in the inbox is an event sent to a key at a
+// location.
+func (w *world) keyedTo(name, at string) bool {
+	data, _, err := w.owner.Read(ctx, name)
+	if err != nil || data == nil {
+		return false
+	}
+	var msg instance.Message
+	_, err = identity.Read(data, name, w.ctl.Card, w.ctl, &msg)
+	return err == nil && msg.Kind == instance.KindSend && msg.To != nil && msg.To.At == at && msg.To.Key != nil
 }

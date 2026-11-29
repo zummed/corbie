@@ -1,0 +1,13 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart chart child waits on ticket replied:
+    input: {}
+    steps:
+      - reply: answer
+        value: {said: to the child}
+        machine: child
+    expect:
+      output:
+        child: {came_by: answer, said: to the child}

@@ -1,0 +1,16 @@
+# R-mach-160: a hook's job that calls a keyed location keeps its key, and
+# the answer of the run for the key is the hook's result.
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook calls a keyed location:
+    input: {team: ops}
+    expect:
+      output: shipped
+      record:
+        - machine: rules
+          event:
+            name: call
+            data: {job: ship}
+            sender: {at: /case/root, run: <any>, job: ship.check}

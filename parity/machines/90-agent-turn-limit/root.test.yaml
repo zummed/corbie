@@ -1,0 +1,29 @@
+# R-agent-35: at its limit an agent fails with its conversation; R-agent-19:
+# another agent started with that conversation carries on.
+test: root.yaml
+in: .
+at: /case
+cases:
+  agent turn limit:
+    input: {}
+    expect:
+      output:
+        first_error: {<contains>: turn limit reached}
+        reply: Done after three calls.
+      record:
+        - machine: parent
+          event:
+            name: failed
+            from: first
+            data:
+              status: error
+              output:
+                tokens: {input: 2, output: 2, cached: 0}
+                conversation:
+                  turns: [<any>, <any>]
+                  blobs: <any>
+        - machine: limited
+          emit:
+            job: turn#2
+            name: log
+            data: {<contains>: 1 turns remain}

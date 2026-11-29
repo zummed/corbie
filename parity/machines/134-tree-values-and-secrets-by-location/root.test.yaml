@@ -1,0 +1,23 @@
+# R-ctl-113: a run reads the value set nearest its location at its first step
+# and keeps it; a child is given its parent's values, not the ones set at its
+# location since; a job is sent the secrets set at its run's location or
+# above.
+test: root.yaml
+in: .
+at: /case
+cases:
+  tree values and secrets by location:
+    values: {HUB: everywhere, /case/HUB: near}
+    secrets: {/case/TOKEN: CORBIE_PARITY_TOKEN}
+    steps:
+      - values: {/case/root/HUB: later}
+        machine: parent
+        ticket: go
+      - reply: go
+        value: {}
+        machine: parent
+    expect:
+      output:
+        own: {hub: near, handle: true}
+        kid: {hub: near, location: /case/root}
+        kept: near

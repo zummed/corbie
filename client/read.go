@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/zummed/corbie/blob"
@@ -25,6 +26,10 @@ type Run struct {
 	// Failure says why a failed run failed: error, timeout or denied.
 	Failure string `json:"failure,omitzero"`
 	Error   string `json:"error,omitzero"`
+	// Thrown is where the script of the job that failed the run threw its
+	// error, as the job logged it: line 2, column 7, or lib.js line 2,
+	// column 9 in a file the script loads.
+	Thrown string `json:"thrown,omitzero"`
 	// A denial says what was refused, which layer refused it and what
 	// would fix it.
 	Refused string `json:"refused,omitzero"`
@@ -39,6 +44,10 @@ type Run struct {
 	// Used lists the permissions the run used: those of every job in it
 	// and below it.
 	Used []string `json:"used,omitzero"`
+	// State is a running run's state after its latest step: a flow's
+	// stages, a statechart's active states or an agent's turn, and the
+	// outputs so far.
+	State machine.Shown `json:"state,omitzero"`
 
 	Step    int       `json:"step,omitzero"`
 	Started time.Time `json:"started,omitzero"`
@@ -190,20 +199,96 @@ func (c *Client) Show(ctx context.Context, id string) (*Run, error) {
 		}
 	}
 	slices.Sort(run.Tickets)
+	if run.Status == instance.Running {
+		entry, err := stepEntry(id, latest)
+		if err != nil {
+			return nil, err
+		}
+		run.State = entry.Shown
+	}
 	if st.Error != nil {
 		run.Error, run.Refused, run.Layer, run.Fix = st.Error.Error, st.Error.Refused, st.Error.Layer, st.Error.Fix
 		if st.Status == instance.Failed {
 			run.Failure = st.Error.Status
 		}
+		if st.Status == instance.Failed && st.Error.Status == machine.StatusError {
+			if run.Thrown, err = c.thrown(ctx, id, latest); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return run, nil
+}
+
+// thrown gives where the script of the job whose failure ended a run threw
+// its error, as the job's last log line gives it, or "" where it logged
+// none. Where the job is a machine or a call, it is where the run the job
+// started gives it, when this client may read that run.
+func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (string, error) {
+	job := ""
+	for _, event := range latest.Events {
+		if event.Name == machine.Failed && event.From != "" {
+			job = event.From
+		}
+	}
+	if job == "" {
+		return "", nil
+	}
+	sent, number, started, err := c.sentAs(ctx, id, job, latest.Number)
+	if err != nil {
+		return "", err
+	}
+	if started != "" {
+		// A run in another client's tree that this client may not read
+		// gives nothing.
+		if err := c.readable(ctx, started); err != nil {
+			if errors.Is(err, ErrOthers) {
+				err = nil
+			}
+			return "", err
+		}
+		below, err := instance.Latest(ctx, c.Store, c.Controller, c.ID, started, 1)
+		if err != nil || below == nil {
+			if errors.Is(err, identity.ErrNotForUs) {
+				err = nil
+			}
+			return "", err
+		}
+		return c.thrown(ctx, started, below)
+	}
+	if sent.name == "" {
+		return "", nil
+	}
+	names, err := store.Names(c.Store.List(ctx, store.Emits(c.ctl(), id)))
+	if err != nil {
+		return "", err
+	}
+	last := 0
+	for _, name := range names {
+		if j, n, ok := store.EmitOf(c.ctl(), id, name); ok && j == number {
+			last = max(last, n)
+		}
+	}
+	if last == 0 {
+		return "", nil
+	}
+	emit, err := c.emit(ctx, id, sent, number, last)
+	if err != nil || emit == nil || len(emit.Values) == 0 {
+		return "", err
+	}
+	logged := emit.Values[len(emit.Values)-1]
+	text, _ := logged.Data.(string)
+	if place, ok := strings.CutPrefix(text, "thrown at "); ok && logged.Name == instance.EmitLog {
+		return place, nil
+	}
+	return "", nil
 }
 
 // unstarted says where a run with no head and no step stands: refused
 // before it started, waiting to start, never taken up, or no run at all.
 // For one whose start was taken it gives nothing: that run has a record.
 func (c *Client) unstarted(ctx context.Context, id string) (*Run, error) {
-	receipt, err := c.Receipt(ctx, startMessage(id))
+	receipt, err := c.Receipt(ctx, StartMessage(id))
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +469,7 @@ func (c *Client) call(ctx context.Context, id, called string) (*Run, error) {
 // result reads what became of a run this client called, beside the call's
 // receipt: nil while the run is running.
 func (c *Client) result(ctx context.Context, id string) (*instance.CallResult, error) {
-	at := store.Result(c.ctl(), c.ID.Name, startMessage(id))
+	at := store.Result(c.ctl(), c.ID.Name, StartMessage(id))
 	data, mark, err := c.Store.Read(ctx, at)
 	if err != nil || mark == store.None {
 		return nil, err

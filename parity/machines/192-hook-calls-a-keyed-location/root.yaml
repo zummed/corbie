@@ -1,0 +1,12 @@
+# A hook's job calls a keyed location with a key, and the run for the key
+# answers yes.
+flow: root
+allow: [send:rules]
+input: { team: string }
+hooks:
+  check:
+    when: "${job.approve}"
+    before: { call: rules, key: "${input.team}", input: { job: "${job.name}" } }
+stages:
+  ship: { job: { script: ./ship.js, approve: true } }
+output: ${stages.ship.output}

@@ -1,0 +1,13 @@
+# R-ctl-121: a send to a flow's run is noted as undelivered.
+test: root.yaml
+in: .
+at: /case
+cases:
+  send to flow undelivered:
+    expect:
+      output: {fine: true}
+      record:
+        - machine: sender
+          ask:
+            kind: note
+            text: {<contains>: takes no sent event}

@@ -116,11 +116,15 @@ second goes to that run, and nothing is recorded at `/house/bell`.
 
 - `send:room` in `allow:` lets the statechart send to `/house/room`. A send it
   does not allow fails the statechart as `denied`.
-- The run that takes an event reads its sender in `${event.from}`, and a send
-  `to: "${event.from}"` replies. A run hands out its own address as
-  `${run.address}`.
+- The run that takes a sent event reads its sender in `${event.from}`, and a
+  send `to: "${event.from}"` replies. Of a job's `done` or `failed`, a timer or
+  the parent's event, `event.from` is a name, and a send to it fails the
+  statechart. A run hands out its own address as `${run.address}`.
 - A send to `{ at }` of a transient location starts a new run of it, with the
   event's data as its input.
+- A flow or an agent reads a keyed run with a call, `job: { call: room, key:
+  "1" }`. The run is given the event `call`, and its send to `${event.from}`
+  is the job's output (`corbie manual statechart`).
 - A file's `receive:` lists who may send to its runs, by default every
   location of its tree and the tree's client.
 - `limits: { runs: 50 }` in a keyed or transient file caps how many of its runs
@@ -201,8 +205,8 @@ and submits it.
 `receive:` lists the one agent that may call the tool, so the client
 `support` is refused:
 
-    corbie run start /netops/tools/ports --input '{"switch": "core-1"}' --watch --config ~/support
-      error: /netops/tools/ports does not receive a call from client:support
+    corbie run start /netops/tools/ports --input '{"switch": "core-1"}' --config ~/support
+      refused: /netops/tools/ports does not receive a call from client:support
 
 Next: `corbie manual install` covers running Corbie on several computers, on a
 bucket and as serverless functions.

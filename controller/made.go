@@ -97,6 +97,7 @@ type stepOut struct {
 	Inner    jsontext.Value    `json:"inner,omitzero"`
 	Requests []machine.Request `json:"requests,omitzero"`
 	Ignored  []int             `json:"ignored,omitzero"`
+	Dropped  []machine.Event   `json:"dropped,omitzero"`
 	// Allow is the allow list written for the whole definition, filled in,
 	// and Unfilled says why it could not be.
 	Allow    []string `json:"allow,omitzero"`

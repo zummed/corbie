@@ -120,11 +120,15 @@ func cmdMCP(e *Env, args []string) error {
 // work for the person who asked it.
 const briefing = `Corbie runs machines. A machine is a YAML definition of type flow, statechart, agent, decision or toolkit, and each of its jobs is a JavaScript script, a machine, or a send. A person has asked you to write, change, run or set up a machine.
 
-1. Read the manual with the manual tool before you write or change a definition or a script. Read the pages "corbie" and "first-machine" first. Then read "definitions", "scripts", "permissions", the page of the machine type ("flow", "statechart", "agent", "decision" or "toolkit"), the page of each plugin the script calls, and "a-directory" when you write more than one machine. The manual gives every field and every call, so never guess one.
-2. Give each job only the permissions it needs, in its allow list, and tell the person what you allowed.
-3. Run what you wrote with the corbie tool and read the result. The command "test" runs a definition or a script with no setup. Given a directory, it reads every machine in it, checks each send and call to a location in it, and starts nothing: run it on the directory after each change. A refusal names the line that allows what was refused.
-4. Run Corbie's commands with the corbie tool, not in a shell.
-5. Tell the person what the run printed.`
+1. Read the manual with the manual tool before you write or change a definition or a script. Read the pages "corbie" and "first-machine" first. Then read "definitions", "scripts", "permissions", "tests", the page of the machine type ("flow", "statechart", "agent", "decision" or "toolkit"), the page of each plugin the script calls, and "a-directory" when you write more than one machine. The manual gives every field and every call, so never guess one.
+2. In a project with a directory .packs/, read the pages of each pack before you change anything in it: the manual lists them in a group named for the pack.
+3. When the person wants a chat bot, to hear or post on Telegram, Slack, GitLab or Jira, or a person's approval of a job, add Corbie's packs with the command "add": the pack bot first, then the service's, as add github.com/zummed/corbie-packs/bot github.com/zummed/corbie-packs/telegram --set BOT=<name>. Then read their pages. When the corbie tool refuses "add", tell the person to start the server with --allow add among its --allow lines.
+4. Write each script to do one thing, as the section "How a script is written" of the page "scripts" says: lines of at most 100 characters, functions of at most about 20 lines, and a library for code that scripts share. Make a step that can fail on its own, whose result belongs on a line of its own in the run's record, or that needs other permissions a stage or a state of its own.
+5. Give each job only the permissions it needs, in its allow list, and tell the person what you allowed.
+6. Write an expression only to read values and pick among them. Put a computation in a script: the job's own, or one in a stage or a state before the job or the send that needs its result.
+7. Beside each machine, write <machine>.test.yaml with a case for each way through it, as the page "tests" says: stand in for each job that reaches another computer, and answer each ticket in steps:. Run the command "test" with the corbie tool on the directory after each change, and read the result: it reads every machine in it, checks each send and call to a location in it, and runs every test file. A refusal names the line that allows what was refused.
+8. Run Corbie's commands with the corbie tool, not in a shell.
+9. Tell the person what the run printed.`
 
 // briefing is what a model is told when it connects: corbie's briefing,
 // then the page named after each program it may run a command of, if the
@@ -178,7 +182,7 @@ func (t table) tools(allow []string) []any {
 		"\nrun show and run start also stay until the run ends when given --wait or --watch, and run ls --watch stays until it is stopped."
 	return []any{
 		map[string]any{"name": "manual",
-			"description": "The manual of corbie, with the pages of each program a command is allowed of. With no page it lists the pages; with a page it gives that page. Read a plugin's or a machine type's page before writing a script or a definition that uses it.",
+			"description": "The manual of corbie, with the pages of each program a command is allowed of and of each pack the project has added. With no page it lists the pages; with a page it gives that page. Read a plugin's or a machine type's page before writing a script or a definition that uses it.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"page": map[string]any{"type": "string"}}}},
 		map[string]any{"name": "corbie",
 			"description": "Runs one command of corbie and gives back its result, what it said along the way, and which of three ways it ended: 0 success, 1 failure, 2 a mistake in how it was written. Give the arguments as a list, without the word corbie. " + results + "\n" + told,

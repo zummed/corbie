@@ -1,7 +1,8 @@
 Flow: a flow runs each stage once, in dependency order and in parallel, and can stream items from one stage to the next.
 
-A stage is one job. It runs after every stage it reads in an expression, and
-stages that do not depend on each other run in parallel.
+A stage is one job. It runs after every stage it reads in an expression and
+every stage its `follows:` names, and stages that do not depend on each other
+run in parallel.
 
     # digest.yaml
     flow: digest
@@ -49,27 +50,37 @@ A stage has these fields.
   job              a script, a machine, or a send: see `corbie manual definitions`
   when             a condition, one expression: ${stages.fetch.failed}; if it
                    is false, the stage is skipped
-  follows          stages it runs after without reading them: [fetch]
+  follows          stages it runs after without reading them: [fetch]; it
+                   runs once each is done or skipped
   each             starts the job once for each item, read as `${item}`
 
 An expression reads `input`, `values`, `run` and these.
 
-  stages.<name>.output     what the stage's job returned
+  stages.<name>.output     what the stage's job returned; `undefined` if the
+                           stage was skipped, or failed with no output
   stages.<name>.failed     true if the stage failed
-  stages.<name>.error      the error's text, if it failed
+  stages.<name>.error      the error's text; null if the stage did not fail
+  stages.<name>.status     the failed job's status: error, timeout, denied or
+                           cancelled; null if the stage did not fail
   stages.<name>.skipped    true if the stage was skipped
   stages.<name>.emitted    the values its job has emitted so far
 
-A stage whose job is `call: { at: services/weather }` starts a run of that
+A read of a stage the flow does not have, or of a part not in this list, is
+refused when the definition is checked.
+
+A stage whose job is `call: services/weather` starts a run of that
 transient location and waits. Its output is that run's result, and it fails
-when that run fails. A stage whose job is `send:` is done once the event is
+when that run fails. A call of a keyed location, with `key:`, or of a
+singleton waits for that run's answer instead (`corbie manual
+definitions`). A stage whose job is `send:` is done once the event is
 written.
 
 Handling a failure
 ------------------
 
 A failed stage fails the flow, unless a stage handles it: a stage whose
-`when:` reads the failed stage's `failed` or `error`, and which runs.
+`when:` reads the failed stage's `failed`, `error` or `status`, and which
+runs.
 
     # report.yaml
     flow: report
@@ -94,9 +105,10 @@ A failed stage fails the flow, unless a stage handles it: a stage whose
       step 2  done
       output: "the summary"
     corbie test report.yaml --input '{"fail": true}' --watch
-      step 2  <- failed from summarise {"error":"no pages at line 2, column 23","status":"error"}
+      summarise log: thrown at line 2, column 23
+      step 2  <- failed from summarise {"error":"no pages","status":"error"}
       step 2  -> job tell_someone: a script, on runner
-      step 3  <- done from tell_someone "told: no pages at line 2, column 23"
+      step 3  <- done from tell_someone "told: no pages"
       step 3  done
 
 - When `summarise` works, `tell_someone` is skipped and the run is done.
@@ -104,11 +116,54 @@ A failed stage fails the flow, unless a stage handles it: a stage whose
   output.
 - Without the `when:`, nothing handles the failure and the run fails: reading
   `stages.summarise.error` in a stage's input handles nothing.
+- `when: ${stages.summarise.status == 'timeout'}` handles a timeout only. A
+  job that is denied or throws then fails the run.
+- When the stage that handles a failure is skipped, the run fails, and its
+  error names that stage.
 - A stage that reads the output of a failed stage, or follows it, is skipped,
-  unless its `when:` reads that stage's `failed` or `error`.
-- A stage that reads or follows a skipped stage is skipped, unless its own
+  unless its `when:` reads that stage's `failed`, `error` or `status`.
+- A stage that reads the output of a skipped stage is skipped, unless its own
   `when:` reads that stage's `skipped`.
-- `output:` that reads a stage's `failed` or `error` handles its failure too.
+- A stage that names a skipped stage in `follows:` runs.
+  `when: ${!stages.a.skipped}` skips it with `a`.
+- A skipped stage's `failed` reads false and its `error` and `status` null, so
+  `${stages.a.failed || stages.b.failed}` runs when `a` fails and `b`, which
+  reads `a`'s output, is skipped.
+- `output: ${stages.small.output ?? stages.big.output}` gives the output of
+  whichever of the two stages ran.
+- `output:` that reads a stage's `failed`, `error` or `status` handles its
+  failure too.
+
+A flow whose failure is handled ends done. For it to end failed after the
+stages that undo, a last stage follows them, runs only when the stage
+failed, and throws.
+
+    # trip.yaml
+    flow: trip
+    stages:
+      car:
+        job: { script: ./car.js }
+      undo_hotel:
+        when: ${stages.car.failed}
+        job: { script: ./undo.js, input: hotel-1 }
+      give_up:
+        when: ${stages.car.failed}
+        follows: [undo_hotel]
+        job: { script: ./give_up.js, input: "${stages.car.error}" }
+
+    // car.js
+    throw new Error("no car in Oslo")
+
+    // undo.js
+    return "cancelled " + input
+
+    // give_up.js
+    throw new Error("the trip is cancelled: " + input)
+
+    corbie test trip.yaml --watch
+      step 3  <- done from undo_hotel "cancelled hotel-1"
+      step 4  failed
+      error: give_up: the trip is cancelled: no car in Oslo
 
 Once for each item
 ------------------

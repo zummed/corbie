@@ -1,0 +1,7 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook machine that marks a job itself:
+    input: {}
+    expect: {refused: a machine run as a hook}

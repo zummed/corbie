@@ -1,0 +1,10 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook flow stage refused handled:
+    input: {}
+    expect:
+      output:
+        cleanup:
+          error: {<contains>: no to all}

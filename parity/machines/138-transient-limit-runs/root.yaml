@@ -10,6 +10,6 @@ states:
     timers: { pause: 1s }
     on: { pause: calling }
   calling:
-    job: { call: { at: busy } }
+    job: { call: busy }
     on: { failed: finished }
   finished: { end: done, output: { error: "${event.data.error}" } }

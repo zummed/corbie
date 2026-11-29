@@ -32,6 +32,10 @@ What a script has
   require("./data.yaml")   the data of one of the job's `files:` of YAML or JSON
   require("./prompt.md")   the text of one of the job's other text `files:`
 
+A script has JavaScript's own objects, such as `Math`, `JSON`, `Date` and
+`Map`, and none of a browser's or Node's: no `console`, `TextEncoder`, `URL` or
+`setTimeout`.
+
     # double.yaml
     flow: double
     input: { n: number }
@@ -48,15 +52,37 @@ What a script has
     corbie test double.yaml --input '{"n": 21}'
       output: 42
 
+`corbie test` runs the script alone, given each file it loads with `--files`,
+its path as `files:` writes it:
+
+    corbie test double.js --files ./lib.js --input '{"n": 21}'
+      output: 42
+
+A script that requires a file from a directory above its own is submitted or
+tested from that directory, the file's path given from there:
+
+    // tools/half.js
+    return require("../lib.js").double(input.n) / 4
+
+    corbie test tools/half.js --files lib.js --input '{"n": 42}'
+      output: 21
+
 A path given to `require` is read from the directory of the file that calls
 it. A loaded file has the plugins and `require`, and not `input`, `job`,
 `emit`, `log` or `progress`.
 
+A job's error is the message its script threw, unchanged. The job logs where:
+`thrown at line 2, column 9` in the script, and
+`thrown at lib.js line 2, column 9` in a loaded file. A run that job failed
+prints the place as `thrown at:` below its `error:`, as does a run whose
+`machine:` or `call:` job started that run.
+
 A file whose path ends in `.yaml`, `.yml` or `.json` gives its data, read as
 `corbie manual yaml` says. It needs no permission.
 
-A script's `Date` is the runner's clock, and its local time is UTC. The date
-and time in a time zone come from the `time` plugin; see `corbie manual time`.
+A script's `Date` is the clock of the runner's computer, and its local time
+is UTC. The date and time in a time zone come from the `time` plugin; see
+`corbie manual time`.
 
 A script cannot start a job: only a machine starts jobs.
 
@@ -100,6 +126,8 @@ sent with `emit`.
   no value                 null
   bytes                    a blob
   a Date                   text, such as 2026-10-13T20:00:00Z
+  NaN or Infinity          the job fails with status `error`
+  a BigInt or a Symbol     the job fails with status `error`
   a function               the job fails with status `error`
   a handle to a secret     the job fails with status `error`
   an error not caught      the job fails with status `error`; the error is its message and line
@@ -108,6 +136,48 @@ A blob is a large value, such as a file, a long text or an image. To a script
 it is an object with `type` and `size`, and the `blobs` plugin reads and makes
 them. A blob that a script returns or emits is stored in the run's record, and
 a later job reads it from its input.
+
+How a script is written
+-----------------------
+
+A script does one thing: the work of the job that names it. Each stage and
+state names its own script, so no script chooses its work from an input field
+such as `do`.
+
+  one thing     post.js posts, and poll.js polls
+  a file        beside the machine that runs it
+  a library     code that two scripts share, in each job's `files:`
+  a line        at most 100 characters, and a definition's too where it can be
+  a function    at most about 20 lines, under a one-line comment that says what it gives
+  a name        a plain word for what it gives, such as parts(text)
+
+A step is a stage or a state of its own, and not code in a script, in each
+of these cases:
+
+- The step can fail, or be tried again, apart from the rest.
+- The step's result belongs on a line of its own in the run's record.
+- The step needs other permissions than the rest.
+
+An expression reads values and picks among them, and a script computes.
+
+`corbie test` checks a library alone: it runs a script that loads the library,
+given with `--files`.
+
+    // text.js
+    // parts gives the text cut into parts of at most size characters.
+    exports.parts = function (text, size) {
+      const parts = []
+      for (let at = 0; at < text.length; at += size) parts.push(text.slice(at, at + size))
+      return parts
+    }
+
+    // text-check.js
+    const { parts } = require("./text.js")
+    if (parts("abcde", 2).join(" ") !== "ab cd e") throw new Error("abcde is not cut as ab cd e")
+    return "checked"
+
+    corbie test text-check.js --files ./text.js
+      output: "checked"
 
 Limits
 ------

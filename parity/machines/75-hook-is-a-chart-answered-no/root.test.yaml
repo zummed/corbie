@@ -1,0 +1,14 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook is a chart answered no:
+    input: {}
+    steps:
+      - reply: decision
+        value: {'yes': false, note: not today}
+        machine: ask-person
+    expect:
+      status: failed
+      failure: denied
+      error: ['kid: ', 'guarded: ', not today]

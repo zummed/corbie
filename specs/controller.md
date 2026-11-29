@@ -158,7 +158,7 @@ The controller carries out a set or a remove only where the client may set there
 | `lifetime:` | The controller starts a run |
 |---|---|
 | `singleton` | at a submit, when the location has no running run |
-| `keyed` | at a send to a key with no running run, with the event's data as input |
+| `keyed` | at a send or a call to a key with no running run, with the event's data as input |
 | `transient` (default) | at a call, at a send to `{ at }` with the event's data as input, or at `corbie run start <location>` from the tree's client |
 
 - Every run keeps the definition it started with, in its own record.
@@ -191,7 +191,7 @@ Addresses and `receive:` are written as machine.md says.
 1. While the sender's step is worked out, the controller checks `send:` in every permission layer of the sender. A refusal is `denied` (see permission.md).
 2. It names the receiving run, and writes the message when it carries out the step.
 3. The receiving run takes the message only if its `receive:` lists the sender, by default every location and the client of its own tree. A run checks the definition it started with, and a run about to start checks its location's file.
-4. The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run, or `{ client }`, whatever a client wrote.
+4. The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`, whatever a client wrote.
 
 The sender's record names the run the step named, or the run the send started. A run that ended first passes the event on, and the receiving run's record names the sender. When the event goes to another run than the one the step named, as when another send took the key first, a note in the sender's record names the run that took it, one note for each move. A client's send is routed the same way, and its receipt names the run that took it. The tree's client names a run of its own by its ID alone.
 
@@ -200,28 +200,45 @@ These sends are noted as undelivered in the sender's record and fail nothing:
 - The receiver's `receive:` does not list the sender.
 - No run at the address is running, or the run is no statechart's.
 - The send would start a run, and its location has `limits: { runs }` running already.
-- The event is named `start`, `done`, `failed`, a timer's name or a ticket's name.
+- The event is named `start`, `done`, `failed`, `call`, a timer's name or a ticket's name.
 - The address names a run by its ID that is not at the location the address gives, or a client.
 - A run that had kept the event under `defer:` was cancelled.
 
 An undelivered message is deleted, and then a note goes to the sender's record, written after the sender's end if it has ended. A controller stopped between the two writes no note. Events from one run to one run arrive once each, in the order sent, and nothing is promised between two senders.
 
-A call is a job the controller carries out itself, and a client's start of a location in another client's tree is one too:
+A call is a job the controller carries out itself, and a client's start of a location in another client's tree is one too. A call of a transient location starts a run there:
 
 ```yaml
 job:
-  call: { at: tools/lookup }
+  call: tools/lookup
   input: { room: "${input.room}" }
 ```
 
 1. The controller starts a run of the `transient` location with the input, as a root of that location's tree client.
 2. The job's output is that run's result, and a client's call has the result written beside its receipt (see instance.md).
-3. The job fails if `receive:` refuses the caller, the location is not `transient` or is at its `limits: { runs }`, or the run fails.
+3. The job fails if `receive:` refuses the caller, the location is at its `limits: { runs }`, or the run fails.
 4. Cancelling the calling job, or ending the run that holds it, cancels the run.
 
 - The caller's record names the run it called, and that run's head names the caller's step as its cause.
-- A call is checked against a `receive:` list. A mapping names events, and takes a call only from the tree's client.
+- A call is checked against `receive:` as the event `call`: a list takes it, and a mapping by its `call:` entry.
 - A called run takes only its own file's hooks, and its marked jobs are denied when it has no `before` hook for them.
+
+A call of a keyed location or a singleton is a send of the event `call`, and goes where a send to `{ at, key }` or `{ at }` goes:
+
+1. While the caller's step is worked out, the controller checks the call as a send, names the run it goes to and sets the wake for the job's timeout.
+2. It writes the event, with the input as its data and the calling job in the sender's address.
+3. The run that takes it keeps the caller's address in its state, until it answers.
+4. The run's first send to that address is written as the calling job's result, with the blobs its data names copied into the caller's record. It needs no `send:` entry.
+
+The calling job fails, with the reason, in each of these cases:
+
+- The call is not delivered, for any reason a send is not.
+- The run that takes it has no rule for `call` in the state it is in, as it takes the call or as it offers a kept call again.
+- The run ends with the call not answered.
+- The run has 256 calls it has not answered, and this one is the oldest.
+- No answer comes within the job's timeout.
+
+A send to the address of a call the run has answered, or never took, is noted as undelivered in the run's record. The calling job and the run it called are not cancelled with each other. An answer that comes after its job was cancelled is dropped.
 
 ## Keyed runs
 
@@ -230,18 +247,25 @@ A key's file is at its location (see store.md), named by the SHA-256 of the key.
 A send to a transient location's `{ at }` is a send to a key no other send names. It always starts a new run, named from the sender's message. The run's first step takes the start and the event, as a keyed run's does; a flow or an agent takes the start alone. A transient run takes a key's file only where its file has `limits: { runs }`: the file of its own ID, which counts it, freed as a key's is. A start taken again after the controller stopped finds that file, and the limit does not refuse it.
 
 1. A send reads the file once, while the step is worked out, and the step names the run the event goes to: the run the file names or, when it names none at a keyed location, a new run. A carry-out done again goes to the same run.
-2. A message to a key carries the event, and what would start a run there. The new run's first step takes both, and the run with the key takes the event alone.
-3. A run checks `receive:`, then takes its key, only-if-new, after its definition has been read and before anything of the run is written. It then copies its location's file into its record. A run that is refused or loses has done nothing.
-4. A run's last step is written, then its key's file is deleted, then the step is carried out.
+2. A message that starts a run at a key writes the key's file for that run, only-if-new, before the message is written, and deletes it when the message is too large to write. A run that has begun is left as it is.
+3. A message to a key carries the event, and what would start a run there. The new run's first step takes both, and the run with the key takes the event alone.
+4. A run checks `receive:`, then takes its key after its definition has been read and before anything of the run is written: the file is its own, or it writes it only-if-new. It then copies its location's file into its record. A run that loses has done nothing, and a run that is refused deletes the file written for it.
+5. A run's last step is written, then its key's file is deleted, then the step is carried out.
 
-The message of an event sent to a key is deleted only when a step of a running run has used it. A run that cannot take it, because it has ended, never began or lost the key, leaves it in the inbox, and the controller rewrites it in place, one write, to name the run that has the key or, with none at a keyed location, the run it starts. A message rewritten in place keeps its name, so it sorts as it did. A run that ended with the event in its record has taken it, and the message is dropped.
+A run's next step is worked out only after its last step is carried out, and a client's sends are routed in the order it sent them. So every send from one run to a key goes to the run the first of them started, while that run runs, and so does every send from one client.
 
-A message that would start a run that exists is that run's own start written again by a carry-out, and is deleted.
+Sends from different runs at the same moment can each find no file and each start a run. One of those runs keeps the key, the start of each other moves on to it, and a note in that sender's record names the run its event went to.
+
+The message of an event sent to a key is deleted only when a step of a running run has used it. A run that cannot take it, because it has ended, never began or lost the key, leaves it in the inbox, and the controller rewrites it in place, one write, to name the run that has the key or, with none at a keyed location, the run it starts: the run it was sent to, where that never began, or a fresh one. A message rewritten in place keeps its name, so it sorts as it did. A run that ended with the event in its record has taken it, and the message is dropped.
+
+An event moved on to a run whose start is still waiting can start that run, and the run begins with whichever of the two sorts first. So when a sender's event is on its way to a run that has ended and its later event starts a run, that run takes the earlier event first.
+
+A run's own start written again by a carry-out, after the run began, is deleted. Another message that would have started the run is an event like any other.
 
 | The file names | What it means |
 |---|---|
 | a run that is running | the key is in use |
-| a run whose start is still in the inbox | the key is in use: a controller stopped before writing that first step |
+| a run whose start is still in the inbox | the key is in use: the run has not begun |
 | a run that has ended | the file is replaced, only-if-unchanged |
 | a run with no step and no start | the file is replaced, only-if-unchanged |
 
@@ -249,9 +273,9 @@ An event sent to a key is the first event of its step. The events of a step afte
 
 An instance remembers the last message taken from each of its 64 most recent senders, and one that does not sort after it is a copy from a carry-out done again.
 
-`limits: { runs }` is checked while the sender's step is worked out, by listing the key files at the location, and again when a message moves on to start a run. At a transient location it is checked again as the run starts, for a send, a call and a client's start alike. Starts from several runs at once may each find room, so the count can pass the cap by a few.
+`limits: { runs }` is checked while the step of a run that sends or calls is worked out, by listing the key files at the location and counting the runs the step starts there, and again when a message moves on to start a run. At a transient location it is checked again as the run starts, for a send, a call and a client's start alike. Starts from several runs at once may each find room, so the count can pass the cap by a few.
 
-A send costs one read of the file, and one of the location's file when it starts a run. A send, and a run starting at a transient location, lists nothing when the location has no `limits: { runs }`. A step's files are read side by side, since a step that does not fit in a pass is never written. Taking a key costs a read and a write, and reading the run it names when another has it. Freeing one costs a read and a delete.
+A send costs one read of the file, and one of the location's file when it starts a run. A send that starts a run at a key writes the file as its step is carried out, side by side with the step's others: a read of the run's step, a read of the file and a write. A send, and a run starting at a transient location, lists nothing when the location has no `limits: { runs }`. A step's files are read side by side, since a step that does not fit in a pass is never written. Taking a key costs a read and a write, and reading the run it names when another has it. Freeing one costs a read and a delete.
 
 ## Housekeeping
 

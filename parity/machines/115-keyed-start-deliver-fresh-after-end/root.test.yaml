@@ -1,0 +1,14 @@
+# R-ctl-126: a send to a key with no running run starts one; once it ends, the
+# next starts a fresh one.
+test: root.yaml
+in: .
+at: /case
+cases:
+  keyed start deliver fresh after end:
+    expect:
+      record:
+        - machine: room
+          order: [go, go]
+        - {machine: room, status: done}
+        - machine: twice
+          ask: {kind: event, location: /case/room, key: k, run: <any>}

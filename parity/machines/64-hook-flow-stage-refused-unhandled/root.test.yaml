@@ -1,0 +1,15 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  hook flow stage refused unhandled:
+    input: {}
+    expect:
+      status: failed
+      failure: denied
+      error: ['guarded: ', no to all]
+      record:
+        - {machine: sleeper, status: cancelled}
+        - machine: asks
+          ask: {kind: script, name: guarded}
+          absent: true

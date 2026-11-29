@@ -1,0 +1,10 @@
+# The singleton answers each call with twice the number it was given.
+statechart: lookup
+lifetime: singleton
+initial: waiting
+states:
+  waiting:
+    on:
+      call: { send: { to: "${event.from}", event: answer, data: { twice: "${event.data.n * 2}" } } }
+      stop: over
+  over: { end: done }

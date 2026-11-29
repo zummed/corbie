@@ -1,0 +1,10 @@
+# R-ctl-128, R-flow-46: a called run that fails fails its call job.
+test: root.yaml
+in: .
+at: /case
+cases:
+  called run fails the job:
+    expect:
+      output: {<contains>: 'end: failed'}
+      record:
+        - {machine: lookup, status: failed}

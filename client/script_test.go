@@ -3,6 +3,8 @@ package client_test
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
+	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/machine/flow"
 	"github.com/zummed/corbie/plugin"
 	"github.com/zummed/corbie/store"
@@ -34,13 +37,43 @@ func wantError(t *testing.T, r *client.Run, failure, holds string) {
 	}
 }
 
+// logged gives the lines a run's jobs logged.
+func logged(t *testing.T, l *client.Local, id string) []string {
+	t.Helper()
+	var lines []string
+	if _, err := l.Record(ctx, id, func(e client.Entry) {
+		if e.Name == "log" {
+			lines = append(lines, fmt.Sprint(e.Data))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return lines
+}
+
+// wantThrown checks that a run failed with the job's name and the message
+// its script threw, and nothing after it, and that the job's log says
+// where.
+func wantThrown(t *testing.T, l *client.Local, r *client.Run, message, place string) {
+	t.Helper()
+	if r.Status != "failed" || r.Failure != "error" || r.Error != "it: "+message {
+		t.Fatalf("the run ended %s/%s with %q; want the error %q", r.Status, r.Failure, r.Error, "it: "+message)
+	}
+	if lines := logged(t, l, r.ID); !slices.Contains(lines, place) {
+		t.Fatalf("the job logged %q; want the line %q", lines, place)
+	}
+	if want := strings.TrimPrefix(place, "thrown at "); r.Thrown != want {
+		t.Fatalf("the run shows it thrown at %q; want %q", r.Thrown, want)
+	}
+}
+
 // A script given to the package is wrapped in a flow of one stage, whose
 // job carries what the script may do and its limits, and the run's
 // output is what the script returned.
 func TestScriptIsWrappedInAFlowOfOneStage(t *testing.T) {
 	job := client.ScriptJob{Allow: []string{"fs.read:/etc/hostname"}, Deny: []string{"net:example.com"},
 		Timeout: "7s", Memory: "64MB", Tags: []string{"gpu"}}
-	draft, err := client.Script("9-double.me.js", []byte("return input * 2"), job)
+	draft, err := client.Script("9-double.me.js", machine.Given(map[string]string{"9-double.me.js": "return input * 2"}), job)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +95,7 @@ func TestScriptIsWrappedInAFlowOfOneStage(t *testing.T) {
 	}
 	// Started with no tag, which no runner here has, it runs the script.
 	job.Tags = nil
-	if draft, err = client.Script("double.js", []byte("return input * 2"), job); err != nil {
+	if draft, err = client.Script("double.js", machine.Given(map[string]string{"double.js": "return input * 2"}), job); err != nil {
 		t.Fatal(err)
 	}
 	l := local(t)
@@ -85,22 +118,80 @@ func Test_run_script_cannot_close_its_function(t *testing.T) {
 
 func Test_run_error_position_matches_script_as_written(t *testing.T) {
 	l := local(t)
-	wantError(t, script(t, l, "throw new Error('first line')", "timeout: 5s"), "error", "first line at line 1, column 7")
-	wantError(t, script(t, l, "const a = 1\n\n  throw new Error('third line')", "timeout: 5s"), "error", "third line at line 3, column 9")
+	wantThrown(t, l, script(t, l, "throw new Error('first line')", "timeout: 5s"), "first line", "thrown at line 1, column 7")
+	wantThrown(t, l, script(t, l, "const a = 1\n\n  throw new Error('third line')", "timeout: 5s"), "third line", "thrown at line 3, column 9")
 	wantError(t, script(t, l, "const a = 1\nconst b = = 2", "timeout: 5s"), "error", "line 2")
+	wantError(t, script(t, l, "const b = (1 +\nreturn b", "timeout: 5s"), "error", "the script cannot be read: Unexpected token return at line 2, column 1")
+	loads := "flow: one\nstages:\n  it: { job: { script: ./it.js, files: [./top.js] } }\n"
+	files := map[string]string{"it.js": `require("./top.js")`, "top.js": `exports.one = 1; throw new Error("first line")`}
+	wantThrown(t, l, run(t, l, loads, files, nil), "first line", "thrown at top.js line 1, column 24")
+}
+
+// A run failed by a job that is a machine or a call shows where the script
+// threw in the run the job started. A call into a tree of another client,
+// which this client cannot read, shows no place.
+func TestShowFollowsAThrownErrorToTheRunThatThrew(t *testing.T) {
+	l := local(t, "all")
+	inner := map[string]string{
+		"inner.yaml": "flow: inner\nreceive: [/x/calls, /x/far]\nstages:\n  book: { job: ./book.js }\n",
+		"book.js":    "const a = 1\nthrow new Error(\"no car\")",
+	}
+	ops := enrolled(t, l, "netops", "at:/netops")
+	submitted(t, ops, house(t, inner), "/netops")
+	files := map[string]string{
+		"child.yaml": "flow: child\nstages:\n  it: { job: { machine: ./inner.yaml } }\n",
+		"calls.yaml": "flow: calls\nallow: [send:inner]\nstages:\n  it: { job: { call: inner } }\n",
+		"far.yaml":   "flow: far\nallow: [send:/netops/inner]\nstages:\n  it: { job: { call: /netops/inner } }\n",
+	}
+	maps.Copy(files, inner)
+	submitTree(t, l, house(t, files), "/x")
+	for at, place := range map[string]string{"/x/child": "line 2, column 7", "/x/calls": "line 2, column 7", "/x/far": ""} {
+		id, err := l.Start(ctx, client.Start{At: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := wait(t, l, id); r.Status != "failed" || r.Error != "it: book: no car" || r.Thrown != place {
+			t.Errorf("the run at %s ended %s with %q, thrown at %q; want it thrown at %q", at, r.Status, r.Error, r.Thrown, place)
+		}
+	}
 }
 
 // A thrown error gives its message, with no "Error: " before it, so a
 // script that throws another job's error again gives it once.
 func TestThrownErrorGivesItsMessage(t *testing.T) {
 	l := local(t)
-	wantError(t, script(t, l, `try { throw new Error("first") } catch (e) { throw new Error("again: " + e.message) }`, "timeout: 5s"),
-		"error", "again: first at line 1, column 52")
-	r := script(t, l, `throw new TypeError("not a list")`, "timeout: 5s")
-	if r.Error != "it: not a list at line 1, column 7" {
-		t.Fatalf("the error is %q", r.Error)
+	wantThrown(t, l, script(t, l, `try { throw new Error("first") } catch (e) { throw new Error("again: " + e.message) }`, "timeout: 5s"),
+		"again: first", "thrown at line 1, column 52")
+	wantThrown(t, l, script(t, l, `throw new TypeError("not a list")`, "timeout: 5s"), "not a list", "thrown at line 1, column 7")
+	r := script(t, l, `throw "plain text"`, "timeout: 5s")
+	if r.Error != "it: plain text" || len(logged(t, l, r.ID)) != 0 {
+		t.Fatalf("a thrown text gave the error %q and the log %q", r.Error, logged(t, l, r.ID))
 	}
-	wantError(t, script(t, l, `throw "plain text"`, "timeout: 5s"), "error", "plain text")
+	wantThrown(t, l, script(t, l, `throw new Error("first\nsecond")`, "timeout: 5s"), "first second", "thrown at line 1, column 7")
+}
+
+// An error thrown in a file the script loads names that file and its line,
+// and one thrown in the script names only the line. A call of a plugin's
+// own library is passed over for the script's line that made it.
+func TestAnErrorInALoadedFileNamesIt(t *testing.T) {
+	l := local(t)
+	def := `
+		flow: one
+		stages:
+		  it: { job: { script: ./it.js, files: [./lib/sum.js] } }
+		output: ${stages.it.output}
+	`
+	files := map[string]string{
+		"lib/sum.js": "// sum gives the total of a list.\nexports.sum = function (list) {\n  return list.reduce((a, b) => a + b)\n}",
+	}
+	for source, want := range map[string][2]string{
+		"const { sum } = require(\"./lib/sum.js\")\nreturn sum([])": {"No initial value", "thrown at lib/sum.js line 3, column 21"},
+		"const a = 1\nthrow new Error(\"own\")":                     {"own", "thrown at line 2, column 7"},
+		"const a = 1\nreturn agents.conversation(null)":             {"Cannot read property 'turns' of undefined", "thrown at line 2, column 27"},
+	} {
+		files["it.js"] = source
+		wantThrown(t, l, run(t, l, def, files, nil), want[0], want[1])
+	}
 }
 
 func Test_run_require_reads_only_listed_files(t *testing.T) {
@@ -194,6 +285,21 @@ func Test_run_result_too_large_is_an_error_result(t *testing.T) {
 	shown := r.Output.(map[string]any)
 	if shown["size"] != 400000.0 || shown["key"] != nil {
 		t.Fatalf("the blob is shown as %v", shown)
+	}
+}
+
+func Test_run_value_that_is_not_data_fails_the_job(t *testing.T) {
+	l := local(t)
+	for source, holds := range map[string]string{
+		`return NaN`:                  "NaN is not data",
+		`return { a: [1, Infinity] }`: "Infinity is not data",
+		`return -1 / 0`:               "-Infinity is not data",
+		`emit("total", { n: NaN })`:   "NaN is not data",
+		`return 10n`:                  "a BigInt is not data",
+		`return Symbol("x")`:          "a Symbol is not data",
+		`return () => 1`:              "a function is not data",
+	} {
+		wantError(t, script(t, l, source, "timeout: 10s"), "error", holds)
 	}
 }
 

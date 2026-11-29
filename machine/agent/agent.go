@@ -307,7 +307,7 @@ func (agentType) Shape() *machine.Shape {
 			Description: "the location of a machine, in place of machine:. One in the same tree is written from its prefix and read with the tree; one written in full from / is read when the run starts"},
 		{Name: "input", Kind: machine.KindValue,
 			Description: "of an entry with machine: or call:, the names of the machine's input the entry fixes, which the model is not given; it reads the agent's input"},
-		{Name: "approve", Kind: machine.KindFlag, Description: "of an entry with machine: or call:, marks every job the entry starts for approval, so each starts only after a hook before it"},
+		{Name: "approve", Kind: machine.KindFlag, Description: "of an entry with machine: or call:, every job the entry starts needs approval, so each starts only after a hook before it"},
 		{Name: "meta", Kind: machine.KindValue, Description: "of an entry with machine: or call:, data of any kind, which hooks read as job.meta and nothing else reads"},
 		{Name: "open", Kind: machine.KindFlag, Description: "of an entry that names a toolkit: the toolkit is opened before the first turn"},
 		{Name: "when", Kind: machine.KindWord,
@@ -406,7 +406,7 @@ func (t *Tool) read(m machine.Recorded) []wrong {
 		out = append(out, wrong{At: at, Text: fmt.Sprintf("%s has no description:, which the model is given as the entry's", the)})
 	}
 	if t.Call != "" && m.Lifetime != machine.LifetimeTransient {
-		out = append(out, wrong{At: at, Text: fmt.Sprintf("%s is %s: a call starts a run only of a transient location", the, m.Lifetime)})
+		out = append(out, wrong{At: at, Text: fmt.Sprintf("%s is %s: an entry calls a transient location only", the, m.Lifetime)})
 	}
 	if t.Open && !t.Toolkit {
 		out = append(out, wrong{At: ".open", Text: fmt.Sprintf("%s is no toolkit: open: is for an entry that names a toolkit", the)})

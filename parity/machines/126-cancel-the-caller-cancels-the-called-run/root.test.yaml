@@ -1,0 +1,13 @@
+# R-ctl-129: cancelling a calling job cancels the run it called.
+test: root.yaml
+in: .
+at: /case
+cases:
+  cancel the caller cancels the called run:
+    steps:
+      - {machine: lookup}
+      - {cancel: true}
+    expect:
+      status: cancelled
+      record:
+        - {machine: lookup, status: cancelled}

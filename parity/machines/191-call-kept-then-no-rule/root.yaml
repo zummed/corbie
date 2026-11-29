@@ -1,0 +1,11 @@
+# A flow starts the run for a key, which keeps a call while it is busy, then
+# calls it. The run leaves busy for a state with no rule for call.
+flow: asks
+allow: [send:box]
+stages:
+  open:
+    job: { send: { to: { at: box, key: a }, event: fill } }
+  read:
+    follows: [open]
+    job: { call: box, key: a }
+output: ${stages.read.output}

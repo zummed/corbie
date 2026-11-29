@@ -1,0 +1,14 @@
+# Keeps a call while it is busy, and has a rule for one only in ready.
+statechart: box
+lifetime: keyed
+initial: busy
+states:
+  busy:
+    ticket: free
+    defer: [call]
+    on: { free: quiet }
+  quiet:
+    on: { fill: ready }
+  ready:
+    on:
+      call: { send: { to: "${event.from}", event: held, data: 1 } }

@@ -6,5 +6,5 @@ flow: caller
 allow: [send:lookup]
 input: { n: number }
 stages:
-  look: { job: { call: { at: lookup }, input: { n: "${input.n}" } } }
+  look: { job: { call: lookup, input: { n: "${input.n}" } } }
 output: ${stages.look.output}

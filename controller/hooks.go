@@ -61,7 +61,10 @@ func (b *build) seen(job *instance.Going) map[string]any {
 	case job.IsMachine():
 		what["machine"] = job.Machine
 	case job.IsCall():
-		what["call"] = map[string]any{"at": job.Call.At}
+		what["call"] = job.Call.At
+		if job.Call.Key != nil {
+			what["key"] = *job.Call.Key
+		}
 	case job.IsSend():
 		to := map[string]any{"at": job.Send.At.At}
 		if job.Send.At.Key != nil {
@@ -252,7 +255,9 @@ func (b *build) fillHook(job *instance.Going, ref instance.HookRef) (*machine.Jo
 		return nil, errors.New(refused.Error)
 	}
 	if filled.IsCall() {
-		filled.Call = &machine.Address{At: at}
+		call := *filled.Call
+		call.At = at
+		filled.Call = &call
 	} else {
 		to := *filled.Send.At
 		to.At = at

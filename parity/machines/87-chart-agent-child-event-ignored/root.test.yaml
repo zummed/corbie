@@ -1,0 +1,28 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart agent child event ignored:
+    input: {}
+    jobs:
+      turn:
+        replies:
+          - text: I will wait.
+            calls:
+              - id: call_1
+                name: wait
+                args: {}
+          - {text: Waited.}
+    expect:
+      output:
+        text: Waited.
+        usage: {input: 2, output: 2, cached: 0}
+      record:
+        - machine: waiter
+          event:
+            name: poke
+            from: parent
+            data: {from: parent}
+        - machine: waiter
+          ask: {kind: script, name: turn#3}
+          absent: true

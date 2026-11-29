@@ -1,0 +1,8 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow stage order:
+    input: {n: 1}
+    expect:
+      output: {last: 'ran after third, taking no data from it', n: 4}

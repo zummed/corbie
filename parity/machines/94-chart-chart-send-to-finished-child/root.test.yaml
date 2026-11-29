@@ -1,0 +1,24 @@
+# R-mach-61: an event sent to a child that is not running is noted in the
+# sender's record as undelivered.
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart chart send to finished child:
+    input: {}
+    expect:
+      output:
+        came_by: leave
+        child_output: {came_by: done}
+      record:
+        - machine: parent
+          ask:
+            kind: event
+            name: running
+            undelivered: true
+            event:
+              name: hello
+              data: {from: parent}
+        - machine: child
+          event: {name: hello}
+          absent: true

@@ -1,0 +1,7 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart initial missing:
+    input: {}
+    expect: {refused: initial}

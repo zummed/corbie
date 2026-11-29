@@ -1,0 +1,17 @@
+# R-chart-32
+test: root.yaml
+in: .
+at: /case
+cases:
+  chart done is given to its own state:
+    input: {}
+    steps:
+      - reply: pack
+        value: {}
+        machine: order
+    expect:
+      output:
+        came_by: done
+        from: open
+        data: {packed: true}
+        paid: {paid: true}

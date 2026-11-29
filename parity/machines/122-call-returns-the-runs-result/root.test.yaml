@@ -1,0 +1,14 @@
+# R-ctl-127, R-flow-46: a call job's output is the called run's result; the
+# run is a root at its own location.
+test: root.yaml
+in: .
+at: /case
+cases:
+  call returns the runs result:
+    input: {n: 7}
+    expect:
+      output: {got: 7, at: /case/lookup}
+      record:
+        - machine: caller
+          ask: {kind: call, location: /case/lookup, run: <any>}
+        - {machine: lookup, status: done}

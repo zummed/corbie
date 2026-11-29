@@ -129,6 +129,28 @@ func TestTestNeedsNothingSetUp(t *testing.T) {
 	}
 }
 
+// With --json, corbie test prints one value: its run, with each other run it
+// shows as others.
+func TestTestPrintsOneValueInJSON(t *testing.T) {
+	m := machine{t, t.TempDir()}
+	dir := files(t, map[string]string{
+		// The flow waits for the keyed run's answer, so that run is there
+		// when the flow ends.
+		"shop.yaml": "flow: shop\nallow: [send:box]\nstages:\n  ask: { job: { call: box, key: ann } }\n",
+		"box.yaml": "statechart: box\nlifetime: keyed\ninitial: open\nstates:\n" +
+			"  open: { on: { call: { go: open, send: { to: \"${event.from}\", event: total, data: 2 } } } }\n",
+	})
+	out := m.ok("", "test", filepath.Join(dir, "shop.yaml"), "--in", dir, "--json")
+	var run struct {
+		Machine string
+		Others  []struct{ Machine, Key string }
+	}
+	if err := json.Unmarshal([]byte(out), &run); err != nil || run.Machine != "shop" || len(run.Others) != 1 ||
+		run.Others[0].Machine != "box" || run.Others[0].Key != "ann" {
+		t.Fatalf("corbie test --json printed %s", out)
+	}
+}
+
 func TestAScriptFileIsSubmittedAsItIs(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{"double.js": `return input.n * 2`, "reads.js": `return fs.read("/etc/hostname")`})
@@ -143,11 +165,46 @@ func TestAScriptFileIsSubmittedAsItIs(t *testing.T) {
 	}
 }
 
+// A script file given --files loads them, each path read as a job's files:
+// reads it, and runs alone.
+func TestAScriptFileLoadsItsFiles(t *testing.T) {
+	m := machine{t, t.TempDir()}
+	dir := files(t, map[string]string{"sub/double.js": `return require("./lib.js").double(input.n)`,
+		"sub/lib.js": `exports.double = (n) => n * 2`})
+	script := filepath.Join(dir, "sub", "double.js")
+	if out := m.ok("", "test", script, "--files", "./lib.js", "--input", `{"n": 21}`, "--json"); !strings.Contains(out, `"output":42`) {
+		t.Fatalf("a script given --files ./lib.js printed %s", out)
+	}
+	// ./ is the script's directory, and a path with no ./ is from the
+	// directory the command runs in.
+	from, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(from)
+	for _, given := range []string{"./lib.js", "sub/lib.js"} {
+		if out := m.ok("", "test", "sub/double.js", "--files", given, "--input", `{"n": 21}`, "--json"); !strings.Contains(out, `"output":42`) {
+			t.Fatalf("a script in sub/ given --files %s printed %s", given, out)
+		}
+	}
+	// Without it, the script may not load the file.
+	if status, out, _ := m.run("", "test", script, "--input", `{"n": 21}`); status != 1 || !strings.Contains(out, "not among the files the job lists") {
+		t.Fatalf("a script given no --files ended %d: %s", status, out)
+	}
+	// A file that is not there is a problem of the script, and nothing runs.
+	if status, out, said := m.run("", "test", script, "--files", "./missing.js"); status != 1 || !strings.Contains(said, "missing.js") || out != "" {
+		t.Fatalf("a script given --files ./missing.js ended %d: %s%s", status, out, said)
+	}
+}
+
 func TestInitRunSubmitStart(t *testing.T) {
 	m := machine{t, filepath.Join(t.TempDir(), "config")}
 	storeDir := filepath.Join(t.TempDir(), "store")
 	out := m.ok("", "init", "--store", storeDir, "--name", "box")
-	for _, want := range []string{"box-controller", "box-runner", "box-client", "A directory keeps no party out", "The ceiling is empty"} {
+	for _, want := range []string{"box-controller", "box-runner", "box-client", "A directory keeps no one out", "The ceiling is empty"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("init printed nothing of %q:\n%s", want, out)
 		}
@@ -171,15 +228,24 @@ func TestInitRunSubmitStart(t *testing.T) {
 	stop()
 	<-roles
 
-	// With the controller stopped, a run started is waiting to start.
-	id := strings.TrimSpace(m.ok("", "run", "start", "/hello", "--input", `{"name": "directory"}`, "--label", "team=ops"))
-	if strings.ContainsAny(id, " \n") || !strings.HasPrefix(id, "box-client/") {
-		t.Fatalf("submit printed %q", id)
+	// With the controller stopped, a start waits for one to take it, and
+	// prints the run's ID once one has.
+	type ended struct {
+		status    int
+		out, said string
 	}
-	if out := m.ok("", "run", "show", id); !strings.Contains(out, "waiting") {
-		t.Fatalf("before any controller ran, show printed %s", out)
-	}
+	started := make(chan ended, 1)
+	go func() {
+		status, out, said := m.run("", "run", "start", "/hello", "--input", `{"name": "directory"}`, "--label", "team=ops")
+		started <- ended{status, out, said}
+	}()
+	time.Sleep(3 * time.Second)
 	start()
+	e := <-started
+	id := strings.TrimSpace(e.out)
+	if e.status != 0 || strings.ContainsAny(id, " \n") || !strings.HasPrefix(id, "box-client/") || e.said != "waiting up to 15m for a controller to take it\n" {
+		t.Fatalf("the start ended %d, printed %q and said %q", e.status, e.out, e.said)
+	}
 	if out := m.ok("", "run", "show", id, "--wait", "--json"); !strings.Contains(out, `"status":"done"`) || !strings.Contains(out, "hello directory") {
 		t.Fatalf("the run ended as %s", out)
 	}
@@ -197,6 +263,11 @@ func TestInitRunSubmitStart(t *testing.T) {
 	// With no ceiling, a script that reads a file is denied, and the fix
 	// names the command that changes it. The script's own list allowed it,
 	// so nothing is said of adding to the command line.
+	// A script file submitted with --files loads them where it runs.
+	loads := files(t, map[string]string{"double.js": `return require("./lib.js").double(input.n)`, "lib.js": `exports.double = (n) => n * 2`})
+	if out := m.ok("", "run", "start", m.recorded(filepath.Join(loads, "double.js"), "--files", "./lib.js"), "--input", `{"n": 21}`, "--wait", "--json"); !strings.Contains(out, `"output":42`) {
+		t.Fatalf("a script submitted with --files ./lib.js ended as %s", out)
+	}
 	reads := files(t, map[string]string{"reads.js": `return fs.read("/etc/hostname")`})
 	_, out, _ = m.run("", "run", "start", m.recorded(filepath.Join(reads, "reads.js"), "--allow", "disk"), "--wait")
 	if !strings.Contains(out, "denied") || !strings.Contains(out, "corbie controller enrol box-client --allow fs.read:/etc/hostname") || strings.Contains(out, "add to the command") {
@@ -223,6 +294,16 @@ func TestInitWithNoStoreSetsItUpInTheConfig(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(storeDir, "version")); err != nil {
 		t.Fatalf("the store was not set up in the config: %v", err)
+	}
+	// A party keeps its name: init again with another is refused, and with
+	// the same one or none it sets up the same three.
+	if status, _, said := m.run("", "init", "--name", "laptop"); status != 1 || !strings.Contains(said, "this config holds box-controller, and a party keeps the name it was made with") {
+		t.Fatalf("init with another name ended %d, and said:\n%s", status, said)
+	}
+	for _, again := range [][]string{{"init", "--name", "box"}, {"init"}} {
+		if out := m.ok("", again...); !strings.Contains(out, "box-client") {
+			t.Fatalf("corbie %s printed:\n%s", strings.Join(again, " "), out)
+		}
 	}
 	m.staying("start", "controller", "--interval", "20ms", "runner", "--interval", "20ms")
 	dir := files(t, map[string]string{"one.js": `return 1`})
@@ -662,7 +743,7 @@ func TestTestReadsADirectory(t *testing.T) {
 func TestTestRunsAFileInItsTree(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{
-		"ask.yaml":      "flow: ask\nstages:\n  a: { job: { call: { at: answer }, input: { n: 2 }, allow: [send:answer] } }\noutput: ${stages.a.output}\n",
+		"ask.yaml":      "flow: ask\nstages:\n  a: { job: { call: answer, input: { n: 2 }, allow: [send:answer] } }\noutput: ${stages.a.output}\n",
 		"answer.yaml":   "flow: answer\ninput: { n: number }\nstages:\n  a: { job: { script: ./double.js, input: { n: \"${input.n}\" } } }\noutput: ${stages.a.output}\n",
 		"double.js":     "return input.n * 2",
 		"notes.yaml":    "- later\n",
@@ -679,11 +760,18 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 		{filepath.Join(dir, "double.js"), dir, "a script file runs alone"},
 		{filepath.Join(dir, "notes.yaml"), dir, ".corbieignore lists it"},
 		{ask, t.TempDir(), "is not in"},
-		{dir, dir, "a directory takes no flag of a start"},
+		{dir, dir, "a directory or a test file takes no flag of a start"},
 	} {
 		if status, _, said := m.run("", "test", c.file, "--in", c.in); status != 2 || !strings.Contains(said, c.said) {
 			t.Errorf("corbie test %s --in %s ended %d and said %q", c.file, c.in, status, said)
 		}
+	}
+	// A file of the tree with a problem is printed, and nothing runs.
+	if err := os.WriteFile(filepath.Join(dir, "helper.yaml"), []byte("description: shared\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if status, out, said := m.run("", "test", ask, "--in", dir); status != 1 || out != "" || !strings.Contains(said, "helper.yaml\n    it gives no type") || !strings.Contains(said, "1 of 3 files have problems, and nothing is started") {
+		t.Errorf("corbie test ask.yaml --in a tree with a problem ended %d: %s%s", status, out, said)
 	}
 }
 
@@ -707,16 +795,16 @@ func TestTestChecksTheSendsOfATree(t *testing.T) {
 			"        - { to: { at: \"rooms/${input.r}\" }, event: set }\n"+
 			"        - { to: { at: later }, event: set }\n"+
 			"        - { to: { at: weather }, event: go }\n"+
-			"    job: { call: { at: weather } }\n"),
+			"    job: { call: weather }\n"),
 		"sensor.yaml": chart(`allow: ["send:rooms/**", "send:steady"]`+"\n", "    entry:\n      send:\n"+
 			"        - { to: { at: rooms/room }, event: set }\n"+
 			"        - { to: { at: boiler }, event: set }\n"+
 			"        - { to: { at: steady }, event: set }\n"+
-			"    job: { call: { at: rooms/room } }\n"),
+			"    job: { call: rooms/room }\n"),
 		"door.yaml": chart(`allow: ["send:**"]`+"\n", "    entry:\n      send:\n"+
 			"        - { to: { at: boiler }, event: set }\n"+
 			"        - { to: { at: bell }, event: ring }\n"+
-			"    job: { call: { at: weather }, deny: [\"send:weather\"] }\n"),
+			"    job: { call: weather, deny: [\"send:weather\"] }\n"),
 		"bell.yaml": "statechart: bell\nlifetime: singleton\ninitial: a\nstates:\n  a: { timers: { ring: 1h }, on: { ring: a } }\n",
 	})
 	status, out, _ := m.run("", "test", dir)
@@ -726,7 +814,7 @@ func TestTestChecksTheSendsOfATree(t *testing.T) {
 		"panel.yaml       ok\n",
 		"bell.yaml        ok\n",
 		"sensor.yaml\n",
-		"    states.a.job.call: /" + name + "/rooms/room is keyed: a call starts a run only of a transient location\n",
+		"    states.a.job.call: /" + name + "/rooms/room is keyed: a call to it names a key, with key: beside call:\n",
 		"    states.a.entry.send[0].to: /" + name + "/rooms/room is keyed: a send to it names a key, as /" + name + "/rooms/room#<key>\n",
 		"    states.a.entry.send[1].to: send:/" + name + "/boiler was refused by the definition of \"x\"",
 		"    states.a.entry.send[2].to: /" + name + "/steady is a flow, which takes no sent event\n",
@@ -769,6 +857,46 @@ func TestTestRunsEachLifetime(t *testing.T) {
 	}
 }
 
+func TestTestEndsWhenNothingCanSend(t *testing.T) {
+	m := machine{t, t.TempDir()}
+	const waits = "each run still running waits on an event that nothing in this process sends"
+	dir := files(t, map[string]string{
+		"door.yaml":  "statechart: door\ninitial: closed\nstates:\n  closed: { on: { open: opened } }\n  opened: { end: done }\n",
+		"gate.yaml":  "statechart: gate\nlifetime: singleton\ninitial: closed\nstates:\n  closed: { on: { open: opened } }\n  opened: { end: done }\n",
+		"timer.yaml": "statechart: timer\ninitial: closed\nstates:\n  closed: { timers: { t: 2s }, on: { t: opened } }\n  opened: { end: done }\n",
+	})
+	for _, file := range []string{"door.yaml", "gate.yaml"} {
+		began := time.Now()
+		status, out, said := m.run("", "test", filepath.Join(dir, file))
+		if status != 1 || !strings.Contains(out, "  running  statechart ") || !strings.Contains(said, waits) || time.Since(began) > 10*time.Second {
+			t.Fatalf("%s ended %d after %s: %s%s", file, status, time.Since(began), out, said)
+		}
+	}
+	if out := m.ok("", "test", filepath.Join(dir, "timer.yaml")); !strings.Contains(out, "  done  statechart timer") {
+		t.Fatalf("a chart with a timer printed %s", out)
+	}
+	// A chart run alone sent to a location of its tree.
+	alone := files(t, map[string]string{
+		"root.yaml": "statechart: root\nallow: [send:worker]\ninitial: asking\nstates:\n  asking:\n    entry: { send: { to: { at: worker }, event: job } }\n    on: { result: finished }\n  finished: { end: done }\n",
+	})
+	_, _, said := m.run("", "test", filepath.Join(alone, "root.yaml"))
+	if want := waits + "\n  the event job sent to /root/worker was not delivered: nothing is recorded at /root/worker\n  " +
+		filepath.Join(alone, "root.yaml") + " ran alone: give --in, the directory of the tree it is in\n"; !strings.Contains(said, want) {
+		t.Fatalf("a chart whose send was not delivered said %s", said)
+	}
+	// The root waits for the reply of a singleton whose job failed.
+	tree := files(t, map[string]string{
+		"root.yaml":   "statechart: root\nallow: [send:worker]\ninitial: asking\nstates:\n  asking:\n    entry: { send: { to: { at: worker }, event: job } }\n    on: { result: finished }\n  finished: { end: done }\n",
+		"worker.yaml": "statechart: worker\nlifetime: singleton\ninitial: ready\nstates:\n  ready: { on: { job: working } }\n  working: { job: ./bad.js }\n",
+		"bad.js":      `throw new Error("the worker broke")`,
+	})
+	status, out, said := m.run("", "test", filepath.Join(tree, "root.yaml"), "--in", tree)
+	if status != 1 || !strings.Contains(out, "  running  statechart root") || !strings.Contains(out, "  failed (error)  statechart worker") ||
+		!strings.Contains(out, "the worker broke") || !strings.Contains(said, waits) {
+		t.Fatalf("a root waiting on a failed singleton ended %d: %s%s", status, out, said)
+	}
+}
+
 // corbie test --definition prints the definition written out, each value
 // with its file and line, and runs nothing; a flag of a start beside it is
 // a mistake.
@@ -797,5 +925,18 @@ func Test_client_test_definition_prints_file_and_line(t *testing.T) {
 	}
 	if status, _, said := m.run("", "test", dir, "--definition"); status != 2 || !strings.Contains(said, "--definition applies to one definition") {
 		t.Fatalf("a directory with --definition ended %d: %s", status, said)
+	}
+	// A call: entry names a location of the tree, which --in gives.
+	tree := files(t, map[string]string{
+		"a.yaml":    "agent: a\nmodel: { service: anthropic, name: m, secret: K }\nprompt: hi\ntools:\n  look: { call: look }\n",
+		"look.yaml": "flow: look\ndescription: look at things\nstages:\n  s: { job: ./look.js }\n",
+		"look.js":   "return 1",
+	})
+	agent := filepath.Join(tree, "a.yaml")
+	if status, _, said := m.run("", "test", agent, "--definition"); status != 1 || !strings.Contains(said, "give the tree's directory, as in corbie test <file> --in <dir>") {
+		t.Fatalf("a call: entry with --definition alone ended %d: %s", status, said)
+	}
+	if out := m.ok("", "test", agent, "--in", tree, "--definition"); !strings.Contains(out, "call: look") || !strings.Contains(out, "# a.yaml:5") {
+		t.Fatalf("--definition --in printed:\n%s", out)
 	}
 }

@@ -1,0 +1,19 @@
+# One run per key keeps a cart, and answers a call with it.
+statechart: carts
+lifetime: keyed
+initial: empty
+states:
+  empty:
+    on:
+      set: merging
+      call: { go: over, send: { to: "${event.from}", event: cart, data: {} } }
+  merging:
+    job: { script: ./merge.js, input: { cart: "${states.holding.output}", change: "${event.data}" } }
+    defer: [set, call]
+    on: { done: holding }
+  holding:
+    output: "${event.data}"
+    on:
+      set: merging
+      call: { send: { to: "${event.from}", event: cart, data: "${states.holding.output}" } }
+  over: { end: done }

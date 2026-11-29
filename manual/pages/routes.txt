@@ -10,10 +10,10 @@ answers a browser's `OPTIONS` request with no token, and reads no cookie.
 Routes
 ------
 
-  GET /client                   which client and principal the token names: { "client", "principal" }
-  POST /trees                   submits a tree from a form; answers its receipt
-  POST /trees/remove            removes a tree: { "at": "/house", "life": "10m" }; answers its receipt
-  POST /runs                    starts a run of a location from a form; answers { "id": "<id>" }
+  GET /client                   which client and principal the token names: { "client", "principal" }, with no "principal" when it names none
+  POST /trees                   submits a tree from a form; answers whether a controller took it
+  POST /trees/remove            removes a tree: { "at": "/house", "life": "10m" }; answers whether a controller took it
+  POST /runs                    starts a run of a location from a form; answers whether a controller took it, and { "id": "<id>" }
   GET /runs                     lists the client's runs in progress, as a JSON list
   GET /runs/<id>                one run
   GET /runs/<id>/record         the record so far, child runs included: { "entries": […], "run": {…} }
@@ -56,7 +56,7 @@ The answer's `tree` holds `locations`, `cancelled` and `removed`, as `corbie run
 Secrets and values
 ------------------
 
-`POST /secrets` and `POST /values` take JSON with these fields, and answer the receipt.
+`POST /secrets` and `POST /values` take JSON with these fields, and answer whether a controller took the message.
 
   act     "set", "remove" or "list"; required
   at      "/house": the location; for set and remove
@@ -74,20 +74,21 @@ Start a run
 file is `multipart/form-data` with these parts.
 
   start          JSON with the fields below
-  input:<name>   a file that a script reads as the blob `input.<name>`; its file name sets the type
+  input:<place>  a file at that place in the input, such as `report` or `files[0].file`; its file name sets the type
 
   at         "/title": the location the run starts at; required
   input      the run's input
-  labels     { "team": "ops" }
+  labels     { "team": "ops" }: a name is 1 to 256 characters, with no whitespace and no `=`
   allow      ["net:example.com"]: entries that limit every job of the run and its child runs
   deny       entries that are refused whatever `allow` has
   timeout    "1h": how long the run may take
   life       "10m": how long the start is valid if no controller reads it, default 5m
 
 - The machine is the file recorded at `at`. The gateway's client submits its tree, as `corbie manual a-directory` shows.
+- The answer is `{ "taken": true, "id": "<id>" }`. A refused start, with `?wait` or without, is `{ "taken": false, "refused": "<reason>", "id": "<id>" }`.
 - In a tree another client owns, the start is a call: `GET /runs/<id>` gives the status, the output or error and `called`, the run it started there, and the record has no entries. Its definition and a cancel are refused. It takes no `labels`, `allow` or `deny`.
 - A part can be sent as a form field or as a file.
-- With an `input:<name>` part, `input` is an object or absent, with no value under that name.
+- With an `input:<place>` part, `input` is an object or absent. A map or a list on the way to the place is made where `input` has none, and an item of a list goes at its end or where it holds null. A place that holds another value is refused.
 
 Query parameters
 ----------------
@@ -95,7 +96,7 @@ Query parameters
   GET /runs?all                 includes runs that have ended
   GET /runs?status=failed       only that status: running, done, failed or cancelled; needs no `all`
   GET /runs?parent=<id>         only the child runs of that run
-  GET /runs?label=team=ops      only runs with that label; `label=team` matches any value; repeatable
+  GET /runs?label=team=ops      only runs with that label; `label=team` matches any value, `label=team=` the empty value; repeatable
   GET /runs?at=<location>       only runs at that location
   GET /runs?at=<loc>&key=<key>  only the run with that key at a keyed location
   GET /runs?watch               a stream of the list
@@ -114,8 +115,8 @@ needs `?wait`. An error after a run has started has the run's ID, as `id`.
 Answers and status codes
 ------------------------
 
-A request to submit, cancel, send an event, answer a ticket or set a secret or
-a value stays open until a controller reads the message. `life` is how long the message is valid, default 5m.
+A request to submit, start, cancel, send an event, answer a ticket or set a
+secret or a value stays open until a controller reads the message. `life` is how long the message is valid, default 5m.
 
   { "taken": true }                           the controller acted on the message
   { "taken": true, "acted": false }           for an event: whether a rule of the machine matched it

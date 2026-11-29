@@ -1,0 +1,11 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow flow child fails handled:
+    input: {}
+    expect:
+      output:
+        cleanup:
+          error: {<contains>: 'two: told to fail'}
+        needs_kid_skipped: true

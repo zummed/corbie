@@ -109,17 +109,26 @@ func WatchOwn(ctx context.Context, limit int64, over func()) {
 		case <-tick.C:
 			var m runtime.MemStats
 			runtime.ReadMemStats(&m)
-			if int64(m.HeapAlloc) > limit {
-				// The count includes what is no longer held and has not
-				// been collected yet, so that is collected before the
-				// count is judged.
-				runtime.GC()
-				runtime.ReadMemStats(&m)
-			}
-			if int64(m.HeapAlloc) > limit {
+			if int64(m.HeapAlloc) > limit && held() > limit {
 				over()
 				return
 			}
 		}
 	}
+}
+
+// held gives how many bytes of the heap this process holds. The heap's
+// size counts what is no longer held and not yet collected, and what the
+// process makes while a collection runs, held or not. So one collection
+// ends any that is running, and of what the heap has then, a second frees
+// what is not held: the rest is held.
+func held() int64 {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	// The bytes ever made less the bytes there now are the bytes freed.
+	freed := (after.TotalAlloc - after.HeapAlloc) - (before.TotalAlloc - before.HeapAlloc)
+	return int64(before.HeapAlloc) - int64(freed)
 }

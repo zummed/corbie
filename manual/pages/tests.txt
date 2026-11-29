@@ -1,0 +1,232 @@
+Tests: a test file runs a machine once for each case, with its jobs stood in for and its tickets answered, and checks how each run ends.
+
+A test file is named after the machine it tests, as refund.test.yaml beside
+refund.yaml, and has no location. Each case under `cases:` is one run:
+
+1. `corbie test` puts each stand-in under `jobs:` in place of the job of that name.
+2. It starts the run with `input:`, on a store of the case's own.
+3. It takes each step under `steps:` once the run can take it.
+4. It checks the run against `expect:` once the run ends.
+
+A statechart
+------------
+
+The refund waits for a person to approve it, then pays it over HTTP. The
+cases answer the ticket and stand in for the job `paying`, so nothing is paid.
+
+    # shop/refund.yaml
+    statechart: refund
+    input: { order: string, amount: number }
+    initial: asking
+    states:
+      asking:
+        ticket: approve
+        on:
+          approve:
+            - { go: paying, when: "${event.data.ok}" }
+            - refused
+      paying:
+        job:
+          script: ./pay.js
+          input: { order: "${input.order}", amount: "${input.amount}" }
+          allow: [net:pay.example.com]
+        on: { done: paid, failed: unpaid }
+      paid: { end: done, output: { paid: "${input.amount}", receipt: "${event.data.id}" } }
+      refused: { end: done, output: { paid: 0 } }
+      unpaid: { end: failed }
+
+    // shop/pay.js
+    const paid = http.post("https://pay.example.com/refunds", { json: input, as: "json" })
+    return { id: paid.body.id }
+
+    # shop/refund.test.yaml
+    test: refund.yaml
+    cases:
+      approved:
+        input: { order: A1, amount: 30 }
+        jobs:
+          paying: { output: { id: r-77 } }
+        steps:
+          - reply: approve
+            value: { ok: true }
+        expect:
+          output: { paid: 30, receipt: r-77 }
+      refused:
+        input: { order: A1, amount: 30 }
+        steps:
+          - reply: approve
+            value: { ok: false }
+        expect:
+          output: { paid: 0 }
+      card declined:
+        input: { order: A1, amount: 30 }
+        jobs:
+          paying: { error: card declined }
+        steps:
+          - reply: approve
+            value: { ok: true }
+        expect:
+          status: failed
+
+    corbie test shop/refund.test.yaml
+      shop/refund.test.yaml
+        approved       ok
+        refused        ok
+        card declined  ok
+      3 of 3 cases ok
+
+With `receipt: r-78` wanted, the case fails and so does the command:
+
+    # shop/wrong.test.yaml
+    test: refund.yaml
+    cases:
+      approved:
+        input: { order: A1, amount: 30 }
+        jobs:
+          paying: { output: { id: r-77 } }
+        steps:
+          - reply: approve
+            value: { ok: true }
+        expect:
+          output: { paid: 30, receipt: r-78 }
+
+    corbie test shop/wrong.test.yaml
+      shop/wrong.test.yaml
+        approved  fails
+          output.receipt is "r-77", want "r-78"
+            the output is {"paid":30,"receipt":"r-77"}
+            want          {"paid":30,"receipt":"r-78"}
+      0 of 1 cases ok
+
+A directory
+-----------
+
+Given a directory, `corbie test` checks every machine in it, then runs every
+test file in it. The flow's rates come over HTTP, and its total is worked out
+by a script, which runs.
+
+    # prices/price.yaml
+    flow: price
+    input: { net: number, country: string }
+    stages:
+      rates:
+        job:
+          script: ./rates.js
+          input: { country: "${input.country}" }
+          allow: [net:rates.example.com]
+      total:
+        job: { script: ./total.js, input: { net: "${input.net}", rate: "${stages.rates.output.vat}" } }
+    output: ${stages.total.output}
+
+    // prices/rates.js
+    return http.get("https://rates.example.com/vat/" + input.country, { as: "json" }).body
+
+    // prices/total.js
+    return Math.round(input.net * (1 + input.rate) * 100) / 100
+
+    # prices/price.test.yaml
+    test: price.yaml
+    cases:
+      france:
+        input: { net: 100, country: fr }
+        jobs:
+          rates: { output: { vat: 0.2 } }
+        expect:
+          output: 120
+      rates down:
+        input: { net: 100, country: fr }
+        jobs:
+          rates: { error: status 503 }
+        expect:
+          status: failed
+          error: status 503
+
+    corbie test prices
+      prices/price.yaml  ok
+      prices/price.test.yaml
+        france      ok
+        rates down  ok
+      2 of 2 cases ok
+
+Reference
+---------
+
+The fields of a test file, its paths from its own directory:
+
+  test     the machine or script tested
+  in       the directory of the tree it is in, as corbie test --in; by default it is alone
+  at       the tree's prefix, as corbie run submit --at
+  files    a script's files:, as corbie test --files
+  allow    the permissions a script's job is given, as corbie test --allow
+  cases    each case, by its name
+
+The fields of a case:
+
+  input      the run's input; a singleton and a keyed file take none
+  values     { NAME: text } set at /, and { /location/NAME: text } at the location
+  secrets    { NAME: VARIABLE }, each value read from the environment variable
+  clock      the time every clock of the case starts at, as 2026-11-30T21:59:00Z
+  jobs       a stand-in for each job, by its name
+  steps      what a client does while the run runs, in order
+  expect     how the run ends
+  finding    a fault of Corbie's this case shows: it fails while the fault is there
+
+A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's
+model and `decide` for a decision's. The stand-in takes the place of the job
+of that name in every machine of the tree, and needs no permission:
+
+  { output: <value> }       the job gives the value
+  { error: <text> }         the job fails, and its error is the text
+  { replies: [<reply>] }    turn only: the model's text: and calls: for each turn in order
+
+- A name that no job has, or that the jobs of two machines have, fails the case.
+- The job keeps its input:, approve:, meta:, restart: and timeout:.
+
+A step does one thing:
+
+  reply: <ticket>    answers the ticket with value:, once the run waits on it
+  send: <event>      sends the event with data:, to the run or to the address to:, once no job runs
+  cancel: true       cancels the run
+  wait: <time>       moves every clock of the case on, once no job runs
+  values:, secrets:  sets them, as a case's are
+  submit: <dir>      submits the directory in place of the tree
+  remove: <file>     submits the tree again without the file
+
+The run a step acts on is the run tested, by default. These fields of a step
+name another and say what to wait for:
+
+  machine: <name>      the first run of that machine
+  input: <value>       of those, the one whose input holds the value
+  ticket: <ticket>     wait until the run waits on the ticket
+  status: <status>     wait until the run has the status
+  refused: <text>      the step is refused, with the text
+
+- A step with only these fields waits, and does nothing.
+- A step that waits for what nothing in the case can bring fails the case, and
+  the steps stop.
+
+The fields of expect:
+
+  status     done, failed, cancelled or running; done by default
+  failure    error, timeout or denied
+  output     the output; "<any>" is any value, "<blob>" any blob, and { <contains>: text } a text that holds it
+  error      text the error holds, or a list of texts
+  refused    text the machine's refusal holds, when it is refused before it runs
+  record     a list of what the records of the case's runs hold
+
+- A singleton and a keyed run are checked with `status: running`, once nothing
+  but the clock or a client can move them.
+- A script's `Date` is the computer's clock, which `clock:` and `wait:` do not move.
+
+Each item of record: is of the runs of one machine:
+
+  { machine, event: <value> }    a run of it was given an event that holds the value
+  { machine, ask: <value> }      a step of it asked for what holds the value, as { kind: script, name: paying }
+  { machine, emit: <value> }     a job of it emitted what holds the value
+  { machine, status }            every run of it has the status
+  { machine, order: [<name>] }   of the events so named, it was given these, in this order
+  absent: true                   there is no such event, ask or emit
+  not_before: <value>            with ask:, no step asked for it before an event that holds the value
+  finding: <text>                the check fails, as the finding says
+
+Next: `corbie manual a-directory` puts machines in a tree, beside their test files.

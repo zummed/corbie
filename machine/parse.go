@@ -40,6 +40,9 @@ type Parser struct {
 	// that it was made while a machine runs: neither is a file at a
 	// location.
 	inPlace, made bool
+	// misshapen is each place where a mapping should be and another kind
+	// of value is written.
+	misshapen []string
 }
 
 // Parse reads a written definition, fills it out, and checks it. load gives
@@ -83,7 +86,7 @@ func parse(src []byte, file string, load func(path string) ([]byte, error), loca
 	}
 	draft, needsHook := p.parse(src, "")
 	if draft != nil && needsHook && root {
-		p.Problem("", "a job is marked for approval, or a permission is listed in approve:, and no hook runs before it: give the definition a hook with before:")
+		p.Problem("", "a job needs approval, by approve: true or a permission listed in approve:, and no hook runs before it: give the definition a hook with before:")
 	}
 	if len(p.problems) > 0 {
 		return nil, p.problems
@@ -178,7 +181,7 @@ func (p *Parser) fill(written map[string]any, t Type, place string) (draft *Draf
 	def.Deny = f.Strings("deny")
 	if _, isFlag := f.m["approve"].(bool); isFlag {
 		f.take("approve", KindList)
-		p.Problem("approve", "at the top of a definition, this is a list of the permissions a job may use only after a yes, such as [exec]; approve: true marks one job, and is written in the job")
+		p.Problem("approve", "at the top of a definition, this is a list of the permissions a job may use only after a yes, such as [exec]; approve: true is written in the one job that needs approval")
 	} else {
 		def.Approve = f.Strings("approve")
 	}
@@ -236,10 +239,14 @@ func (p *Parser) fill(written map[string]any, t Type, place string) (draft *Draf
 		return nil, false
 	}
 	// The whole is checked whatever the filling-out found, so that
-	// everything wrong is reported together.
+	// everything wrong is reported together. A value that should have been
+	// a mapping was not read, and what the check says of it follows from
+	// that.
 	problems, approves := Check(def)
 	for _, problem := range problems {
-		p.Problem(problem.Place, "%s", problem.Text)
+		if !inOrBelow(problem.Place, p.misshapen) {
+			p.Problem(problem.Place, "%s", problem.Text)
+		}
 	}
 	// A child takes its parent's hooks. A machine run as a hook takes none
 	// from above it.
@@ -247,7 +254,7 @@ func (p *Parser) fill(written map[string]any, t Type, place string) (draft *Draf
 		child := p.draft.Children[name]
 		if p.draft.hooks[name] {
 			if child.needsHook {
-				p.Problem("hooks", "a machine run as a hook marks a job for approval, or lists permissions in approve:, and has no hook before a job: a machine run as a hook takes no hook from above it")
+				p.Problem("hooks", "a machine run as a hook has a job that needs approval, or lists permissions in approve:, and has no hook before a job: a machine run as a hook takes no hook from above it")
 			}
 			continue
 		}
@@ -255,6 +262,16 @@ func (p *Parser) fill(written map[string]any, t Type, place string) (draft *Draf
 	}
 	p.draft.needsHook = approves && !HasBefore(def.Hooks)
 	return p.draft, p.draft.needsHook
+}
+
+// inOrBelow says whether a place is one of the places or below one.
+func inOrBelow(place string, places []string) bool {
+	for _, at := range places {
+		if place == at || strings.HasPrefix(place, at+".") || strings.HasPrefix(place, at+"[") {
+			return true
+		}
+	}
+	return false
 }
 
 // hookMachine notes the machine a hook runs, which takes no hook from above.
@@ -313,9 +330,6 @@ func (p *Parser) location(def *Definition, f, limits *Fields) {
 // mapping from an event's name to a list.
 func (p *Parser) receive(place string, written any) map[string][]string {
 	list := func(place string, v any) []string {
-		if text, ok := v.(string); ok {
-			return []string{text}
-		}
 		items, ok := v.([]any)
 		if !ok {
 			p.Problem(place, "this should be a list of locations and client:<name>, and is %s", describe(v))
@@ -388,10 +402,16 @@ func (p *Parser) Job(place string, written any) *JobSpec {
 		s.Send = &SendSpec{To: p.Address(placeOf(place, "send.to"), to), Event: sf.Text("event")}
 		s.Send.Data, _ = sf.Value("data")
 		sf.Done()
+	} else if _, ok := f.m["send"]; ok {
+		s.Send = &SendSpec{}
 	}
-	if cf := f.Fields("call"); cf != nil {
-		s.Call = &AddressSpec{At: cf.Text("at")}
-		cf.Done()
+	if f.Has("call") {
+		s.Call = &AddressSpec{At: f.CallAt()}
+	}
+	if key := f.Text("key"); s.Call != nil {
+		s.Call.Key = key
+	} else if f.Has("key") {
+		p.Problem(f.at("key"), "key: is the key of the run a call: goes to, and belongs with call:")
 	}
 	s.Input, _ = f.Value("input")
 	s.Allow = f.Strings("allow")
@@ -522,7 +542,10 @@ func (p *Parser) Named(tf *Fields, place, what string) (job *JobSpec, file, at s
 		}
 	}
 	byFile := tf.Has("machine")
-	file, at = tf.Text("machine"), tf.Text("call")
+	file = tf.Text("machine")
+	if tf.Has("call") {
+		at = tf.CallAt()
+	}
 	switch {
 	case byFile && at != "":
 		p.Problem(place, "%s names its machine by its file with machine:, or by its location with call:, and not both", what)
@@ -807,7 +830,9 @@ type Fields struct {
 func (p *Parser) Fields(place string, v any, shape *Shape) *Fields {
 	m, ok := v.(map[string]any)
 	if !ok {
-		p.Problem(place, "this should be a mapping of fields, and is %s", describe(v))
+		p.misshapen = append(p.misshapen, place)
+		what, names := (&Fields{shape: shape}).takes()
+		p.Problem(place, "this should be a mapping of fields, and is %s: %s takes %s", describe(v), what, strings.Join(names, ", "))
 		return nil
 	}
 	return &Fields{p: p, place: place, shape: shape, m: m, taken: map[string]bool{}, asked: map[string]bool{}}
@@ -893,6 +918,30 @@ func (f *Fields) Refuse(name, why string) {
 		f.taken[name] = true
 		f.p.Problem(f.at(name), "%s", why)
 	}
+}
+
+// CallAt reads call:, the location a job or a tool calls. One that is
+// empty is refused, and so is a mapping, by the location it holds, which
+// is given so that nothing follows from the mistake.
+func (f *Fields) CallAt() string {
+	v, _ := f.take("call", KindWord)
+	switch v := v.(type) {
+	case string:
+		if v == "" {
+			f.p.Problem(f.at("call"), "a call names a location, as call: services/weather")
+		}
+		return v
+	case map[string]any:
+		at, _ := v["at"].(string)
+		if at == "" {
+			f.p.Problem(f.at("call"), "a call is written as its location, as call: services/weather")
+			return ""
+		}
+		f.p.Problem(f.at("call"), "a call is written as its location: call: %s", at)
+		return at
+	}
+	f.p.Problem(f.at("call"), "a call is written as its location, as call: services/weather, and this is %s", describe(v))
+	return ""
 }
 
 // Has says whether the field is written, without taking it.
@@ -999,15 +1048,11 @@ func (f *Fields) Size(name string) int64 {
 	return 0
 }
 
-// Strings takes a field that is a list of texts; one text alone is a list
-// of one.
+// Strings takes a field that is a list of texts.
 func (f *Fields) Strings(name string) []string {
 	v, ok := f.take(name, KindList)
 	if !ok || v == nil {
 		return nil
-	}
-	if s, ok := v.(string); ok {
-		return []string{s}
 	}
 	list, ok := v.([]any)
 	if !ok {

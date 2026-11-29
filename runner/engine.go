@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"math"
 	"path"
 	"reflect"
 	"regexp"
@@ -44,9 +45,13 @@ type engine struct {
 	modules map[string]goja.Value
 }
 
-// The start of the function a script is the body of. It has no line break,
-// so a script's lines are counted as they were written.
-const scriptHead = `(function(input,job,emit,log,progress,require){"use strict";`
+// The start of the function a script is the body of, and of the one a
+// loaded file is. Neither has a line break, so a file's lines are counted
+// as they were written.
+const (
+	scriptHead = `(function(input,job,emit,log,progress,require){"use strict";`
+	fileHead   = `(function(exports,require){"use strict";`
+)
 
 func newEngine(b *begin, job *plugin.Job, ch *channel) *engine {
 	vm := goja.New()
@@ -160,11 +165,7 @@ func (e *engine) position(text string) string {
 	if line == 1 {
 		column -= len(scriptHead)
 	}
-	message := strings.TrimSpace(text[:m[0]])
-	message = strings.TrimSuffix(strings.TrimSuffix(message, "at script"), "script")
-	if i := strings.Index(message, "\n"); i >= 0 {
-		message = message[:i]
-	}
+	message := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(text[:m[0]]), ":"), "script")
 	if strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(message), ":")) == "" {
 		// The engine says where first and what after.
 		message, _, _ = strings.Cut(strings.TrimSpace(text[m[1]:]), " (and ")
@@ -173,6 +174,32 @@ func (e *engine) position(text string) string {
 }
 
 func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
+
+// frame is one call of an error's stack: its file, line and column.
+var frame = regexp.MustCompile(`(?m)^\s*at (?:[^(\n]* \()?(.+):(\d+):(\d+)\(\d+\)\)?$`)
+
+// thrownAt gives where a stack says its error was thrown: the innermost call
+// in the script, or in one of the job's files, which it names. A call in a
+// plugin's library or in code made as the script runs is passed over.
+func (e *engine) thrownAt(stack string) string {
+	for _, m := range frame.FindAllStringSubmatch(stack, -1) {
+		file, head := m[1], fileHead
+		if _, listed := e.b.Files[file]; !listed && file != "script" {
+			continue
+		}
+		line, _ := strconv.Atoi(m[2])
+		column, _ := strconv.Atoi(m[3])
+		named := strings.TrimPrefix(file, "./") + " "
+		if file == "script" {
+			head, named = scriptHead, ""
+		}
+		if line == 1 {
+			column -= len(head)
+		}
+		return fmt.Sprintf("thrown at %sline %d, column %d", named, line, max(column, 1))
+	}
+	return ""
+}
 
 // failure turns what stopped a script into the job's result.
 func (e *engine) failure(err error) *instance.Result {
@@ -201,8 +228,12 @@ func (e *engine) failure(err error) *instance.Result {
 			}
 		}
 		message = e.job.Mask(message)
-		if m := where.FindStringSubmatch(strings.TrimPrefix(text, thrown.Value().String())); m != nil {
-			message = e.position(message + " at script" + m[0])
+		// Where it was thrown is a line of the job's log, for a person: the
+		// error is what a machine reads, and is the message alone.
+		if place := e.thrownAt(strings.TrimPrefix(text, thrown.Value().String())); place != "" {
+			if err := e.ch.Emit(instance.EmitLog, place); err != nil {
+				return failed(&machine.Error{Status: machine.StatusError, Error: err.Error()})
+			}
 		}
 		return failed(&machine.Error{Status: machine.StatusError, Error: oneLine(message)})
 	}
@@ -274,7 +305,7 @@ func sortedCalls(calls map[string]*plugin.Call) []string {
 // load runs a library or a file written in script, which fills in exports.
 // Its require reads a relative path from its own directory.
 func (e *engine) load(name, source string, exports *goja.Object) error {
-	fn, err := e.vm.RunScript(name, "(function(exports,require){\"use strict\";"+source+"\n})")
+	fn, err := e.vm.RunScript(name, fileHead+source+"\n})")
 	if err != nil {
 		return fmt.Errorf("the file %q cannot be read: %s", name, oneLine(err.Error()))
 	}
@@ -551,15 +582,24 @@ func (e *engine) toGo(v goja.Value, depth int) (any, error) {
 	}
 	obj, isObject := v.(*goja.Object)
 	if !isObject {
+		if _, symbol := v.(*goja.Symbol); symbol {
+			return nil, plugin.Errorf(plugin.BadInput, "a Symbol is not data")
+		}
 		switch x := v.Export().(type) {
-		case string, bool, float64:
+		case string, bool:
+			return x, nil
+		case float64:
+			if math.IsNaN(x) || math.IsInf(x, 0) {
+				return nil, plugin.Errorf(plugin.BadInput, "%s is not data", v.String())
+			}
 			return x, nil
 		case int64:
 			return float64(x), nil
 		case int:
 			return float64(x), nil
 		}
-		return v.String(), nil
+		// The one value left is a BigInt.
+		return nil, plugin.Errorf(plugin.BadInput, "a BigInt is not data")
 	}
 	// A value is asked its type; it is never first converted out of the
 	// engine to find out.

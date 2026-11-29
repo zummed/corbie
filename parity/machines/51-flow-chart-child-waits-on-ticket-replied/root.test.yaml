@@ -1,0 +1,13 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow chart child waits on ticket replied:
+    input: {}
+    steps:
+      - reply: answer
+        value: {said: clear it}
+        machine: child
+    expect:
+      output:
+        use: {said: clear it}

@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"slices"
@@ -24,7 +25,7 @@ const caller = `
 	flow: caller
 	allow: ["send:lookup"]
 	stages:
-	  look: { job: { call: { at: lookup }, input: "${input}" } }
+	  look: { job: { call: lookup, input: "${input}" } }
 	output: ${stages.look.output}
 `
 
@@ -128,7 +129,7 @@ func Test_ctl_call_copies_blobs_both_ways(t *testing.T) {
 	}
 }
 
-// A call fails its job when the location is not transient, when nothing is
+// A call fails its job when a keyed location is called with no key, when nothing is
 // recorded there, when the run's own layers do not hold send: for it, when
 // the receiver's receive: does not list the caller, and when the called
 // run fails. Nothing of a run is written for a call that no run takes.
@@ -138,9 +139,9 @@ func Test_ctl_call_fails_its_job(t *testing.T) {
 		denied bool
 		want   string
 	}{
-		"singleton": {files: map[string]string{"/t/lookup": strings.Replace(lookup, "statechart: lookup", "statechart: lookup\n\tlifetime: singleton", 1)},
-			want: "/t/lookup is singleton: a call starts a run only of a transient location"},
-		"nothing": {files: map[string]string{"/t/caller": strings.Replace(strings.Replace(caller, "at: lookup", "at: other", 1), "send:lookup", "send:**", 1)},
+		"keyed": {files: map[string]string{"/t/lookup": strings.Replace(lookup, "statechart: lookup", "statechart: lookup\n\tlifetime: keyed", 1)},
+			want: "/t/lookup is keyed: a call to it names a key, with key: beside call:"},
+		"nothing": {files: map[string]string{"/t/caller": strings.Replace(strings.Replace(caller, "call: lookup", "call: other", 1), "send:lookup", "send:**", 1)},
 			want: "nothing is recorded at /t/other"},
 		"send": {files: map[string]string{"/t/caller": strings.Replace(caller, `allow: ["send:lookup"]`, `allow: ["send:elsewhere"]`, 1)},
 			denied: true, want: "send:/t/lookup"},
@@ -311,8 +312,8 @@ func Test_ctl_approve_send_holds_only_a_call_to_a_listed_location(t *testing.T) 
 	approve: ["send:lookup"]
 	hooks: { ask: { before: ./ask.js, when: "${job.approve}" } }
 	stages:
-	  look: { job: { call: { at: lookup }, input: 1 } }
-	  tell: { job: { call: { at: other }, input: 2 } }
+	  look: { job: { call: lookup, input: 1 } }
+	  tell: { job: { call: other, input: 2 } }
 	output: ${stages.tell.output}
 `
 	all := map[string]string{"/t/caller": both, "/t/lookup": lookup, "/t/other": lookup}
@@ -449,7 +450,7 @@ func Test_ctl_client_call_is_refused(t *testing.T) {
 		t.Fatalf("a call with an allow list gave %q", why)
 	}
 	// A run that is refused as it starts tells the client in the receipt.
-	if why := refused(c2, client.Start{At: "/t/held"}); !strings.Contains(why, "did not pass its check") {
+	if why := refused(c2, client.Start{At: "/t/held"}); !strings.Contains(why, "failed its check") {
 		t.Fatalf("a call of a location whose run is refused as it starts gave %q", why)
 	}
 	if why := refused(c2, client.Start{At: "/t/lookup"}); why != "" {
@@ -662,5 +663,297 @@ func Test_ctl_call_restarts(t *testing.T) {
 	}
 	if callee := w.called(run); len(callee) != 2 || callee[0] == callee[1] {
 		t.Fatalf("the caller called %v", callee)
+	}
+}
+
+// A step counts its calls against limits: { runs } as it counts its sends:
+// of three calls in one step to a location with limits: { runs: 1 }, the
+// first starts a run and the others fail with the reason.
+func Test_ctl_limit_runs_counts_calls_in_one_step(t *testing.T) {
+	w := newWorld(t)
+	run := w.calls(map[string]string{
+		"/t/caller": `
+	flow: caller
+	allow: ["send:lookup"]
+	stages:
+	  look: { each: [1, 2, 3], job: { call: lookup, input: "${item}" } }
+	output: ${stages.look.output}
+`,
+		"/t/lookup": strings.Replace(waiter, "limits: { timeout: 72h }", "limits: { timeout: 72h, runs: 1 }", 1),
+	}, nil)
+	var failed []string
+	for _, step := range w.steps(run) {
+		for _, ask := range step.Asks {
+			if ask.Kind == instance.AskFail {
+				failed = append(failed, ask.Error.Error)
+			}
+		}
+	}
+	if len(w.called(run)) != 1 || len(failed) != 2 || !strings.Contains(failed[0], "/t/lookup is at its limit of 1 runs") {
+		t.Fatalf("the caller called %v, and failed %q", w.called(run), failed)
+	}
+	if runs := w.runsOf("lookup"); len(runs) != 1 {
+		t.Fatalf("the runs of the lookup are %v", runs)
+	}
+}
+
+// kv is the keyed chart at /t/kv. A call with an n above 0 is answered with
+// twice n, and one with n 0 has a rule and no answer. A call with n below 0
+// has no rule.
+const kv = `
+	statechart: kv
+	lifetime: keyed
+	initial: open
+	states:
+	  open:
+	    on:
+	      call:
+	        - { when: "${event.data.n > 0}", send: { to: "${event.from}", event: answer, data: { twice: "${event.data.n * 2}" } } }
+	        - { when: "${event.data.n == 0}", go: open }
+	      twice:
+	        send:
+	          - { to: "${event.data}", event: one, data: 1 }
+	          - { to: "${event.data}", event: two, data: 2 }
+`
+
+// keyCaller calls the run for the key k at /t/kv with its input.
+const keyCaller = `
+	flow: caller
+	allow: ["send:kv"]
+	stages:
+	  look: { job: { call: kv, key: k, input: "${input}", timeout: 10s } }
+	output: ${stages.look.output}
+`
+
+// calledTo gives the runs a run's calls of keyed locations and singletons
+// were given to.
+func (w *world) calledTo(run string) []string {
+	w.t.Helper()
+	var runs []string
+	for _, step := range w.steps(run) {
+		for _, ask := range step.Asks {
+			if ask.Kind == instance.AskCall && ask.To != "" {
+				runs = append(runs, ask.To)
+			}
+		}
+	}
+	return runs
+}
+
+// A call of a keyed location gives the run for the key the event call, its
+// data the input and its sender the calling job, and the data of that run's
+// first send to the sender is the job's output. The answer needs no send:
+// entry, and the run goes on running. A call the run has no rule for fails
+// at once, and one it takes and does not answer fails at the job's timeout.
+func Test_ctl_call_of_a_keyed_run_is_answered(t *testing.T) {
+	w := newWorld(t)
+	run := w.calls(map[string]string{"/t/caller": keyCaller, "/t/kv": kv}, map[string]any{"n": 3})
+	if head := w.head(run); head.Status != instance.Done {
+		t.Fatalf("the caller is %s: %s", head.Status, w.failure(run))
+	}
+	if got, _ := w.latest(run).State.Output.(map[string]any); got["twice"] != 6.0 {
+		t.Fatalf("the caller's output is %v", w.latest(run).State.Output)
+	}
+	to := w.calledTo(run)
+	if len(to) != 1 || w.head(to[0]).Status != instance.Running || w.head(to[0]).Location != "/t/kv" {
+		t.Fatalf("the call went to %v", to)
+	}
+	var sender *machine.Address
+	for _, step := range w.steps(to[0]) {
+		for _, e := range step.Events {
+			if e.Event.Name == machine.Call {
+				sender = e.Event.Sender
+			}
+		}
+	}
+	if sender == nil || sender.Run != run || sender.Job != "look" || sender.At != "/t/caller" {
+		t.Fatalf("the call's sender is %+v", sender)
+	}
+	if st := w.latest(to[0]).State; len(st.Callers) != 0 {
+		t.Fatalf("the run keeps the callers %v", st.Callers)
+	}
+
+	run = w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"n": -1}})
+	w.settle()
+	if failure := w.failure(run); !strings.Contains(failure, "has no rule for call in the state it is in") {
+		t.Fatalf("a call with no rule failed with %q", failure)
+	}
+
+	run = w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"n": 0}})
+	w.settle()
+	if head := w.head(run); head.Status != instance.Running {
+		t.Fatalf("a call with no answer is %s", head.Status)
+	}
+	w.tick(11 * time.Second)
+	w.settle()
+	if failure := w.failure(run); !strings.Contains(failure, "look: no answer came within the job's time (10s)") {
+		t.Fatalf("a call with no answer failed with %q", failure)
+	}
+	if head := w.head(to[0]); head.Status != instance.Running {
+		t.Fatalf("the keyed run is %s after its caller timed out", head.Status)
+	}
+}
+
+// A second send to a caller's address is not delivered: the call has had
+// its answer.
+func Test_ctl_call_is_answered_once(t *testing.T) {
+	w := newWorld(t)
+	waits := `
+		statechart: waits
+		allow: ["send:kv"]
+		initial: a
+		states:
+		  a:
+		    job: { call: kv, key: k, input: { n: 0 } }
+		    on: { done: b }
+		  b: { end: done, output: "${event.data}" }
+	`
+	run := w.calls(map[string]string{"/t/caller": waits, "/t/kv": kv}, nil)
+	to := w.calledTo(run)
+	if len(to) != 1 {
+		t.Fatalf("the call went to %v", to)
+	}
+	from := w.latest(to[0]).State.Callers
+	if len(from) != 1 {
+		t.Fatalf("the keyed run keeps the callers %v", from)
+	}
+	address := map[string]any{"at": from[0].At, "run": from[0].Run, "job": from[0].Job}
+	key := "k"
+	if _, err := w.client.Send(ctx, machine.Address{At: "/t/kv", Key: &key}, "twice", address, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	if out := w.latest(run).State.Output; out != 1.0 {
+		t.Fatalf("the caller's output is %v", out)
+	}
+	undelivered := 0
+	for _, step := range w.steps(to[0]) {
+		for _, ask := range step.Asks {
+			if ask.Undelivered && strings.Contains(ask.Text, "waits for no answer from this run") {
+				undelivered++
+			}
+		}
+	}
+	if undelivered != 1 {
+		t.Fatalf("%d answers were not delivered", undelivered)
+	}
+}
+
+// A run keeps at most MaxCallers calls it has not answered: past it, the
+// oldest call's job fails.
+func Test_ctl_a_run_keeps_at_most_256_unanswered_calls(t *testing.T) {
+	w := newWorld(t)
+	many := fmt.Sprintf(`
+		flow: many
+		allow: ["send:kv"]
+		stages:
+		  look: { each: "${Array.from({ length: %d }, (_, i) => i)}", job: { call: kv, key: k, input: { n: 0 } } }
+	`, instance.MaxCallers+1)
+	run := w.calls(map[string]string{"/t/caller": many, "/t/kv": kv}, nil)
+	to := w.calledTo(run)
+	if len(to) == 0 {
+		t.Fatal("no call was made")
+	}
+	if st := w.latest(to[0]).State; len(st.Callers) != instance.MaxCallers {
+		t.Fatalf("the keyed run keeps %d callers", len(st.Callers))
+	}
+	if failure := w.failure(run); !strings.Contains(failure, "calls it has not answered, and fails the oldest") {
+		t.Fatalf("the caller failed with %q", failure)
+	}
+}
+
+// answeredStopped runs two calls of a keyed run, one answered and one with
+// no rule, through a controller that stops after a number of writes and is
+// then started again. It says what came of them, and whether it stopped.
+func answeredStopped(t *testing.T, stopAfter int64) (string, bool) {
+	w := newWorld(t)
+	two := `
+		flow: two
+		allow: ["send:kv"]
+		stages:
+		  yes: { job: { call: kv, key: k, input: { n: 3 } } }
+		  no: { job: { call: kv, key: k, input: { n: -1 } } }
+		  after: { when: "${stages.no.failed}", job: { call: kv, key: k, input: { n: 4 } } }
+		output: { yes: "${stages.yes.output}", no: "${stages.no.error}", after: "${stages.after.output}" }
+	`
+	all := map[string]string{"/t/two": two, "/t/kv": kv}
+	if r := w.submitTree(w.client, w.tree("/t", "/srv/t", all, nil)); !r.Taken {
+		t.Fatalf("the tree was refused: %s", r.Refused)
+	}
+	w.settle()
+	run := w.startAt(w.client, "/t/two", client.Start{})
+	inner := w.ctrl.Store
+	s := &stopping{Store: inner}
+	s.left.Store(stopAfter)
+	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl.Now = w.clock
+	for range 12 {
+		if _, err := w.ctrl.Pass(ctx); err != nil {
+			break
+		}
+	}
+	w.ctrl = controller.New(w.ctl, inner)
+	w.ctrl.Now = w.clock
+	w.settle()
+	var b strings.Builder
+	fmt.Fprintf(&b, "caller: %s %s\n", w.head(run).Status, w.failure(run))
+	runs := w.runsOf("kv")
+	out, _ := json.Marshal(w.latest(run).State.Output, json.Deterministic(true))
+	text := string(out)
+	for _, r := range runs {
+		text = strings.ReplaceAll(text, r, "<kv>")
+	}
+	fmt.Fprintf(&b, "output: %s\n", text)
+	fmt.Fprintf(&b, "runs of kv: %d\n", len(runs))
+	for _, r := range runs {
+		fmt.Fprintf(&b, "  %s, callers %d\n", w.head(r).Status, len(w.latest(r).State.Callers))
+	}
+	return b.String(), s.stopped.Load()
+}
+
+// A call of a keyed run, its answer and the failure of one with no rule, carried out
+// again after a stop at any write, leave what one never stopped leaves.
+func Test_ctl_answered_call_stopped_after_every_write(t *testing.T) {
+	want, _ := answeredStopped(t, 1<<40)
+	for _, line := range []string{"caller: done", `"yes":{"twice":6}`, `"after":{"twice":8}`, "has no rule for call", "runs of kv: 1", "running, callers 0"} {
+		if !strings.Contains(want, line) {
+			t.Fatalf("the calls never stopped did not end well (no %q):\n%s", line, want)
+		}
+	}
+	for n := int64(0); ; n++ {
+		got, stopped := answeredStopped(t, n)
+		if !stopped {
+			if n < 10 {
+				t.Fatalf("the workload made only %d writes", n)
+			}
+			return
+		}
+		if got != want {
+			t.Fatalf("stopped after %d writes, the calls went otherwise.\nstopped:\n%s\nnever stopped:\n%s", n, got, want)
+		}
+	}
+}
+
+// A send job to a caller's address answers the call, as a send action does,
+// and ends done.
+func Test_ctl_call_is_answered_by_a_send_job(t *testing.T) {
+	w := newWorld(t)
+	byJob := `
+		statechart: kv
+		lifetime: keyed
+		initial: open
+		states:
+		  open: { on: { call: answering } }
+		  answering:
+		    job: { send: { to: "${event.from}", event: answer, data: { n: "${event.data.n}" } } }
+		    on: { done: open }
+	`
+	run := w.calls(map[string]string{"/t/caller": keyCaller, "/t/kv": byJob}, map[string]any{"n": 5})
+	if got, _ := w.latest(run).State.Output.(map[string]any); got["n"] != 5.0 {
+		t.Fatalf("the caller ended %s with %v: %s", w.head(run).Status, w.latest(run).State.Output, w.failure(run))
+	}
+	to := w.calledTo(run)
+	if st := w.latest(to[0]).State; st.Status != instance.Running || len(st.Jobs) != 0 || len(st.Callers) != 0 {
+		t.Fatalf("the keyed run is %s with the jobs %v and the callers %v", st.Status, st.Jobs, st.Callers)
 	}
 }

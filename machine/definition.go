@@ -159,7 +159,7 @@ func (s *AddressSpec) Fill(e *Evaluator, scope Scope, place string) (*Address, e
 		m, ok := v.(map[string]any)
 		var key string
 		known := 0
-		for name, field := range map[string]*string{"at": &a.At, "key": &key, "run": &a.Run, "client": &a.Client} {
+		for name, field := range map[string]*string{"at": &a.At, "key": &key, "run": &a.Run, "client": &a.Client, "job": &a.Job} {
 			if _, has := m[name]; has {
 				known++
 			}
@@ -179,6 +179,7 @@ func (s *AddressSpec) Fill(e *Evaluator, scope Scope, place string) (*Address, e
 			return nil, fmt.Errorf("%s: %s gives %s, and an address is { at }, { at, key }, { at, run } or { client }", place, s.Expr, describe(v))
 		}
 	} else {
+		var errs []error
 		for _, f := range []struct {
 			written string
 			into    *string
@@ -188,17 +189,16 @@ func (s *AddressSpec) Fill(e *Evaluator, scope Scope, place string) (*Address, e
 				continue
 			}
 			text, err := e.Key(f.written, scope, place+"."+f.name)
-			if err != nil {
-				return nil, err
-			}
+			errs = append(errs, err)
 			*f.into = text
 		}
 		if s.Key != "" {
 			key, err := e.Key(s.Key, scope, place+".key")
-			if err != nil {
-				return nil, err
-			}
+			errs = append(errs, err)
 			a.Key = &key
+		}
+		if err := errors.Join(errs...); err != nil {
+			return nil, err
 		}
 	}
 	if err := a.Check(); err != nil {
@@ -207,38 +207,50 @@ func (s *AddressSpec) Fill(e *Evaluator, scope Scope, place string) (*Address, e
 	return a, nil
 }
 
-// Fill gives the job with its values filled in from a scope.
+// fillCall gives a call's location and key with their values filled in, and
+// checked: call: and key: are fields of the job at place.
+func (s *AddressSpec) fillCall(e *Evaluator, scope Scope, place string) (*Address, error) {
+	at, err := e.Key(s.At, scope, place+".call")
+	a := &Address{At: at}
+	if s.Key != "" {
+		key, keyErr := e.Key(s.Key, scope, place+".key")
+		err = errors.Join(err, keyErr)
+		a.Key = &key
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := a.Check(); err != nil {
+		return nil, fmt.Errorf("%s.call: %w", place, err)
+	}
+	return a, nil
+}
+
+// Fill gives the job with its values filled in from a scope. A job that
+// cannot be filled gives the error of every part that failed.
 func (s *JobSpec) Fill(e *Evaluator, scope Scope, place, name string) (*Job, error) {
 	job := &Job{Name: name, Files: s.Files, Deny: s.Deny, Restart: s.Restart,
 		Memory: s.Memory, Tags: s.Tags, Approve: s.Approve, Meta: s.Meta, Alone: s.Alone}
+	var errs []error
 	var err error
-	if job.Input, err = e.Fill(s.Input, scope, place+".input"); err != nil {
-		return nil, err
-	}
-	if job.Timeout, err = e.Duration(s.Timeout, scope, place+".timeout"); err != nil {
-		return nil, err
-	}
+	job.Input, err = e.Fill(s.Input, scope, place+".input")
+	errs = append(errs, err)
+	job.Timeout, err = e.Duration(s.Timeout, scope, place+".timeout")
+	errs = append(errs, err)
 	if s.Send != nil {
 		to, err := s.Send.To.Fill(e, scope, place+".send.to")
-		if err != nil {
-			return nil, err
-		}
+		errs = append(errs, err)
 		data, err := e.Fill(s.Send.Data, scope, place+".send.data")
-		if err != nil {
-			return nil, err
-		}
+		errs = append(errs, err)
 		job.Send = &Send{At: to, Event: s.Send.Event, Data: data}
 	}
 	if s.Call != nil {
-		if job.Call, err = s.Call.Fill(e, scope, place+".call"); err != nil {
-			return nil, err
-		}
+		job.Call, err = s.Call.fillCall(e, scope, place)
+		errs = append(errs, err)
 	}
 	for i, entry := range s.Allow {
 		filled, err := e.Entry(entry, Scope{"input": scope["input"]}, fmt.Sprintf("%s.allow[%d]", place, i))
-		if err != nil {
-			return nil, err
-		}
+		errs = append(errs, err)
 		job.Allow = append(job.Allow, filled)
 	}
 	from, which := s.Script, "script"
@@ -247,16 +259,16 @@ func (s *JobSpec) Fill(e *Evaluator, scope Scope, place, name string) (*Job, err
 	}
 	if !HasExpr(from) {
 		job.Script, job.Machine = s.Script, s.Machine
-		return job, nil
+	} else if stored, err := e.Text(from, scope, place+"."+which); err != nil {
+		errs = append(errs, err)
+	} else if _, ok := blob.AsRef(stored); !ok || isDefinition(stored) != s.IsMachine() {
+		errs = append(errs, fmt.Errorf("%s.%s: %s did not give a stored %s", place, which, from, which))
+	} else {
+		job.Stored = stored
 	}
-	stored, err := e.Text(from, scope, place+"."+which)
-	if err != nil {
+	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	if _, ok := blob.AsRef(stored); !ok || isDefinition(stored) != s.IsMachine() {
-		return nil, fmt.Errorf("%s.%s: %s did not give a stored %s", place, which, from, which)
-	}
-	job.Stored = stored
 	return job, nil
 }
 
@@ -446,7 +458,7 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 		case e == "" || HasExpr(e):
 			c.Problem(place+".send.event", "%q: the event's name is written out", e)
 		case Reserved(e):
-			c.Problem(place+".send.event", "%q: no machine can send an event named %s, %s, %s or %s", e, Start, Done, Failed, Timer)
+			c.Problem(place+".send.event", "%q: no machine can send an event named %s, %s, %s, %s or %s", e, Start, Done, Failed, Timer, Call)
 		}
 		c.Value(place+".send.data", s.Send.Data, names...)
 	case s.IsCall():
@@ -454,9 +466,23 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 			c.Problem(place, "memory, tags and files belong to a script; a call has none")
 		}
 		c.sends = append(c.sends, PlacedSend{Place: place + ".call", To: s.Call, Job: s})
-		c.Address(place+".call", s.Call, names...)
-		if s.Call.Key != "" || s.Call.Run != "" || s.Call.Expr != "" {
-			c.Problem(place+".call", "a call names a location with at, and nothing else")
+		switch at := s.Call.At; {
+		case at == "":
+			// A call: that is not text has its problem from the parse.
+		case HasExpr(at):
+			c.Value(place+".call", at, names...)
+		default:
+			if err := CheckLocation(at); err != nil {
+				c.Problem(place+".call", "%v", err)
+			}
+		}
+		switch key := s.Call.Key; {
+		case HasExpr(key):
+			c.Value(place+".key", key, names...)
+		case key != "":
+			if err := CheckKey(key); err != nil {
+				c.Problem(place+".key", "%v", err)
+			}
 		}
 	case s.IsMachine():
 		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 {
@@ -612,7 +638,7 @@ func (s *JobSpec) Addressed() []any {
 		written = append(written, s.Send.To.At, s.Send.To.Key, s.Send.To.Run, s.Send.To.Expr, s.Send.Data)
 	}
 	if s.Call != nil {
-		written = append(written, s.Call.At)
+		written = append(written, s.Call.At, s.Call.Key)
 	}
 	return written
 }
@@ -755,7 +781,7 @@ func (c *Checker) location(def *Definition) {
 			switch {
 			case HasExpr(event):
 				c.Problem(place, "%q: an event's name is written out", event)
-			case Reserved(event):
+			case Reserved(event) && event != Call:
 				c.Problem(place, "%q: no run is sent an event named %s, %s, %s or %s", event, Start, Done, Failed, Timer)
 			}
 		}

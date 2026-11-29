@@ -4,10 +4,10 @@
 flow: caller
 allow: [send:kits/notes]
 stages:
-  open: { job: { call: { at: kits/notes }, input: { shelf: a, request: { do: open } } } }
+  open: { job: { call: kits/notes, input: { shelf: a, request: { do: open } } } }
   add:
     job:
-      call: { at: kits/notes }
+      call: kits/notes
       input: { shelf: a, request: { do: call, tool: add_note, args: { text: milk } } }
   own:
     job: { script: ./handle.js, input: { text: mine }, allow: ["secret:TOKEN@net:example.invalid"] }

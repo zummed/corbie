@@ -1,0 +1,13 @@
+test: root.yaml
+in: .
+at: /case
+cases:
+  flow agent child done and failed:
+    input: {}
+    expect:
+      output:
+        after_bad:
+          error: {<contains>: 'turn: the model call failed'}
+        after_good:
+          text: The answer is 2.
+          usage: {input: 2, output: 2, cached: 0}

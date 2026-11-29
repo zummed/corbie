@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"flag"
@@ -17,6 +18,7 @@ import (
 	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
 
@@ -29,10 +31,10 @@ func (l *list) Set(v string) error { *l = append(*l, v); return nil }
 // starting is everything a start may be given on the command line, and
 // the secrets corbie test sets.
 type starting struct {
-	input, life, timeout, memory     string
-	labels, allow, deny, tags, files list
-	secrets, secretsFromEnv          list
-	wait, watch                      bool
+	input, life, timeout, memory          string
+	labels, allow, deny, tags, inputFiles list
+	files, secrets, secretsFromEnv        list
+	wait, watch                           bool
 	// opened are the files given as input, open until the start is sent.
 	opened []*os.File
 }
@@ -54,7 +56,7 @@ func (s *starting) flags(e *Env) {
 // startFlags sets the flags of a start.
 func (s *starting) startFlags(e *Env) {
 	e.Flags.StringVar(&s.input, "input", "", "")
-	e.Flags.Var(&s.files, "input-file", "")
+	e.Flags.Var(&s.inputFiles, "input-file", "")
 	e.Flags.Var(&s.labels, "label", "")
 	e.Flags.Var(&s.allow, "allow", "")
 	e.Flags.Var(&s.deny, "deny", "")
@@ -68,13 +70,14 @@ func (s *starting) startFlags(e *Env) {
 func (s *starting) jobFlags(e *Env) {
 	e.Flags.StringVar(&s.memory, "memory", "", "")
 	e.Flags.Var(&s.tags, "tag", "")
+	e.Flags.Var(&s.files, "files", "")
 }
 
 // startOnly lists the flags that are for starting a run, and scriptOnly
 // those that set a script file's job.
 var (
-	startOnly  = []string{"input", "input-file", "label", "allow", "deny", "life", "timeout", "memory", "tag", "watch"}
-	scriptOnly = []string{"allow", "deny", "timeout", "memory", "tag"}
+	startOnly  = []string{"input", "input-file", "label", "allow", "deny", "life", "timeout", "memory", "tag", "files", "watch"}
+	scriptOnly = []string{"allow", "deny", "timeout", "memory", "tag", "files"}
 )
 
 // given lists the flags given of those named, as they are written.
@@ -97,13 +100,13 @@ func isScript(file string) bool { return strings.HasSuffix(file, ".js") }
 // mistake.
 func (s *starting) job(file string) (client.ScriptJob, error) {
 	if !isScript(file) {
-		for name, given := range map[string]bool{"--memory": s.memory != "", "--tag": len(s.tags) > 0} {
+		for name, given := range map[string]bool{"--memory": s.memory != "", "--tag": len(s.tags) > 0, "--files": len(s.files) > 0} {
 			if given {
 				return client.ScriptJob{}, Mistake("%s applies only to a script file; a definition gives its jobs their own", name)
 			}
 		}
 	}
-	return client.ScriptJob{Allow: s.allow, Deny: s.deny, Timeout: s.timeout, Memory: s.memory, Tags: s.tags}, nil
+	return client.ScriptJob{Allow: s.allow, Deny: s.deny, Timeout: s.timeout, Memory: s.memory, Tags: s.tags, Files: s.files}, nil
 }
 
 // record reads a file as a tree of one file at the prefix at: by default /
@@ -166,33 +169,36 @@ func (s *starting) start(e *Env, script bool) (client.Start, error) {
 			return start, Mistake("--input is JSON, or @file naming a file of JSON: %v", err)
 		}
 	}
-	// A file is given as input under a name: --input-file report=report.pdf.
+	// A file is given as input at a place: --input-file files[0].file=a.pdf.
 	files := map[string]client.InputFile{}
-	for _, given := range s.files {
-		name, at, ok := strings.Cut(given, "=")
-		if !ok || name == "" || at == "" {
-			return start, Mistake("--input-file takes name=path: the name the file has in the input, and where the file is")
+	for _, given := range s.inputFiles {
+		place, at, ok := strings.Cut(given, "=")
+		if !ok || place == "" || at == "" {
+			return start, Mistake("--input-file takes place=path: the place the file has in the input, such as report or files[0].file, and where the file is")
 		}
-		if _, twice := files[name]; twice {
-			return start, Mistake("--input-file gives two files under the name %q", name)
+		if _, twice := files[place]; twice {
+			return start, Mistake("--input-file gives two files at %q", place)
 		}
 		file, err := os.Open(at)
 		if err != nil {
 			return start, err
 		}
 		s.opened = append(s.opened, file)
-		files[name] = client.InputFile{Name: filepath.Base(at), Contents: file}
+		files[place] = client.InputFile{Name: filepath.Base(at), Contents: file}
 	}
 	var err error
 	if start.Input, err = client.WithFiles(start.Input, files); err != nil {
 		return start, err
 	}
-	for _, label := range s.labels {
-		name, value, _ := strings.Cut(label, "=")
+	labels, err := client.ParseLabels(s.labels)
+	if err != nil {
+		return start, Mistake("--label: %v", err)
+	}
+	for _, l := range labels {
 		if start.Labels == nil {
 			start.Labels = map[string]string{}
 		}
-		start.Labels[name] = value
+		start.Labels[l.Name] = l.Value
 	}
 	for flagName, text := range map[string]string{"--timeout": s.timeout, "--life": s.life} {
 		if text == "" {
@@ -255,7 +261,7 @@ const interval = time.Second
 func valuesGiven(values, fromEnv []string) (map[string]string, error) {
 	set := map[string]string{}
 	for _, name := range fromEnv {
-		if err := permission.CheckSecretName(name); err != nil {
+		if err := secret.CheckValueName(name); err != nil {
 			return nil, Mistake("--value-env: %v", err)
 		}
 		if _, twice := set[name]; twice {
@@ -272,7 +278,7 @@ func valuesGiven(values, fromEnv []string) (map[string]string, error) {
 		if !ok {
 			return nil, Mistake("--value takes NAME=VALUE")
 		}
-		if err := permission.CheckSecretName(name); err != nil {
+		if err := secret.CheckValueName(name); err != nil {
 			return nil, Mistake("--value: %v", err)
 		}
 		if _, twice := set[name]; twice {
@@ -299,22 +305,22 @@ func cmdTest(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	dirs, err := directories(files)
+	checks, err := directories(files)
 	if err != nil {
 		return err
 	}
-	ofAStart := append(slices.Clone(startOnly), "value", "value-env", "secret", "secret-env", "in")
-	if dirs {
-		if given := given(e, append(ofAStart, "definition")); len(given) > 0 {
-			return Mistake("%s applies to one definition; a directory takes no flag of a start", strings.Join(given, ", "))
+	ofAStart := append(slices.Clone(startOnly), "value", "value-env", "secret", "secret-env")
+	if checks {
+		if given := given(e, append(ofAStart, "in", "definition")); len(given) > 0 {
+			return Mistake("%s applies to one definition; a directory or a test file takes no flag of a start", strings.Join(given, ", "))
 		}
 		return e.checkMachines(files)
 	}
 	if len(files) != 1 {
-		return Mistake("name directories, or one definition, or one script file")
+		return Mistake("name directories and test files, or one definition, or one script file")
 	}
 	if definition {
-		return e.printDefinition(files[0], given(e, ofAStart))
+		return e.printDefinition(files[0], in, given(e, ofAStart))
 	}
 	set, err := valuesGiven(values, valuesFromEnv)
 	if err != nil {
@@ -328,7 +334,7 @@ func cmdTest(e *Env, args []string) error {
 			m = tree.Machines[0]
 		}
 	} else {
-		tree, m, err = recordIn(files[0], in)
+		tree, m, err = recordIn(e, files[0], in)
 	}
 	if err != nil {
 		return err
@@ -376,12 +382,76 @@ func cmdTest(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	return e.await(local.Client, id, s.watch, isScript(files[0]))
+	moving, stop := local.WhileMoving(e.ctx)
+	defer stop()
+	run, err := e.wait(moving, local.Client, id, s.watch)
+	if err != nil {
+		return err
+	}
+	// A run that has not ended, and was not cut short by the person, waits
+	// on what nothing can move, or the look at the store failed.
+	still := false
+	if cause := context.Cause(moving); cause != nil && !run.HasEnded() && e.ctx.Err() == nil {
+		if !errors.Is(cause, client.ErrStill) {
+			return cause
+		}
+		still = true
+	}
+	// Beside the run, the runs a person would not otherwise see: each one
+	// that failed, each one the submit or a send started at a singleton or
+	// keyed location, and, when nothing can move them, each one running.
+	lifetimes := map[string]string{}
+	for _, m := range tree.Machines {
+		lifetimes[m.Location] = m.Draft.Definition.Lifetime
+	}
+	ctx := context.WithoutCancel(e.ctx)
+	runs, err := local.List(ctx, client.Filter{Finished: true})
+	if err != nil {
+		return err
+	}
+	var others []*client.Run
+	for _, other := range runs {
+		lifetime := lifetimes[other.Location]
+		started := other.Parent == "" && (lifetime == machine.LifetimeSingleton || lifetime == machine.LifetimeKeyed)
+		stuck := still && other.Status == instance.Running
+		if other.ID == id || !started && !stuck && other.Status != instance.Failed {
+			continue
+		}
+		shown, err := local.Show(ctx, other.ID)
+		if err != nil {
+			return err
+		}
+		others = append(others, shown)
+	}
+	if err := e.printTested(run, others, isScript(files[0])); err != nil {
+		return err
+	}
+	switch {
+	case still:
+		// A send that was not delivered is why a run waits.
+		sends, err := local.Undelivered(ctx)
+		if err != nil {
+			return err
+		}
+		text, alone := "", false
+		for _, send := range sends {
+			text += "\n  " + send.Text
+			alone = alone || in == "" && strings.HasPrefix(send.Location, tree.Prefix+"/")
+		}
+		if alone {
+			text += fmt.Sprintf("\n  %s ran alone: give --in, the directory of the tree it is in", files[0])
+		}
+		return fmt.Errorf("%w%s", client.ErrStill, text)
+	case run.HasEnded() && run.Status != instance.Done:
+		return errRunFailed
+	}
+	return nil
 }
 
 // recordIn reads a directory as a tree, as a submit with no --at reads it,
-// and gives the tree and the machine of a file in it.
-func recordIn(file, dir string) (*client.Tree, *client.Machine, error) {
+// and gives the tree and the machine of a file in it. A file of the tree
+// with a problem is printed, and fails the read.
+func recordIn(e *Env, file, dir string) (*client.Tree, *client.Machine, error) {
 	if isScript(file) {
 		return nil, nil, Mistake("--in reads a definition with its tree; a script file runs alone")
 	}
@@ -399,28 +469,38 @@ func recordIn(file, dir string) (*client.Tree, *client.Machine, error) {
 		return nil, nil, Mistake("%s is not in %s", file, dir)
 	case i < 0:
 		return nil, nil, Mistake("%s is no machine of the tree in %s: .corbieignore lists it", file, dir)
-	case tree.Machines[i].Problem != nil:
-		return nil, nil, tree.Machines[i].Problem
+	}
+	if err := reportProblems(e, tree); err != nil {
+		return nil, nil, err
 	}
 	return tree, tree.Machines[i], nil
 }
 
 // printDefinition prints a definition file written out, each value with
-// its file and line, and runs nothing.
-func (e *Env) printDefinition(file string, starts []string) error {
+// its file and line, and runs nothing. Given a directory in, it reads the
+// file in that directory's tree.
+func (e *Env) printDefinition(file, in string, starts []string) error {
 	if len(starts) > 0 {
 		return Mistake("%s applies to a run; --definition runs nothing", strings.Join(starts, ", "))
 	}
 	if isScript(file) {
 		return Mistake("--definition prints a definition written out, and %s is a script file", file)
 	}
-	context, rel, err := contextOf(file)
-	if err != nil {
-		return err
-	}
-	draft, err := client.ReadMachine(context, rel)
-	if err != nil {
-		return err
+	var draft *machine.Draft
+	if in != "" {
+		_, m, err := recordIn(e, file, in)
+		if err != nil {
+			return err
+		}
+		draft = m.Draft
+	} else {
+		context, rel, err := contextOf(file)
+		if err != nil {
+			return err
+		}
+		if draft, err = client.ReadMachine(context, rel); err != nil {
+			return err
+		}
 	}
 	return e.Print(draft.Definition, func() string { return string(draft.WrittenOut()) })
 }
@@ -502,34 +582,54 @@ func cmdRunStart(e *Env, args []string) error {
 	return e.started(c, id, &s, start.Life)
 }
 
-// started prints the ID of a run that was started, or stays until it ends:
-// first for no longer than a controller may take its start, sent with the
-// life given.
+// started waits for a start's receipt, for no longer than a controller may
+// take a start sent with the life given. It prints the refusal, or the run's
+// ID, or with --wait or --watch stays until the run ends.
 func (e *Env) started(c *client.Client, id string, s *starting, life time.Duration) error {
+	receipt, err := e.receipt(c, client.StartMessage(id), life)
+	if err != nil {
+		return err
+	}
+	if !receipt.Taken {
+		if err := e.Print(receipt, func() string { return refusal(receipt) }); err != nil {
+			return err
+		}
+		return errRunFailed
+	}
 	if !s.wait && !s.watch {
 		// The ID and nothing else: other commands take it.
 		return e.Print(map[string]string{"id": id}, func() string { return id + "\n" })
 	}
 	e.Say("%s", id)
-	if err := e.waiting(life, func() error { return c.Taken(e.ctx, id, life, interval) }); err != nil {
-		return err
-	}
 	return e.await(c, id, s.watch, false)
+}
+
+// refusal is a refused start as text: the reason, and for a permission what
+// was refused, the layer that refused it and the fix.
+func refusal(receipt *instance.Receipt) string {
+	if d := receipt.Denied; d != nil {
+		return fmt.Sprintf("refused: %s\n  by: %s\n  fix: %s\n", d.Refused, d.Layer, d.Fix)
+	}
+	text := "refused: " + receipt.Refused + "\n"
+	if len(receipt.Problems) > 0 {
+		text += "  " + strings.ReplaceAll(receipt.Problems.Error(), "\n", "\n  ") + "\n"
+	}
+	return text
 }
 
 // directories tells whether the names are all directories, and refuses
 // directories named beside a file.
 func directories(names []string) (bool, error) {
-	dirs := 0
+	checks := 0
 	for _, name := range names {
-		if info, err := os.Stat(name); err == nil && info.IsDir() {
-			dirs++
+		if info, err := os.Stat(name); err == nil && info.IsDir() || client.IsTest(name) {
+			checks++
 		}
 	}
-	if dirs > 0 && dirs < len(names) {
-		return false, Mistake("name directories, or one definition, or one script file; not both")
+	if checks > 0 && checks < len(names) {
+		return false, Mistake("name directories and test files, or one definition, or one script file; not both")
 	}
-	return dirs > 0, nil
+	return checks > 0, nil
 }
 
 // quiet is how long a command waits for a controller before it says what it
@@ -642,6 +742,9 @@ func (e *Env) submit(tree *client.Tree) error {
 				what += " " + row.Run
 			}
 			fmt.Fprintf(&b, "%-*s   %-9s   %s\n", width, row.Location, row.Lifetime, what)
+		}
+		for _, id := range done.Cancelled {
+			fmt.Fprintf(&b, "cancelled: %s\n", id)
 		}
 		for _, m := range tree.Machines {
 			if m.Problem != nil {
@@ -767,12 +870,17 @@ func within(dir, name string) (string, bool, error) {
 }
 
 // checkMachines prints each machine of each directory ok or its problems,
-// among them the sends and calls the controller would refuse, and fails if
-// any has one.
-func (e *Env) checkMachines(dirs []string) error {
-	var paths, problems, listed []string
+// among them the sends and calls the controller would refuse, then runs each
+// test file of the directories and each test file named. It fails if a
+// machine has a problem or a case fails.
+func (e *Env) checkMachines(names []string) error {
+	var paths, problems, listed, tests []string
 	nothing := map[string][]string{}
-	for _, dir := range dirs {
+	for _, dir := range names {
+		if client.IsTest(dir) {
+			tests = append(tests, dir)
+			continue
+		}
 		tree, err := client.ReadTree(dir, "")
 		if err != nil {
 			return err
@@ -799,13 +907,17 @@ func (e *Env) checkMachines(dirs []string) error {
 			}
 			listed = append(listed, full)
 		}
+		for _, name := range tree.Tests {
+			tests = append(tests, filepath.ToSlash(filepath.Join(dir, name)))
+		}
 	}
 	bad := 0
 	report := struct {
 		Files   map[string]string   `json:"files"`
 		Listed  []string            `json:"listed,omitzero"`
 		Nothing map[string][]string `json:"nothing_at,omitzero"`
-	}{map[string]string{}, listed, nothing}
+		Tests   []tested            `json:"tests,omitzero"`
+	}{map[string]string{}, listed, nothing, e.runTests(tests)}
 	width := 0
 	for _, path := range listed {
 		width = max(width, len(path))
@@ -836,25 +948,25 @@ func (e *Env) checkMachines(dirs []string) error {
 		for _, at := range slices.Sorted(maps.Keys(nothing)) {
 			fmt.Fprintf(&b, "nothing in the tree is at %s, named by %s\n", at, strings.Join(nothing[at], ", "))
 		}
+		b.WriteString(testsText(report.Tests))
 		return b.String()
 	})
-	if err == nil && bad > 0 {
+	switch {
+	case err != nil:
+		return err
+	case bad > 0:
 		return fmt.Errorf("%d of %d files have problems", bad, len(paths))
+	case failing(report.Tests):
+		return errRunFailed
 	}
-	return err
+	return nil
 }
 
 // await stays until a run ends and prints it, following its record on the
 // way if asked to. A command that waits for a run fails on a run that
 // ended badly.
 func (e *Env) await(c *client.Client, id string, watch, script bool) error {
-	var run *client.Run
-	var err error
-	if watch {
-		run, err = c.Follow(e.ctx, id, interval, func(entry client.Entry) { e.entry(entry) })
-	} else {
-		run, err = c.Wait(e.ctx, id, interval)
-	}
+	run, err := e.wait(e.ctx, c, id, watch)
 	if err != nil {
 		return err
 	}
@@ -867,6 +979,31 @@ func (e *Env) await(c *client.Client, id string, watch, script bool) error {
 		return errRunFailed
 	}
 	return nil
+}
+
+// wait stays until a run ends, or the context does, and gives the run as it
+// stands, following its record on the way if asked to.
+func (e *Env) wait(ctx context.Context, c *client.Client, id string, watch bool) (*client.Run, error) {
+	if watch {
+		return c.Follow(ctx, id, interval, func(entry client.Entry) { e.entry(entry) })
+	}
+	return c.Wait(ctx, id, interval)
+}
+
+// printTested prints the run corbie test ran and, after it, the others it
+// shows. In JSON they are one value: the run, with the others as others.
+func (e *Env) printTested(run *client.Run, others []*client.Run, script bool) error {
+	tested := struct {
+		*client.Run `json:",inline"`
+		Others      []*client.Run `json:"others,omitzero"`
+	}{run, others}
+	return e.Print(tested, func() string {
+		text := runText(run, script)
+		for _, other := range others {
+			text += runText(other, false)
+		}
+		return text
+	})
 }
 
 // printRun prints a run in the one shape.
@@ -891,6 +1028,19 @@ func runText(run *client.Run, script bool) string {
 	if run.Title != "" {
 		fmt.Fprintf(&b, "  title: %s\n", run.Title)
 	}
+	if len(run.State.States) > 0 {
+		fmt.Fprintf(&b, "  states: %s\n", strings.Join(run.State.States, " "))
+	}
+	if len(run.State.Stages) > 0 {
+		var stages []string
+		for _, name := range slices.Sorted(maps.Keys(run.State.Stages)) {
+			stages = append(stages, name+" "+run.State.Stages[name])
+		}
+		fmt.Fprintf(&b, "  stages: %s\n", strings.Join(stages, ", "))
+	}
+	if run.State.Turn > 0 {
+		fmt.Fprintf(&b, "  turn: %d\n", run.State.Turn)
+	}
 	if waits := waitingOn(run); waits != "" && !run.HasEnded() {
 		fmt.Fprintf(&b, "  waiting on %s\n", waits)
 	}
@@ -914,6 +1064,9 @@ func runText(run *client.Run, script bool) string {
 	if run.Error != "" && run.Refused == "" {
 		fmt.Fprintf(&b, "  error: %s\n", run.Error)
 	}
+	if run.Thrown != "" {
+		fmt.Fprintf(&b, "  thrown at: %s\n", run.Thrown)
+	}
 	if run.Refused != "" {
 		fmt.Fprintf(&b, "  refused: %s\n  by: %s\n  fix: %s\n", run.Refused, run.Layer, run.Fix)
 		if script && strings.HasPrefix(run.Layer, wrapped) {
@@ -928,10 +1081,19 @@ func runText(run *client.Run, script bool) string {
 				fmt.Fprintf(&b, "  for a script file, add to the command: --allow %s\n", run.Refused)
 			}
 		}
+		// What the error says past the refusal, such as the stages that
+		// read the failure and were skipped, is printed on its own line.
+		if _, more, _ := strings.Cut(run.Error, "To allow it: "+run.Fix+"; "); more != "" {
+			fmt.Fprintf(&b, "  %s\n", more)
+		}
 	}
 	if run.Input != nil {
 		in, _ := json.Marshal(run.Input, json.Deterministic(true))
 		fmt.Fprintf(&b, "  input: %s\n", in)
+	}
+	if run.State.Outputs != nil {
+		outputs, _ := json.Marshal(run.State.Outputs, json.Deterministic(true))
+		fmt.Fprintf(&b, "  outputs: %s\n", outputs)
 	}
 	if run.Output != nil {
 		out, _ := json.Marshal(run.Output, json.Deterministic(true))
@@ -1036,24 +1198,23 @@ func (e *Env) entry(entry client.Entry) {
 		case instance.AskChild:
 			line = fmt.Sprintf("job %s: a machine, %s", ask.Name, ask.Child)
 		case instance.AskCall:
-			line = fmt.Sprintf("job %s: a call to %s, %s", ask.Name, ask.Location, ask.Run)
+			to, run := ask.Location, ask.Run
+			if ask.Key != "" {
+				to += "#" + ask.Key
+			}
+			if run == "" {
+				run = ask.To
+			}
+			line = fmt.Sprintf("job %s: a call to %s, %s", ask.Name, to, run)
+		case instance.AskAnswer:
+			line = fmt.Sprintf("answer the job %s of %s", ask.Answer, ask.To)
+			if ask.Error != nil {
+				line = fmt.Sprintf("fail the job %s of %s: %s", ask.Answer, ask.To, ask.Error.Error)
+			}
 		case instance.AskCancel:
 			line = "cancel " + ask.Name
 		case instance.AskEvent:
-			to := "its parent"
-			switch {
-			case ask.Location != "" && ask.Key != "":
-				to = ask.Location + "#" + ask.Key
-			case ask.Location != "":
-				to = ask.Location
-			case ask.Client != "":
-				to = "client:" + ask.Client
-			case ask.Direct:
-				to = ask.To
-			case ask.Name != "":
-				to = ask.Name
-			}
-			line = fmt.Sprintf("send %s to %s", ask.Event.Name, to)
+			line = fmt.Sprintf("send %s to %s", ask.Event.Name, client.SentTo(&ask))
 			switch {
 			case ask.Undelivered && ask.Text != "":
 				line += " · undelivered: " + ask.Text
@@ -1107,12 +1268,8 @@ func cmdLs(e *Env, args []string) error {
 	if len(rest) > 0 {
 		return Mistake("run ls takes no run; corbie run show <id> shows one")
 	}
-	for _, label := range labels {
-		name, value, _ := strings.Cut(label, "=")
-		if filter.Labels == nil {
-			filter.Labels = map[string]string{}
-		}
-		filter.Labels[name] = value
+	if filter.Labels, err = client.ParseLabels(labels); err != nil {
+		return Mistake("--label: %v", err)
 	}
 	if filter.Status != "" && !slices.Contains(client.Statuses, filter.Status) {
 		return Mistake("--status is %s", strings.Join(client.Statuses, ", "))

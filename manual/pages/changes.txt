@@ -126,6 +126,10 @@ a permission: the job fails as `denied`, where it failed with `error`. A
 hook's refusal names the hook, as `the hook "look" in the definition of "f"`,
 where it named the job `rd.look`.
 
+Change a script that puts a blob in a message's `content` or a tool's `result`
+given to `llm.chat`: the call is refused as `bad_input`. Give the blob in the
+part's `files:`, or its text read with `blobs.read`.
+
 After 0.45.0
 ------------
 

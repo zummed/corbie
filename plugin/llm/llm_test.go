@@ -741,25 +741,32 @@ func TestChatTakesItsServiceFromTheModelsName(t *testing.T) {
 // a blob in them as its type and size, as anywhere data is written. A
 // secret there fails the call, and nothing is sent.
 func TestContentAndResultsAreWrittenAsData(t *testing.T) {
-	doc := plugin.NewBlob("text/plain", []byte("a long document text"))
 	said := []any{
-		map[string]any{"role": "user", "content": doc},
+		map[string]any{"role": "user", "content": map[string]any{"q": "weather?"}},
 		map[string]any{"role": "assistant", "content": "", "calls": []any{map[string]any{"id": "c1", "name": "w", "args": map[string]any{}}}},
-		map[string]any{"role": "tool", "results": []any{map[string]any{"id": "c1", "name": "w", "result": map[string]any{"doc": doc, "n": 1.0}}}},
+		map[string]any{"role": "tool", "results": []any{map[string]any{"id": "c1", "name": "w", "result": map[string]any{"n": 1.0}}}},
 	}
 	sent, err := newStandIn(t, arriving3["anthropic"]...).send("anthropic", said)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"text":"{\"size\":20,\"type\":\"text/plain\"}"`, `"content":"{\"doc\":{\"size\":20,\"type\":\"text/plain\"},\"n\":1}"`} {
+	for _, want := range []string{`"text":"{\"q\":\"weather?\"}"`, `"content":"{\"n\":1}"`} {
 		if !strings.Contains(sent, want) {
 			t.Fatalf("the service was not sent %s\n in %s", want, sent)
 		}
 	}
-	s := newStandIn(t, arriving3["anthropic"]...)
-	_, err = s.send("anthropic", []any{map[string]any{"role": "user", "content": map[string]any{"key": plugin.NewSecret("K")}}})
-	if codeOf(err) != plugin.BadInput || len(s.sent) != 0 {
-		t.Fatalf("a secret in the content gave %v, and %d calls were sent", err, len(s.sent))
+	doc := plugin.NewBlob("text/plain", []byte("a long document text"))
+	for what, part := range map[string]any{
+		"a secret in the content": map[string]any{"role": "user", "content": map[string]any{"key": plugin.NewSecret("K")}},
+		"a blob in the content":   map[string]any{"role": "user", "content": doc},
+		"a blob in a result": map[string]any{"role": "tool", "results": []any{map[string]any{"id": "c1", "name": "w",
+			"result": map[string]any{"doc": doc}}}},
+	} {
+		s := newStandIn(t, arriving3["anthropic"]...)
+		_, err = s.send("anthropic", []any{part})
+		if codeOf(err) != plugin.BadInput || len(s.sent) != 0 {
+			t.Fatalf("%s gave %v, and %d calls were sent", what, err, len(s.sent))
+		}
 	}
 }
 

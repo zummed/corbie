@@ -596,7 +596,7 @@ conversation is a list of parts, each one of these.
   { role: "tool", results: [{ id, name, result, error, files }] }    the results of its tool calls
 
 A part of another role fails the call before anything is sent. content and
-result are text, or data the plugin writes as JSON.
+result are text, or data the plugin writes as JSON; a blob goes in files.
 
 files maps a name to a blob: an image (png, jpeg, gif or webp, up to 5 MiB) or
 a PDF (up to 32 MiB). The plugin sends each to the model after a line that
@@ -700,9 +700,9 @@ Returns, for decide:
   usage     { input, output }, in tokens
 
 Errors:
-  bad_input   the conversation holds a part of another role, a secret or a
-              file the service does not accept, or the service does not
-              make the call
+  bad_input   the conversation holds a part of another role, a secret, a
+              blob outside files, or a file the service does not accept, or
+              the service does not make the call
   refused     the service could not be reached, returned an error, or stopped
               before the reply was complete; or the model refused to answer,
               or made a tool call whose arguments are not a JSON object

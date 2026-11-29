@@ -361,7 +361,11 @@ func check(svc *Service, said []any) error {
 		if role := field(part, "role"); role != "user" && role != "assistant" && role != "tool" {
 			return plugin.Errorf(plugin.BadInput, `llm.chat: a part of the conversation has role "user", "assistant" or "tool", not %q`, text(role))
 		}
-		if _, err := plugin.JSON(part); err != nil {
+		sent := []any{field(part, "content"), field(part, "calls")}
+		for _, r := range list(field(part, "results")) {
+			sent = append(sent, field(r, "result"))
+		}
+		if _, err := plugin.JSON(sent); err != nil {
 			return err
 		}
 		for _, holder := range append([]any{part}, list(field(part, "results"))...) {

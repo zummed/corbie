@@ -112,6 +112,22 @@ func Test_compress_archive_list_and_read(t *testing.T) {
 	}
 }
 
+func Test_compress_entry_has_a_fixed_date_and_mode(t *testing.T) {
+	zipped := must(t, "archive", map[string]any{"a.txt": "one"}, nil).(plugin.Bytes)
+	z, err := zip.NewReader(bytes.NewReader(zipped), int64(len(zipped)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := z.File[0]; !f.Modified.Equal(packedAt) || f.Mode() != 0o644 {
+		t.Fatalf("a zip's entry has the date %v and mode %v", f.Modified, f.Mode())
+	}
+	tarred := must(t, "archive", map[string]any{"a.txt": "one"}, plugin.Options{"format": "tar"}).(plugin.Bytes)
+	header, err := tar.NewReader(bytes.NewReader(tarred)).Next()
+	if err != nil || !header.ModTime.Equal(packedAt) || header.Mode != 0o644 {
+		t.Fatalf("a tar's entry has the date %v and mode %o, %v", header.ModTime, header.Mode, err)
+	}
+}
+
 func Test_compress_one_entry_read_without_the_rest(t *testing.T) {
 	// The second file's contents are broken; the first is still read.
 	var out bytes.Buffer

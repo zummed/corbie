@@ -10,9 +10,14 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/zummed/corbie/plugin"
 )
+
+// packedAt is the date of every entry packed, the earliest a zip can hold,
+// so that the same files give the same archive.
+var packedAt = time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func init() {
 	plugin.Register(&plugin.Module{Name: "compress", Page: page, Calls: map[string]*plugin.Call{
@@ -251,9 +256,11 @@ func archive(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			}
 			var into io.Writer = t
 			if z != nil {
-				into, err = z.Create(name)
+				header := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: packedAt}
+				header.SetMode(0o644)
+				into, err = z.CreateHeader(header)
 			} else {
-				err = t.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: size})
+				err = t.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: size, ModTime: packedAt})
 			}
 			if err != nil {
 				return plugin.Errorf(plugin.BadInput, "%s cannot be an entry: %v", name, err)
@@ -289,7 +296,9 @@ Options:
   entry    the name of the file to read; required
   format   "zip", "tar" or "tar.gz"; default "zip"
 
-Only files are entries: directories and links are skipped. One file of a zip
+Only files are entries: directories and links are skipped. compress.archive
+packs each with mode 0644 and the date 1 January 1980, so the same files give
+the same archive. One file of a zip
 is read without reading the rest. A result that is not a blob is at most
 64 MiB (` + "`corbie manual blobs`" + `).
 

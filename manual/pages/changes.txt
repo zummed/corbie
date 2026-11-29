@@ -27,7 +27,7 @@ A job's input and output still reach the next job with their keys sorted.
 
 Change a script whose `upload:` writes a file before a text field, for a
 service that reads the text fields first. The parts are sent in the order
-written, where the text parts went first.
+written, where they went in the order of their names.
 
 Change a script that depends on the order of `attrs` from `xml.parse` or
 `html.parse`. The attributes are in the order the document writes them, where
@@ -44,8 +44,8 @@ Change an extension's plugin that reads a map a script gave it as a Go
   job.Headers          takes a `*plugin.Ordered`
   call.Scripted        calls a plugin in a test, each Go map given as a script gives it
 
-A plugin still gives a script a `*plugin.Ordered` or a Go map, whose keys the
-script holds sorted.
+A plugin gives a script a `*plugin.Ordered`, whose keys the script holds in
+their order, or a Go map, whose keys the script holds sorted.
 
 Change a machine that reads a job's `error` as one line. The error is the
 message as the script threw it, with its line breaks and spaces.
@@ -197,9 +197,6 @@ Change a script that calls `crypto.uuid` with an argument, which is refused as
 Change a script that catches `bad_input` from an http call with `as: "json"`
 to learn that the answer was not JSON. An answer with no body gives `null`, and
 one whose status is not 2xx gives the body's text; test `status` first.
-
-Change a script that depends on the order of the parts of an http `upload:`.
-The text parts are sent first and the files after them, each by name.
 
 Change a job whose `files:` lists a file that is not UTF-8 text, such as an
 image. The definition is refused, naming the file, where the job failed as it

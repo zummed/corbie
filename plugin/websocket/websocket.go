@@ -291,7 +291,7 @@ const page = `websocket: this plugin opens a WebSocket connection, which carries
   websocket.connect(address, { headers, trust, timeout })   returns a connection, ws
   ws.send(message, { timeout })                             sends text or a handle as text, bytes or a blob as binary
   ws.receive({ timeout })                                   returns the next message as text or bytes, or null
-  ws.close()                                                closes the connection
+  ws.close()                                                closes the connection, waiting up to 5s for the other side
 
 address is a URL that starts ws:// or wss://. The plugin percent-encodes its
 spaces, its non-ASCII characters and the characters a path cannot contain, and
@@ -308,14 +308,15 @@ Options:
 - The plugin reads messages and answers pings while the script does other
   work, and pings the other side every 30 seconds.
 - receive returns messages in the order they arrived, and null once the other
-  side has closed the connection.
+  side has closed the connection with code 1000 or 1001. After another code,
+  receive fails with refused.
 - The plugin keeps up to 256 unread messages, and reads no more until the
   script receives one.
 - The plugin follows no redirect.
 
 Errors:
   timeout     the call waited past its timeout; after a receive the connection
-              stays open and no message is lost
+              stays open and no message is lost, and after a send it is closed
   refused     the connection could not be opened, or it broke
   not_found   the host's name could not be resolved
 

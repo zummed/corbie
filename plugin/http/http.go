@@ -429,8 +429,9 @@ query, form or upload, the whole body, or the path or query of url.
   may go to. A redirect to any other host stops the job with status denied.
 - Corbie percent-encodes spaces and non-ASCII characters in url, and characters
   that a path cannot contain, such as " < and >. It changes nothing else: %2F
-  stays %2F.
+  stays %2F. query is form-encoded: a space is +, and = is %3D.
 - A user name or a password in url is an error.
+- TLS always checks the server's certificate against the host in url.
 - Corbie adds User-Agent: corbie, and a Content-Type for json, form, upload and
   a blob, unless headers has them.
 - Host, Content-Length, Transfer-Encoding, Trailer and Connection in headers

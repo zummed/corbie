@@ -236,8 +236,8 @@ Options:
 
 Returns:
   status   the exit code; a code other than 0 is not an error
-  out      stdout: at most 64 MiB, or a blob of any size, written to the job's
-           scratch directory as the command prints it
+  out      stdout: at most 64 MiB, or a blob of type text/plain and any size,
+           written to the job's scratch directory as the command prints it
   err      stderr, as text: at most 64 MiB
 
 - The call refuses a key or a password that is not a handle.

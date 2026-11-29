@@ -226,6 +226,18 @@ func Test_run_require_reads_only_listed_files(t *testing.T) {
 	wantError(t, script(t, l, `return require("no-such-plugin")`, "timeout: 5s"), "error", `does not have the plugin "no-such-plugin"`)
 }
 
+// A file that throws while it loads throws at every require of it.
+func TestRequireOfAFileThatFailsFailsAgain(t *testing.T) {
+	l := local(t)
+	def := "flow: one\nstages:\n  it: { job: { script: ./it.js, files: [./half.js] } }\noutput: ${stages.it.output}\n"
+	files := map[string]string{
+		"it.js":   `const r = []; for (let i = 0; i < 2; i++) { try { r.push(require("./half.js")) } catch (e) { r.push(e.message) } }; return r`,
+		"half.js": `exports.n = 1; throw new Error("half")`,
+	}
+	r := run(t, l, def, files, nil)
+	check(t, r.Status, r.Output, "done", `["half", "half"]`)
+}
+
 func TestRequireReadsFromTheRequiringFile(t *testing.T) {
 	// A relative require is read from the directory of the file that
 	// calls it, and the file is found among the job's files.

@@ -324,6 +324,7 @@ func (e *engine) module(name string) (goja.Value, error) {
 	}
 	if m.Library != "" {
 		if err := e.load(name, m.Library, obj); err != nil {
+			delete(e.modules, name)
 			return nil, err
 		}
 	}
@@ -401,9 +402,12 @@ func (e *engine) require(from string) func(goja.FunctionCall) goja.Value {
 			e.modules[file] = value
 			return value
 		}
+		// The file is kept before it runs, so two files can require each
+		// other, and dropped if it fails, so a require again fails again.
 		exports := e.vm.NewObject()
 		e.modules[file] = exports
 		if err := e.load(file, source, exports); err != nil {
+			delete(e.modules, file)
 			var thrown *goja.Exception
 			if errors.As(err, &thrown) {
 				panic(thrown.Value())

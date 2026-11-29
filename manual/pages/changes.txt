@@ -15,6 +15,10 @@ Change a script that starts an `async` function or a promise and lets an
 error in it go uncaught. Such an error fails the job with status `error`, as
 a throw does, where the job ended `done`.
 
+Change a script that catches a failed `require` of a `.js` file and requires
+it again. The second `require` throws the same error, where it gave the
+file's half-filled `exports`.
+
 After 0.45.0
 ------------
 

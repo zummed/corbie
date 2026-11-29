@@ -741,3 +741,24 @@ func Test_sec_escaped_by_what_wrote_the_text(t *testing.T) {
 		t.Errorf("a request was sent with something in a secret's place: %q", bodies[before:])
 	}
 }
+
+// A request takes what it sends from one option, and two are refused.
+func TestOneBodyOption(t *testing.T) {
+	asked := 0
+	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) { asked++ }))
+	defer server.Close()
+	job := newJob(t, nil, "network")
+	for _, opt := range []plugin.Options{
+		{"body": "X", "json": map[string]any{"a": 1.0}},
+		{"json": map[string]any{"a": 1.0}, "form": map[string]any{"b": "2"}},
+		{"body": "x", "form": map[string]any{"a": "1"}},
+		{"upload": map[string]any{"f": "t"}, "json": map[string]any{"a": 1.0}},
+	} {
+		if _, err := call(job, "post", server.URL, opt); codeOf(err) != plugin.BadInput {
+			t.Errorf("post with %v gave %v", opt, err)
+		}
+	}
+	if asked != 0 {
+		t.Fatalf("%d requests were sent", asked)
+	}
+}

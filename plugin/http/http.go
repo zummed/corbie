@@ -63,6 +63,15 @@ func connection(u *url.URL) (address string, encrypted bool) {
 }
 
 func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, error) {
+	sent := 0
+	for _, name := range []string{"body", "json", "form", "upload"} {
+		if opt.Has(name) {
+			sent++
+		}
+	}
+	if sent > 1 {
+		return nil, plugin.Errorf(plugin.BadInput, "http takes what to send as one of body, json, form or upload")
+	}
 	limit, err := opt.Duration("timeout", wait)
 	if err != nil {
 		return nil, err
@@ -374,6 +383,8 @@ Options:
   redirects   false returns a redirect and does not follow it; default true
   trust       certificates in PEM, the only ones then trusted, at every host; one that
               cannot be read is an error
+
+A request takes at most one of body, json, form and upload.
 
 Returns:
   status    the status code; 404 and 500 are not errors

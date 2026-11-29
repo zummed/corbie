@@ -84,6 +84,10 @@ Change a script that gives `fs.write` a `mode:` other than permission bits,
 from 0 to 0o777, such as 0o4755: the call is refused as `bad_input`, where the
 extra bits were dropped.
 
+Change an http call that gives more than one of `body:`, `json:`, `form:` and
+`upload:`, which is refused as `bad_input`. It sent one of them and dropped
+the others.
+
 After 0.45.0
 ------------
 

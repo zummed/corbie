@@ -19,7 +19,7 @@ There are eight kinds.
 | `send` | sending to or calling a location | a location |
 | `at` | submitting a tree, sending within it and setting secrets and values at or under it, in a client's ceiling only | a prefix, starting with `/` |
 
-A scope is one of four things, matched the same way wherever it appears: a path, a host, a name, or a location. Any of them may use `*` for a part. A host with no port means every port, a host of `*` means every host, and a host written as an address, `10.0.0.*`, matches no name. A path is checked where it really points, after links are followed. A link that is removed or moved is checked itself, so a path with no `*` names both the link and where it points.
+A scope is one of four things, matched the same way wherever it appears: a path, a host, a name, or a location. Any of them may use `*` for a part. A host with no port means every port, a host of `*` means every host, and a host written as an address, `10.0.0.*`, matches no name. An IPv4 address is written with its four parts, and `net:10.*` is refused where it is written. A path is checked where it really points, after links are followed. A link that is removed or moved is checked itself, so a path with no `*` names both the link and where it points.
 
 A location is a name in the store. Its parts are matched as a path's are, but no link is followed and case counts on every system. No part is empty, `.`, `..` or `+`, and none holds `#`, a backslash or a control character. A location itself, as a tree's prefix, a location sent to or one a secret or value is set at, holds no `*`, which only a pattern holds.
 

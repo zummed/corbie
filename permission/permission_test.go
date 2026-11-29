@@ -329,6 +329,25 @@ func Test_perm_host_scope_not_an_address(t *testing.T) {
 	}
 }
 
+func Test_perm_address_scope_has_four_parts(t *testing.T) {
+	for _, scope := range []string{"10.*", "169.254.*", "*.*", "*.*.*", "**", "1*", "127.*.1", "10.*.*.*.*", "10.*:8080", "10"} {
+		for _, entry := range []string{"net:" + scope, "secret:K@net:" + scope, "secret:K@net.unencrypted:" + scope} {
+			if err := CheckWritten(entry); err == nil || !strings.Contains(err.Error(), "net:10.*.*.*") {
+				t.Errorf("%s: %v", entry, err)
+			}
+		}
+		if err := CheckCeiling([]string{"net:" + scope}); err == nil {
+			t.Errorf("a ceiling took net:%s", scope)
+		}
+	}
+	for _, entry := range []string{"net:10.*.*.*", "net:10.0.0.5", "net:10.0.*.5:8080", "net:*", "net:*:443", "net:*.example.com",
+		"net:10.example.com", "net:fe80::*", "net:[::1]:443", "net:::ffff:10.0.0.5", "net:10.${input.rest}", "secret:K@net:10.*.*.*"} {
+		if err := CheckWritten(entry); err != nil {
+			t.Errorf("%s: %v", entry, err)
+		}
+	}
+}
+
 func Test_perm_scope_leading_part_resolved(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	os.MkdirAll(filepath.Join(dir, "real", "sub"), 0o755)
@@ -392,8 +411,8 @@ func Test_perm_address_scope_matches_only_an_address(t *testing.T) {
 	}
 	// A * in an address stays inside one part, as it does in a name. An
 	// IPv6 address is one part.
-	for scope, want := range map[string]bool{"127.*.*.*": true, "127.0.*.1": true, "127.*": false, "*.*": false,
-		"*.*.*": false, "**": false, "1*": false, "127.*.1": false} {
+	for scope, want := range map[string]bool{"127.*.*.*": true, "127.0.*.1": true, "127.*.*.2": false, "*.*.*.*": true,
+		"12*.0.0.1": true, "1*.*.*.2": false} {
 		s := set(allow("net:"+scope, "secret:K@net:"+scope))
 		if got := s.Check(Net, "127.0.0.1:1") == nil; got != want {
 			t.Errorf("net:%s passes 127.0.0.1: %v, want %v", scope, got, want)

@@ -95,6 +95,13 @@ func readable(entry string) error {
 	if kind == Net && !strings.Contains(scope, "${") && (strings.Contains(scope, "://") || strings.ContainsAny(scope, "/?#@")) {
 		return fmt.Errorf("%q: a net scope is a host alone, with a port if it matters, as in net:api.github.com or net:db.internal:5432; leave out the scheme and the path", entry)
 	}
+	if kind == Net && !strings.Contains(scope, "${") {
+		// Matched part by part, an IPv4 address with another number of
+		// parts matches nothing.
+		if host, _ := splitHost(scope); addressScope(host) && !strings.Contains(host, ":") && strings.Count(host, ".") != 3 {
+			return fmt.Errorf("%q: an IPv4 address has four parts, and a * matches one of them, as in net:10.*.*.*", entry)
+		}
+	}
 	if kind != Secret {
 		return nil
 	}

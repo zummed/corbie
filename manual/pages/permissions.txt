@@ -15,8 +15,9 @@ through these eight kinds, and Corbie checks each use.
   *     any characters in one part of a path or location, between two /, of a host, between two dots, or of a name
   **    any number of parts of a path or location
 
-A host of `*` alone, as in `net:*`, is every host. A `*` has no escape, so an
-entry for a file named `a*b` allows `aXb` too.
+A host of `*` alone, as in `net:*`, is every host. An IPv4 address is written
+with its four parts, as in `net:10.*.*.*`, and `net:10.*` is refused. A `*` has
+no escape, so an entry for a file named `a*b` allows `aXb` too.
 
 - A path in an entry is followed through links up to its first `*`, as the
   path a job names is: `fs.read:/srv/latest`, a link to `/etc/passwd`, allows

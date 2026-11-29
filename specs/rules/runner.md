@@ -90,6 +90,8 @@ The detailed rules behind the [Runner overview](../runner.md).
 
 **C-run-22** A result too large to send is sent as an error that says so and says to put large output in a blob. With no result at all the controller waits out the due time, and the machine learns only of a timeout. *Test:* `run_result_too_large_is_an_error_result`
 
+**C-run-61** An emitted value the machine acts on that is too large to send fails the job with an error that says so and says to put large values in a blob. Sent as it is, it brings a value of any size into the controller's step and the run's output, past the limit every other message is held to. *Test:* `run_emitted_value_too_large_fails_the_job`
+
 **C-run-23** A job's result is written only after every emit of that job has been written. A result that overtakes its emits shows the machine a finished job before its values, and the values then arrive for a job nobody is waiting on. *Test:* `run_result_written_after_all_emits`
 
 **C-run-24** A result, and an emit told to the controller, stay good while the instance they are for exists. Finished work has to wait for a controller that is away, and must not lapse into a timeout. *Test:* `run_result_stays_good_while_controller_is_away`

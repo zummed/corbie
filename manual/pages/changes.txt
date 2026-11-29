@@ -22,6 +22,12 @@ file's half-filled `exports`.
 Change a script that calls `emit` with a name that is not text, or with a
 third argument, which is refused. A name is text that is not empty.
 
+Change a script that emits a value over 256 KiB that its machine acts on: a
+statechart's `on:` event, or a flow stage's emits that another stage follows
+or reads, or that `emit:` names. Such a value fails the job with status
+`error`, as a job's output over 256 KiB does; emit a blob made with
+`blobs.make` instead.
+
 After 0.45.0
 ------------
 

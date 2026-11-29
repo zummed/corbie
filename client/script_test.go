@@ -320,6 +320,30 @@ func Test_run_result_too_large_is_an_error_result(t *testing.T) {
 	}
 }
 
+func Test_run_emitted_value_too_large_fails_the_job(t *testing.T) {
+	l := local(t)
+	flow := `
+		flow: one
+		stages:
+		  it: { job: { script: ./it.js, timeout: 10s } }
+		output: ${stages.it.emitted}
+	`
+	// The flow reads what the job emits, so each value is sent to the controller.
+	r := run(t, l, flow, map[string]string{"it.js": `emit("e", "x".repeat(400000)); return "ok"`}, nil)
+	wantError(t, r, "error", `the emitted value "e" is`)
+	wantError(t, r, "error", "too large to send; put large values in a blob")
+	// In a blob it goes.
+	r = run(t, l, flow, map[string]string{"it.js": `emit("e", blobs.make("x".repeat(400000))); return "ok"`}, nil)
+	if r.Status != "done" {
+		t.Fatalf("a large emitted value in a blob: %s %s", r.Status, r.Error)
+	}
+	// A value the machine does not act on is written only to the record.
+	r = script(t, l, `emit("e", "x".repeat(400000)); return "ok"`, "timeout: 10s")
+	if r.Status != "done" {
+		t.Fatalf("a large emitted value the machine does not act on: %s %s", r.Status, r.Error)
+	}
+}
+
 func Test_run_value_that_is_not_data_fails_the_job(t *testing.T) {
 	l := local(t)
 	for source, holds := range map[string]string{

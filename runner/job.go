@@ -305,7 +305,8 @@ func (e *emits) flush(j *supervised) error {
 
 // write writes the batch as the next entry of the job's emits, numbered
 // from one with none left out, and then tells the controller of each value
-// the machine wants to hear about.
+// the machine wants to hear about, which is a message no larger than a
+// result's.
 func (e *emits) write(j *supervised) error {
 	if e.timer != nil {
 		e.timer.Stop()
@@ -341,6 +342,9 @@ func (e *emits) write(j *supervised) error {
 		note, err := r.ID.Write(name, r.Now(), noEnd, msg, ctl)
 		if err != nil {
 			return err
+		}
+		if len(note) > maxResult {
+			return fmt.Errorf("the emitted value %q is %d bytes, too large to send; put large values in a blob", value.Name, len(note))
 		}
 		if err := add(j.ctx, j.s.Store, name, note); err != nil {
 			return err

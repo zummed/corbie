@@ -151,17 +151,7 @@ func check(v any) error {
 	case *plugin.Secret:
 		return plugin.Errorf(plugin.BadInput, "a secret cannot be written as YAML: it can go only where a plugin's page says a secret may")
 	}
-	return plugin.Errorf(plugin.BadInput, "only plain data can be written as YAML: text, numbers, true or false, null, lists and maps, and not %s", kind(v))
-}
-
-func kind(v any) string {
-	switch v.(type) {
-	case *plugin.Blob:
-		return "a blob"
-	case plugin.Bytes:
-		return "bytes"
-	}
-	return fmt.Sprintf("%T", v)
+	return plugin.Errorf(plugin.BadInput, "only plain data can be written as YAML: text, numbers, true or false, null, lists and maps, and not %s", plugin.KindOf(v))
 }
 
 const page = `yaml: this plugin parses a YAML document into data and writes data as YAML.

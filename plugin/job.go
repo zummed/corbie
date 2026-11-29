@@ -518,7 +518,7 @@ func (j *Job) reveal(value any, destination string, encrypted bool) (string, err
 		}
 		return v.reveal(j.Secrets, j.Note)
 	}
-	return "", Errorf(BadInput, "this should be text or a secret, and is %T", value)
+	return "", Errorf(BadInput, "this should be text or a secret, and is %s", KindOf(value))
 }
 
 // Sent says whether the job was sent a secret of a name.

@@ -142,7 +142,7 @@ func (o Options) Has(name string) bool {
 }
 
 func wrong(name, want string, got any) *Error {
-	return Errorf(BadInput, "the option %s should be %s, and is %T", name, want, got)
+	return Errorf(BadInput, "the option %s should be %s, and is %s", name, want, KindOf(got))
 }
 
 func (o Options) Text(name, otherwise string) (string, error) {

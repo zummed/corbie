@@ -25,14 +25,16 @@ func (j *Job) Contents(v any) ([]byte, string, error) {
 	case *Secret:
 		return nil, "", Errorf(BadInput, "a secret is not contents: it can go only where a plugin's page says a secret may")
 	}
-	return nil, "", Errorf(BadInput, "contents are text, bytes or a blob, and this is %s", kindOf(v))
+	return nil, "", Errorf(BadInput, "contents are text, bytes or a blob, and this is %s", KindOf(v))
 }
 
-// kindOf names a value that is not contents as a script writes it.
-func kindOf(v any) string {
+// KindOf names a value a script gives a plugin as the script writes it.
+func KindOf(v any) string {
 	switch v.(type) {
 	case nil:
 		return "null or undefined"
+	case string:
+		return "text"
 	case float64:
 		return "a number"
 	case bool:
@@ -41,6 +43,12 @@ func kindOf(v any) string {
 		return "a list"
 	case map[string]any:
 		return "a map"
+	case Bytes:
+		return "bytes"
+	case *Blob:
+		return "a blob"
+	case *Secret:
+		return "a secret"
 	}
 	return "a handle"
 }

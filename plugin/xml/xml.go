@@ -191,7 +191,7 @@ func textOf(v any) (string, error) {
 	case bool:
 		return strconv.FormatBool(v), nil
 	}
-	return "", plugin.Errorf(plugin.BadInput, "this should be text, a number or true or false, and is %T", v)
+	return "", plugin.Errorf(plugin.BadInput, "this should be text, a number or true or false, and is %s", plugin.KindOf(v))
 }
 
 const page = `xml: this plugin parses an XML document into a tree of elements and writes a tree as XML.

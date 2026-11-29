@@ -63,3 +63,27 @@ func Test_blob_large_never_held_whole(t *testing.T) {
 		t.Fatalf("the file as a blob: %v, %v", made, err)
 	}
 }
+
+func TestWriteJSONWritesJSON(t *testing.T) {
+	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), Channel: &kept{},
+		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"fs.write:**"}}}}}
+	job.Perms.Scratch = job.Scratch
+	t.Cleanup(job.End)
+	module, _ := plugin.Find("fs")
+	write := func(opt plugin.Options) (string, error) {
+		_, err := module.Calls["write"].Invoke(job, "fs", "write", "a", opt)
+		data, _ := os.ReadFile(filepath.Join(job.Scratch, "a"))
+		return string(data), err
+	}
+	for value, want := range map[string]string{"hi": `"hi"`, "": `""`} {
+		if got, err := write(plugin.Options{"json": value}); err != nil || got != want {
+			t.Errorf("json: %q wrote %s, %v", value, got, err)
+		}
+	}
+	if got, err := write(plugin.Options{"json": map[string]any{"a": 1.0}}); err != nil || got != `{"a":1}` {
+		t.Errorf("json: a map wrote %s, %v", got, err)
+	}
+	if _, err := write(plugin.Options{"text": map[string]any{"a": 1.0}}); err == nil {
+		t.Error("text: a map was written")
+	}
+}

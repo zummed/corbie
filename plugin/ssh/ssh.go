@@ -43,9 +43,11 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if user == "" || command == "" {
 		return nil, plugin.Errorf(plugin.BadInput, "ssh.run needs user: and command:")
 	}
-	input, _, err := job.Contents(opt["input"])
-	if err != nil {
-		return nil, err
+	var input []byte
+	if opt.Has("input") {
+		if input, _, err = job.Contents(opt["input"]); err != nil {
+			return nil, err
+		}
 	}
 	limit, err := opt.Duration("timeout", wait)
 	if err != nil {

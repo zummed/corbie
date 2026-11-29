@@ -363,8 +363,9 @@ key is text, bytes or a handle to a secret (` + "`corbie manual secrets`" + `).
 - data is never a handle.
 
 Errors:
-  bad_input   an unknown algorithm or form, a key of the wrong kind or size, a signature that is
-              not bytes, text that is not in the encoding, or data that does not decrypt
+  bad_input   data that is not text, bytes or a blob, such as null, an unknown algorithm or
+              form, a key of the wrong kind or size, a signature that is not bytes, text that
+              is not in the encoding, or data that does not decrypt
 
 Needs secret:NAME@* for a secret used as a key, and nothing otherwise.
 

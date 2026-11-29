@@ -2,6 +2,7 @@
 package fs
 
 import (
+	"bytes"
 	"io"
 	"io/fs"
 	"os"
@@ -86,6 +87,12 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 				return nil, err
 			}
 			from, private = strings.NewReader(text), true
+		case "json":
+			data, err := plugin.JSON(opt[name])
+			if err != nil {
+				return nil, err
+			}
+			from = bytes.NewReader(data)
 		default:
 			// A blob is written as it is read, a part at a time.
 			if from, _, _, err = job.Reading(opt[name]); err != nil {
@@ -332,6 +339,7 @@ A path with no leading / is in the job's scratch directory (` + "`corbie manual 
 
 Options:
   as       "text", "bytes", "json" or "blob"; default "text"
+  json     data, written as JSON: { json: "hi" } writes "hi" with its quotes
   secret   a handle to a secret (` + "`corbie manual secrets`" + `); the file's mode is then 0600
   append   adds to the end of the file; default false
   mode     the mode of a new file; default 0o644

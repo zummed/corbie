@@ -13,10 +13,21 @@ import (
 	"github.com/zummed/corbie/plugin"
 )
 
+// made gives the contents of a blob that blobs.make makes: text, bytes or a
+// blob as they are, and any other data as JSON.
+func made(job *plugin.Job, v any) ([]byte, string, error) {
+	switch v.(type) {
+	case string, plugin.Bytes, *plugin.Blob, *plugin.Secret:
+		return job.Contents(v)
+	}
+	data, err := plugin.JSON(v)
+	return data, "application/json", err
+}
+
 func init() {
 	plugin.Register(&plugin.Module{Name: "blobs", Page: page, Calls: map[string]*plugin.Call{
 		"make": {Options: []string{"type"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-			data, typ, err := job.Contents(first)
+			data, typ, err := made(job, first)
 			if err != nil {
 				return nil, err
 			}

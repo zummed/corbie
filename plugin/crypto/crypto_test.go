@@ -149,7 +149,7 @@ func TestSignatureChecksAsGoodAndAsBadOnceAByteChanges(t *testing.T) {
 			t.Errorf("%s: its own signature checks as %v, %v", p.what, good, err)
 		}
 		// One byte of the data changed, and one byte of the signature.
-		changed := bytes.Clone(data)
+		changed := plugin.Bytes(bytes.Clone(data))
 		changed[3] ^= 1
 		spoilt := bytes.Clone(signature)
 		spoilt[len(spoilt)/2] ^= 1
@@ -370,6 +370,15 @@ func TestKeysAndSignaturesThatAreNotOnesAreRefused(t *testing.T) {
 	} {
 		if got, err := try(); codeOf(err) != plugin.BadInput || got != nil {
 			t.Errorf("%s gave %v, %v", what, got, err)
+		}
+	}
+}
+
+func TestDataThatIsNotTextBytesOrABlobIsRefused(t *testing.T) {
+	job := newJob(t, nil)
+	for _, data := range []any{nil, 123.0, true, []any{1.0}, map[string]any{"a": 1.0}} {
+		if got, err := do(job, "hmac", data, plugin.Options{"key": "k"}); codeOf(err) != plugin.BadInput {
+			t.Errorf("the keyed hash of %#v is %v, %v", data, got, err)
 		}
 	}
 }

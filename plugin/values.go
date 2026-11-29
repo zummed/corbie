@@ -11,12 +11,10 @@ import (
 )
 
 // Contents gives the bytes of something a script hands a plugin as
-// contents: text, bytes, a blob, or any other data, which is written as
-// JSON. The second result is the type such contents have.
+// contents: text, bytes or a blob. The second result is the type such
+// contents have.
 func (j *Job) Contents(v any) ([]byte, string, error) {
 	switch v := v.(type) {
-	case nil:
-		return nil, "", nil
 	case string:
 		return []byte(v), "text/plain", nil
 	case Bytes:
@@ -27,8 +25,24 @@ func (j *Job) Contents(v any) ([]byte, string, error) {
 	case *Secret:
 		return nil, "", Errorf(BadInput, "a secret is not contents: it can go only where a plugin's page says a secret may")
 	}
-	data, err := JSON(v)
-	return data, "application/json", err
+	return nil, "", Errorf(BadInput, "contents are text, bytes or a blob, and this is %s", kindOf(v))
+}
+
+// kindOf names a value that is not contents as a script writes it.
+func kindOf(v any) string {
+	switch v.(type) {
+	case nil:
+		return "null or undefined"
+	case float64:
+		return "a number"
+	case bool:
+		return "true or false"
+	case []any:
+		return "a list"
+	case map[string]any:
+		return "a map"
+	}
+	return "a handle"
 }
 
 // JSON writes data as JSON. A handle anywhere in it is refused, as it is

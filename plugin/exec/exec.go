@@ -65,9 +65,11 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			return nil, err
 		}
 		input = strings.NewReader(text)
-	} else if input, _, _, err = job.Reading(opt["input"]); err != nil {
+	} else if opt.Has("input") {
 		// A blob is given to the program as it is read, a part at a time.
-		return nil, err
+		if input, _, _, err = job.Reading(opt["input"]); err != nil {
+			return nil, err
+		}
 	}
 	dir, err := opt.Text("dir", "")
 	if err != nil {

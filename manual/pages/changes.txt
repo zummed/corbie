@@ -35,6 +35,15 @@ no longer pass every address.
 
   allow: [net:10.*]   allow: [net:10.*.*.*]
 
+Change a script that gives a plugin null, a number, true or false, a list or a
+map where the plugin's page takes text, bytes or a blob, such as crypto, http's
+`body:`, `exec.run`'s `input:` or compress: the call is refused as `bad_input`.
+Write the value as text first. `fs.write` with `json:` writes JSON, so a text
+is written with its quotes.
+
+  crypto.hash({ a: 1 })        crypto.hash(JSON.stringify({ a: 1 }))
+  fs.write("a", { json: s })   fs.write("a", { text: s })
+
 After 0.45.0
 ------------
 

@@ -151,3 +151,21 @@ func Test_blob_item_too_large_fails_the_walk(t *testing.T) {
 		t.Fatalf("an entry of five megabytes gave %d items, %v", len(got), err)
 	}
 }
+
+func TestMakeWritesDataThatIsNotTextAsJSON(t *testing.T) {
+	job := newJob(&kept{})
+	module, _ := plugin.Find("blobs")
+	for _, c := range []struct {
+		value      any
+		data, kind string
+	}{{"hi", "hi", "text/plain"}, {nil, "null", "application/json"}, {[]any{1.0}, "[1]", "application/json"}} {
+		made, err := module.Calls["make"].Invoke(job, "blobs", "make", c.value, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := made.(*plugin.Blob)
+		if data, err := b.All(job); err != nil || string(data) != c.data || b.Type != c.kind {
+			t.Errorf("blobs.make(%#v) is %s of type %s, %v", c.value, data, b.Type, err)
+		}
+	}
+}

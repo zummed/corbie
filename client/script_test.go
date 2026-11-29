@@ -606,3 +606,24 @@ func TestDataReadKeepsTheOrderOfItsKeys(t *testing.T) {
 	check(t, r.Status, r.Output, "done", `{"required_yaml": ["z", "a", "m"], "required_json": ["z", "a"], "parsed": ["z", "a", "m"],
 		"json_parse": ["z", "a"], "json_blob": ["y", "b"], "json_items": ["z", "a"], "csv_row": ["z", "a"]}`)
 }
+
+// A key __proto__ in a job's input or in data a plugin gives is a key of
+// the map, as JSON.parse gives it, and does not change what the map
+// inherits.
+func TestAMapKeyProtoIsAKey(t *testing.T) {
+	l := local(t)
+	r := run(t, l, `
+		flow: proto
+		stages:
+		  it: { job: { script: ./it.js, input: "${input}" } }
+		output: ${stages.it.output}
+	`, map[string]string{"it.js": `
+		const parsed = yaml.parse("__proto__: { admin: true }\nname: x\n")
+		return {
+			input: Object.keys(input), input_admin: input.admin === undefined,
+			parsed: Object.keys(parsed), parsed_admin: parsed.admin === undefined,
+			again: yaml.parse(yaml.write(parsed)).__proto__.admin,
+		}`}, map[string]any{"__proto__": map[string]any{"admin": true}, "name": "x"})
+	check(t, r.Status, r.Output, "done", `{"input": ["__proto__", "name"], "input_admin": true,
+		"parsed": ["__proto__", "name"], "parsed_admin": true, "again": true}`)
+}

@@ -808,7 +808,9 @@ func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 			if err != nil {
 				return nil, err
 			}
-			obj.Set(k, value)
+			// A key is defined, not assigned: assigned, __proto__ would
+			// replace the map's prototype and be lost.
+			obj.DefineDataProperty(k, value, goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
 		}
 		return obj, nil
 	}

@@ -797,6 +797,7 @@ func TestAScriptHasURL(t *testing.T) {
 			next: new URL("?page=3", u).href, port8: new URL("http://h:8080").host, root: new URL("http://h").pathname,
 			bad: said(() => new URL("/only/a/path")), can: [URL.canParse("/x"), URL.canParse("/x", "http://h/")],
 			fixed: said(() => { u.search = "?q=1" }), mail: new URL("mailto:a@b.example").pathname,
+			escapes: [...new URL("http://h/?y=%zz&100%=1&a+b=c+%&ok=%41").searchParams],
 		}`, "timeout: 5s")
 	check(t, r.Status, r.Output, "done", `{
 		"href": "https://example.com/news/a.html?page=2&tag=a%20b&tag=c#top", "origin": "https://example.com",
@@ -806,7 +807,8 @@ func TestAScriptHasURL(t *testing.T) {
 		"json": "{\"u\":\"https://example.com/news/a.html?page=2&tag=a%20b&tag=c#top\"}",
 		"next": "https://example.com/news/a.html?page=3", "port8": "h:8080", "root": "/",
 		"bad": "TypeError: Invalid URL: /only/a/path", "can": [false, true],
-		"fixed": "TypeError: Cannot assign to read only property 'search'", "mail": "a@b.example"}`)
+		"fixed": "TypeError: Cannot assign to read only property 'search'", "mail": "a@b.example",
+		"escapes": [["y", "%zz"], ["100%", "1"], ["a b", "c %"], ["ok", "A"]]}`)
 }
 
 // A problem of a script given alone names the field of its job, with no

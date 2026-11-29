@@ -84,10 +84,8 @@ func urlParts(vm *goja.Runtime) func(goja.FunctionCall) goja.Value {
 		pairs := [][]string{}
 		for _, pair := range strings.Split(u.RawQuery, "&") {
 			name, value, _ := strings.Cut(pair, "=")
-			name, _ = url.QueryUnescape(name)
-			value, _ = url.QueryUnescape(value)
 			if pair != "" {
-				pairs = append(pairs, []string{name, value})
+				pairs = append(pairs, []string{queryText(name), queryText(value)})
 			}
 		}
 		search, hash, origin := "", "", "null"
@@ -115,6 +113,15 @@ func urlParts(vm *goja.Runtime) func(goja.FunctionCall) goja.Value {
 			"searchParams": pairs,
 		})
 	}
+}
+
+// queryText reads a name or a value of a query. One with a percent escape
+// that cannot be read is kept as written, with + as a space.
+func queryText(part string) string {
+	if text, err := url.QueryUnescape(part); err == nil {
+		return text
+	}
+	return strings.ReplaceAll(part, "+", " ")
 }
 
 // setGlobals gives a script's engine what Corbie adds to the language's

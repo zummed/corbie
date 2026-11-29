@@ -248,3 +248,15 @@ func TestAWrongValueIsNamedAsAScriptWritesIt(t *testing.T) {
 		t.Error("a list, a map or bytes is not named as a script writes it")
 	}
 }
+
+// A port is matched as its number, however it is written: a denied port
+// written with a leading 0 or + is still denied.
+func Test_perm_port_is_matched_as_its_number(t *testing.T) {
+	names(t, []string{"127.0.0.1"})
+	for _, port := range []string{"443", "0443", "+443"} {
+		j := allowed(t, []string{"network"}, []string{"net:svc.test:443"})
+		if _, err := j.Dial(context.Background(), "svc.test:"+port); !refused(err) {
+			t.Fatalf("port %q with 443 denied: %v", port, err)
+		}
+	}
+}

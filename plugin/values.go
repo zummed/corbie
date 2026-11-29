@@ -106,17 +106,20 @@ func plain(v any, at string) error {
 	return Errorf(BadInput, "%s%s cannot be written as JSON", KindOf(v), place)
 }
 
-// TextOf gives a number or a true or false as the text it is written as,
-// and anything else as it is. It is for a place that takes text or a
-// handle, where a script may as well write a number.
-func TextOf(v any) any {
+// TextOf reads a value of a place that takes text or a handle, where a
+// script may as well write a number: a number or true or false is given as
+// the text it is written as, and text, a handle or null as it is. Anything
+// else is refused, naming the place.
+func TextOf(v any, place string) (any, error) {
 	switch v := v.(type) {
 	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64)
+		return strconv.FormatFloat(v, 'f', -1, 64), nil
 	case bool:
-		return strconv.FormatBool(v)
+		return strconv.FormatBool(v), nil
+	case nil, string, *Secret:
+		return v, nil
 	}
-	return v
+	return nil, Errorf(BadInput, "%s should be text, a number, true or false, or a secret, and is %s", place, KindOf(v))
 }
 
 // Reading gives something a script hands a plugin as contents to be read

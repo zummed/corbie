@@ -790,3 +790,26 @@ func TestCutShortAnswerFails(t *testing.T) {
 		t.Errorf("a port where nothing listens gave %v", err)
 	}
 }
+
+// A value of query, form, upload or headers that is not text, a number,
+// true or false, or a secret is refused, naming where it is.
+func TestFieldValueNamesItsPlace(t *testing.T) {
+	asked := 0
+	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) { asked++ }))
+	defer server.Close()
+	job := newJob(t, nil, "network")
+	list := map[string]any{"tag": []any{"a", "b"}}
+	for option, want := range map[string]string{
+		"query":   "the option query: tag should be text, a number, true or false, or a secret, and is a list",
+		"form":    "the option form: tag should be text, a number, true or false, or a secret, and is a list",
+		"upload":  "the option upload: tag should be text, a number, true or false, or a secret, and is a list",
+		"headers": "the header tag should be text, a number, true or false, or a secret, and is a list",
+	} {
+		if _, err := call(job, "post", server.URL, plugin.Options{option: list}); codeOf(err) != plugin.BadInput || err.Error() != want {
+			t.Errorf("a list in %s gave %v", option, err)
+		}
+	}
+	if asked != 0 {
+		t.Fatalf("%d requests were sent", asked)
+	}
+}

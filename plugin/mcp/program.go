@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,7 +32,11 @@ func start(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	args := make([]string, len(given))
 	for i, arg := range given {
-		if args[i], err = reveal(plugin.TextOf(arg)); err != nil {
+		field, err := plugin.TextOf(arg, "the option args: "+strconv.Itoa(i))
+		if err != nil {
+			return nil, err
+		}
+		if args[i], err = reveal(field); err != nil {
 			return nil, err
 		}
 	}

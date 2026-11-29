@@ -66,7 +66,11 @@ func upload(job *plugin.Job, fields map[string]any, reveal func(any) (string, er
 				break
 			}
 			// A text field, which may hold a secret.
-			text, err := reveal(plugin.TextOf(value))
+			field, err := plugin.TextOf(value, "the option upload: "+name)
+			if err != nil {
+				return nil, 0, "", err
+			}
+			text, err := reveal(field)
 			if err != nil {
 				return nil, 0, "", err
 			}

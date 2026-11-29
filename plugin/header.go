@@ -38,7 +38,11 @@ func (j *Job) Headers(given map[string]any, address string, encrypted bool, own 
 	slices.Sort(names)
 	headers := http.Header{}
 	for _, name := range names {
-		text, err := j.RevealOver(TextOf(given[name]), address, encrypted)
+		value, err := TextOf(given[name], "the header "+name)
+		if err != nil {
+			return nil, err
+		}
+		text, err := j.RevealOver(value, address, encrypted)
 		if err != nil {
 			return nil, err
 		}

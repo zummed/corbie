@@ -171,7 +171,11 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 			}
 			values := url.Values{}
 			for name, value := range fields {
-				text, rerr := reveal(plugin.TextOf(value))
+				field, rerr := plugin.TextOf(value, "the option form: "+name)
+				if rerr != nil {
+					return nil, rerr
+				}
+				text, rerr := reveal(field)
 				if rerr != nil {
 					return nil, rerr
 				}
@@ -317,7 +321,11 @@ func addressOf(job *plugin.Job, address any, query map[string]any) (*url.URL, er
 	sort.Strings(names)
 	over, encrypted := connection(u)
 	for _, name := range names {
-		value, err := job.RevealOver(plugin.TextOf(query[name]), over, encrypted)
+		field, err := plugin.TextOf(query[name], "the option query: "+name)
+		if err != nil {
+			return nil, err
+		}
+		value, err := job.RevealOver(field, over, encrypted)
 		if err != nil {
 			return nil, err
 		}
@@ -376,10 +384,10 @@ method is the HTTP method of http.request; default "GET".
 
 Options:
   headers     a map, sent as written
-  query       a map, added to the end of the URL's query
+  query       a map of text, numbers, true or false, or secrets, added after the URL's query
   body        text, bytes or a blob, sent as it is
   json        data, sent as JSON
-  form        a map, sent as a URL-encoded form
+  form        a map of the values query takes, sent as a URL-encoded form
   upload      a map, sent as multipart/form-data; a value is text, or a file: bytes, a blob
               or { data, name, type }
   as          the form of body: "text", "json", "bytes" or "blob"; default "text"

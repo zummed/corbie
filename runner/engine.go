@@ -565,7 +565,7 @@ func (e *engine) outward(v any) (any, error) {
 	case *plugin.Secret:
 		return nil, plugin.Errorf(plugin.BadInput, "a secret cannot leave a job: a handle can go only into a plugin's call")
 	case *plugin.Object:
-		return nil, plugin.Errorf(plugin.BadInput, "something that stays open cannot leave a job")
+		return nil, plugin.Errorf(plugin.BadInput, "an object a plugin gives, such as a connection or a parsed page, cannot leave a job: return data read from it")
 	case plugin.Bytes:
 		ref, err := plugin.NewBlob(blob.Bytes, v).Store(e.job)
 		if err != nil {

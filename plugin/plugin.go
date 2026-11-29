@@ -38,8 +38,8 @@ type Call struct {
 	Do       func(job *Job, first any, options Options) (any, error)
 }
 
-// An Object is something that stays open, such as a connection: its own
-// calls, and a close.
+// An Object is something a plugin gives with its own calls, such as a
+// connection or a parsed page, and a close for one that stays open.
 type Object struct {
 	Calls map[string]*Call
 	Close func() error

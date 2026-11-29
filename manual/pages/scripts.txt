@@ -137,6 +137,7 @@ data`.
   a Map, Set or Error      the job fails with status `error`
   nested over 200 levels   the job fails with status `error`, as does a value that holds itself
   a handle to a secret     the job fails with status `error`
+  a connection or a doc    the job fails with status `error`, as does any object a plugin gives
   an error not caught      the job fails with status `error`, in a promise too; the error is its message and line
 
 A blob is a large value, such as a file, a long text or an image. To a script

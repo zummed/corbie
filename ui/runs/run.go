@@ -722,6 +722,9 @@ func (h *handler) whyOf(ctx context.Context, run *client.Run, st *instance.State
 			if run.Error != "" {
 				w.Facts = []fact{{Name: "error", Text: run.Error}}
 			}
+			if run.Thrown != "" {
+				w.Facts = append(w.Facts, fact{Name: "thrown at", Text: run.Thrown})
+			}
 			return w, nil
 		}
 		w.Row = row.Key
@@ -735,6 +738,10 @@ func (h *handler) whyOf(ctx context.Context, run *client.Run, st *instance.State
 			switch f.Name {
 			case "error", "refused", "by", "fix":
 				w.Facts = append(w.Facts, f)
+			}
+			// Where the script threw the error, as run show prints it.
+			if f.Name == "error" && run.Thrown != "" {
+				w.Facts = append(w.Facts, fact{Name: "thrown at", Text: run.Thrown})
 			}
 		}
 		// A job that started a child gives its timeout, and how the child

@@ -134,11 +134,12 @@ waiting on ticket verdict in statechart review    a ticket or a timer, where no 
 waiting on an event in resting                    a statechart with nothing going
 ```
 
-A failed run's line is the row that failed it: a job's failure before a run's own end, the deepest of those. The facts under it are what the record gives:
+A failed run's line is the row that failed it: a job's failure before a run's own end, the deepest of those. The facts under it are what the record gives, with `thrown at`, the place `corbie run show` prints, for a run a script's error failed:
 
 ```
 failed (error) at stage check
-  error     no such person: ada
+  error       no such person: ada
+  thrown at   line 1, column 7
 
 failed (denied) at stage read
   refused   fs.read:/etc/hostname

@@ -238,6 +238,9 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 			if err != nil || (next.Scheme != "http" && next.Scheme != "https") {
 				return nil, plugin.Errorf(plugin.Refused, "the server redirected to something that is not a web address")
 			}
+			if next.User != nil {
+				return nil, plugin.Errorf(plugin.Refused, "the server redirected to an address with a user name or a password")
+			}
 			if hop >= maxRedirects {
 				return nil, plugin.Errorf(plugin.Refused, "the request was redirected more than %d times", maxRedirects)
 			}
@@ -450,7 +453,7 @@ query, form or upload, the whole body, or the path or query of url.
 
 Errors:
   refused     no connection, a certificate that is not trusted, a redirect that is not to
-              http or https, or a 21st redirect
+              http or https or holds a user name or a password, or a 21st redirect
   timeout     no whole response within timeout
   failed      anything else, such as a response cut short or a connection reset
   not_found   the host's name does not resolve

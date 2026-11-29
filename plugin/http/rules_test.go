@@ -322,7 +322,7 @@ func Test_plug_http_address_with_login_refused(t *testing.T) {
 	}
 	// A server cannot bring a login in by redirecting to one.
 	_, err := call(job, "get", server.URL+"/redirect", nil)
-	if codeOf(err) != plugin.BadInput || strings.Contains(err.Error(), "hunter2") || asked != 1 {
+	if codeOf(err) != plugin.Refused || !strings.Contains(err.Error(), "the server redirected") || strings.Contains(err.Error(), "hunter2") || asked != 1 {
 		t.Fatalf("a redirect to an address with a login gave %v after %d requests", err, asked)
 	}
 	// And an error that comes later says the host and no more of the

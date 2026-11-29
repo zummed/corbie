@@ -142,6 +142,9 @@ the others.
 Change a `timeout:` of 0 or less, as a number or as text, which is refused as
 `bad_input`. It timed out before the call was made.
 
+Change a script that gives `time.wait` 9.2e12 ms or more, which is refused as
+`bad_input`. It returned at once.
+
 Change a script that tests for `refused` after an http request whose answer
 was cut short, was not the gzip it said, was reset or was not HTTP. Such a
 request fails as `failed`. `refused` is for a connection that cannot be

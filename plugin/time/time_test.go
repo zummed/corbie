@@ -3,6 +3,7 @@ package time_test
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -130,7 +131,9 @@ func TestWaitReturnsAfterTheTime(t *testing.T) {
 	if _, err := call(t, "wait", 60.0, nil); err != nil || time.Since(start) < 60*time.Millisecond {
 		t.Fatalf("a wait of 60 ms returned after %s, %v", time.Since(start), err)
 	}
-	for _, bad := range []any{-1.0, "1s", nil} {
+	// A wait longer than a Duration holds is refused, and does not return
+	// at once.
+	for _, bad := range []any{-1.0, "1s", nil, 1e13, 9.3e12, 8.64e15, math.Inf(1)} {
 		var e *plugin.Error
 		if _, err := call(t, "wait", bad, nil); !errors.As(err, &e) || e.Code != plugin.BadInput {
 			t.Fatalf("a wait of %v gave %v", bad, err)

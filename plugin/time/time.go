@@ -48,11 +48,13 @@ func clock(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 // wait returns once the time has passed, or when the job is stopped.
 func wait(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	ms, ok := first.(float64)
-	if !ok || math.IsNaN(ms) || ms < 0 || ms > maxMS {
-		return nil, plugin.Errorf(plugin.BadInput, "time.wait needs how long to wait first, in milliseconds: a number, 0 or more")
+	// A longer wait is more than a Duration holds.
+	length := ms * float64(time.Millisecond)
+	if !ok || math.IsNaN(ms) || ms < 0 || length >= math.MaxInt64 {
+		return nil, plugin.Errorf(plugin.BadInput, "time.wait needs how long to wait first, in milliseconds: a number, 0 or more and less than 9.2e12, which is 291 years")
 	}
 	select {
-	case <-time.After(time.Duration(ms * float64(time.Millisecond))):
+	case <-time.After(time.Duration(length)):
 	case <-job.Context.Done():
 	}
 	return nil, nil

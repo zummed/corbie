@@ -34,7 +34,7 @@ Every plugin is written the same way and reads the same way to a script.
 - Calls wait for their answer.
 - What goes in and comes out is plain data: text, numbers, lists, maps, bytes, handles to secrets, references to blobs. Bytes are one type everywhere.
 - Text is UTF-8. In a text given to a script, each byte sequence that is not UTF-8 reads as U+FFFD; a call that gives bytes gives them exactly.
-- A map keeps its keys in the order they were written, as Node's `JSON.parse` keeps them. A plugin gives a script a map it read from YAML, JSON or a table in the document's order. A script's map reaches a plugin in the script's order, and a plugin that writes it out writes its keys in that order.
+- A map keeps its keys in the order they were written, as Node's `JSON.parse` keeps them. A plugin gives a script a map it read from YAML, JSON or a table in the document's order. A plugin is given a script's map in the script's order, and a plugin that writes it out writes its keys in that order.
 - Something that stays open, such as a connection, is an object with its calls and a `close`.
 - An error is one shape, with a short code from a short list: not found, refused by the other side, timed out, not permitted, bad input, and failed for anything else.
 

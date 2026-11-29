@@ -115,8 +115,8 @@ one value, then named options.
   `JSON.parse` does: keys that are whole numbers come first. A plugin gives a
   map it read from YAML, JSON or a table in the document's order, and writes
   out a map a script gave it in the script's order.
-- A job's input and output pass through the store as JSON, so their maps
-  reach the next job with their keys sorted by name.
+- A job's input and output pass through the store as JSON, so the next job
+  is given their maps with their keys sorted by name.
 - A call that fails throws an error with a `code`.
 
   not_found        what the call asked for does not exist

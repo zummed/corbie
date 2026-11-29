@@ -193,7 +193,7 @@ A stand-in with output: or error: takes these too:
   files: { place: path }    with output: a blob of the file at each place of the output
 
 - A name that no job has, or that the jobs of two machines have, fails the case.
-- A hook's stand-in is named by the hook, as `small`, and stands in for it at
+- A hook's stand-in is named by the hook, as `small`, and is in place of it at
   every job, though the record names each of its jobs as `refund.0.small`.
 - A machine that a stood-in job would run does not run, and its jobs are not counted.
 - The job keeps its input:, approve:, meta:, restart: and timeout:.

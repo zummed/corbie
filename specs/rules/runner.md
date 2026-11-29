@@ -65,7 +65,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 **R-run-20** When the script returns, the runner writes any blobs in its output into the instance's record and then sends the output to the controller as the job's result, along with the permissions it used.
 *Accept:* a script returns `{ a: 1, f: <a file> }` having read one file and connected to one host: when the result is in the controller's inbox, the blob is already complete in the instance's record; the machine receives `done` with `a` as 1 and `f` as a reference; and the result lists that read and that connection and nothing else.
 
-**R-run-23** If the script throws, or a promise is rejected with no handler, or the script is refused something, or runs out of time, the result says so. A thrown error's text is its message and nothing more. The line and column where it was thrown are a line of the job's log, after the file's name when it was thrown in a file the script loads.
+**R-run-23** If the script throws, or a promise is rejected with no handler, the result's status is `error`; if the script is refused something it is `denied`, and if it runs out of time, `timeout`. A thrown error's text is its message and nothing more. The line and column where it was thrown are a line of the job's log, after the file's name when it was thrown in a file the script loads.
 *Accept:* `throw new Error("no")` gives the machine `failed` with the error `no`, and the job logs `thrown at line 1, column 7`. `throw new Error("a\n  b")` gives the error `a\n  b`. `throw "no"` gives the error `no`, and the job logs `thrown at line 1, column 1`. `async function f() { throw new Error("no") }` and then `f()` gives the error `no`, and `Promise.reject(new Error("no")).catch(() => 1)` fails nothing. A script that calls `sum([])` of `./lib/sum.js`, whose line 3 is `  return list.reduce((a, b) => a + b)`, gives the error `No initial value` and logs `thrown at lib/sum.js line 3, column 21`. A script allowed nothing reads a file: the result has the status denied and carries the refusal. A script that never returns, in a job with a one-second time limit: the result has the status timeout.
 
 **R-run-26** The runner deletes a job from its inbox only when the job's result is written.
@@ -90,7 +90,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 
 **C-run-22** A result too large to send is sent as an error that says so and says to put large output in a blob. With no result at all the controller waits out the due time, and the machine learns only of a timeout. *Test:* `run_result_too_large_is_an_error_result`
 
-**C-run-61** An emitted value the machine acts on that is too large to send fails the job with an error that says so and says to put large values in a blob. Sent as it is, it brings a value of any size into the controller's step and the run's output, past the limit every other message is held to. *Test:* `run_emitted_value_too_large_fails_the_job`
+**C-run-61** An emitted value the machine acts on that is too large to send fails the job with status `error`, whose text gives the value's name and its size in bytes and names a blob for large values. Sent as it is, it brings a value of any size into the controller's step and the run's output, past the limit every other message is held to. *Test:* `run_emitted_value_too_large_fails_the_job`
 
 **C-run-23** A job's result is written only after every emit of that job has been written. A result that overtakes its emits shows the machine a finished job before its values, and the values then arrive for a job nobody is waiting on. *Test:* `run_result_written_after_all_emits`
 
@@ -117,7 +117,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 **R-run-33** A script is JavaScript and is the body of a function: its `input` is the job's input, and what it returns is the job's output.
 *Accept:* the script `return input.a + 1` with the input `{ "a": 1 }` gives the output 2.
 
-**C-run-62** A map a script gives a plugin reaches the plugin with its keys in the order the script wrote them, at every depth and in the options. A plugin that writes the map out, as the entries of an archive or the fields of a form, would otherwise write them in an order the script did not choose. *Test:* `run_script_map_reaches_a_plugin_in_its_order`
+**C-run-62** A plugin is given a map a script gives it with its keys in the order the script wrote them, at every depth and in the options. A plugin that writes the map out, as the entries of an archive or the fields of a form, would otherwise write them in an order the script did not choose. *Test:* `run_script_map_reaches_a_plugin_in_its_order`
 
 **R-run-37** `emit(name, value)` sends a named value up while the script runs; `log(text)` and `progress(done, total)` are emits for a watcher's benefit.
 *Accept:* a script emits `a`, logs `half way`, reports `progress(5, 10)` and then waits a minute inside a call: a watcher of the record sees the value, the log line and the note of progress in that order while the job is still running, and no message goes to the controller for the log or the progress. `log("failed:", { a: 1 }, new Error("boom"))` writes `failed: {"a":1} Error: boom` and the job goes on. *Test:* `LogWritesDataAsJSONAndAnyOtherValueAsJavaScriptDoes`

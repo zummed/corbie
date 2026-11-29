@@ -23,7 +23,7 @@ arrived sorted by name. These write a map in the script's order:
   mcp                  the keys of a tool's `args` and `responses`
   log                  the keys of data
 
-A job's input and output still reach the next job with their keys sorted.
+The next job is still given a job's input and output with their keys sorted.
 
 Change a script whose `upload:` writes a file before a text field, for a
 service that reads the text fields first. The parts are sent in the order

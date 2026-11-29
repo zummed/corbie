@@ -1,6 +1,7 @@
 package client_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -611,6 +612,38 @@ cases:
 
 // A case gives a file as input, and a stand-in emits, gives a file as a
 // blob, and fails as the runner fails a job: past its time, or refused.
+func TestAFileOfACaseIsNamedFromTheTestFilesDirectory(t *testing.T) {
+	outside := written(t, map[string]string{"in.csv": "a,b\n"})
+	absolute, _ := json.Marshal(filepath.Join(outside, "in.csv"))
+	dir := written(t, map[string]string{
+		"f.yaml": `flow: f
+input: { report: blob }
+stages:
+  gen: { job: { script: ./gen.js } }
+  count: { job: { script: ./count.js, input: "${input.report}" } }
+output: "${stages.count.output}"
+`,
+		"gen.js":     `return { n: 1 }`,
+		"count.js":   `return blobs.read(input).length`,
+		"sub/in.csv": "a,b\n1,2\n",
+		"sub/f.test.yaml": `test: ../f.yaml
+cases:
+  above:
+    files: { report: ../sub/in.csv }
+    expect: { output: 8 }
+  absolute:
+    files: { report: ` + string(absolute) + ` }
+  stood in:
+    files: { report: in.csv }
+    jobs: { gen: { output: {}, files: { body: ` + string(absolute) + ` } } }
+`,
+	})
+	refused := "is absolute: a file is named from the test file's directory"
+	went(t, cases(t, filepath.Join(dir, "sub", "f.test.yaml")), map[string][2]string{
+		"above": {"ok", ""}, "absolute": {"fails", refused}, "stood in": {"fails", refused},
+	})
+}
+
 func TestACaseGivesFilesAndAStandInEmitsAndFails(t *testing.T) {
 	dir := written(t, map[string]string{
 		"f.yaml": `flow: f

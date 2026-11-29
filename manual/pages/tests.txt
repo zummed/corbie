@@ -162,6 +162,8 @@ The fields of a test file, its paths from its own directory:
 
 A case runs from the test file's directory. A machine or script outside it has
 its own directory as its context, and its files: are named from there.
+A file of a case's or a stand-in's files: is named from the test file's
+directory, and an absolute path fails the case.
 
 The fields of a case:
 

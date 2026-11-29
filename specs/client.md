@@ -497,7 +497,7 @@ The fields of a test file, its paths from its own directory:
 | `allow` | the permissions a script's job is given, as `corbie test --allow` |
 | `cases` | each case, named by its key as written, run in the order written |
 
-A case is run from the test file's directory. A machine or script outside it has its own directory as its context, as for `corbie test <file>`, and its `files:` are named from there.
+A case is run from the test file's directory. A machine or script outside it has its own directory as its context, as for `corbie test <file>`, and its `files:` are named from there. A file of a case's or a stand-in's `files:` is named from the test file's directory, and an absolute path fails the case.
 
 The fields of a case:
 

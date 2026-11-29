@@ -115,7 +115,7 @@ func asSource(v any) (string, error) {
 }
 
 // inputFiles opens the file at each place, its path read from dir, and
-// gives what closes them all.
+// gives what closes them all. An absolute path is refused.
 func inputFiles(dir string, paths map[string]string) (map[string]InputFile, func(), error) {
 	var opened []*os.File
 	closeAll := func() {
@@ -125,6 +125,9 @@ func inputFiles(dir string, paths map[string]string) (map[string]InputFile, func
 	}
 	files := map[string]InputFile{}
 	for place, path := range paths {
+		if filepath.IsAbs(path) {
+			return nil, closeAll, fmt.Errorf("%q is absolute: a file is named from the test file's directory", path)
+		}
 		file, err := os.Open(filepath.Join(dir, path))
 		if err != nil {
 			return nil, closeAll, err

@@ -227,7 +227,7 @@ func TestMemoryLimitCountsOnlyWhatIsHeld(t *testing.T) {
 		return held.length`, func(j *instance.Job) { j.Memory = 64 << 20 })
 	pass(t, w.runner("all"))
 	if got := w.results()["churn"]; got == nil || got.Status != instance.Done || got.Output != 36.0 {
-		t.Fatalf("a script holding 36 MiB under a limit of 64 MiB: %+v", got)
+		t.Fatalf("a script holding 36 MiB under a limit of 64 MiB: %+v, with the error %+v", got, got.Error)
 	}
 }
 

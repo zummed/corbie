@@ -690,7 +690,8 @@ Errors:
               file the service does not accept, or the service does not
               make the call
   refused     the service could not be reached, returned an error, or stopped
-              before the reply was complete
+              before the reply was complete, or the model made a tool call
+              whose arguments are not a JSON object
   timeout     the reply was not complete within the timeout
   not_found   the claude program could not be started
   failed      the claude program ended without a reply

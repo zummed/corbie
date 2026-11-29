@@ -296,6 +296,13 @@ func chat(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if r.Calls == nil {
 		r.Calls = []any{}
 	}
+	// A call whose arguments are not an object is not one a tool can take.
+	for _, made := range r.Calls {
+		if _, ok := field(made, "args").(map[string]any); !ok {
+			return nil, plugin.Errorf(plugin.Refused, "the model's call of %s has arguments that are not a JSON object: %s",
+				text(field(made, "name")), clip(text(field(made, "args"))))
+		}
+	}
 	out := map[string]any{"text": r.Text, "calls": r.Calls, "stop": r.Stop, "usage": r.Usage, "kept": nil}
 	// What this turn was offered that the turn before was not, for the
 	// script to keep with the reply: the conversation then says which
@@ -726,13 +733,18 @@ func number(v any) float64 {
 	return n
 }
 
+// argsOf gives a call's arguments, written as JSON text or as data. Text
+// that is not JSON is given as it is, and none is no arguments.
 func argsOf(raw any) any {
 	if s, ok := raw.(string); ok {
 		var v any
+		if strings.TrimSpace(s) == "" {
+			return map[string]any{}
+		}
 		if json.Unmarshal([]byte(s), &v) == nil {
 			return v
 		}
-		return map[string]any{}
+		return s
 	}
 	if raw == nil {
 		return map[string]any{}

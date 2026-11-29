@@ -787,3 +787,31 @@ func TestChatRefusesAPartOfAnotherRoleAndAFileThatIsNoBlob(t *testing.T) {
 		}
 	}
 }
+
+// A call the model makes with arguments that are not a JSON object fails,
+// naming the tool, for every service.
+func TestACallWhoseArgumentsAreNotJSONFails(t *testing.T) {
+	for service, events := range map[string][]string{
+		"anthropic": {
+			`{"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":10}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tb","name":"weather","input":{}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"city\": "}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":7}}`,
+			`{"type":"message_stop"}`,
+		},
+		"openai-chat": {
+			`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c9","function":{"name":"weather","arguments":"{bad"}}]},"finish_reason":null}]}`,
+			`{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		},
+		"openai": {
+			`{"type":"response.completed","response":{"status":"completed","output":[` +
+				`{"type":"function_call","call_id":"c9","name":"weather","arguments":"{bad"}]}}`,
+		},
+	} {
+		_, err := newStandIn(t, events...).ask(t, service, nil)
+		if codeOf(err) != plugin.Refused || !strings.Contains(err.Error(), "call of weather has arguments that are not a JSON object") {
+			t.Fatalf("%s: arguments that are not JSON gave %v", service, err)
+		}
+	}
+}

@@ -329,7 +329,8 @@ Sizes:
   a result that is not a blob    at most 64 MiB, held in memory: one read, or one item
   a result with { as: "blob" }   any size, written into the job's scratch directory as it arrives
 
-fs.write, exec.run, compress and http read a blob a part at a time.
+fs.write, exec.run, compress, http, crypto.hash and crypto.hmac read a blob a
+part at a time.
 Array.from(blobs.items(blob)) keeps every item in memory, so give it from and
 count. Skipping with from reads the skipped items, and blobs.count reads the
 whole blob.

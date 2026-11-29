@@ -21,6 +21,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"hash"
+	"io"
 
 	"github.com/zummed/corbie/plugin"
 )
@@ -33,7 +34,7 @@ type hashing struct {
 }
 
 var algorithms = map[string]hashing{
-	"sha256": {sha256.New, crypto.SHA256}, "sha512": {sha512.New, crypto.SHA512},
+	"sha256": {sha256.New, crypto.SHA256}, "sha384": {sha512.New384, crypto.SHA384}, "sha512": {sha512.New, crypto.SHA512},
 	"sha1": {sha1.New, crypto.SHA1}, "md5": {md5.New, crypto.MD5},
 }
 
@@ -44,9 +45,22 @@ func algorithm(opt plugin.Options) (hashing, error) {
 	}
 	h, ok := algorithms[name]
 	if !ok {
-		return hashing{}, plugin.Errorf(plugin.BadInput, "algorithm: is sha256, sha512, sha1 or md5, not %q", name)
+		return hashing{}, plugin.Errorf(plugin.BadInput, "algorithm: is sha256, sha384, sha512, sha1 or md5, not %q", name)
 	}
 	return h, nil
+}
+
+// summed gives the hash of what a script hands as data. A blob is read a
+// part at a time, however large it is.
+func summed(job *plugin.Job, first any, sum hash.Hash) ([]byte, error) {
+	data, _, _, err := job.Reading(first)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := io.Copy(sum, data); err != nil {
+		return nil, err
+	}
+	return sum.Sum(nil), nil
 }
 
 // of gives the hash of data.
@@ -61,13 +75,16 @@ func (h hashing) of(data []byte) []byte {
 // handle to a secret bound to anywhere. What is said of a key that cannot
 // be read holds nothing of the key.
 func keyOf(job *plugin.Job, opt plugin.Options) (any, error) {
+	if raw, ok := opt["key"].(plugin.Bytes); ok && len(raw) == ed25519.PublicKeySize {
+		return ed25519.PublicKey(raw), nil
+	}
 	text, err := job.Key(opt["key"])
 	if err != nil {
 		return nil, err
 	}
 	block, _ := pem.Decode(text)
 	if block == nil {
-		return nil, plugin.Errorf(plugin.BadInput, "key: is a key as PEM text, as a key file holds it, from its -----BEGIN line to its -----END line")
+		return nil, plugin.Errorf(plugin.BadInput, "key: is a key as PEM text, as a key file holds it, from its -----BEGIN line to its -----END line, or the 32 bytes of an Ed25519 public key")
 	}
 	var key any
 	switch block.Type {
@@ -79,8 +96,10 @@ func keyOf(job *plugin.Job, opt plugin.Options) (any, error) {
 		key, err = x509.ParseECPrivateKey(block.Bytes)
 	case "PUBLIC KEY":
 		key, err = x509.ParsePKIXPublicKey(block.Bytes)
+	case "ENCRYPTED PRIVATE KEY":
+		return nil, plugin.Errorf(plugin.BadInput, "key: holds a key with a passphrase, which is not read")
 	default:
-		return nil, plugin.Errorf(plugin.BadInput, "key: holds a %s, and a key is a PRIVATE KEY, an RSA PRIVATE KEY, an EC PRIVATE KEY or a PUBLIC KEY; one with a passphrase is not read", block.Type)
+		return nil, plugin.Errorf(plugin.BadInput, "key: holds a %s, and a key is a PRIVATE KEY, an RSA PRIVATE KEY, an EC PRIVATE KEY or a PUBLIC KEY", block.Type)
 	}
 	if err != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "key: the %s cannot be read", block.Type)
@@ -118,7 +137,7 @@ func sealing(job *plugin.Job, opt plugin.Options) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		// The size of a key that is a secret is not said.
-		return nil, plugin.Errorf(plugin.BadInput, "key: is 16, 24 or 32 bytes: text, bytes, or a handle to a secret bound to anywhere")
+		return nil, plugin.Errorf(plugin.BadInput, "key: is 16, 24 or 32 bytes, as text in UTF-8, bytes or a handle to a secret")
 	}
 	return cipher.NewGCMWithRandomNonce(block)
 }
@@ -145,21 +164,17 @@ func written(data []byte, opt plugin.Options, otherwise string) (any, error) {
 func init() {
 	plugin.Register(&plugin.Module{Name: "crypto", Page: page, Calls: map[string]*plugin.Call{
 		"hash": {Options: []string{"algorithm", "as"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-			data, _, err := job.Contents(first)
-			if err != nil {
-				return nil, err
-			}
 			h, err := algorithm(opt)
 			if err != nil {
 				return nil, err
 			}
-			return written(h.of(data), opt, "hex")
-		}},
-		"hmac": {Options: []string{"key", "algorithm", "as"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-			data, _, err := job.Contents(first)
+			sum, err := summed(job, first, h.begin())
 			if err != nil {
 				return nil, err
 			}
+			return written(sum, opt, "hex")
+		}},
+		"hmac": {Options: []string{"key", "algorithm", "as"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			h, err := algorithm(opt)
 			if err != nil {
 				return nil, err
@@ -171,11 +186,13 @@ func init() {
 				return nil, err
 			}
 			if len(key) == 0 {
-				return nil, plugin.Errorf(plugin.BadInput, "crypto.hmac needs a key: text, bytes, or a handle to a secret bound to anywhere")
+				return nil, plugin.Errorf(plugin.BadInput, "crypto.hmac needs key:, which is text, bytes or a handle to a secret, and not empty")
 			}
-			mac := hmac.New(h.begin, key)
-			mac.Write(data)
-			return written(mac.Sum(nil), opt, "hex")
+			sum, err := summed(job, first, hmac.New(h.begin, key))
+			if err != nil {
+				return nil, err
+			}
+			return written(sum, opt, "hex")
 		}},
 		"sign": {Options: []string{"key", "algorithm", "as"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			data, _, err := job.Contents(first)
@@ -263,13 +280,16 @@ func init() {
 		"random": {Options: []string{"as"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			n, ok := first.(float64)
 			if !ok || n < 1 || n > 1<<20 || n != float64(int(n)) {
-				return nil, plugin.Errorf(plugin.BadInput, "crypto.random takes how many bytes first")
+				return nil, plugin.Errorf(plugin.BadInput, "crypto.random takes how many bytes first: a whole number from 1 to 1048576")
 			}
 			data := make([]byte, int(n))
 			rand.Read(data)
 			return written(data, opt, "hex")
 		}},
 		"uuid": {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
+			if first != nil {
+				return nil, plugin.Errorf(plugin.BadInput, "crypto.uuid takes nothing")
+			}
 			var b [16]byte
 			rand.Read(b[:])
 			b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
@@ -280,30 +300,40 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
+			if form, _ := opt.Text("as", ""); form == "text" {
+				return job.As(data, form, "")
+			}
 			return written(data, opt, "base64")
 		}},
-		"decode": {Options: []string{"from", "as"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-			text, ok := first.(string)
-			if !ok {
-				return nil, plugin.Errorf(plugin.BadInput, "crypto.decode takes text first")
+		"equal": {Options: []string{"to"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
+			one, _, err := job.Contents(first)
+			if err != nil {
+				return nil, err
 			}
+			other, _, err := job.Contents(opt["to"])
+			if err != nil {
+				return nil, plugin.Errorf(plugin.BadInput, "to: %v", err)
+			}
+			return hmac.Equal(one, other), nil
+		}},
+		"decode": {Options: []string{"from", "as"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			from, err := opt.Text("from", "base64")
 			if err != nil {
 				return nil, err
 			}
-			var data []byte
-			switch from {
-			case "hex":
-				data, err = hex.DecodeString(text)
-			case "base64":
-				data, err = base64.StdEncoding.DecodeString(text)
-			case "base64url":
-				data, err = base64.RawURLEncoding.DecodeString(text)
-			default:
-				return nil, plugin.Errorf(plugin.BadInput, "from: is \"hex\", \"base64\" or \"base64url\", not %q", from)
+			if handle, ok := first.(*plugin.Secret); ok {
+				if opt.Has("as") {
+					return nil, plugin.Errorf(plugin.BadInput, "as: a decoded secret is a handle, and takes no form")
+				}
+				return handle.Decoded(from)
 			}
+			text, _, err := job.Contents(first)
 			if err != nil {
-				return nil, plugin.Errorf(plugin.BadInput, "the text is not %s: %v", from, err)
+				return nil, err
+			}
+			data, err := plugin.Decode(string(text), from)
+			if err != nil {
+				return nil, err
 			}
 			form, err := opt.Text("as", "bytes")
 			if err != nil {
@@ -314,10 +344,11 @@ func init() {
 	}})
 }
 
-const page = `crypto: this plugin hashes, signs, encrypts and encodes data, and makes random bytes.
+const page = `crypto: this plugin hashes, signs, encrypts, encodes and compares data, and makes random bytes.
 
   crypto.hash(data, { algorithm, as })                 the hash
   crypto.hmac(data, { key, algorithm, as })            the HMAC
+  crypto.equal(data, { to })                           true if data and to are the same bytes
   crypto.random(n, { as })                             n random bytes, 1048576 at most
   crypto.uuid()                                        a random UUID, as text
   crypto.sign(data, { key, algorithm, as })            the signature
@@ -327,26 +358,28 @@ const page = `crypto: this plugin hashes, signs, encrypts and encodes data, and 
   crypto.encode(data, { as })                          the data as text
   crypto.decode(text, { from, as })                    the bytes that the text encodes
 
-data is text, bytes or a blob of at most 64 MiB. For crypto.decrypt it is bytes
-or a blob.
+data is text, bytes or a blob. crypto.hash and crypto.hmac read a blob of any
+size, and the other calls one of at most 64 MiB. For crypto.decrypt data is
+bytes or a blob.
 
 Options:
-  algorithm   "sha256", "sha512", "sha1" or "md5"; default "sha256"
+  algorithm   "sha256", "sha384", "sha512", "sha1" or "md5"; default "sha256"
   from        "base64", "base64url" or "hex"; default "base64"
   signature   bytes; crypto.decode turns a signature in text into bytes
+  to          text, bytes or a blob
 
 as is the form of the result.
 
   hash, hmac, random   "hex", "base64", "base64url" or "bytes"; default "hex"
   sign, encrypt        the same four; default "bytes"
-  encode               "base64", "base64url" or "hex"; default "base64"
-  decrypt, decode      "bytes", "text" or "json"; default "bytes"
+  encode               the same four, or "text"; default "base64"
+  decrypt, decode      "bytes", "text", "json" or "blob"; default "bytes"
 
 key is text, bytes or a handle to a secret (` + "`corbie manual secrets`" + `).
 
-  hmac               any text or bytes
+  hmac               any text or bytes, not empty
   sign               a private key in PEM: PRIVATE KEY, RSA PRIVATE KEY or EC PRIVATE KEY
-  verify             a public key in PEM: PUBLIC KEY
+  verify             a public key in PEM: PUBLIC KEY, or the 32 bytes of an Ed25519 public key
   encrypt, decrypt   16, 24 or 32 bytes, such as the 32 characters that openssl rand -hex 16 prints
 
 - A key that signs or verifies is RSA, EC or Ed25519, with no passphrase.
@@ -354,10 +387,17 @@ key is text, bytes or a handle to a secret (` + "`corbie manual secrets`" + `).
   Ed25519 key signs the data itself and takes none.
 - An RSA signature is PKCS #1 v1.5, and an EC signature is DER.
 - crypto.verify returns false for a signature of other data, with no error.
+- crypto.equal takes the same time wherever the two differ, so a script
+  compares an HMAC it made with one a webhook sent by it, and not by ===.
 - crypto.encrypt uses AES in Galois counter mode.
 - Its result is 12 random bytes, the encrypted data and a tag of 16 bytes, so
   the same data never encrypts to the same bytes twice.
 - crypto.decrypt with another key, or after a byte has changed, is an error.
+- crypto.encode writes base64 with = padding and base64url without, and
+  crypto.decode reads either. With as "bytes" crypto.encode gives a text's
+  UTF-8 bytes, and with "text" the text that bytes are.
+- crypto.decode given a handle returns a handle to the decoded bytes, for a
+  key a service gives out in base64 or hex. It takes no as.
 - A call whose key is a handle returns ordinary data, which the script can
   send anywhere, so the secret's entry must be secret:NAME@*.
 - data is never a handle.
@@ -374,6 +414,7 @@ These calls hash, encode, decode and make random values.
     crypto.hash("hello", { algorithm: "md5" })         // gives "5d41402abc4b2a76b9719d911017c592"
     crypto.encode("hi")                                // gives "aGk="
     crypto.decode("aGk=", { as: "text" })              // gives "hi"
+    crypto.equal(crypto.hmac("body", { key: "k" }), { to: "5d5d" })   // gives false
     crypto.random(16).length                           // gives 32
     crypto.uuid().length                               // gives 36
 

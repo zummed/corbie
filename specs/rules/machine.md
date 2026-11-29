@@ -104,6 +104,8 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 
 **C-mach-15** An expression that calls itself without end fails with an error. Unbounded depth ends the process, not the expression. *Test:* `mach_expression_depth_is_bounded`
 
+**C-mach-174** An expression reads data however deep it nests. The engine's call depth is bounded, and a value frozen with one call for each level would fail an expression that reads a value a script returned. *Test:* `mach_expression_reads_deeply_nested_data`
+
 ## Jobs
 
 **R-mach-33** A job is a script, a machine, or a send. A machine is named by its file (`machine:`) or by its location (`call:`), and a send delivers an event and returns nothing. A runner executes a script. A machine named by its file is started by the controller as a child run, and one named by its location as a run of its own whose result is the job's output.

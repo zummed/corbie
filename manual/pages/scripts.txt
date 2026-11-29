@@ -129,6 +129,7 @@ sent with `emit`.
   NaN or Infinity          the job fails with status `error`
   a BigInt or a Symbol     the job fails with status `error`
   a function               the job fails with status `error`
+  nested over 200 levels   the job fails with status `error`, as does a value that holds itself
   a handle to a secret     the job fails with status `error`
   an error not caught      the job fails with status `error`, in a promise too; the error is its message and line
 

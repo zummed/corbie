@@ -233,6 +233,23 @@ func Test_mach_expression_depth_is_bounded(t *testing.T) {
 	}
 }
 
+func Test_mach_expression_reads_deeply_nested_data(t *testing.T) {
+	e := eval(t)
+	var deep any = 1.0
+	for range 1000 {
+		deep = map[string]any{"a": deep}
+	}
+	scope := Scope{"input": deep}
+	got, err := e.Eval("input", scope)
+	if err != nil || !reflect.DeepEqual(got, deep) {
+		t.Fatalf("a value nested 1000 deep reads as %.80v (%v)", got, err)
+	}
+	n, err := e.Eval("(() => { let n = 0; for (let v = input; v.a !== undefined; v = v.a) n++; return n })()", scope)
+	if err != nil || n != 1000.0 {
+		t.Fatalf("the levels counted: %v (%v)", n, err)
+	}
+}
+
 func Test_flow_reference_spellings_draw_the_same_arrow(t *testing.T) {
 	for src, want := range map[string][]Read{
 		"stages.a.output.n + 1":                   {{"a", "output"}},

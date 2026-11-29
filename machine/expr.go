@@ -323,8 +323,9 @@ func NewEvaluator(at time.Time, seed []byte, run Run) *Evaluator {
 // change, so one expression cannot alter what the next one sees.
 const prepSrc = `(function(globalThis){
 	"use strict";
-	const deep = (v) => { if (v !== null && typeof v === "object" && !Object.isFrozen(v)) {
-		Object.freeze(v); for (const k of Object.keys(v)) deep(v[k]) } return v };
+	const deep = (v) => { const todo = [v]; while (todo.length > 0) { const x = todo.pop();
+		if (x !== null && typeof x === "object" && !Object.isFrozen(x)) {
+			Object.freeze(x); for (const k of Object.keys(x)) todo.push(x[k]) } } return v };
 	for (const name of Object.getOwnPropertyNames(globalThis)) {
 		const v = globalThis[name];
 		if (v !== null && (typeof v === "object" || typeof v === "function")) {

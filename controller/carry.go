@@ -473,6 +473,7 @@ func (p *pass) job(inst string, step *instance.Step, ask *instance.Ask) (*instan
 	// nearest the run's location. One that a layer does not let travel at
 	// all is not sent, and the job is refused as its script would be on
 	// using it.
+	var unset []string
 	for _, name := range secret.Named(asked.Allow) {
 		if r := refusedSecret(job.Layers, asked.Allow, name); r != nil {
 			return nil, none, &machine.Error{Status: machine.StatusDenied, Error: r.Error(), Refused: r.What, Layer: r.Layer, Fix: r.Fix}, nil
@@ -482,12 +483,16 @@ func (p *pass) job(inst string, step *instance.Step, ask *instance.Ask) (*instan
 			return nil, none, nil, err
 		}
 		if !found {
-			return nil, none, p.failf("%s is not set at %s or above (the controller's owner sets it with: corbie controller secret set %s%s)", name, location, name, atFlag(location)), nil
+			unset = append(unset, fmt.Sprintf("%s is not set at %s or above (the controller's owner sets it with: corbie controller secret set %s%s)", name, location, name, atFlag(location)))
+			continue
 		}
 		if job.Secrets == nil {
 			job.Secrets = map[string]string{}
 		}
 		job.Secrets[name] = value
+	}
+	if len(unset) > 0 {
+		return nil, none, p.failf("%s", strings.Join(unset, "; ")), nil
 	}
 	return &instance.Message{Kind: instance.KindJob, Instance: inst, Job: job}, runner.Card, nil, nil
 }

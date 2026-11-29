@@ -510,6 +510,40 @@ func TestJobThatCannotBeBuiltFails(t *testing.T) {
 	}
 }
 
+// A job that names two secrets, neither set, fails naming both, each with
+// the command that sets it, and a third that is set is not named.
+func TestEveryUnsetSecretIsNamed(t *testing.T) {
+	w := newWorld(t)
+	w.enrol(w.party("r1", identity.Runner), permission.Layer{Allow: []string{"all"}}, nil)
+	w.secret("SET", "v", "/")
+	id := w.submit(`
+		statechart: two
+		initial: s
+		states:
+		  s:
+		    job: { script: ./work.js, allow: ["secret:TOK@net:a.example", "secret:SET@net:a.example", "secret:OTHER@net:a.example"] }
+		    on: { done: end }
+		  end: { end: done }
+	`, map[string]string{"work.js": "return 1"}, nil)
+	w.settle()
+	last := w.latest(id)
+	if last.State.Error == nil {
+		t.Fatalf("the run did not fail: %s", events(last))
+	}
+	said := last.State.Error.Error
+	for _, want := range []string{"TOK is not set at /two-", "corbie controller secret set TOK --at /two-", "OTHER is not set at /two-", "corbie controller secret set OTHER --at /two-"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("the error does not say %q: %s", want, said)
+		}
+	}
+	if strings.Contains(said, "SET is not set") {
+		t.Errorf("the error names a secret that is set: %s", said)
+	}
+	if jobs := w.list(store.Inbox("r1")); len(jobs) != 0 {
+		t.Fatalf("%d jobs were sent", len(jobs))
+	}
+}
+
 func Test_perm_layers_travel_apart(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)

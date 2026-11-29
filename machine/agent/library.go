@@ -227,8 +227,8 @@ A turn returns these fields.
   text    the model's reply
   calls   the tool calls the model made: [{ id, name, args }]; when there are
           none, text is the agent's reply
-  stop    "end", "tools" or "length"; on "length" the agent tells the model
-          that its reply was cut short and takes another turn
+  stop    "end", "tools" or "length"; the agent reads only "length", on which
+          it tells the model that its reply was cut short and takes another turn
   usage   { input, output, cached }, in tokens, as llm.chat gives it
 
 A script that calls llm.chat itself puts the reply's kept and offered in

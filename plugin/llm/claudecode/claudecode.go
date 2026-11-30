@@ -63,6 +63,13 @@ func signIn(key string) string {
 
 const structured = "StructuredOutput"
 
+// server is the name the offered tools are given under, and prefix what the
+// program writes before the name of each.
+const (
+	server = "corbie"
+	prefix = "mcp__" + server + "__"
+)
+
 func chat(job *plugin.Job, c *llm.Call) (*llm.Reply, error) {
 	// A tool of the program's own is refused before the program starts.
 	for _, tool := range c.Own {
@@ -77,12 +84,23 @@ func chat(job *plugin.Job, c *llm.Call) (*llm.Reply, error) {
 		return nil, err
 	}
 	schema, _ := json.Marshal(shape(c), json.Deterministic(true))
+	var offered []any
+	for _, tool := range c.Tools {
+		if !slices.Contains(c.Own, fmt.Sprint(field(tool, "name"))) {
+			offered = append(offered, tool)
+		}
+	}
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--system-prompt-file", prompt, "--json-schema", string(schema),
 		"--strict-mcp-config", "--no-session-persistence", "--model", c.Model,
 		"--tools", strings.Join(c.Own, ",")}
 	if len(c.Own) > 0 {
 		args = append(args, "--allowed-tools", strings.Join(c.Own, ","))
+	}
+	if len(offered) > 0 {
+		// The offered tools are the program's tools, which it asks this
+		// process for over its own input and output.
+		args = append(args, "--mcp-config", must(map[string]any{"mcpServers": map[string]any{server: map[string]any{"type": "sdk", "name": server}}}))
 	}
 	if !slices.Contains(c.Own, "Skill") {
 		// With no skills asked for, nothing the machine's user has set up
@@ -134,17 +152,35 @@ func chat(job *plugin.Job, c *llm.Call) (*llm.Reply, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, plugin.Errorf(plugin.NotFound, "the program %q could not be started: %v", Program, err)
 	}
+	// What the program is sent: the conversation, then an answer to each
+	// thing it asks about its tools. The program ends when its input does:
+	// nil is the end of what it is sent, which read gives once the program
+	// has written its result.
+	send := make(chan []byte, 16)
 	go func() {
-		stdin.Write(said)
+		for data := range send {
+			stdin.Write(data)
+		}
 		stdin.Close()
 	}()
-	var offered []any
-	for _, tool := range c.Tools {
-		if name := field(tool, "name"); !slices.Contains(c.Own, fmt.Sprint(name)) {
-			offered = append(offered, name)
+	send <- said
+	ended := false
+	result, arrived, direct, err := read(job, stdout, offered, func(data []byte) {
+		switch {
+		case ended:
+		case data == nil:
+			ended = true
+			close(send)
+		default:
+			select {
+			case send <- data:
+			case <-ctx.Done():
+			}
 		}
+	})
+	if !ended {
+		close(send)
 	}
-	result, arrived, direct, err := read(job, stdout, offered)
 	if direct != nil {
 		// The program would answer the calls with an error of its own.
 		cancel()
@@ -174,11 +210,7 @@ func chat(job *plugin.Job, c *llm.Call) (*llm.Reply, error) {
 		return nil, plugin.Errorf(plugin.Refused, "%s gave an error (%s): %s", Program, result.Subtype, tail(why))
 	}
 	var out struct {
-		Text  string `json:"text"`
-		Calls []struct {
-			Name  string `json:"name"`
-			Input any    `json:"input"`
-		} `json:"tool_calls"`
+		Text   string         `json:"text"`
 		Answer jsontext.Value `json:"answer"`
 	}
 	if json.Unmarshal(result.Structured, &out) != nil || len(result.Structured) == 0 {
@@ -189,14 +221,10 @@ func chat(job *plugin.Job, c *llm.Call) (*llm.Reply, error) {
 	}
 	// A final reply in the shape that was wanted is the reply: the words
 	// beside it were for a watcher.
-	if len(out.Calls) == 0 && len(out.Answer) > 0 && string(out.Answer) != "null" {
+	if len(out.Answer) > 0 && string(out.Answer) != "null" {
 		out.Text = string(out.Answer)
 	}
-	reply := &llm.Reply{Text: out.Text, Stop: stop, Usage: result.Usage.counted()}
-	for _, made := range out.Calls {
-		reply.Calls = append(reply.Calls, request(made.Name, made.Input))
-	}
-	return reply, nil
+	return &llm.Reply{Text: out.Text, Stop: stop, Usage: result.Usage.counted()}, nil
 }
 
 // request is one request of the model's for a tool. The program gives its
@@ -241,6 +269,19 @@ type line struct {
 			Name string `json:"name"`
 		} `json:"content_block"`
 	} `json:"event"`
+	// RequestID and Request are what the program asks this process: here,
+	// a message for the server of the offered tools.
+	RequestID string `json:"request_id"`
+	Request   struct {
+		Subtype string `json:"subtype"`
+		Message struct {
+			ID     jsontext.Value `json:"id"`
+			Method string         `json:"method"`
+			Params struct {
+				Version string `json:"protocolVersion"`
+			} `json:"params"`
+		} `json:"message"`
+	} `json:"request"`
 	Subtype    string         `json:"subtype"`
 	IsError    bool           `json:"is_error"`
 	Result     string         `json:"result"`
@@ -268,12 +309,12 @@ func (u usage) counted() map[string]any {
 // read from the result, or from the model's last message where the result
 // does not say.
 //
-// A model may call a tool that Corbie offers as if it were the program's
-// own, which fails in the program. Such calls are the model's request: read
-// gives them at the end of the message they are in, and reads no further,
+// The offered tools are the program's tools: read answers what the
+// program asks about them. A call of one is the model's request: read gives
+// the calls at the end of the message they are in, and reads no further,
 // unless that message also holds the answer, which the program finishes. A
 // subagent's message is never the model's request.
-func read(job *plugin.Job, from io.Reader, offered []any) (*line, string, *llm.Reply, error) {
+func read(job *plugin.Job, from io.Reader, offered []any, send func([]byte)) (*line, string, *llm.Reply, error) {
 	var result *line
 	arrived, stopped := "", ""
 	answering := map[int]*strings.Builder{} // the blocks that are the answer, as they arrive
@@ -291,8 +332,11 @@ func read(job *plugin.Job, from io.Reader, offered []any) (*line, string, *llm.R
 		var l line
 		if json.Unmarshal([]byte(strings.TrimSpace(text)), &l) == nil {
 			switch ev := l.Event; {
+			case l.Type == "control_request":
+				send(answer(&l, offered))
 			case l.Type == "result" && result == nil:
 				result = &l
+				send(nil)
 			case l.Type == "assistant" && l.Message.StopReason != "":
 				stopped = l.Message.StopReason
 			case l.Type != "stream_event":
@@ -306,12 +350,13 @@ func read(job *plugin.Job, from io.Reader, offered []any) (*line, string, *llm.R
 			case ev.Type == "message_stop" && len(direct) > 0 && !answered:
 				if reply := made(direct, names); reply != nil {
 					reply.Text, reply.Usage = spoken.String(), used.counted()
+					said.Add(reply.Text)
 					return nil, "", reply, nil
 				}
 			case ev.Type == "content_block_start" && ev.Block.Type == "tool_use" && ev.Block.Name == structured:
 				answering[ev.Index], answered = &strings.Builder{}, true
-			case ev.Type == "content_block_start" && ev.Block.Type == "tool_use" && l.Parent == "" && slices.Contains(offered, any(ev.Block.Name)):
-				direct[ev.Index], names[ev.Index] = &strings.Builder{}, ev.Block.Name
+			case ev.Type == "content_block_start" && ev.Block.Type == "tool_use" && l.Parent == "" && strings.HasPrefix(ev.Block.Name, prefix):
+				direct[ev.Index], names[ev.Index] = &strings.Builder{}, strings.TrimPrefix(ev.Block.Name, prefix)
 			case ev.Type == "content_block_start" && ev.Block.Type == "tool_use":
 				if job.Channel != nil {
 					job.Channel.Emit("own", map[string]any{"tool": ev.Block.Name})
@@ -338,6 +383,39 @@ func read(job *plugin.Job, from io.Reader, offered []any) (*line, string, *llm.R
 			return nil, "", nil, plugin.Errorf(plugin.Failed, "what %s printed could not be read: %v", Program, err)
 		}
 	}
+}
+
+// answer is the answer to what the program asks this process, as one line.
+// The program asks the server of the offered tools what it is and which
+// tools it has. A call of a tool is answered as an error, and so is
+// anything else the program asks: Corbie runs the tools, after the program
+// has stopped.
+func answer(l *line, offered []any) []byte {
+	failed := map[string]any{"subtype": "error", "request_id": l.RequestID, "error": "Corbie does not answer " + l.Request.Subtype}
+	if l.Request.Subtype != "mcp_message" {
+		return append([]byte(must(map[string]any{"type": "control_response", "response": failed})), '\n')
+	}
+	asked := l.Request.Message
+	var result any = map[string]any{}
+	switch asked.Method {
+	case "initialize":
+		result = map[string]any{"protocolVersion": asked.Params.Version, "capabilities": map[string]any{"tools": map[string]any{}},
+			"serverInfo": map[string]any{"name": server, "version": "1"}}
+	case "tools/list":
+		tools := []any{}
+		for _, tool := range offered {
+			tools = append(tools, map[string]any{"name": field(tool, "name"), "description": field(tool, "description"), "inputSchema": llm.Schema(field(tool, "args"))})
+		}
+		result = map[string]any{"tools": tools}
+	case "tools/call":
+		result = map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": "The tool was not run: ask for it in a message that does not hold your final reply."}}}
+	}
+	message := map[string]any{"jsonrpc": "2.0", "result": result}
+	if len(asked.ID) > 0 {
+		message["id"] = asked.ID
+	}
+	done := map[string]any{"subtype": "success", "request_id": l.RequestID, "response": map[string]any{"mcp_response": message}}
+	return append([]byte(must(map[string]any{"type": "control_response", "response": done})), '\n')
 }
 
 // made gives a reply of the calls of a message, in the order the model
@@ -399,8 +477,7 @@ func tail(text string) string {
 	return text
 }
 
-// shape is the shape the program is asked to answer in: its text, and the
-// tools it asks for where it is offered any.
+// shape is the shape the program is asked to answer in: its text.
 func shape(c *llm.Call) map[string]any {
 	object := func(required []any, properties map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": properties}
@@ -414,39 +491,7 @@ func shape(c *llm.Call) map[string]any {
 		}
 		return properties
 	}
-	if len(c.Tools) == 0 {
-		return defs(object([]any{"text"}, with(map[string]any{"text": text})), c)
-	}
-	// Each call is held to its tool's own arguments, so the program gives
-	// booleans, numbers and objects as they are, and not as text. Arguments
-	// that hold a $ref are left open: inside this shape the $ref would
-	// name nothing.
-	var calls []any
-	for _, tool := range c.Tools {
-		input := llm.Schema(field(tool, "args"))
-		if refers(input) {
-			input = map[string]any{"type": "object"}
-		}
-		calls = append(calls, object([]any{"name", "input"}, map[string]any{
-			"name": map[string]any{"type": "string", "const": field(tool, "name")}, "input": input}))
-	}
-	call := map[string]any{"anyOf": calls}
-	return defs(object([]any{"text", "tool_calls"}, with(map[string]any{"text": text, "tool_calls": map[string]any{"type": "array", "items": call}})), c)
-}
-
-// refers is whether a shape holds a $ref.
-func refers(v any) bool {
-	switch v := v.(type) {
-	case *plugin.Ordered:
-		for name, item := range v.All() {
-			if name == "$ref" || refers(item) {
-				return true
-			}
-		}
-	case []any:
-		return slices.ContainsFunc(v, refers)
-	}
-	return false
+	return defs(object([]any{"text"}, with(map[string]any{"text": text})), c)
 }
 
 // defs gives the shape the program answers in the $defs of the shape of
@@ -459,9 +504,7 @@ func defs(outer map[string]any, c *llm.Call) map[string]any {
 	return outer
 }
 
-// system is the system text and, where tools are offered, what they are
-// and the one way to ask for them. The program is not given them as tools
-// of its own: Corbie runs them.
+// system is the system text, and how a final reply in a shape is given.
 func system(c *llm.Call) string {
 	var b strings.Builder
 	b.WriteString(strings.TrimRight(c.System, "\n"))
@@ -471,18 +514,7 @@ func system(c *llm.Call) string {
 	if c.Shape.Len() > 0 {
 		b.WriteString("\n\n# Your final reply\n\n")
 		b.WriteString("Your final reply is data, not prose. Put it in the `answer` field of your structured output, in the shape that field's schema gives. ")
-		b.WriteString("A reply without `answer` is not final. Leave `answer` out for as long as you are still asking for tools.\n")
-	}
-	if len(c.Tools) == 0 {
-		return b.String()
-	}
-	b.WriteString("\n\n# Tools\n\n")
-	b.WriteString("You can use the tools listed below, but you cannot call them directly: they are not tools of yours, and calling one directly fails. ")
-	b.WriteString("The ONLY way to call them is to put the calls in the `tool_calls` field of your structured output, each with the tool's `name` and its `input`. ")
-	b.WriteString("Put anything you want to say in `text`. Each call's result comes back to you in the next message. ")
-	b.WriteString("When your reply is final, leave `tool_calls` empty.\n")
-	for _, tool := range c.Tools {
-		fmt.Fprintf(&b, "\n## %v\n\n%v\n\nInput schema: %s\n", field(tool, "name"), field(tool, "description"), must(llm.Schema(field(tool, "args"))))
+		b.WriteString("A reply without `answer` is not final.\n")
 	}
 	return b.String()
 }

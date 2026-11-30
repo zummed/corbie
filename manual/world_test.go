@@ -646,8 +646,8 @@ var programs = map[string]func(args []string) int{
 	// claude prints as the claude program does when it is asked for one
 	// reply in a given shape: the reply a piece at a time, then the result.
 	"claude": func(args []string) int {
-		io.Copy(io.Discard, os.Stdin)
-		answer := fmt.Sprintf(`{"text":%q,"tool_calls":[]}`, modelSays)
+		bufio.NewReader(os.Stdin).ReadString('\n')
+		answer := fmt.Sprintf(`{"text":%q}`, modelSays)
 		piece, _ := json.Marshal(answer)
 		fmt.Println(`{"type":"system","subtype":"init"}`)
 		fmt.Println(`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"StructuredOutput"}}}`)

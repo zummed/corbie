@@ -91,7 +91,15 @@ model: { name: sonnet, service: claude-code, own: [WebSearch, WebFetch] }      n
 model: { name: sonnet, service: claude-code, own: [Skill] }                    needs all
 ```
 
-A model run as a program sometimes calls a tool Corbie offers as if it were one of the program's own, which fails in the program. Corbie takes such calls as the model's request: at the end of the model's message that holds them, it stops the program and runs the tools, as it runs the tools a model asks for in its answer. A message that also holds the answer is left to the program, and so is a call by a subagent of the program's own or one whose input is not an object.
+The tools Corbie offers are given to the program as tools, each with its name, its description and the shape of its arguments, so the model asks for one as it asks for any tool, with each argument in its own type. Corbie gives them over the program's own input and output: it opens no connection and starts no second program.
+
+The program runs none of them:
+
+1. The model's message asks for one or more offered tools.
+2. At the end of that message, Corbie stops the program.
+3. Corbie runs the tools, each checked as any job is, and the next turn starts the program again with their results.
+
+The program names an offered tool `mcp__corbie__<name>`, and Corbie records the call under the tool's own name. A message that also holds the answer is left to the program, and so is a call by a subagent of the program's own or one whose input is not an object. The program refuses such a call, since Corbie gives it leave for none.
 
 ## Keys
 

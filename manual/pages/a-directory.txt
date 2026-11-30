@@ -120,7 +120,7 @@ A submit sends every file in the directory and below it, but for .git and .corbi
 - The directory is the current one by default. Only the tree's client is given the files.
 - An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
 - A file left in the directory is in the tree again after the next submit from it.
-- After a program has submitted the tree through a gateway, naming no directory, a submit from a directory is refused until an export has written the files there.
+- After a job, or a program through a gateway that names no directory, has submitted the tree, a submit from a directory is refused until an export has written the files there.
 
 `corbie run remove <prefix>` removes a tree:
 

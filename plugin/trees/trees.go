@@ -1,58 +1,19 @@
-// Package trees is the plugin that reads the files of a tree a job names,
-// and submits the tree.
+// Package trees is the plugin that builds a tree from files, for a job that
+// submits it.
 package trees
 
 import "github.com/zummed/corbie/plugin"
 
 func init() {
 	plugin.Register(&plugin.Module{Name: "trees", Page: page, Calls: map[string]*plugin.Call{
-		"list": {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-			prefix, err := plugin.Text(first, "the tree's prefix")
-			if err != nil {
-				return nil, err
-			}
-			version, paths, err := job.Channel.Tree(prefix)
-			if err != nil {
-				return nil, err
-			}
-			list := []any{}
-			for _, path := range paths {
-				list = append(list, path)
-			}
-			return plugin.NewOrdered().Set("version", version).Set("paths", list), nil
-		}},
-		"read": {Options: []string{"path", "as"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-			prefix, err := plugin.Text(first, "the tree's prefix")
-			if err != nil {
-				return nil, err
-			}
-			path, err := opt.Text("path", "")
-			if err != nil || path == "" {
-				return nil, plugin.Errorf(plugin.BadInput, "path: is the path of a file in the tree, as text")
-			}
-			form, err := opt.Text("as", "text")
-			if err != nil {
-				return nil, err
-			}
-			contents, err := job.Channel.TreeFile(prefix, path)
-			if err != nil {
-				return nil, err
-			}
-			return job.As(contents, form, "")
-		}},
-		"check": {Options: []string{"files"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-			return change(job, first, opt, false)
-		}},
-		"submit": {Options: []string{"files"}, Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
-			return change(job, first, opt, true)
-		}},
+		"build": {Options: []string{"files"}, Do: build},
 	}})
 }
 
-// change reads a tree with the files a script gives over its own, and
-// submits it or gives what is wrong with it.
-func change(job *plugin.Job, first any, opt plugin.Options, submit bool) (any, error) {
-	prefix, err := plugin.Text(first, "the tree's prefix")
+// build reads a tree with the files a script gives over its own, and gives
+// what is wrong with it or the tree written out.
+func build(job *plugin.Job, first any, opt plugin.Options) (any, error) {
+	tree, err := exported(job, first)
 	if err != nil {
 		return nil, err
 	}
@@ -75,79 +36,108 @@ func change(job *plugin.Job, first any, opt plugin.Options, submit bool) (any, e
 		}
 		files[path] = contents
 	}
-	problems, err := job.Channel.ChangeTree(prefix, files, submit)
-	if err != nil || submit {
+	problems, built, err := job.Channel.BuildTree(tree, files)
+	if err != nil {
 		return nil, err
 	}
 	list := []any{}
 	for _, problem := range problems {
-		list = append(list, problem)
+		list = append(list, plugin.NewOrdered().Set("path", problem.Path).Set("text", problem.Text))
 	}
-	return list, nil
+	out := plugin.NewOrdered().Set("problems", list)
+	if built != nil {
+		out.Set("tree", plugin.StoredBlob(*built))
+	}
+	return out, nil
 }
 
-const page = `trees: this plugin reads the files of a tree the job names, and submits the tree.
+// exported reads what a job with client: export gave: the tree's prefix,
+// its version, and each of its files as a blob.
+func exported(job *plugin.Job, first any) (plugin.Tree, error) {
+	wrong := plugin.Errorf(plugin.BadInput, "the first argument is the output of a job with client: export: { at, version, files }")
+	given, ok := first.(*plugin.Ordered)
+	if !ok {
+		return plugin.Tree{}, wrong
+	}
+	tree := plugin.Tree{Files: map[string]*plugin.Blob{}}
+	if tree.At, ok = given.Get("at").(string); !ok {
+		return plugin.Tree{}, wrong
+	}
+	tree.Version, _ = given.Get("version").(string)
+	tree.File, _ = given.Get("file").(string)
+	files, _ := given.Get("files").(*plugin.Ordered)
+	for path, value := range files.All() {
+		file, ok := value.(*plugin.Blob)
+		if !ok {
+			return plugin.Tree{}, wrong
+		}
+		// A file of the tree is a blob of the run's record already.
+		ref, err := file.Store(job)
+		if err != nil {
+			return plugin.Tree{}, err
+		}
+		tree.Files[path] = plugin.StoredBlob(ref)
+	}
+	return tree, nil
+}
 
-1. The job names a tree in trees:, and its allow: holds at: for the prefix.
-2. The controller sends the job the tree's files, as they are then.
-3. The script reads them, and submits the tree with the files it changed.
-4. When the job ends done, the controller records the tree, as the client
-   that owns the job's tree.
+const page = `trees: this plugin builds a tree from files, for a job that submits it.
 
-  trees.list(prefix)                 returns { version, paths }: the tree's version, and the
-                                     path of each of its files
-  trees.read(prefix, { path, as })   returns one file, as text by default
-  trees.check(prefix, { files })     returns what is wrong with each file that is no machine,
-                                     a line for each, with files in the tree
-  trees.submit(prefix, { files })    returns nothing: the tree goes with the job's result
+1. A job with client: export gives a tree's files.
+2. A script changes them and calls trees.build.
+3. A job with client: submit submits the tree that build gave.
 
-prefix is the tree's prefix, such as "/home".
+  trees.build(tree, { files })   returns { problems, tree }
+
+tree is the output of a job with client: export: { at, version, files }.
 
 Options:
-  path    the path of a file in the tree, such as "rooms/hall.yaml"
-  as      the form of the file read: "text", "json", "bytes" or "blob"; default "text"
   files   a map from a file's path to its text, bytes or a blob, or to null for a file
           to remove; the tree's other files stay
 
-- check and submit read the tree in the job's process, as corbie run submit
-  reads a directory, under the job's time and memory limits.
-- submit records nothing when a file is no machine: it fails with every
-  problem.
-- A job submits a tree once. The controller refuses the submit, and the job
-  fails, when the tree was submitted again after the job was sent.
-- A prefix that holds no tree gives no files and an empty version, and a
-  submit there makes the tree, which belongs to the client that owns the
-  job's tree.
-- A tree another client owns is refused when the job is sent.
+Returns:
+  problems   what is wrong with each file that is no machine: { path, text }
+  tree       with no problem, the tree written out, as a blob: the input.tree of a
+             job with client: submit
+
+- build reads the tree in the job's process, as corbie run submit reads a
+  directory, under the job's time and memory limits.
+- The jobs that export and submit need at: for the tree's prefix, in their
+  allow: and in every layer above them.
+- The submit is refused when the tree is at another version than the one
+  build read. Run the three jobs again.
+- A prefix that holds no tree exports no files and an empty version, and a
+  submit of a tree built from that makes the tree, which belongs to the
+  client that owns the run's tree.
 - After a job has submitted a tree, corbie run submit from a directory is
   refused until corbie run export has written the tree's files there.
 
 Errors:
-  bad_input   the job does not name the tree; a path is not one inside the tree; a file
-              to remove is not in the tree; the tree has a file that is no machine; or
-              the job submitted the tree already
-  not_found   the tree holds no file of that path
+  bad_input   the first argument is no export's output; a path is not one inside the
+              tree; or a file to remove is not in the tree
 
-Needs at: for the tree's prefix, in the job's allow: and in every layer above it.
+Needs nothing: every job may build a tree. The job that submits it needs at:.
 
 A job allowed at:/home writes every machine of /home, with each allow: there,
 so it can do all that the client's ceiling allows. Put it behind an approval.
 
-This flow reads its own tree, checks a file and adds one.
+This flow reads its own tree, adds a file and submits the tree.
 
     # notes.yaml
     flow: notes
     stages:
-      add: { job: { script: ./add.js, trees: [/notes], allow: [at:/notes] } }
-    output: ${stages.add.output}
+      read: { job: { client: export, input: { at: /notes }, allow: [at:/notes] } }
+      build: { job: { script: ./build.js, input: { tree: "${stages.read.output}" } } }
+      submit:
+        job:
+          client: submit
+          input: { at: /notes, tree: "${stages.build.output.tree}" }
+          allow: [at:/notes]
+    output: { problems: "${stages.build.output.problems}", missing: "${stages.submit.output.missing}" }
 
-    // add.js
-    const tree = trees.list("/notes")
-    const flow = trees.read("/notes", { path: "notes.yaml" }).includes("flow: notes")
-    const wrong = trees.check("/notes", { files: { "notes.yaml": "flow: notes\nstages: 3\n" } })
-    trees.submit("/notes", { files: { "hello.txt": "hello" } })
-    return { paths: tree.paths, flow, wrong: wrong.length }
+    // build.js
+    return trees.build(input.tree, { files: { "hello.txt": "hello" } })
 
     corbie test notes.yaml
-      output: {"flow":true,"paths":["add.js","notes.yaml"],"wrong":1}
+      output: {"missing":[],"problems":[]}
 `

@@ -278,9 +278,6 @@ func (r *remote) submit(ctx context.Context, tree *Tree, life time.Duration) (st
 	if tree.File != "" {
 		request["file"] = tree.File
 	}
-	if tree.From != "" {
-		request["from"] = tree.From
-	}
 	files := map[string]io.Reader{}
 	for path, contents := range tree.Files {
 		files["file:"+path+"\x00"+path] = bytes.NewReader(contents)

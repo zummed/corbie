@@ -38,10 +38,8 @@ func (*watcher) Variable(string) (string, bool, error)                { return "
 func (*watcher) ReadBlob(blob.Ref, int64, int64) ([]byte, error)      { return nil, nil }
 func (*watcher) WriteBlob(string, int64, io.Reader) (blob.Ref, error) { return blob.Ref{}, nil }
 func (*watcher) Define(string, map[string]string) (blob.Ref, error)   { return blob.Ref{}, nil }
-func (*watcher) Tree(string) (string, []string, error)                { return "", nil, nil }
-func (*watcher) TreeFile(string, string) ([]byte, error)              { return nil, nil }
-func (*watcher) ChangeTree(string, map[string][]byte, bool) ([]string, error) {
-	return nil, nil
+func (*watcher) BuildTree(plugin.Tree, map[string][]byte) ([]plugin.TreeProblem, *blob.Ref, error) {
+	return nil, nil, nil
 }
 func (w *watcher) text() string { return strings.Join(w.pieces, "") }
 

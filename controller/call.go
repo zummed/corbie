@@ -38,10 +38,10 @@ import (
 //     result, and needs no send: entry. The calling job is never cancelled
 //     with that run, nor that run with the job.
 
-// addresses says a request sends to a run by its address or calls a
-// location: what a machine made while running may not ask for.
+// addresses says a request sends to a run by its address, calls a location
+// or does a client's act: what a machine made while running may not ask for.
 func addresses(r machine.Request) bool {
-	return sendsTo(r) || r.Job != nil && (r.Job.IsCall() || r.Job.IsSend())
+	return sendsTo(r) || r.Job != nil && (r.Job.IsCall() || r.Job.IsSend() || r.Job.IsClient())
 }
 
 // isCall says a start is of a run a call starts: a call job's, or a

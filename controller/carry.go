@@ -1,10 +1,8 @@
 package controller
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/json/v2"
 	"fmt"
 	"slices"
 	"strings"
@@ -261,15 +259,8 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 	case instance.AskTell:
 		return p.tell(ask.To, inst, ask.Message, ask.Text, asked(inst, step))
 
-	case instance.AskSubmit:
-		// The tree a script submitted is taken as a client's submit is, in
-		// the next pass, from the client that owns the instance's tree.
-		msg := &instance.Message{Kind: instance.KindSubmit, From: inst, Cause: asked(inst, step), Submit: ask.Tree}
-		failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
-		if err != nil || failure == nil {
-			return err
-		}
-		return p.tell(inst, inst, ask.Message+".failed", "the tree "+ask.Tree.Prefix+" the job submitted was not recorded: "+failure.Error, asked(inst, step))
+	case instance.AskClient:
+		return p.carryAct(inst, step, ask)
 
 	case instance.AskEvent:
 		if ask.Job != nil {
@@ -506,63 +497,7 @@ func (p *pass) job(inst string, step *instance.Step, ask *instance.Ask) (*instan
 	if len(unset) > 0 {
 		return nil, none, p.failf("%s", strings.Join(unset, "; ")), nil
 	}
-	for _, prefix := range asked.Trees {
-		index, failure, err := p.treeFor(inst, job.Layers, prefix)
-		if err != nil || failure != nil {
-			return nil, none, failure, err
-		}
-		if job.Trees == nil {
-			job.Trees = map[string]blob.Ref{}
-		}
-		job.Trees[prefix] = index
-	}
 	return &instance.Message{Kind: instance.KindJob, Instance: inst, Job: job}, runner.Card, nil, nil
-}
-
-// treeFor gives a job a tree it names: the tree's version and its files,
-// copied into the instance's record, as one blob there. Every layer of the
-// job holds at: for the prefix, and the tree is the instance's client's or
-// is not there yet.
-func (p *pass) treeFor(inst string, layers []permission.Layer, prefix string) (blob.Ref, *machine.Error, error) {
-	if r := (&permission.Set{Layers: layers}).Check(permission.At, prefix); r != nil {
-		return blob.Ref{}, &machine.Error{Status: machine.StatusDenied, Error: r.Error(), Refused: r.What, Layer: r.Layer, Fix: r.Fix}, nil
-	}
-	denied := func(format string, args ...any) (blob.Ref, *machine.Error, error) {
-		return blob.Ref{}, &machine.Error{Status: machine.StatusDenied, Error: fmt.Sprintf(format, args...)}, nil
-	}
-	refused, err := p.refusePrefix(store.InstanceClient(inst), prefix)
-	if err != nil {
-		return blob.Ref{}, nil, err
-	}
-	if refused != "" {
-		return denied("the job names the tree %s: %s", prefix, refused)
-	}
-	entry, _, err := p.readTree(prefix)
-	if err != nil {
-		return blob.Ref{}, nil, err
-	}
-	index := &instance.TreeIndex{}
-	if entry != nil {
-		index.Version, index.File, index.Files = entry.Version, entry.File, map[string]instance.SourceFile{}
-		paths := sortedKeys(entry.Source)
-		copied := make([]blob.Ref, len(paths))
-		err := p.each(len(paths), func(i int) (err error) {
-			copied[i], err = blob.Copy(p.ctx, p.store, entry.Source[paths[i]].File, p.ctl, store.Blobs(p.ctl, inst))
-			return err
-		})
-		if err != nil {
-			return blob.Ref{}, nil, p.blobError(err)
-		}
-		for i, name := range paths {
-			index.Files[name] = instance.SourceFile{File: copied[i], Hash: entry.Source[name].Hash}
-		}
-	}
-	data, err := json.Marshal(index, json.Deterministic(true))
-	if err != nil {
-		return blob.Ref{}, nil, err
-	}
-	ref, err := blob.Write(p.ctx, p.store, store.Blob(p.ctl, inst, blob.NewName()), blob.TypeOf("tree.json"), blob.NewKey(), bytes.NewReader(data))
-	return ref, nil, err
 }
 
 // atFlag is the flag that names a location on the command line: none for

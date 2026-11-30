@@ -52,13 +52,13 @@ func Test_client_gateway_gives_a_trees_files(t *testing.T) {
 	if status, _, text := edits.do("GET", "/trees?at=/house&life=1m", ""); status != 400 {
 		t.Errorf("an export with another parameter was answered %d %s", status, text)
 	}
-	// A submit from another version is refused, and the tree is as it was.
+	// A submit names no version: the part from is no part of it.
 	files["README"] = "changed\n"
-	if status, answer, text := edits.tree(`{"at": "/house", "from": "`+strings.Repeat("0", 64)+`"}`, files); status != 200 || answer["taken"] != false || !strings.Contains(text, "is at version "+version) {
-		t.Errorf("the submit from another version was answered %d %s", status, text)
+	if status, _, text := edits.tree(`{"at": "/house", "from": "`+version+`"}`, files); status != 400 {
+		t.Errorf("a submit with from was answered %d %s", status, text)
 	}
-	if status, answer, text := edits.tree(`{"at": "/house", "from": "`+version+`"}`, files); status != 200 || answer["taken"] != true {
-		t.Errorf("the submit from the tree's version was answered %d %s", status, text)
+	if status, answer, text := edits.tree(`{"at": "/house"}`, files); status != 200 || answer["taken"] != true {
+		t.Errorf("the submit was answered %d %s", status, text)
 	}
 	// The package asks the gateway for the files.
 	tree, err := client.Remote(edits.url, "edits").Export(context.Background(), "/house", "", 0, 0)

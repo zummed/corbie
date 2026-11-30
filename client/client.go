@@ -40,6 +40,10 @@ type Client struct {
 	// the controller writes it into the cause of what each message does.
 	Principal string
 
+	// as is, for the controller's reading of runs for a job, the client
+	// whose runs are read: the Client then holds the controller's key.
+	as string
+
 	sender store.Sender
 	// remote is the gateway the client sends to, where it has no store and
 	// no identity of its own.

@@ -116,7 +116,7 @@ and is not shown.
 Other requests
 --------------
 
-  POST /trees                    submits a directory of machines; from: the version the tree must be at
+  POST /trees                    submits a directory of machines
   GET /trees?at=<prefix>         the tree's files and its version, for the tree's client
   POST /trees/remove             removes a tree
   POST /secrets, POST /values    sets, removes or lists secrets or values

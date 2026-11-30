@@ -74,7 +74,7 @@ func (r *Run) HasEnded() bool { return r.Status != instance.Waiting && r.Status 
 
 // ErrNoRun is a run that does not exist: it was never started, or it is
 // past keeping and gone.
-var ErrNoRun = errors.New("there is no such run")
+var ErrNoRun = instance.ErrNoRun
 
 // ErrNeverTaken is a run whose start stopped being good before a controller
 // took it up.
@@ -86,12 +86,10 @@ var ErrNoRecord = errors.New("the run has no record to read")
 
 // ErrOthers is a run in a tree of another client, whose file's read: does
 // not list this client: to this client it is no run.
-var ErrOthers = fmt.Errorf("%w of this client's", ErrNoRun)
+var ErrOthers = instance.ErrOthers
 
 // others says a run is in a tree of another client, naming the client.
-func others(id string) error {
-	return fmt.Errorf("%w: the run is in a tree of the client %s, and its file's read: does not list this client", ErrOthers, store.InstanceClient(id))
-}
+func others(id string) error { return instance.Others(id) }
 
 // ErrCalled is a run this client started as a call into a tree of another
 // client: only the call's result is shown.
@@ -105,13 +103,21 @@ func runOf(head *instance.Head) *Run {
 
 // mine says whether a run is in one of the client's trees.
 func (c *Client) mine(run string) bool {
-	return c.ID != nil && store.InstanceClient(run) == c.ID.Name
+	return c.ID != nil && store.InstanceClient(run) == c.name()
+}
+
+// name is the name of the client whose runs this Client reads.
+func (c *Client) name() string {
+	if c.as != "" || c.ID == nil {
+		return c.as
+	}
+	return c.ID.Name
 }
 
 // reads says whether the client may read what is inside a run: one of its
 // own, or one whose head lists it among the clients its file's read: names.
 func (c *Client) reads(run string, head *instance.Head) bool {
-	return c.mine(run) || c.ID != nil && head != nil && slices.Contains(head.Readers, c.ID.Name)
+	return c.mine(run) || c.ID != nil && head != nil && slices.Contains(head.Readers, c.name())
 }
 
 // readable gives no error for a run the client may read what is inside of,

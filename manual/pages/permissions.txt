@@ -1,7 +1,7 @@
 Permissions: a job can use files, the network, programs and secrets only where every layer allows it.
 
 A permission is a kind and a scope. A job uses anything outside itself only
-through these eight kinds, and Corbie checks each use.
+through these nine kinds, and Corbie checks each use.
 
   fs.read:/srv/reports/**    read files
   fs.write:out/**            write files; no leading / means the job's scratch directory
@@ -10,7 +10,8 @@ through these eight kinds, and Corbie checks each use.
   env:HOME                   read an environment variable of the runner
   secret:TOKEN@net:host      send a secret to one place
   send:thermostats/*         send to or call a location; no leading / means under the tree's prefix
-  at:/home                   submit a tree at a prefix, read its files, and send within it
+  at:/home                   submit a tree at a prefix, export its files, read its runs, and send within it
+  runs:/home                 read the runs at a prefix or under it
 
   *     any characters in one part of a path or location, between two /, of a host, between two dots, or of a name
   **    any number of parts of a path or location
@@ -42,7 +43,7 @@ A group is an entry with no scope.
   disk       every fs.read and fs.write scope
   exec       every exec scope
   env        every env scope
-  all        everything, secrets, send and at included
+  all        everything, secrets, send, at and runs included
 
 A job is sent only the secrets its `allow:` list names, so a job allowed `all`
 names each secret it uses: `allow: [all, "secret:TOKEN@*"]`.

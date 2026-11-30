@@ -6,7 +6,7 @@ A job can do nothing outside itself unless it is permitted. This area is how a p
 
 A permission is a kind and a scope: `fs.read:/srv/reports/**`, `net:api.github.com`, `exec:git`.
 
-There are eight kinds.
+There are nine kinds.
 
 | Kind | Allows | Scope |
 |---|---|---|
@@ -17,7 +17,8 @@ There are eight kinds.
 | `env` | reading a variable of the runner's | a name |
 | `secret` | sending a secret somewhere, and what that destination needs | a secret's name and a destination |
 | `send` | sending to or calling a location | a location |
-| `at` | submitting a tree at the prefix or under it, and reading its files; in a client's ceiling, also sending within it and setting secrets and values there | a prefix, starting with `/` |
+| `at` | submitting a tree at the prefix, exporting its files and reading its runs; in a client's ceiling, also sending within it and setting secrets and values there | a prefix, starting with `/` |
+| `runs` | reading the runs at the prefix or under it | a prefix, starting with `/` |
 
 A scope is one of four things, matched the same way wherever it appears: a path, a host, a name, or a location. Any of them may use `*` for a part. A host with no port means every port, a host of `*` means every host, and a host written as an address, `10.0.0.*`, matches no name. An IPv4 address is written with its four parts, and `net:10.*` is refused where it is written. A path is checked where it really points, after links are followed. A link that is removed or moved is checked itself, so a path with no `*` names both the link and where it points.
 
@@ -32,7 +33,7 @@ On Windows:
 - A path and a program's name match in any case, and a program's name matches with or without `.exe` or `.com`.
 - A program named without its extension is found as its `.exe` or `.com`, and never as a batch file, whose arguments cmd.exe reads again as commands.
 
-Kinds are gathered into groups: `network`, `disk`, `exec` and `env`. A group allows every scope of its kinds. `send` and `at` are in no group. `all` allows everything, secrets, `send` and `at` included, and means the same in every layer. Being allowed a secret is not the same as being sent it: a job is sent only the secrets its definition names (see Secrets).
+Kinds are gathered into groups: `network`, `disk`, `exec` and `env`. A group allows every scope of its kinds. `send`, `at` and `runs` are in no group. `all` allows everything, secrets, `send`, `at` and `runs` included, and means the same in every layer. Being allowed a secret is not the same as being sent it: a job is sent only the secrets its definition names (see Secrets).
 
 ## Layers
 
@@ -227,6 +228,7 @@ A machine a job made runs only when a job starts it, which takes `machine: ${…
 A script cannot reach outside itself except through the kinds above, and those are checked. Beyond that, these are true and Corbie says so.
 
 - A program a job starts does its own reading, writing and connecting, as the runner's user. The permissions govern the start and nothing after. A runner's owner can put a box around started programs (see Runner); Corbie does not build one.
+- A job allowed `runs:/house` reads the record of every run at `/house` or under it that the tree's client reads: each input, output, emit and ticket. A ticket's value is the right to answer it.
 - A job allowed `at:/house` writes every machine of `/house`, with each `allow:` there. It does all that the client's ceiling allows, with the secrets and values set at `/house` or under it, and its expressions run in the controller's own process, as an owner's do. A ceiling of `all` gives such a job everything.
 - A model through `corbie mcp` runs every command of Corbie's, as the user who started `corbie mcp`. `--allow` gives it only the commands named.
 - A model allowed `test` runs each script it writes as that user. Under `corbie test` the ceilings allow everything, so the only limit is the `allow:` lists the model wrote.

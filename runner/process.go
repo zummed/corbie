@@ -48,7 +48,7 @@ func JobMain() {
 	}
 	b := first.Begin
 	ctx, cancel := context.WithCancel(context.Background())
-	ch := &channel{wire: w, answers: make(chan *piece, 1), job: b.Job}
+	ch := &channel{wire: w, answers: make(chan *piece, 1)}
 	job := &plugin.Job{Context: ctx, Perms: &permission.Set{Layers: b.Layers, Scratch: b.Scratch}, Scratch: b.Scratch,
 		Wrapper: b.Wrapper, SearchPath: b.SearchPath, Secrets: b.Job.Secrets, Channel: ch, Noted: ch.noted}
 	e := newEngine(b, job, ch)
@@ -77,9 +77,6 @@ func JobMain() {
 	job.End()
 	send := func(result *instance.Result) error {
 		result.Job, result.Attempt, result.Used = b.Job.Name, b.Job.Attempt, job.Perms.Used()
-		if result.Status == instance.Done {
-			result.Trees = ch.submitted()
-		}
 		return w.send(&piece{Op: opResult, Result: result}, nil)
 	}
 	if err := send(result); err != nil {
@@ -96,11 +93,6 @@ type channel struct {
 	answers chan *piece
 	stop    func(why *machine.Error)
 	ask     sync.Mutex
-	// job is the job, trees what it has read of the trees it names, and
-	// submits the trees its script submitted.
-	job     *instance.Job
-	trees   map[string]*instance.TreeIndex
-	submits map[string]*instance.Submit
 }
 
 // listen reads what the runner says: answers, and the order to stop. When

@@ -33,7 +33,7 @@ type Layer struct {
 	Fix string `json:"fix,omitzero"`
 }
 
-// The eight kinds of permission.
+// The nine kinds of permission.
 const (
 	Read   = "fs.read"
 	Write  = "fs.write"
@@ -43,20 +43,21 @@ const (
 	Secret = "secret"
 	Send   = "send"
 	At     = "at"
+	Runs   = "runs"
 )
 
 // Unencrypted is a destination of a secret and not a kind: a connection to
 // a host, whether it is encrypted or not.
 const Unencrypted = "net.unencrypted"
 
-var kinds = map[string]bool{Read: true, Write: true, Net: true, Exec: true, Env: true, Secret: true, Send: true, At: true}
+var kinds = map[string]bool{Read: true, Write: true, Net: true, Exec: true, Env: true, Secret: true, Send: true, At: true, Runs: true}
 
 // The groups, each standing for every scope of its kinds. "all" allows
-// everything, secrets, send and at included, and means the same in every
-// layer. send and at are in no other group.
+// everything, secrets, send, at and runs included, and means the same in
+// every layer. send, at and runs are in no other group.
 var groups = map[string][]string{
 	"network": {Net}, "disk": {Read, Write}, "exec": {Exec}, "env": {Env},
-	"all": {Read, Write, Net, Exec, Env, Secret, Send, At},
+	"all": {Read, Write, Net, Exec, Env, Secret, Send, At, Runs},
 }
 
 // CheckWritten says what is wrong with an entry as it is written in a list
@@ -73,16 +74,16 @@ func readable(entry string) error {
 	}
 	kind, scope, ok := strings.Cut(entry, ":")
 	if !ok || !kinds[kind] {
-		return fmt.Errorf("%q is not a permission: write a kind and a scope, such as net:api.github.com (the kinds are fs.read, fs.write, net, exec, env, secret, send and at; the groups are network, disk, exec, env and all)", entry)
+		return fmt.Errorf("%q is not a permission: write a kind and a scope, such as net:api.github.com (the kinds are fs.read, fs.write, net, exec, env, secret, send, at and runs; the groups are network, disk, exec, env and all)", entry)
 	}
 	if scope == "" {
 		return fmt.Errorf("%q has no scope", entry)
 	}
-	// A definition may fill an at entry's prefix from its input.
-	if kind == At && !strings.HasPrefix(scope, "/") && !strings.HasPrefix(scope, "${") {
-		return fmt.Errorf("%q: an at entry is a prefix starting with /, as in at:/home", entry)
+	// A definition may fill an at or a runs entry's prefix from its input.
+	if (kind == At || kind == Runs) && !strings.HasPrefix(scope, "/") && !strings.HasPrefix(scope, "${") {
+		return fmt.Errorf("%q: %s %s entry is a prefix starting with /, as in %s:/home", entry, map[string]string{At: "an", Runs: "a"}[kind], kind, kind)
 	}
-	if kind == Send || kind == At {
+	if kind == Send || kind == At || kind == Runs {
 		// An expression is filled in later, and the parts around it are
 		// checked now.
 		if err := checkLocation(withoutExpressions(scope)); err != nil {
@@ -154,12 +155,12 @@ func CheckList(entries []string) error {
 }
 
 // CheckRunnerCeiling says what is wrong with a runner's ceiling: a list
-// written out in full, with no at entry. The controller sends a job a
-// tree's files and records the tree, so a runner's ceiling takes no part.
+// written out in full, with no at and no runs entry. The controller carries
+// out a client's act, so a runner's ceiling takes no part.
 func CheckRunnerCeiling(entries []string) error {
 	return checkList(entries, func(entry string) error {
-		if kind, _, _ := strings.Cut(entry, ":"); kind == At {
-			return fmt.Errorf("%q: an at entry is written in a client's ceiling and in a definition, not in a runner's ceiling", entry)
+		if kind, _, _ := strings.Cut(entry, ":"); kind == At || kind == Runs {
+			return fmt.Errorf("%q: %s %s entry is written in a client's ceiling and in a definition, not in a runner's ceiling", entry, map[string]string{At: "an", Runs: "a"}[kind], kind)
 		}
 		return readable(entry)
 	})
@@ -478,7 +479,7 @@ func (s *Set) readsDeny(entry string) bool {
 	if readable(entry) != nil || strings.Contains(entry, "${") {
 		return false
 	}
-	if kind, scope, _ := strings.Cut(entry, ":"); kind == Send || kind == At {
+	if kind, scope, _ := strings.Cut(entry, ":"); kind == Send || kind == At || kind == Runs {
 		_, err := ReadLocation(s.Prefix, scope)
 		return err == nil
 	}
@@ -493,6 +494,11 @@ func (s *Set) matches(entry, kind, value string) bool {
 	entryKind, scope, ok := strings.Cut(entry, ":")
 	if ok && entryKind == At && kind == Send {
 		// Where a client submits trees, its runs send.
+		return MatchLocation(scope, value) || MatchLocation(scope+"/**", value)
+	}
+	if ok && (entryKind == At || entryKind == Runs) && kind == Runs {
+		// Runs are read at a prefix and under it, and where a client
+		// submits a tree, its runs are read.
 		return MatchLocation(scope, value) || MatchLocation(scope+"/**", value)
 	}
 	if !ok || entryKind != kind {

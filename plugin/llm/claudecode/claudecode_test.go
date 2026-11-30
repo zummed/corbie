@@ -28,10 +28,8 @@ func (channel) Variable(name string) (string, bool, error)           { return os
 func (channel) ReadBlob(blob.Ref, int64, int64) ([]byte, error)      { return nil, nil }
 func (channel) WriteBlob(string, int64, io.Reader) (blob.Ref, error) { return blob.Ref{}, nil }
 func (channel) Define(string, map[string]string) (blob.Ref, error)   { return blob.Ref{}, nil }
-func (channel) Tree(string) (string, []string, error)                { return "", nil, nil }
-func (channel) TreeFile(string, string) ([]byte, error)              { return nil, nil }
-func (channel) ChangeTree(string, map[string][]byte, bool) ([]string, error) {
-	return nil, nil
+func (channel) BuildTree(plugin.Tree, map[string][]byte) ([]plugin.TreeProblem, *blob.Ref, error) {
+	return nil, nil, nil
 }
 
 // ask calls the model through a program named claude that reads what it

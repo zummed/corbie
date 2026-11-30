@@ -337,7 +337,7 @@ It overwrites a change made in the directory to a file the tree holds. Only
 the tree's client is given the files.
 
 A submit from a directory is refused after a submit from no directory, as a
-gateway's caller makes, until an export has written the files there.
+job's or a gateway's caller's is, until an export has written the files there.
 
   corbie run submit <directory>   record a tree
   corbie manual a-directory       a tree of machines

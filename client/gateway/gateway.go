@@ -455,8 +455,6 @@ type submit struct {
 	Directory string           `json:"directory,omitzero"`
 	File      string           `json:"file,omitzero"`
 	Life      machine.Duration `json:"life,omitzero"`
-	// From is the version the tree must be at for the submit to be taken.
-	From string `json:"from,omitzero"`
 }
 
 // submitted is the answer to a submit: its receipt, and what is wrong with
@@ -558,7 +556,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusBadRequest, errors.New(plain(err)))
 		return
 	}
-	tree.Directory, tree.From = s.Directory, s.From
+	tree.Directory = s.Directory
 	message, err := c.Submit(r.Context(), tree, time.Duration(s.Life))
 	if err != nil {
 		reply(w, nil, err)

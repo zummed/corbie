@@ -100,9 +100,10 @@ type arrival struct {
 	until  time.Time
 	value  identity.Value
 
-	// job is, for a tree a script submitted, the instance of the job: the
-	// submit is taken as one from the client that owns that instance's
-	// tree, with its files among the blobs of the instance's record.
+	// job is, for a submit or an export a job's step asked for, the instance
+	// of the job: the message is taken as one from the client that owns that
+	// instance's tree, with a submit's files among the blobs of the
+	// instance's record.
 	job string
 
 	// For a wake.
@@ -355,9 +356,9 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 	// The one submit the controller's own key sends is the owner's removal
 	// of a tree.
 	ownerRemoval := kind == identity.Controller && msg.Kind == instance.KindSubmit && msg.Submit.Remove
-	// A submit the controller's key sends with the instance of a job is a
-	// tree that job's script submitted.
-	jobSubmit := kind == identity.Controller && msg.Kind == instance.KindSubmit && !msg.Submit.Remove && !msg.Submit.Export && store.CheckInstance(msg.From) == nil
+	// A submit the controller's key sends with the instance of a job is that
+	// job's act: a submit or an export, as the client of the instance's tree.
+	jobSubmit := kind == identity.Controller && msg.Kind == instance.KindSubmit && !msg.Submit.Remove && msg.Submit.Job != "" && store.CheckInstance(msg.From) == nil
 	if forNone && (kind != identity.Client && !ownerRemoval && !jobSubmit || msg.Instance != "") ||
 		clientSend && msg.Instance != "" ||
 		!forNone && !clientSend && store.CheckInstance(msg.Instance) != nil {

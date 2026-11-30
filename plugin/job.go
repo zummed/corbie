@@ -63,15 +63,27 @@ type Channel interface {
 	ReadBlob(ref blob.Ref, from, length int64) ([]byte, error)
 	WriteBlob(typ string, size int64, contents io.Reader) (blob.Ref, error)
 	Define(source string, files map[string]string) (blob.Ref, error)
-	// Tree gives the version of a tree the job names and the path of each
-	// of its files, and TreeFile one of the files.
-	Tree(prefix string) (version string, paths []string, err error)
-	TreeFile(prefix, path string) ([]byte, error)
-	// ChangeTree reads the tree with files written over its own, a nil file
-	// removed, and gives what is wrong with each file that is no machine.
-	// With submit, a tree with nothing wrong is submitted when the job ends
-	// done.
-	ChangeTree(prefix string, files map[string][]byte, submit bool) (problems []string, err error)
+	// BuildTree reads a tree with files written over its own, a nil file
+	// removed. It gives what is wrong with each file that is no machine or,
+	// with nothing wrong, the tree written out, as a blob the job made.
+	BuildTree(tree Tree, files map[string][]byte) (problems []TreeProblem, built *blob.Ref, err error)
+}
+
+// A Tree is a tree's files as a job with client: export gives them: its
+// prefix, its version, each file by its path and, for a tree of one file,
+// that file's path.
+type Tree struct {
+	At      string
+	Version string
+	File    string
+	Files   map[string]*Blob
+}
+
+// A TreeProblem is what is wrong with one file of a tree that is no
+// machine.
+type TreeProblem struct {
+	Path string
+	Text string
 }
 
 // OnEnd has something done when the job ends, however it ends.

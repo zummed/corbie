@@ -136,10 +136,10 @@ type Job struct {
 	Restart *Restart `json:"restart,omitzero"`
 	Memory  int64    `json:"memory,omitzero"`
 	Tags    []string `json:"tags,omitzero"`
-	// Trees are the prefixes of the trees whose files the script is sent,
-	// and which it may submit.
-	Trees   []string `json:"trees,omitzero"`
-	Approve bool     `json:"approve,omitzero"`
+	// Client is an act of a client, which the controller carries out as the
+	// client of the run's tree.
+	Client  string `json:"client,omitzero"`
+	Approve bool   `json:"approve,omitzero"`
 	// Meta is data the job's hooks read, and nothing else does.
 	Meta any `json:"meta,omitzero"`
 	// Alone says the job has only its own permissions, and none of the
@@ -172,6 +172,9 @@ func (r *Job) IsMachine() bool { return r.Machine != "" || isDefinition(r.Stored
 // calls a location.
 func (r *Job) IsSend() bool { return r.Send != nil }
 func (r *Job) IsCall() bool { return r.Call != nil }
+
+// IsClient says whether the job is a client's act.
+func (r *Job) IsClient() bool { return r.Client != "" }
 
 // An Address names a run: the run of a singleton location, the run for a key
 // at a keyed location, or one run by its ID. As the sender of an event it may

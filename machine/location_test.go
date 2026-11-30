@@ -305,7 +305,7 @@ func Test_mach_a_job_sends(t *testing.T) {
 	got := problems(t, "probe: p\nwork:\n  a: { send: { to: { at: x }, event: e }, input: 1, timeout: 5s }\n  b: { send: { to: { at: x }, event: e }, script: ./a.js }\n  c: { send: { to: { at: x }, event: done } }\n  d: { send: { to: { at: x }, event: \"${input.e}\" } }\n", map[string]string{"a.js": ""})
 	for _, want := range []string{
 		"work.a: a send takes to, event and data, and approve, meta, allow and deny: it has no input, timeout",
-		"work.b: a job writes one of script:, machine:, call: and send:",
+		"work.b: a job writes one of script:, machine:, call:, send: and client:",
 		`work.c.send.event: "done": no machine can send an event named`,
 		`work.d.send.event: "${input.e}": the event's name is written out`,
 	} {
@@ -331,7 +331,7 @@ func Test_mach_a_job_calls(t *testing.T) {
 		t.Errorf("the keyed call was filled as %+v (%v)", job, err)
 	}
 	got := problems(t, "probe: p\nwork:\n  a: { call: x, tags: [gpu] }\n  b: { call: \"x/../y\" }\n  c: { script: ./c.js, key: k }\n  d: { call: { at: services/weather } }\n", map[string]string{"c.js": ""})
-	for _, want := range []string{"work.a: memory, tags, files and trees belong to a script; a call has none", `work.b.call: "x/../y"`, "work.c.key: key: is the key of the run a call: goes to, and belongs with call:", "work.d.call: a call is written as its location: call: services/weather"} {
+	for _, want := range []string{"work.a: memory, tags and files belong to a script; a call has none", `work.b.call: "x/../y"`, "work.c.key: key: is the key of the run a call: goes to, and belongs with call:", "work.d.call: a call is written as its location: call: services/weather"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the mistake %q is not said in:\n%s", want, got)
 		}

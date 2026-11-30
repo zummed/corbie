@@ -58,6 +58,8 @@ func (b *build) seen(job *instance.Going) map[string]any {
 		what["tool"] = job.Tool
 	}
 	switch {
+	case job.IsClient():
+		what["client"] = job.Client
 	case job.IsMachine():
 		what["machine"] = job.Machine
 	case job.IsCall():

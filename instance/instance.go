@@ -7,6 +7,7 @@ package instance
 import (
 	"context"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"time"
 
@@ -294,6 +295,9 @@ type Going struct {
 	// Answer says a call job waits for the answer of a keyed run or a
 	// singleton, from whichever run took the call.
 	Answer bool `json:"answer,omitzero"`
+	// Needs is the permission a client's act needs, worked out when the job
+	// is asked for.
+	Needs string `json:"needs,omitzero"`
 	// Due is when a job's result is due.
 	Due time.Time `json:"due,omitzero"`
 	// Began is when this attempt was sent on its way.
@@ -366,7 +370,7 @@ const (
 	AskHold    = "hold"    // a job is held for the hooks before it
 	AskNote    = "note"    // something to be seen in the record
 	AskTell    = "tell"    // a note for the record of the run that started this one
-	AskSubmit  = "submit"  // record a tree a script submitted
+	AskClient  = "client"  // do a client's act for a job
 )
 
 // An Ask is one thing a step asked for.
@@ -415,8 +419,6 @@ type Ask struct {
 	Error   *machine.Error `json:"error,omitzero"`
 	Output  any            `json:"output,omitzero"`
 	Text    string         `json:"text,omitzero"`
-	// Tree is a tree a script submitted.
-	Tree *Submit `json:"tree,omitzero"`
 }
 
 // A Receipt is the controller's answer to one message of a client's: that
@@ -470,6 +472,8 @@ type Submitted struct {
 	// path, beside the receipt.
 	Version string              `json:"version,omitzero"`
 	Files   map[string]blob.Ref `json:"files,omitzero"`
+	// File is, for an export of a tree of one file, that file's path.
+	File string `json:"file,omitzero"`
 }
 
 // Recorded is what a submit did at one location: started, restarted,
@@ -612,4 +616,17 @@ func Current(ctx context.Context, s store.Store, ctl identity.Card, id *identity
 		return nil, err
 	}
 	return Latest(ctx, s, ctl, id, name, head.Step)
+}
+
+// ErrNoRun is a run that does not exist: it was never started, or it is
+// past keeping and gone.
+var ErrNoRun = errors.New("there is no such run")
+
+// ErrOthers is a run in a tree of another client, whose file's read: does
+// not list the client that asks: to that client it is no run.
+var ErrOthers = fmt.Errorf("%w of this client's", ErrNoRun)
+
+// Others says a run is in a tree of another client, naming the client.
+func Others(id string) error {
+	return fmt.Errorf("%w: the run is in a tree of the client %s, and its file's read: does not list this client", ErrOthers, store.InstanceClient(id))
 }

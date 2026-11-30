@@ -145,6 +145,8 @@ func TestOnlyAClientsCeilingTakesAt(t *testing.T) {
 		{"controller", "enrol", "box-client", "--ceiling", "at:work"},
 		{"controller", "enrol", "box-client", "--ceiling", "send:work/**"},
 		{"runner", "trust", "box-controller", "--ceiling", "at:/work"},
+		{"runner", "trust", "box-controller", "--ceiling", "runs:/work"},
+		{"controller", "enrol", "box-client", "--ceiling", "runs:work"},
 	} {
 		if status, _, said := m.run("", mistaken...); status != 2 || !strings.Contains(said, "--ceiling: ") {
 			t.Errorf("corbie %s ended %d: %s", strings.Join(mistaken, " "), status, said)

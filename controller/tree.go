@@ -70,7 +70,7 @@ type treeEntry struct {
 	Owner bool `json:"owner,omitzero"`
 	// Inbox is the party whose messages the submit that wrote the entry is
 	// among, where it is not the client: the controller, for a tree a
-	// script submitted.
+	// job submitted.
 	Inbox string `json:"inbox,omitzero"`
 	// File is, for a tree of one file, that file's path.
 	File string `json:"file,omitzero"`
@@ -106,7 +106,7 @@ func (e *treeEntry) inbox(ctl string) string {
 }
 
 // uploads is where a submit's files are: among the uploads the client sent
-// with it, or, for a tree a script submitted, among the blobs of the
+// with it, or, for a tree a job submitted, among the blobs of the
 // instance's record.
 func (p *pass) uploads(a *arrival) string {
 	if a.job != "" {
@@ -285,18 +285,23 @@ func stale(msg *instance.Submit, before *treeEntry) string {
 	return ""
 }
 
-// staleFor says why a tree a script submitted is refused for what the tree
-// holds: the job was sent the tree at one version, or sent that there was
-// none, and the tree is no longer so.
+// staleFor says why a tree a job submits is refused for what the tree
+// holds: it was built from one version, or from a prefix with no tree, and
+// the tree is no longer so.
 func staleFor(msg *instance.Submit, before *treeEntry) string {
 	version := ""
 	if before != nil {
 		version = before.Version
 	}
-	if msg.From != version {
-		return fmt.Sprintf("the tree %s was submitted again after the job was sent its files, so nothing is recorded: run the job again", msg.Prefix)
+	switch {
+	case msg.From == version:
+		return ""
+	case version == "":
+		return fmt.Sprintf("the tree %s has no files, and the submit was built from version %s: export the tree again", msg.Prefix, msg.From)
+	case msg.From == "":
+		return fmt.Sprintf("the tree %s is at version %s, and the submit was built from a prefix with no tree: export the tree again", msg.Prefix, version)
 	}
-	return ""
+	return fmt.Sprintf("the tree %s is at version %s, and the submit was built from version %s: export the tree again", msg.Prefix, version, msg.From)
 }
 
 // export answers a client that asks for its tree's files: the receipt
@@ -305,7 +310,7 @@ func staleFor(msg *instance.Submit, before *treeEntry) string {
 func (p *pass) export(a *arrival, base string) error {
 	msg := a.msg.Submit
 	done := func(r *instance.Receipt) error {
-		if err := p.writeReceipt(a.sender, a.name, r); err != nil {
+		if err := p.answerSubmit(a, r); err != nil {
 			return err
 		}
 		return p.submitted(a, base)
@@ -325,6 +330,17 @@ func (p *pass) export(a *arrival, base string) error {
 		return err
 	}
 	switch {
+	case entry == nil && a.job != "":
+		// A job builds a tree where none is: it is given no file and an
+		// empty version, once the client may submit there.
+		refused, err := p.refusePrefix(a.sender, msg.Prefix)
+		if err != nil {
+			return err
+		}
+		if refused != "" {
+			return done(&instance.Receipt{Refused: refused})
+		}
+		return done(&instance.Receipt{Taken: true, Tree: &instance.Submitted{}})
 	case entry == nil:
 		return done(&instance.Receipt{Refused: fmt.Sprintf("no tree is recorded at %s", msg.Prefix)})
 	case entry.Client != a.sender:
@@ -339,7 +355,12 @@ func (p *pass) export(a *arrival, base string) error {
 		p.due(p.now.Add(time.Second))
 		return nil
 	}
+	// A client's files are copied beside its receipt, and a job's into the
+	// record of its run.
 	beside := store.ReceiptBlobs(p.ctl, a.sender, base)
+	if a.job != "" {
+		beside = store.Blobs(p.ctl, a.job)
+	}
 	paths := sortedKeys(entry.Source)
 	files := make([]blob.Ref, len(paths))
 	err = p.each(len(paths), func(i int) (err error) {
@@ -349,7 +370,7 @@ func (p *pass) export(a *arrival, base string) error {
 	if err != nil {
 		return err
 	}
-	given := &instance.Submitted{Version: entry.Version, Files: map[string]blob.Ref{}}
+	given := &instance.Submitted{Version: entry.Version, Files: map[string]blob.Ref{}, File: entry.File}
 	for i, name := range paths {
 		given.Files[name] = files[i]
 	}
@@ -760,7 +781,7 @@ func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 		receipt.Tree.Removed = append(receipt.Tree.Removed, what+" at "+at)
 	}
 	if !msg.Remove {
-		if err := p.writeReceipt(a.sender, a.name, receipt); err != nil {
+		if err := p.answerSubmit(a, receipt); err != nil {
 			return err
 		}
 		return p.submitted(a, base)
@@ -1054,14 +1075,14 @@ func (p *pass) removeLocation(location string) error {
 
 // refuseSubmit answers a submit that is refused.
 func (p *pass) refuseSubmit(a *arrival, base, why string) error {
-	if err := p.writeReceipt(a.sender, a.name, &instance.Receipt{Refused: why}); err != nil {
+	if err := p.answerSubmit(a, &instance.Receipt{Refused: why}); err != nil {
 		return err
 	}
 	return p.submitted(a, base)
 }
 
 // submitted deletes what a submit leaves: its uploads, and then the message.
-// The files of a tree a script submitted are its record's, and stay.
+// The files of a tree a job submitted are its record's, and stay.
 func (p *pass) submitted(a *arrival, base string) error {
 	if a.job == "" {
 		if err := p.deleteAll(store.Uploaded(p.ctl, a.sender, base), func(string) bool { return true }); err != nil {

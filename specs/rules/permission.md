@@ -4,7 +4,7 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 
 ## Writing one
 
-**R-perm-01** A permission is written `kind:scope`, and the kinds are `fs.read`, `fs.write`, `net`, `exec`, `env`, `secret`, `send` and `at` and no others. An entry of any other kind is refused where it is written, and so is an `at:` entry in a runner's ceiling.
+**R-perm-01** A permission is written `kind:scope`, and the kinds are `fs.read`, `fs.write`, `net`, `exec`, `env`, `secret`, `send`, `at` and `runs` and no others. An entry of any other kind is refused where it is written, and so is an `at:` or a `runs:` entry in a runner's ceiling.
 *Accept:* a definition with `allow: [ssh:build.example]` fails its check, and the report names the entry; setting a ceiling to the same entry is refused by the command. `at:/home` passes in a definition's lists, in a start's list and in a client's ceiling, and is refused in a runner's ceiling; `at:home` is refused everywhere (`TestWhereLocationsAreWritten`, `TestOnlyAClientsCeilingTakesAt`).
 
 **R-perm-02** Each kind allows what the overview's table says and takes the scope it gives: `fs.read` reading files at a path, `fs.write` writing files at a path, `net` connecting to a host, with a port if it matters and every port if none, `exec` starting a program by its name or its path, `env` reading a variable of the runner's by name, `send` sending to or calling a location, `at` submitting a tree at a prefix and setting secrets and values at or under it (R-sec-64).
@@ -104,8 +104,8 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 **R-perm-65** A tree belongs to the client that first submitted it: only that client submits there and cancels the runs at its locations, it and the clients a file's `read:` lists read them, and a client submits trees only at prefixes its ceiling's `at:` entries match.
 *Accept:* the work client, with `at:/work` in its ceiling, submits a tree at `/work`. The shop client's submit at `/work` is refused, naming the work client, and its cancel of a run at `/work/services/lookup` is refused. The work client's submit at `/shop` is refused, naming its ceiling and the line `at:/shop`.
 
-**R-perm-71** A job is sent a tree's files, and its submit of the tree is recorded, only where the job names the tree in `trees:` and every layer of the job holds `at:` for the prefix: its definition's lists, the lists the run was started under and its tree client's ceiling. The runner's ceiling takes no part. The tree is the client's own or is not there yet, and a job that is refused is not sent and ends `denied`, naming the layer and the line that allows it.
-*Accept:* `Test_ctl_job_is_sent_only_a_tree_it_may_submit` and `TestJobNeedsToNameATreeAndBeAllowedIt`.
+**R-perm-72** A job does a client's act only where every layer of the job holds the permission the act needs: its definition's lists, the lists the run was started under and its tree client's ceiling. `export` and `submit` need `at:<prefix>`, and `ls` and `show` need `runs:<prefix>`, which matches the runs at the prefix and under it; an `at:` entry is a `runs:` entry for its prefix. The runner's ceiling takes no part and holds neither kind. The job acts as the client that owns its run's tree: a tree another client owns is `denied`, and a run that client does not read is refused in the words the client is given. A job that is refused names the layer and the line that allows it.
+*Accept:* `Test_ctl_act_needs_every_layer`, `TestRunsMatchesAtAndUnderAPrefix` and `TestJobListsAndShowsRuns`.
 
 ## Sending and calling
 

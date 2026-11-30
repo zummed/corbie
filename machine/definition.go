@@ -97,10 +97,10 @@ type JobSpec struct {
 	Restart *Restart     `json:"restart,omitzero"`
 	Memory  int64        `json:"memory,omitzero"`
 	Tags    []string     `json:"tags,omitzero"`
-	// Trees are the prefixes of the trees whose files the script is sent,
-	// and which it may submit.
-	Trees   []string `json:"trees,omitzero"`
-	Approve bool     `json:"approve,omitzero"`
+	// Client is an act of a client, which the controller carries out as the
+	// client of the run's tree: export, submit, ls or show.
+	Client  string `json:"client,omitzero"`
+	Approve bool   `json:"approve,omitzero"`
 	// Meta is data the job's hooks read, and nothing else does.
 	Meta any `json:"meta,omitzero"`
 	// Alone says the job has only its own permissions.
@@ -133,6 +133,20 @@ func (s *JobSpec) IsMachine() bool { return s.Machine != "" }
 // location.
 func (s *JobSpec) IsSend() bool { return s.Send != nil }
 func (s *JobSpec) IsCall() bool { return s.Call != nil }
+
+// IsClient says whether the job is a client's act.
+func (s *JobSpec) IsClient() bool { return s.Client != "" }
+
+// The acts of a client a job may name.
+const (
+	ActExport = "export"
+	ActSubmit = "submit"
+	ActLs     = "ls"
+	ActShow   = "show"
+)
+
+// ClientActs are the acts of a client a job may name, in order.
+var ClientActs = []string{ActExport, ActSubmit, ActLs, ActShow}
 
 // A SendSpec is an event a job sends, as a definition writes it.
 type SendSpec struct {
@@ -233,7 +247,7 @@ func (s *AddressSpec) fillCall(e *Evaluator, scope Scope, place string) (*Addres
 // cannot be filled gives the error of every part that failed.
 func (s *JobSpec) Fill(e *Evaluator, scope Scope, place, name string) (*Job, error) {
 	job := &Job{Name: name, Files: s.Files, Deny: s.Deny, Restart: s.Restart,
-		Memory: s.Memory, Tags: s.Tags, Trees: s.Trees, Approve: s.Approve, Meta: s.Meta, Alone: s.Alone}
+		Memory: s.Memory, Tags: s.Tags, Client: s.Client, Approve: s.Approve, Meta: s.Meta, Alone: s.Alone}
 	var errs []error
 	var err error
 	job.Input, err = e.Fill(s.Input, scope, place+".input")
@@ -256,18 +270,6 @@ func (s *JobSpec) Fill(e *Evaluator, scope Scope, place, name string) (*Job, err
 		errs = append(errs, err)
 		job.Allow = append(job.Allow, filled)
 	}
-	// A tree's prefix is filled as a permission's scope is, from the input.
-	job.Trees = nil
-	for i, tree := range s.Trees {
-		at := fmt.Sprintf("%s.trees[%d]", place, i)
-		filled, err := e.Entry(permission.At+":"+tree, Scope{"input": scope["input"]}, at)
-		filled = strings.TrimPrefix(filled, permission.At+":")
-		if err == nil && (checkTree(filled) != nil || slices.Contains(job.Trees, filled)) {
-			err = fmt.Errorf("%s: %q is a tree, and a tree is named once by its prefix: / and the names of one or more directories, as /home", at, filled)
-		}
-		errs = append(errs, err)
-		job.Trees = append(job.Trees, filled)
-	}
 	from, which := s.Script, "script"
 	if s.IsMachine() {
 		from, which = s.Machine, "machine"
@@ -285,14 +287,6 @@ func (s *JobSpec) Fill(e *Evaluator, scope Scope, place, name string) (*Job, err
 		return nil, err
 	}
 	return job, nil
-}
-
-// checkTree says whether a text names a tree: a prefix in full, and not /.
-func checkTree(prefix string) error {
-	if prefix == "/" || !strings.HasPrefix(prefix, "/") {
-		return fmt.Errorf("%q is not a tree's prefix", prefix)
-	}
-	return store.CheckLocation(prefix)
 }
 
 func isDefinition(v any) bool {
@@ -461,19 +455,19 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 	}
 	c.jobs = append(c.jobs, PlacedJob{Place: place, Job: s})
 	kinds := 0
-	for _, is := range []bool{s.Script != "", s.Machine != "", s.IsSend(), s.IsCall()} {
+	for _, is := range []bool{s.Script != "", s.Machine != "", s.IsSend(), s.IsCall(), s.IsClient()} {
 		if is {
 			kinds++
 		}
 	}
 	switch {
 	case kinds > 1:
-		c.Problem(place, "a job writes one of script:, machine:, call: and send:")
+		c.Problem(place, "a job writes one of script:, machine:, call:, send: and client:")
 	case kinds == 0:
-		c.Problem(place, "a job writes one of script:, machine:, call: and send:, and this one writes none")
+		c.Problem(place, "a job writes one of script:, machine:, call:, send: and client:, and this one writes none")
 	case s.IsSend():
-		if s.Input != nil || s.Timeout != "" || s.Restart != nil || s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 || len(s.Trees) > 0 {
-			c.Problem(place, "a send takes to, event and data, and approve, meta, allow and deny: it has no input, timeout, restart, memory, tags, files or trees")
+		if s.Input != nil || s.Timeout != "" || s.Restart != nil || s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 {
+			c.Problem(place, "a send takes to, event and data, and approve, meta, allow and deny: it has no input, timeout, restart, memory, tags or files")
 		}
 		c.sends = append(c.sends, PlacedSend{Place: place + ".send.to", To: &s.Send.To, Event: s.Send.Event, Job: s})
 		c.Address(place+".send.to", &s.Send.To, names...)
@@ -485,8 +479,8 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 		}
 		c.Value(place+".send.data", s.Send.Data, names...)
 	case s.IsCall():
-		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 || len(s.Trees) > 0 {
-			c.Problem(place, "memory, tags, files and trees belong to a script; a call has none")
+		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 {
+			c.Problem(place, "memory, tags and files belong to a script; a call has none")
 		}
 		c.sends = append(c.sends, PlacedSend{Place: place + ".call", To: s.Call, Job: s})
 		switch at := s.Call.At; {
@@ -507,9 +501,16 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 				c.Problem(place+".key", "%v", err)
 			}
 		}
+	case s.IsClient():
+		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 || s.Restart != nil {
+			c.Problem(place, "a client's act takes input, timeout, approve, meta, allow and deny: it has no restart, memory, tags or files")
+		}
+		if !slices.Contains(ClientActs, s.Client) {
+			c.Problem(place+".client", "%q: a client's act is written out, and is one of %s", s.Client, strings.Join(ClientActs, ", "))
+		}
 	case s.IsMachine():
-		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 || len(s.Trees) > 0 {
-			c.Problem(place, "memory, tags, files and trees belong to a script; a machine has none")
+		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 {
+			c.Problem(place, "memory, tags and files belong to a script; a machine has none")
 		}
 		c.named(place+".machine", s.Machine, "machine", c.def.Machines, names)
 	default:
@@ -521,19 +522,6 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 	c.Value(place+".input", s.Input, names...)
 	c.Duration(place+".timeout", s.Timeout, names...)
 	c.permissions(place, s.Allow, s.Deny)
-	for i, tree := range s.Trees {
-		at := fmt.Sprintf("%s.trees[%d]", place, i)
-		switch {
-		case HasExpr(tree):
-			if err := CheckText(tree, []string{"input"}); err != nil {
-				c.Problem(at, "%q: a tree's prefix is written out, or filled from the machine's input and from nothing else: %v", tree, err)
-			} else {
-				c.text(at, tree, []string{"input"})
-			}
-		case checkTree(tree) != nil || slices.Index(s.Trees, tree) != i:
-			c.Problem(at, "%q is a tree, and a tree is named once by its prefix: / and the names of one or more directories, as /home", tree)
-		}
-	}
 	for i, tag := range s.Tags {
 		if HasExpr(tag) || tag == "" {
 			c.Problem(fmt.Sprintf("%s.tags[%d]", place, i), "%q is a tag, and a tag is written out", tag)
@@ -753,6 +741,9 @@ func check(def *Definition) *Checker {
 			// run as a hook takes no hook and no approve: list from above.
 			if job != nil && HasExpr(job.Machine) {
 				c.Problem(place, "a hook's machine is named by its file, with no expression")
+			}
+			if job != nil && job.IsClient() {
+				c.Problem(place, "a hook is a script, a machine, a call or a send, and no client's act")
 			}
 		}
 		names := []string{"input", "job"}

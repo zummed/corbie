@@ -45,10 +45,10 @@ The detailed rules behind the [Plugins overview](../plugin.md). Requirements are
 
 **C-plug-05** A name is handed to Corbie unresolved. No library a plugin wraps looks a name up first. A lookup the library makes never passes the check, and it tells the outside the name. *Test:* `plug_wrapped_library_makes_no_lookup`
 
-**R-plug-62** The plugin `trees` gives a script the files of a tree its job names: `list` the tree's version and the paths, `read` one file, `check` what is wrong with each file that is no machine once the script's files are in the tree, and `submit` the tree with those files, which goes with the job's result. A file given as null is removed. `submit` records nothing when a file is no machine, and a job submits a tree once. A tree the job does not name, a path outside the tree and a file to remove that the tree lacks are `bad_input`.
-*Accept:* `TestJobReadsAndSubmitsATree`, `TestJobNeedsToNameATreeAndBeAllowedIt`, and the example of the page `trees`.
+**R-plug-63** The plugin `trees` builds a tree for a job that submits it: `trees.build(tree, { files })` takes the output of a job with `client: export`, puts `files` over the tree's, a file given as null removed, and gives `{ problems, tree }`: what is wrong with each file that is no machine, as its path and the text, or with no problem the tree written out, as a blob. It needs no permission. A first argument that is no export's output, a path outside the tree and a file to remove that the tree lacks are `bad_input`.
+*Accept:* `TestJobExportsBuildsAndSubmitsATree`, and the example of the page `trees`.
 
-**C-plug-35** A tree a script changes is read, filled out and checked in the job's process, under the job's time and memory limits, and the runner reads no definition. What reading a tree costs then falls on that job alone. *Test:* `TestJobReadsAndSubmitsATree`
+**C-plug-36** A tree a script builds is read, filled out and checked in the job's process, under the job's time and memory limits, and the runner reads no definition. What reading a tree costs then falls on that job alone. *Test:* `TestJobExportsBuildsAndSubmitsATree`
 
 ## One shape
 

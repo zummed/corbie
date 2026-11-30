@@ -112,7 +112,7 @@ func TestLocationScopes(t *testing.T) {
 
 func TestWhereLocationsAreWritten(t *testing.T) {
 	// In a definition: send relative or in full, and at in full, for a job
-	// that names a tree.
+	// that submits a tree.
 	for _, entry := range []string{"send:thermostats/*", "send:/work/**", "send:${input.to}", "send:.work/*", "at:/home", "at:/**"} {
 		if err := CheckWritten(entry); err != nil {
 			t.Errorf("%s in a definition: %v", entry, err)
@@ -703,5 +703,42 @@ func TestAtEntryAllowsSendsUnderItsPrefix(t *testing.T) {
 	}
 	if set.Check(At, "/work/a") == nil {
 		t.Error("at:/work let a tree be submitted at /work/a")
+	}
+}
+
+// A runs entry allows reading the runs at its prefix and under it, and an
+// at entry is a runs entry for its prefix. Neither is in a group but all,
+// and a runner's ceiling takes neither.
+func TestRunsMatchesAtAndUnderAPrefix(t *testing.T) {
+	for _, c := range []struct {
+		allow string
+		at    string
+		want  bool
+	}{
+		{"runs:/home", "/home", true},
+		{"runs:/home", "/home/rooms/hall", true},
+		{"runs:/home", "/homes", false},
+		{"runs:/home/rooms", "/home", false},
+		{"at:/home", "/home/rooms/hall", true},
+		{"at:/home", "/work", false},
+		{"send:/home/**", "/home/rooms/hall", false},
+		{"network", "/home", false},
+		{"all", "/home", true},
+	} {
+		set := &Set{Layers: []Layer{{Name: "the list", Allow: []string{c.allow}}}}
+		if got := set.Check(Runs, c.at) == nil; got != c.want {
+			t.Errorf("%s allows runs at %s: %v, want %v", c.allow, c.at, got, c.want)
+		}
+	}
+	if set := (&Set{Layers: []Layer{{Name: "the list", Allow: []string{"all"}, Deny: []string{"runs:/home"}}}}); set.Check(Runs, "/home/rooms") == nil {
+		t.Errorf("a denied runs entry allows the runs under its prefix")
+	}
+	for _, entry := range []string{"runs:home", "runs:"} {
+		if CheckWritten(entry) == nil {
+			t.Errorf("%s is taken as written", entry)
+		}
+	}
+	if CheckWritten("runs:/home") != nil || CheckCeiling([]string{"runs:/home"}) != nil || CheckRunnerCeiling([]string{"runs:/home"}) == nil {
+		t.Errorf("runs:/home is written in a definition and a client's ceiling, and not in a runner's")
 	}
 }

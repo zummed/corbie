@@ -9,7 +9,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -469,16 +468,6 @@ func (b *build) used(entries ...string) {
 // is due, the machine is not consulted: the step is the controller's own.
 func (b *build) result(a *arrival, job *instance.Going, res *instance.Result) {
 	b.used(res.Used...)
-	if res.Status == instance.Done && len(res.Trees) > 0 {
-		refused, err := b.submits(a, job, res.Trees)
-		if err != nil {
-			b.err = err
-			return
-		}
-		if refused != nil {
-			res = &instance.Result{Job: res.Job, Attempt: res.Attempt, Status: refused.Status, Error: refused, Used: res.Used, Final: true}
-		}
-	}
 	if res.Status == instance.Done {
 		event := machine.Event{Name: machine.Done, From: job.Name, Data: res.Output}
 		if job.Restart == nil || !job.Restart.Always || job.Hook != "" || !b.mayRestart(job) {
@@ -504,64 +493,6 @@ func (b *build) result(a *arrival, job *instance.Going, res *instance.Result) {
 		return
 	}
 	b.restart(job, machine.Event{Name: machine.Failed, From: job.Full(), Data: e.Value()}, a)
-}
-
-// submits takes the trees a script submitted with its result: it asks for
-// each to be recorded, or says why the job fails. Nothing the job's process
-// said is taken on trust: the job names the tree, every file is among the
-// blobs of the instance's record, the client that owns the instance's tree
-// may submit there, and the tree is as the job was sent it.
-func (b *build) submits(a *arrival, job *instance.Going, trees []*instance.Submit) (*machine.Error, error) {
-	record := store.Blobs(b.p.ctl, b.inst)
-	refuse := func(status, format string, args ...any) (*machine.Error, error) {
-		return &machine.Error{Status: status, Error: fmt.Sprintf(format, args...)}, nil
-	}
-	var asks []instance.Ask
-	seen := map[string]bool{}
-	for _, tree := range trees {
-		switch {
-		case a.kind != identity.Runner || tree == nil:
-			return refuse(machine.StatusError, "only a script submits a tree")
-		case !slices.Contains(job.Trees, tree.Prefix) || seen[tree.Prefix]:
-			return refuse(machine.StatusDenied, "the job submitted the tree %s, which it does not name once in trees:", tree.Prefix)
-		}
-		seen[tree.Prefix] = true
-		for location, file := range tree.Files {
-			if path.Dir(file.Definition.At) != record {
-				return refuse(machine.StatusDenied, "the file at %s of the tree %s is not among the blobs of the job's record", location, tree.Prefix)
-			}
-		}
-		for name, file := range tree.Source {
-			if path.Dir(file.File.At) != record {
-				return refuse(machine.StatusDenied, "the file %s of the tree %s is not among the blobs of the job's record", name, tree.Prefix)
-			}
-		}
-		refused, err := b.p.refusePrefix(store.InstanceClient(b.inst), tree.Prefix)
-		if err != nil {
-			return nil, err
-		}
-		if refused != "" {
-			return refuse(machine.StatusDenied, "the tree %s was not submitted: %s", tree.Prefix, refused)
-		}
-		entry, _, err := b.p.readTree(tree.Prefix)
-		if err != nil {
-			return nil, err
-		}
-		given := &instance.Submit{Prefix: tree.Prefix, Files: tree.Files, Source: tree.Source, From: tree.From, File: tree.File}
-		if entry != nil {
-			// The tree keeps what it is: a tree of one file, or of many.
-			given.File = entry.File
-		}
-		if why := staleFor(given, entry); why != "" {
-			return refuse(machine.StatusError, "%s", why)
-		}
-		b.index++
-		asks = append(asks, instance.Ask{Kind: instance.AskSubmit, Tree: given, Message: store.JobSubmit(b.p.now, b.inst, b.step.Number, b.index)})
-	}
-	for _, ask := range asks {
-		b.ask(ask)
-	}
-	return nil, nil
 }
 
 // mayRestart says whether a job's limit leaves it a restart.
@@ -981,7 +912,7 @@ func (b *build) message(what string) string {
 // apply turns what a machine asked for into what the controller will do.
 func (b *build) apply(requests []machine.Request) error {
 	if b.st.Above.Made && slices.ContainsFunc(requests, addresses) {
-		b.end(instance.Failed, nil, b.p.failf("a machine made while running sends only to its parent and its children, and calls nothing"))
+		b.end(instance.Failed, nil, b.p.failf("a machine made while running sends only to its parent and its children, calls nothing and does no act of a client"))
 		return nil
 	}
 	if err := b.readAddresses(requests); err != nil {
@@ -1133,6 +1064,18 @@ func (b *build) begin(req *machine.Job, earlier *instance.Going) error {
 		call := *job.Call
 		call.At = at
 		job.Call = &call
+	} else if job.IsClient() {
+		// A client's act is checked against every layer of the run and the
+		// job's own lists, while the step is worked out.
+		failure, err := b.actFor(job)
+		if err != nil {
+			b.err = err
+			return nil
+		}
+		if failure != nil {
+			b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"), Error: failure})
+			return nil
+		}
 	} else {
 		var err error
 		if job.Found, err = found(&job.Job, b.def, b.st.Definition); err != nil {
@@ -1240,6 +1183,10 @@ func (b *build) launch(job *instance.Going) {
 	if job.IsCall() {
 		b.used(permission.Send + ":" + job.Call.At)
 		b.call(job)
+		return
+	}
+	if job.IsClient() {
+		b.act(job)
 		return
 	}
 	if job.IsSend() {

@@ -294,11 +294,17 @@ func sendsTo(r machine.Request) bool { return r.Send != nil && r.Send.At != nil 
 // which is written in full. The runner's ceiling takes no part: no runner
 // carries a send.
 func (b *build) refusedSend(at string, own permission.Layer, above []permission.Layer) (*machine.Error, error) {
+	return b.refused(permission.Send, at, own, above)
+}
+
+// refused says why a job may not use a permission: a layer of the job, or
+// its tree client's ceiling, does not hold it.
+func (b *build) refused(kind, value string, own permission.Layer, above []permission.Layer) (*machine.Error, error) {
 	denied := func(r *permission.Refusal) *machine.Error {
 		return &machine.Error{Status: machine.StatusDenied, Error: r.Error(), Refused: r.What, Layer: r.Layer, Fix: r.Fix}
 	}
 	layers := append([]permission.Layer{own}, above...)
-	if r := (&permission.Set{Layers: layers, Prefix: b.st.Tree}).Check(permission.Send, at); r != nil {
+	if r := (&permission.Set{Layers: layers, Prefix: b.st.Tree}).Check(kind, value); r != nil {
 		return denied(r), nil
 	}
 	name := store.InstanceClient(b.inst)
@@ -309,7 +315,7 @@ func (b *build) refusedSend(at string, own permission.Layer, above []permission.
 	if client == nil {
 		return b.p.failf("the client %q is not known to the controller", name), nil
 	}
-	if r := (&permission.Set{Layers: []permission.Layer{ceilingOf(client)}}).Check(permission.Send, at); r != nil {
+	if r := (&permission.Set{Layers: []permission.Layer{ceilingOf(client)}}).Check(kind, value); r != nil {
 		return denied(r), nil
 	}
 	return nil, nil

@@ -8,7 +8,7 @@ The client is a public Go package in the Corbie repository. An application writt
 
 It does two kinds of thing.
 
-It **sends**: submit a tree, remove a tree, start a run of a location, cancel runs, send an event, answer a ticket, set, remove and list its secrets and values. To submit a tree it reads every file, writes each machine out with its includes resolved and its short forms filled out, checks the whole and reports everything wrong at once, and uploads the definitions and the files they name side by side, a bounded number at a time. A start names a location and may carry input, labels, a list that narrows what the run may do, and a timeout. Any value in the input may be a file, and the start is sent once every file is in the store.
+It **sends**: submit a tree, export a tree, remove a tree, start a run of a location, cancel runs, send an event, answer a ticket, set, remove and list its secrets and values. To submit a tree it reads every file, writes each machine out with its includes resolved and its short forms filled out, checks the whole and reports everything wrong at once, and uploads the definitions and every file of the directory side by side, a bounded number at a time. A start names a location and may carry input, labels, a list that narrows what the run may do, and a timeout. Any value in the input may be a file, and the start is sent once every file is in the store.
 
 A label is `name=value`, or `name` alone with the empty value. A name is 1 to 256 characters, with no whitespace and no `=`, and a start gives each name once. The package reads labels written as text, for the command line, the gateway and `corbie ui`, and refuses a name given twice, naming it.
 
@@ -50,6 +50,7 @@ corbie test flow.yaml                   run a definition or a script in this pro
 
 corbie run submit flow.yaml             record one file as a tree, and start it if it is a singleton
 corbie run submit <dir> --at <prefix>   record a directory as a tree, and start its singletons
+corbie run export <prefix> <dir>        write a tree's files into a directory
 corbie run remove <prefix>              remove a tree, with its runs and the secrets and values set in it
 corbie run start <location>             start a run of a transient location and print its ID
 corbie run ls                           list runs
@@ -354,7 +355,7 @@ $ corbie run start /home/schedules/away --wait
 A submit does this, and exits when each run it cancelled has ended and each start has been taken. The controller's start of a singleton is good until it is taken, so the submit waits for it with no limit:
 
 1. It reads every `*.yaml` in the directory and below it, but for `.git`, `.corbie`, test files and what `.corbieignore` lists, and writes out and checks each machine.
-2. It records every file at its location in the store, and removes the locations whose files have gone, cancelling every run there.
+2. It records every file at its location in the store, and removes the locations whose files have gone, cancelling every run there. It sends every file in the directory and below it, but for `.git` and `.corbie`, and the store keeps them as the tree's files.
 3. For a changed file, the runs already running at its location do as its `update:` says.
 4. It starts each singleton with no running run, and nothing else.
 5. It prints the names of values and secrets the files use that are not set at their locations or above. This is a reminder, not a refusal.
@@ -385,6 +386,32 @@ After the rows it prints `cancelled: <id>` for each run it cancelled, as `corbie
 - A file given alone, to `corbie run submit <file>` or `corbie test <file>`, is a tree of its own, and no list applies.
 
 A tree belongs to the client that first submitted it. Every run keeps the definition it started with, and a submit changes no other tree.
+
+### The tree's files
+
+The store holds the tree's files, and a directory is a copy of them.
+
+```
+corbie run submit <dir> --at <prefix>   replaces the tree's files with the directory's
+a job's trees.submit                    replaces the files the job gives (see plugin.md)
+corbie run export <prefix> <dir>        writes the tree's files into the directory
+```
+
+```
+$ corbie run export /home house
+house/devices/boiler.yaml   written
+house/schedules/old.yaml    not in the tree
+/home is at version 3f9a…
+```
+
+1. The client asks the controller for the tree. Only the tree's client is answered.
+2. It writes each file that differs from the tree's into the directory, and prints it as `written`.
+3. It prints `not in the tree` for each other file in the directory, but for `.git` and `.corbie`, and removes none.
+
+- A file left in the directory is in the tree again after the next submit from it.
+- An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
+- After a job has submitted the tree, a submit from a directory is refused until an export: `/home: /builder/publish submitted it; run corbie run export /home <dir> first`.
+- `<dir>` defaults to the current directory.
 
 `corbie run remove <prefix>` removes a tree, and exits when each run it cancelled has ended.
 

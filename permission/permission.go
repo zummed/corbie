@@ -229,6 +229,30 @@ func checkFull(location string) error {
 	return nil
 }
 
+// ExprEnd finds the brace that closes an expression, in the text after its
+// ${, passing over braces inside it and inside its strings.
+func ExprEnd(src string) (int, error) {
+	depth := 0
+	for i := 0; i < len(src); i++ {
+		switch c := src[i]; c {
+		case '{':
+			depth++
+		case '}':
+			if depth == 0 {
+				return i, nil
+			}
+			depth--
+		case '"', '\'', '`':
+			for i++; i < len(src) && src[i] != c; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+			}
+		}
+	}
+	return 0, errors.New("an expression is opened with ${ and never closed")
+}
+
 // withoutExpressions gives a scope with each ${...} in it put as one
 // letter, so that the parts around an expression can be checked.
 func withoutExpressions(scope string) string {
@@ -239,16 +263,10 @@ func withoutExpressions(scope string) string {
 			return b.String() + scope
 		}
 		b.WriteString(scope[:start] + "x")
-		depth, end := 0, len(scope)
-		for i := start + 1; i < len(scope); i++ {
-			if scope[i] == '{' {
-				depth++
-			} else if scope[i] == '}' {
-				if depth--; depth == 0 {
-					end = i + 1
-					break
-				}
-			}
+		// An expression never closed runs to the end of the scope.
+		end := len(scope)
+		if closes, err := ExprEnd(scope[start+2:]); err == nil {
+			end = start + 2 + closes + 1
 		}
 		scope = scope[end:]
 	}

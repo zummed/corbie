@@ -316,9 +316,7 @@ func (p *Parser) location(def *Definition, f, limits *Fields) {
 			p.Problem("limits.runs", "runs is at least 1")
 		}
 	}
-	if def.Lifetime == "" {
-		def.Lifetime = LifetimeTransient
-	}
+	def.Lifetime = LifetimeOf(def.Lifetime)
 	if def.Update == "" {
 		def.Update = UpdateDrain
 		if def.Lifetime == LifetimeSingleton {
@@ -619,7 +617,7 @@ func (p *Parser) MachineAt(place, at string) *Definition {
 		}
 		return nil
 	}, "", read.chain)).(map[string]any)
-	def := &Definition{Type: t.Name(), Lifetime: LifetimeTransient}
+	def := &Definition{Type: t.Name()}
 	description, okDescription := written["description"].(string)
 	lifetime, okLifetime := written["lifetime"].(string)
 	input, okInput := written["input"].(map[string]any)
@@ -632,10 +630,7 @@ func (p *Parser) MachineAt(place, at string) *Definition {
 		p.Problem(place, "the machine at %s cannot be read: %s has problems of its own", at, file)
 		return nil
 	}
-	def.Description, def.Input = description, input
-	if lifetime != "" {
-		def.Lifetime = lifetime
-	}
+	def.Description, def.Input, def.Lifetime = description, input, LifetimeOf(lifetime)
 	return def
 }
 

@@ -422,47 +422,49 @@ func (e *engine) require(from string) func(goja.FunctionCall) goja.Value {
 	}
 }
 
-// wrap makes a plugin's call a function of the script's: the one obvious
-// thing first, then named options.
+// arguments reads what a script gave a plugin's call: the one obvious thing
+// first, then named options, or for a call that takes any number of things,
+// all of them as the first.
+func (e *engine) arguments(module, name string, c *plugin.Call, call goja.FunctionCall) (any, plugin.Options, error) {
+	if c.Variadic {
+		all := make([]any, len(call.Arguments))
+		for i, arg := range call.Arguments {
+			v, err := e.toGo(arg, "", 0)
+			if err != nil {
+				return nil, nil, err
+			}
+			all[i] = v
+		}
+		return all, plugin.Options{}, nil
+	}
+	first, err := e.toGo(call.Argument(0), "", 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	options := plugin.Options{}
+	if second := call.Argument(1); !goja.IsUndefined(second) && !goja.IsNull(second) {
+		given, err := e.toGo(second, "", 0)
+		if err != nil {
+			return nil, nil, err
+		}
+		named, ok := given.(*plugin.Ordered)
+		if !ok {
+			return nil, nil, plugin.Errorf(plugin.BadInput, "%s.%s takes one thing and then named options, as %s.%s(thing, { option: value })", module, name, module, name)
+		}
+		options = named.Values
+	}
+	if len(call.Arguments) > 2 {
+		return nil, nil, plugin.Errorf(plugin.BadInput, "%s.%s takes one thing and then named options", module, name)
+	}
+	return first, options, nil
+}
+
+// wrap makes a plugin's call a function of the script's.
 func (e *engine) wrap(module, name string, c *plugin.Call) func(goja.FunctionCall) goja.Value {
 	return func(call goja.FunctionCall) goja.Value {
-		if c.Variadic {
-			all := make([]any, len(call.Arguments))
-			for i, arg := range call.Arguments {
-				v, err := e.toGo(arg, "", 0)
-				if err != nil {
-					e.throw(err)
-				}
-				all[i] = v
-			}
-			result, err := c.Do(e.job, all, plugin.Options{})
-			if err != nil {
-				e.throw(err)
-			}
-			value, err := e.toJS(result, e.job.Mask)
-			if err != nil {
-				e.throw(err)
-			}
-			return value
-		}
-		first, err := e.toGo(call.Argument(0), "", 0)
+		first, options, err := e.arguments(module, name, c, call)
 		if err != nil {
 			e.throw(err)
-		}
-		options := plugin.Options{}
-		if second := call.Argument(1); !goja.IsUndefined(second) && !goja.IsNull(second) {
-			given, err := e.toGo(second, "", 0)
-			if err != nil {
-				e.throw(err)
-			}
-			named, ok := given.(*plugin.Ordered)
-			if !ok {
-				e.throw(plugin.Errorf(plugin.BadInput, "%s.%s takes one thing and then named options, as %s.%s(thing, { option: value })", module, name, module, name))
-			}
-			options = named.Values
-		}
-		if len(call.Arguments) > 2 {
-			e.throw(plugin.Errorf(plugin.BadInput, "%s.%s takes one thing and then named options", module, name))
 		}
 		// A call refused partway notes nothing as used. One that passed
 		// every check and then failed keeps what it used.

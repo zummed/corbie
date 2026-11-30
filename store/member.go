@@ -554,6 +554,10 @@ func (l leader) First(ctx context.Context, under string, n int) ([]Listed, error
 
 func (l leader) Notice(under string) (<-chan struct{}, func()) { return l.m.dir.Notice(under) }
 
+func (l leader) noticeIf(under string, picks func(name string) bool) (<-chan struct{}, func()) {
+	return l.m.dir.noticeIf(under, picks)
+}
+
 func (l leader) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
 	return l.m.put(ctx, name, bytes.NewReader(value), how, l.term)
 }

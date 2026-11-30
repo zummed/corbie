@@ -568,10 +568,7 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 			}
 			continue
 		}
-		lifetime := def.Lifetime
-		if lifetime == "" {
-			lifetime = machine.LifetimeTransient
-		}
+		lifetime := machine.LifetimeOf(def.Lifetime)
 		entry.Files[location] = treeFile{Hash: file.Hash, Lifetime: lifetime, Runs: def.Runs}
 		// Every file is recorded, so its location has the lines it is
 		// written at; one whose machine is the same is not changed.

@@ -608,13 +608,27 @@ func (c *Checker) permissions(place string, allow, deny []string) {
 		}
 	}
 	for i, entry := range deny {
-		at := fmt.Sprintf("%s.deny[%d]", place, i)
-		if HasExpr(entry) {
-			c.Problem(at, "%q: a deny entry is written out in full, with no expression", entry)
-		} else if err := permission.CheckWritten(entry); err != nil {
-			c.Problem(at, "%v", err)
-		}
+		c.writtenOut(fmt.Sprintf("%s.deny[%d]", place, i), entry, "a deny entry")
 	}
+}
+
+// writtenOut checks a permission that no expression fills: an entry of
+// deny: or of approve:.
+func (c *Checker) writtenOut(at, entry, what string) {
+	if HasExpr(entry) {
+		c.Problem(at, "%q: %s is written out in full, with no expression", entry, what)
+	} else if err := permission.CheckWritten(entry); err != nil {
+		c.Problem(at, "%v", err)
+	}
+}
+
+// LifetimeOf gives a lifetime as it is written, or the default where none
+// is: transient.
+func LifetimeOf(written string) string {
+	if written == "" {
+		return LifetimeTransient
+	}
+	return written
 }
 
 // Check gives everything wrong with a definition in full form. The second
@@ -718,12 +732,7 @@ func check(def *Definition) *Checker {
 		c.Problem("description", "a description is plain text, with no expression")
 	}
 	for i, entry := range def.Approve {
-		at := fmt.Sprintf("approve[%d]", i)
-		if HasExpr(entry) {
-			c.Problem(at, "%q: a permission that needs a yes is written out in full, with no expression", entry)
-		} else if err := permission.CheckWritten(entry); err != nil {
-			c.Problem(at, "%v", err)
-		}
+		c.writtenOut(fmt.Sprintf("approve[%d]", i), entry, "a permission that needs a yes")
 	}
 	for _, name := range sortedKeys(def.Hooks) {
 		h, place := def.Hooks[name], "hooks."+name

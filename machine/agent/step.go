@@ -1287,7 +1287,7 @@ func (s *stepper) replied(data any) error {
 		one.Job = named()
 		scope["args"] = args
 		at := place(one.Tool)
-		if !f.tool.named() {
+		if !f.tool.Named() {
 			at += ".job"
 		}
 		job, err := f.tool.Job.Fill(s.eval, scope, at, one.Job)
@@ -1296,7 +1296,7 @@ func (s *stepper) replied(data any) error {
 		}
 		// An entry that names a machine gives it the model's arguments as
 		// they were given, with the input the entry fixes over them.
-		if f.tool.named() {
+		if f.tool.Named() {
 			input := map[string]any{}
 			maps.Copy(input, args)
 			fixed, _ := job.Input.(map[string]any)

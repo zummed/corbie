@@ -742,3 +742,21 @@ func TestRunsMatchesAtAndUnderAPrefix(t *testing.T) {
 		t.Errorf("runs:/home is written in a definition and a client's ceiling, and not in a runner's")
 	}
 }
+
+// A brace inside a string of an expression does not end the expression, so
+// the scope around it is read as the machine's own reader reads it.
+func TestScopeExpressionEndsPastItsStrings(t *testing.T) {
+	for written, want := range map[string]string{
+		`net:${input.h + "}"}`:       "net:x",
+		`net:${input.h + "}"}:443`:   "net:x:443",
+		`fs.read:/a/${ {a: 1}.a }/b`: "fs.read:/a/x/b",
+		`net:${input.h`:              "net:x",
+	} {
+		if got := withoutExpressions(written); got != want {
+			t.Errorf("%s was read as %s, and should be %s", written, got, want)
+		}
+	}
+	if end, err := ExprEnd(`input.h + "}"} after`); err != nil || end != 13 {
+		t.Errorf("the end was %d, %v", end, err)
+	}
+}

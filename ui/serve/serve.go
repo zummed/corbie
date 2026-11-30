@@ -237,21 +237,20 @@ func start(ctx context.Context, e *cli.Env, o options) (*ui, error) {
 	return u, nil
 }
 
-// commandOf runs a call in this process, on the command line corbie mcp
-// gives one: with --json, and with the config and the store the UI was given. A value
-// from a page that begins with "-" is refused, since the command line would
-// read it as a flag.
+// commandOf runs a call in this process, as corbie mcp runs one: a command
+// of Corbie's, with --json, and with the config and the store the UI was
+// given. A value from a page that begins with "-" is refused, since the
+// command line would read it as a flag.
 func commandOf(ctx context.Context, o options, c page.Call) page.Answer {
 	for _, a := range c.Args {
 		if strings.HasPrefix(a, "-") {
 			return page.Answer{Status: 2, Said: fmt.Sprintf("%q begins with \"-\", which the command line reads as a flag", a)}
 		}
 	}
-	args, err := cli.CallLine(slices.Concat(c.Words, c.Args, c.Flags), o.config, o.store)
+	var out, said bytes.Buffer
+	status, err := cli.Call(ctx, slices.Concat(c.Words, c.Args, c.Flags), o.config, o.store, nil, strings.NewReader(c.Stdin), &out, &said)
 	if err != nil {
 		return page.Answer{Status: 2, Said: err.Error()}
 	}
-	var out, said bytes.Buffer
-	status := cli.Run(ctx, args, strings.NewReader(c.Stdin), &out, &said)
 	return page.Answer{Status: status, Out: out.String(), Said: said.String()}
 }

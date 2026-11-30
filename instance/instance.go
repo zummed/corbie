@@ -9,6 +9,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/zummed/corbie/blob"
@@ -59,6 +60,15 @@ type Head struct {
 
 // Ended says whether the instance has ended.
 func (h *Head) HasEnded() bool { return h.Status != Running }
+
+// Reads says whether a client reads what is inside a run: the run is in one
+// of the client's trees, or its head lists the client among those its
+// file's read: names. listed says whether the head's list counts: it does
+// for a client, which opens only what was sealed to it, and not for a job
+// that does a client's act, which the controller reads for with its own key.
+func Reads(run string, head *Head, client string, listed bool) bool {
+	return store.InstanceClient(run) == client || listed && head != nil && slices.Contains(head.Readers, client)
+}
 
 // A Step is one step entry of a record: the events that arrived and what
 // they came from, the state the instance was left in, and what the step

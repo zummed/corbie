@@ -378,3 +378,166 @@ func Test_ctl_made_machine_does_no_act(t *testing.T) {
 		t.Fatalf("the machine is %s: %+v", st.Status, st.Error)
 	}
 }
+
+// A job's submit is good while the job waits for it. One the controller
+// takes after the job timed out, or after its run was cancelled, is refused
+// and records nothing.
+func Test_ctl_job_submit_taken_late_records_nothing(t *testing.T) {
+	for _, how := range []string{"timed out", "cancelled"} {
+		t.Run(how, func(t *testing.T) {
+			w := newWorld(t)
+			w.xTree()
+			before, _ := w.export(w.client, w.c1, "/x", "")
+			place, _ := w.place(w.client, strings.Replace(submitter, "allow: [at:/x] }", "allow: [at:/x], timeout: 2s }", 1), nil)
+			run := w.built(place, before.Tree.Version, map[string]string{"m.yaml": "kept", "notes": "two"}, nil)
+			// The step asks for the submit, and its message waits in the
+			// controller's inbox.
+			message := ""
+			for range 10 {
+				w.pass()
+				for _, name := range w.list(store.Inbox("ctl")) {
+					if at := strings.LastIndex(name, "-job"); at >= 0 && len(name)-at == len("-job")+16 {
+						message = name
+					}
+				}
+				if message != "" {
+					break
+				}
+			}
+			if message == "" {
+				t.Fatalf("no submit is waiting: %v", w.list(store.Inbox("ctl")))
+			}
+			want := "failed"
+			if how == "timed out" {
+				// The message is good until the job's result is due.
+				w.tick(3 * time.Second)
+				w.settle()
+			} else {
+				// The message is taken after the run was cancelled.
+				want = "cancelled"
+				data, _, err := w.owner.Read(ctx, message)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := w.owner.Delete(ctx, message, store.Overwrite); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := w.client.Cancel(ctx, run, time.Hour); err != nil {
+					t.Fatal(err)
+				}
+				w.settle()
+				if _, err := w.owner.Write(ctx, message, data, store.OnlyIfNew); err != nil {
+					t.Fatal(err)
+				}
+				w.settle()
+			}
+			if head := w.head(run); head == nil || head.Status != want {
+				t.Fatalf("the run is %+v", head)
+			}
+			after, files := w.export(w.client, w.c1, "/x", "")
+			if after.Tree.Version != before.Tree.Version || files["notes"] != "one" {
+				t.Errorf("the tree is at %s with %v", after.Tree.Version, files)
+			}
+			if left := w.list(store.Inbox("ctl")); len(left) != 0 {
+				t.Errorf("the late submit left %v", left)
+			}
+		})
+	}
+}
+
+// The controller opens every record with its own key, so a job is given
+// only the runs in its own client's trees. A run in another client's tree
+// whose file's read: lists that client is shown to the client, which opens
+// what was sealed to it, and is refused the job.
+func Test_ctl_job_reads_only_runs_in_its_clients_trees(t *testing.T) {
+	w := newWorld(t)
+	c2id := w.party("c2", identity.Client)
+	w.enrol(c2id, permission.Layer{Allow: []string{"all"}}, nil)
+	at, run := w.place(w.clientOf(c2id), strings.Replace(waiting, "lifetime: singleton", "lifetime: singleton\n\tread: [client:c1]", 1), nil)
+	w.settle()
+	if shown, err := w.client.Show(ctx, run); err != nil || shown.Location != at {
+		t.Fatalf("the client c1 is shown %+v: %v", shown, err)
+	}
+	prefix := at[:strings.LastIndexByte(at, '/')]
+	shower := fmt.Sprintf(`
+		flow: shower
+		stages:
+		  show: { job: { client: show, input: { run: %q }, allow: ["runs:%s"] } }
+		output: ${stages.show.output}
+	`, run, prefix)
+	lister := fmt.Sprintf(`
+		flow: lister
+		stages:
+		  ls: { job: { client: ls, input: { at: %s }, allow: ["runs:%s"] } }
+		output: ${stages.ls.output}
+	`, prefix, prefix)
+	showAt, _ := w.place(w.client, shower, nil)
+	listAt, _ := w.place(w.client, lister, nil)
+	show, ls := w.startAt(w.client, showAt, client.Start{}), w.startAt(w.client, listAt, client.Start{})
+	w.settle()
+	if status, text := w.failed(show); status != "error" || !strings.Contains(text, "no such run of this client's: the run is in a tree of the client c2") {
+		t.Errorf("the job's show ended %s: %s", status, text)
+	}
+	out, _ := w.latest(ls).State.Output.(map[string]any)
+	if runs, ok := out["runs"].([]any); !ok || len(runs) != 0 || w.head(ls).Status != instance.Done {
+		t.Errorf("the job's ls ended %s with %v", w.head(ls).Status, out)
+	}
+}
+
+// A client's submits of one tree are ordered by their names, which that
+// client's clock gives. A job's submit is named by the controller's clock,
+// so no name is compared with it: the version it was built from orders it.
+func Test_ctl_job_submit_is_not_ordered_by_names(t *testing.T) {
+	w := newWorld(t)
+	ahead := w.clientOf(w.c1)
+	ahead.Now = func() time.Time { return w.clock().Add(time.Hour) }
+	tree := func(text string) *client.Tree {
+		return withFiles(w.tree("/x", "", map[string]string{"/x/m": waiting}, nil), map[string]string{"m.yaml": "kept", "notes": text})
+	}
+	if r := w.submitTree(ahead, tree("one")); !r.Taken {
+		t.Fatalf("the client's submit gave %+v", r)
+	}
+	// The job's submit is named an hour before the client's.
+	before, _ := w.export(w.client, w.c1, "/x", "")
+	run := w.built("", before.Tree.Version, map[string]string{"m.yaml": "kept", "notes": "two"}, nil)
+	w.settle()
+	if head := w.head(run); head == nil || head.Status != instance.Done {
+		t.Fatalf("the job's submit ended %+v: %v", head, w.latest(run).State.Error)
+	}
+	// A client's submit named before the job's is taken too.
+	behind := w.clientOf(w.c1)
+	behind.Now = func() time.Time { return w.clock().Add(-time.Hour) }
+	message, err := behind.Submit(ctx, tree("three"), 3*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	if r := w.receipt(message); r == nil || !r.Taken {
+		t.Fatalf("the submit of the client behind gave %+v", r)
+	}
+	if _, files := w.export(w.client, w.c1, "/x", ""); files["notes"] != "three" {
+		t.Errorf("the tree holds %v", files)
+	}
+}
+
+// An export is refused as a submit at the prefix is: a client whose ceiling
+// no longer holds at: for its tree's prefix is given no file of it.
+func Test_ctl_export_is_refused_as_a_submit_is(t *testing.T) {
+	w := newWorld(t)
+	id := w.party("c2", identity.Client)
+	w.enrol(id, permission.Layer{Allow: []string{"at:/y"}}, nil)
+	c2 := w.clientOf(id)
+	if r := w.submitTree(c2, withFiles(w.tree("/y", "", map[string]string{"/y/m": waiting}, nil), map[string]string{"notes": "one"})); !r.Taken {
+		t.Fatalf("the submit gave %+v", r)
+	}
+	if r, files := w.export(c2, id, "/y", ""); !r.Taken || files["notes"] != "one" {
+		t.Fatalf("the export gave %+v with %v", r, files)
+	}
+	w.enrol(id, permission.Layer{Allow: []string{"network"}}, nil)
+	if r, files := w.export(c2, id, "/y", ""); r.Taken || len(files) != 0 || !strings.Contains(r.Refused, "at:/y was refused by the ceiling of the client") {
+		t.Fatalf("with no at: in its ceiling the export gave %+v with %v", r, files)
+	}
+	if r, _ := w.export(w.client, w.c1, "/y", ""); r.Taken || !strings.Contains(r.Refused, "the tree /y belongs to the client c2") {
+		t.Fatalf("another client's export gave %+v", r)
+	}
+}

@@ -114,7 +114,7 @@ the job may                     submit /house
 | `at:<prefix>` | `export` and `submit` of the tree at the prefix |
 | `runs:<prefix>` | `ls` and `show` of the runs at the prefix or under it |
 
-- The job acts as the client that owns the tree of its run. A tree another client owns is refused, and so is a run that client does not read.
+- The job acts as the client that owns the tree of its run. A tree another client owns is refused, and so is a run in another client's tree, also one whose file's `read:` lists that client.
 - An `at:` entry is a `runs:` entry for its prefix, so a job allowed to submit a tree reads its runs.
 - A job allowed `runs:` and no `at:` reads runs and changes nothing.
 - The runner's ceiling takes no part, and holds neither kind: the controller carries the act out.
@@ -228,7 +228,7 @@ A machine a job made runs only when a job starts it, which takes `machine: ${…
 A script cannot reach outside itself except through the kinds above, and those are checked. Beyond that, these are true and Corbie says so.
 
 - A program a job starts does its own reading, writing and connecting, as the runner's user. The permissions govern the start and nothing after. A runner's owner can put a box around started programs (see Runner); Corbie does not build one.
-- A job allowed `runs:/house` reads the record of every run at `/house` or under it that the tree's client reads: each input, output, emit and ticket. A ticket's value is the right to answer it.
+- A job allowed `runs:/house` reads the record of every run at `/house` or under it in a tree its client owns: each input, output, emit and ticket. A ticket's value is the right to answer it.
 - A job allowed `at:/house` writes every machine of `/house`, with each `allow:` there. It does all that the client's ceiling allows, with the secrets and values set at `/house` or under it, and its expressions run in the controller's own process, as an owner's do. A ceiling of `all` gives such a job everything.
 - A model through `corbie mcp` runs every command of Corbie's, as the user who started `corbie mcp`. `--allow` gives it only the commands named.
 - A model allowed `test` runs each script it writes as that user. Under `corbie test` the ceilings allow everything, so the only limit is the `allow:` lists the model wrote.

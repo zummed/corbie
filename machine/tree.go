@@ -116,7 +116,12 @@ func ReadTree(at, only string, paths []string, load func(string) ([]byte, error)
 		}
 	}
 	var machines []*TreeFile
-	for _, file := range slices.Sorted(slices.Values(paths)) {
+	// The files are read in the order a walk of the directory gives them:
+	// by each name on the way, so that a directory's files follow it.
+	paths = slices.SortedFunc(slices.Values(paths), func(a, b string) int {
+		return slices.Compare(strings.Split(a, "/"), strings.Split(b, "/"))
+	})
+	for _, file := range paths {
 		if !Located(listed, file) {
 			continue
 		}

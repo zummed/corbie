@@ -3,8 +3,6 @@ package runner
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json/v2"
 	"fmt"
 	"io/fs"
@@ -17,7 +15,6 @@ import (
 	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/plugin"
-	"github.com/zummed/corbie/secret"
 )
 
 // A job's process reads and writes out a tree a script builds, under the
@@ -91,34 +88,25 @@ func (c *channel) BuildTree(tree plugin.Tree, files map[string][]byte) ([]plugin
 	if len(problems) > 0 {
 		return problems, nil, nil
 	}
-	out := &instance.Submit{Prefix: tree.At, From: tree.Version, File: tree.File, Files: map[string]instance.SubmitFile{}, Source: map[string]instance.SourceFile{}}
 	store := func(typ string, contents []byte) (blob.Ref, error) {
 		return c.WriteBlob(typ, int64(len(contents)), bytes.NewReader(contents))
 	}
-	for _, m := range machines {
-		ref, err := m.Draft.Write(context.Background(), store)
-		if err != nil {
-			return nil, nil, err
-		}
-		secrets := slices.Compact(slices.Sorted(slices.Values(secret.Named(m.Draft.Allows()))))
-		out.Files[m.Location] = instance.SubmitFile{Definition: ref, Hash: m.Draft.Hash(), Secrets: secrets, Values: m.Draft.Values()}
-	}
-	for _, name := range slices.Sorted(maps.Keys(held)) {
-		// A file the script did not change keeps its blob. Its hash is of
-		// its contents, which are read here.
-		var ref blob.Ref
-		contents := files[name]
-		if contents == nil {
-			if contents, err = load(name); err != nil {
+	// A file the script did not change keeps its blob. Its hash is of its
+	// contents, which are read here.
+	all, kept := map[string][]byte{}, map[string]blob.Ref{}
+	for name := range held {
+		if all[name] = files[name]; all[name] == nil {
+			if all[name], err = load(name); err != nil {
 				return nil, nil, err
 			}
-			ref = *tree.Files[name].Ref
-		} else if ref, err = store(blob.TypeOf(name), contents); err != nil {
-			return nil, nil, err
+			kept[name] = *tree.Files[name].Ref
 		}
-		sum := sha256.Sum256(contents)
-		out.Source[name] = instance.SourceFile{File: ref, Hash: hex.EncodeToString(sum[:])}
 	}
+	out, err := instance.WriteTree(context.Background(), tree.At, machines, all, kept, 1, store)
+	if err != nil {
+		return nil, nil, err
+	}
+	out.From, out.File = tree.Version, tree.File
 	data, err := json.Marshal(out, json.Deterministic(true))
 	if err != nil {
 		return nil, nil, err

@@ -43,7 +43,7 @@ func Test_client_gateway_gives_a_trees_files(t *testing.T) {
 		t.Errorf("the export gave logo.bin as %v", given["logo.bin"])
 	}
 	// Another client is refused, and a prefix with no tree.
-	if status, _, text := views.do("GET", "/trees?at=/house", ""); status != 403 || !strings.Contains(text, "the tree /house belongs to the client editor") {
+	if status, _, text := views.do("GET", "/trees?at=/house", ""); status != 403 || !strings.Contains(text, "at:/house was refused by the ceiling of the client") {
 		t.Errorf("the viewer's export was answered %d %s", status, text)
 	}
 	if status, _, text := edits.do("GET", "/trees?at=/nowhere", ""); status != 403 || !strings.Contains(text, "no tree is recorded at /nowhere") {
@@ -65,7 +65,7 @@ func Test_client_gateway_gives_a_trees_files(t *testing.T) {
 	if err != nil || tree.Version == version || string(tree.Files["README"]) != "changed\n" || string(tree.Files["logo.bin"]) != files["logo.bin"] {
 		t.Errorf("the package's export gave %+v: %v", tree, err)
 	}
-	if _, err := client.Remote(views.url, "views").Export(context.Background(), "/house", "", 0, 0); err == nil || !strings.Contains(err.Error(), "belongs to the client editor") {
+	if _, err := client.Remote(views.url, "views").Export(context.Background(), "/house", "", 0, 0); err == nil || !strings.Contains(err.Error(), "at:/house was refused by the ceiling of the client") {
 		t.Errorf("the viewer's export through the package gave %v", err)
 	}
 }

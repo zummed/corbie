@@ -130,6 +130,7 @@ return trees.build(input.tree, { files: { [input.path]: input.text } })
 - The submit is refused when the tree is at another version than the one it was built from, so a flow that is refused reads the tree again.
 - A prefix that holds no tree exports no files and an empty version, and a submit of a tree built from that makes the tree.
 - A tree of one file stays a tree of one file.
+- A tree with a problem is not built. A client's submit of a directory records the files that are machines and reports the rest; `trees.build` and that submit read and write a tree out by the same code, and differ in this alone.
 
 Corbie also comes with libraries written in script, among them the standard turn of an agent.
 

@@ -105,16 +105,6 @@ func (e *treeEntry) inbox(ctl string) string {
 	return e.Client
 }
 
-// uploads is where a submit's files are: among the uploads the client sent
-// with it, or, for a tree a job submitted, among the blobs of the
-// instance's record.
-func (p *pass) uploads(a *arrival) string {
-	if a.job != "" {
-		return store.Blobs(p.ctl, a.job)
-	}
-	return store.Uploaded(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:])
-}
-
 // A treeFile is what the tree's entry keeps of one of its files.
 type treeFile struct {
 	Hash     string `json:"hash"`
@@ -209,8 +199,12 @@ func (p *pass) submit(a *arrival) error {
 		}
 		return p.carryTree(a, base, entry)
 	}
-	if !a.good(p.now) {
-		return p.refuseSubmit(a, base, fmt.Sprintf("the message came too late: it was good until %s", a.until.Format("2006-01-02T15:04:05Z07:00")))
+	late, err := p.late(a)
+	if err != nil {
+		return err
+	}
+	if late != "" {
+		return p.refuseSubmit(a, base, late)
 	}
 	refused, err := p.checkTree(a, msg)
 	if err != nil {
@@ -219,10 +213,12 @@ func (p *pass) submit(a *arrival) error {
 	if refused != "" {
 		return p.refuseSubmit(a, base, refused)
 	}
-	if entry != nil && entry.Submit > base {
+	// Submits are ordered by their names where one clock named them: a
+	// client's. A job's is ordered by the version it was built from.
+	if entry != nil && !a.built() && entry.Inbox == "" && entry.Submit > base {
 		return p.refuseSubmit(a, base, fmt.Sprintf("a later submit of the tree %s was taken before this one", msg.Prefix))
 	}
-	if why := stale(msg, entry, a.job != ""); why != "" {
+	if why := stale(msg, entry, a.built()); why != "" {
 		return p.refuseSubmit(a, base, why)
 	}
 	if entry != nil {
@@ -295,8 +291,15 @@ func (p *pass) export(a *arrival, base string) error {
 		}
 		return p.submitted(a, base)
 	}
-	if err := store.CheckLocation(msg.Prefix); err != nil {
-		return done(&instance.Receipt{Refused: err.Error()})
+	if why := noPrefix(msg.Prefix); why != "" {
+		return done(&instance.Receipt{Refused: why})
+	}
+	late, err := p.late(a)
+	if err != nil {
+		return err
+	}
+	if late != "" {
+		return done(&instance.Receipt{Refused: late})
 	}
 	if len(msg.Files)+len(msg.Problems)+len(msg.Source) > 0 || msg.Remove {
 		return done(&instance.Receipt{Refused: fmt.Sprintf("an export of the tree %s names no file", msg.Prefix)})
@@ -309,22 +312,20 @@ func (p *pass) export(a *arrival, base string) error {
 	if err != nil {
 		return err
 	}
+	// A tree is exported to the client that may submit it.
+	refused, err := p.refusePrefix(a.sender, msg.Prefix)
+	if err != nil {
+		return err
+	}
 	switch {
-	case entry == nil && a.job != "":
+	case refused != "":
+		return done(&instance.Receipt{Refused: refused})
+	case entry == nil && a.built():
 		// A job builds a tree where none is: it is given no file and an
-		// empty version, once the client may submit there.
-		refused, err := p.refusePrefix(a.sender, msg.Prefix)
-		if err != nil {
-			return err
-		}
-		if refused != "" {
-			return done(&instance.Receipt{Refused: refused})
-		}
+		// empty version.
 		return done(&instance.Receipt{Taken: true, Tree: &instance.Submitted{}})
 	case entry == nil:
 		return done(&instance.Receipt{Refused: fmt.Sprintf("no tree is recorded at %s", msg.Prefix)})
-	case entry.Client != a.sender:
-		return done(&instance.Receipt{Refused: fmt.Sprintf("the tree %s belongs to the client %s", msg.Prefix, entry.Client)})
 	}
 	// A submit still being carried out is done first: the entry is its.
 	waiting, err := p.store.ReadPart(p.ctx, store.Message(p.ctl, entry.inbox(p.ctl), entry.Submit), 0, 1)
@@ -335,12 +336,7 @@ func (p *pass) export(a *arrival, base string) error {
 		p.due(p.now.Add(time.Second))
 		return nil
 	}
-	// A client's files are copied beside its receipt, and a job's into the
-	// record of its run.
-	beside := store.ReceiptBlobs(p.ctl, a.sender, base)
-	if a.job != "" {
-		beside = store.Blobs(p.ctl, a.job)
-	}
+	beside := p.beside(a, base)
 	paths := sortedKeys(entry.Source)
 	files := make([]blob.Ref, len(paths))
 	err = p.each(len(paths), func(i int) (err error) {
@@ -449,6 +445,17 @@ func (p *pass) checkTree(a *arrival, msg *instance.Submit) (string, error) {
 	return "", nil
 }
 
+// noPrefix says why a text is no tree's prefix, if it is none.
+func noPrefix(prefix string) string {
+	if err := store.CheckLocation(prefix); err != nil {
+		return err.Error()
+	}
+	if prefix == "/" {
+		return "/ is never a tree: it is where secrets and values every tree uses are set"
+	}
+	return ""
+}
+
 // refusePrefix says why a client may not submit a tree at a prefix, if it
 // may not: the client is not trusted, the prefix is /, the client's
 // ceiling's at: entries do not match it, a tree is above it or below it, or
@@ -468,8 +475,8 @@ func (p *pass) refusePrefix(sender, prefix string) (string, error) {
 			return r.Error(), nil
 		}
 	}
-	if prefix == "/" {
-		return "/ is never a tree: it is where secrets and values every tree uses are set", nil
+	if why := noPrefix(prefix); why != "" {
+		return why, nil
 	}
 	// No tree is above it, and none below.
 	for _, above := range store.Above(prefix)[1:] {
@@ -511,7 +518,7 @@ func (p *pass) refusePrefix(sender, prefix string) (string, error) {
 func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, error) {
 	msg := a.msg.Submit
 	entry := &treeEntry{Client: a.sender, Directory: msg.Directory, Files: map[string]treeFile{}, Submit: base, Message: submitHash(msg), File: msg.File}
-	if a.job != "" {
+	if a.built() {
 		entry.Inbox = p.ctl
 	}
 	if a.kind == identity.Controller {
@@ -738,7 +745,7 @@ func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 	slices.Sort(cancelled)
 	for _, done := range d.Done {
 		if done.Run != "" {
-			if err := p.startSingleton(entry.Client, a.msg.Principal, base, done, running[done.Location]); err != nil {
+			if err := p.startSingleton(a.cause(entry.Client, base), base, done, running[done.Location]); err != nil {
 				return err
 			}
 		}
@@ -974,7 +981,7 @@ func (p *pass) runningAt(client, location, other string) (bool, error) {
 // cancelled; with none, those replaced gives. A start still waiting is
 // never the one replaced: it waits itself, and is left once the key's file
 // names this one.
-func (p *pass) startSingleton(client, principal, base string, done instance.Recorded, running []string) error {
+func (p *pass) startSingleton(cause *instance.Cause, base string, done instance.Recorded, running []string) error {
 	at := store.Key(p.ctl, done.Location, "")
 	name := store.Message(p.ctl, p.ctl, store.JobMessage(done.Run, base+".start"))
 	for {
@@ -995,7 +1002,7 @@ func (p *pass) startSingleton(client, principal, base string, done instance.Reco
 		// its seed.
 		seed := make([]byte, 32)
 		rand.Read(seed)
-		msg := &instance.Message{Kind: instance.KindStart, Instance: done.Run, Cause: &instance.Cause{Client: client, Message: base, Principal: principal},
+		msg := &instance.Message{Kind: instance.KindStart, Instance: done.Run, Cause: cause,
 			Start: &instance.Start{Location: done.Location, Replaces: replaces, Seed: seed}}
 		if _, err := p.send(name, noEnd, msg, p.c.ID.Card); err != nil {
 			return err
@@ -1064,8 +1071,8 @@ func (p *pass) refuseSubmit(a *arrival, base, why string) error {
 // submitted deletes what a submit leaves: its uploads, and then the message.
 // The files of a tree a job submitted are its record's, and stay.
 func (p *pass) submitted(a *arrival, base string) error {
-	if a.job == "" {
-		if err := p.deleteAll(store.Uploaded(p.ctl, a.sender, base), func(string) bool { return true }); err != nil {
+	if !a.built() {
+		if err := p.deleteAll(p.uploads(a), func(string) bool { return true }); err != nil {
 			return err
 		}
 	}

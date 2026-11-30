@@ -27,7 +27,7 @@ The detailed rules behind [the Client overview](../client.md).
 **R-client-23** A caller waiting for a receipt is told the message was not taken up, and stops waiting, once no controller may take the message, past its time and twice the clock allowance, and no receipt has come.
 *Accept:* with no controller running, a cancel sent with a life of ten seconds is waited for until ten seconds and twice the clock allowance have passed, and then comes back saying it was not taken up. A command that waits so prints `waiting up to 15m for a controller to take it` to standard error once, two seconds into the wait, and nothing when the receipt comes sooner.
 
-**R-client-25** The package lists the runs it may read, those of its trees and those whose head lists it, each as its head gives it: name, type of machine, status, step, when it started, its parent, its location and key, what it is waiting for, and its labels; the listing can be narrowed and widened as Instances says (R-inst-45), and narrowed to the runs at a location.
+**R-client-25** The package lists the runs it may read, those of its trees and those whose head lists it, each as its head gives it: name, type of machine, status, step, when it started, its parent, its location and key, what it is waiting for, and its labels; the listing can be narrowed and widened as Instances says (R-inst-45), and narrowed to the runs at a location, to those at a prefix or under it, and to a number of the newest.
 *Accept:* with two runs in progress, one of them waiting on a ticket named `verdict`, the listing has two rows and the second names `verdict` among what it waits for. Narrowed by label, by status and by parent, and taking in finished runs, it gives what R-inst-45 says.
 
 **R-client-30** The package follows a listing as it changes: after the runs that already exist and the mark of the end of the first listing, each run that appears or changes is given as it happens, and a run is given once more when it ends, saying how, also when the follow does not take in finished runs.
@@ -256,7 +256,7 @@ The detailed rules behind [the Client overview](../client.md).
 **R-client-162** A gateway's start of a location in a tree its client does not own is a call, and the run is answered from the call's result: its status, its output or error, and the files the output names, with a record that holds no entry.
 *Accept:* `Test_client_gateway_call_is_answered_from_its_result`: the gateway's client `gw` starts a location of another client's tree whose `receive:` lists `client:gw`, with a file in its input; `GET /runs/<id>?wait` gives `done`, the output and the run the call started, the file comes from `files/file`, and the record has no entries.
 
-**R-client-163** A gateway route names a run by its ID, and a listing narrowed with `?at=<location>` and `&key=<key>` gives the runs at a location, and with a key there.
+**R-client-163** A gateway route names a run by its ID, and a listing narrowed with `?at=<location>` and `&key=<key>` gives the runs at a location, and with a key there; `?under=<prefix>` gives those at a prefix or under it, and `?newest=<n>` at most n, the newest first.
 *Accept:* after a start at `/door-1`, `GET /runs?all&at=/door-1` lists the run under the ID the start gave; `?at=/elsewhere` and `?at=/door-1&key=alice` list nothing. *Test:* `TestGateway`
 
 **R-client-115** A stream of a record says when the run has ended and how, and a stream the gateway closes because it could not read the store says why, so each is told apart from a connection that was lost.

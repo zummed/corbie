@@ -1,11 +1,13 @@
 package client
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/zummed/corbie/controller"
@@ -30,24 +32,17 @@ func readingAs(s store.Store, ctl *identity.Identity, as string) *Client {
 // listFor gives the runs a client reads at a prefix or under it, the newest
 // first and at most limit of them.
 func listFor(ctx context.Context, s store.Store, ctl *identity.Identity, as, at string, limit int) (any, error) {
-	all, err := readingAs(s, ctl, as).List(ctx, Filter{Finished: true})
-	if err != nil {
-		return nil, err
+	runs, err := readingAs(s, ctl, as).List(ctx, Filter{Finished: true, Under: at, Newest: limit})
+	if runs == nil {
+		runs = []*Run{}
 	}
-	runs := []*Run{}
-	for _, run := range all {
-		if run.Location == at || at == "/" && run.Location != "" || strings.HasPrefix(run.Location, at+"/") {
-			runs = append(runs, run)
-		}
-	}
-	slices.SortStableFunc(runs, func(a, b *Run) int { return b.Started.Compare(a.Started) })
-	return runs[:min(limit, len(runs))], nil
+	return runs, err
 }
 
 // showFor gives one run as a client is shown it, and with record the
-// entries of its record, as a JSON list. refused is why that client is
-// shown no such run.
-func showFor(ctx context.Context, s store.Store, ctl *identity.Identity, as, id string, record bool) (any, []byte, error, error) {
+// entries of its record, as a JSON list of at most max bytes. refused is why
+// that client is shown no such run, or that the record is larger.
+func showFor(ctx context.Context, s store.Store, ctl *identity.Identity, as, id string, record bool, max int) (any, []byte, error, error) {
 	c := readingAs(s, ctl, as)
 	refuse := func(err error) (any, []byte, error, error) {
 		if errors.Is(err, ErrNoRun) || errors.Is(err, ErrNoRecord) || errors.Is(err, ErrCalled) || errors.Is(err, identity.ErrNotForUs) {
@@ -65,11 +60,24 @@ func showFor(ctx context.Context, s store.Store, ctl *identity.Identity, as, id 
 		}
 		return run, nil, nil, nil
 	}
-	entries := []Entry{}
-	run, err := c.Record(ctx, id, func(entry Entry) { entries = append(entries, entry) })
+	list, size := [][]byte{}, 2
+	var failed error
+	run, err := c.Record(ctx, id, func(entry Entry) {
+		data, err := json.Marshal(entry, json.Deterministic(true))
+		size += len(data) + 1
+		failed = cmp.Or(failed, err)
+		if size <= max {
+			list = append(list, data)
+		}
+	})
 	if err != nil {
 		return refuse(err)
 	}
-	data, err := json.Marshal(entries, json.Deterministic(true))
-	return run, data, nil, err
+	if failed != nil {
+		return nil, nil, nil, failed
+	}
+	if size > max {
+		return nil, nil, fmt.Errorf("the record of the run %s is larger than %d MiB, the most a job is given of one", id, max>>20), nil
+	}
+	return run, slices.Concat([]byte("["), bytes.Join(list, []byte(",")), []byte("]")), nil, nil
 }

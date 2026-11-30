@@ -409,6 +409,11 @@ script runs.
 - `ls` gives each run as `corbie run ls --json` does, and `show` as
   `corbie run show --json` does. With `record: true`, `show` adds `record`, a
   blob that holds the entries `corbie run show --record --json` prints, as a list.
+- `ls` and `show` give the runs in that client's own trees. A run in another
+  client's tree is refused, also where its file's `read:` lists the client.
+- A record of more than 4 MiB fails `show` with `record: true`.
+- A submit or an export is carried out while the job waits. After the job's
+  timeout, or a cancel of its run, it records nothing.
 - A refusal the client would be given fails the job, with the refusal as its
   error. A submit is refused when the tree is at another version than the one
   it was built from.

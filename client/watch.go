@@ -17,6 +17,7 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/store"
 )
 
@@ -31,11 +32,16 @@ type Filter struct {
 	Parent string
 	// Location keeps the runs at a location.
 	Location string
+	// Under keeps the runs at a prefix or under it.
+	Under string
 	// Key keeps the runs of a keyed location with this key.
 	Key string
 	// Finished takes in the runs that have ended and are still kept. A
 	// Status of a run that has ended takes them in as well.
 	Finished bool
+	// Newest gives at most this many runs, the newest first: every run, in
+	// the order of their names, where it is 0.
+	Newest int
 }
 
 func (f Filter) finished() bool {
@@ -54,6 +60,9 @@ func (f Filter) keeps(r *Run) bool {
 		return false
 	}
 	if f.Location != "" && r.Location != f.Location {
+		return false
+	}
+	if f.Under != "" && !permission.Under(f.Under, r.Location) {
 		return false
 	}
 	if f.Key != "" && r.Key != f.Key {
@@ -81,6 +90,10 @@ func (c *Client) List(ctx context.Context, filter Filter) ([]*Run, error) {
 		if filter.keeps(run) {
 			runs = append(runs, run)
 		}
+	}
+	if filter.Newest > 0 {
+		slices.SortStableFunc(runs, func(a, b *Run) int { return b.Started.Compare(a.Started) })
+		runs = runs[:min(filter.Newest, len(runs))]
 	}
 	return runs, err
 }
@@ -114,6 +127,9 @@ func (c *Client) heads(ctx context.Context, finished bool, last map[string]headR
 		}
 		var unread []string
 		for _, l := range listed {
+			if c.as != "" && store.InstanceClient(strings.TrimPrefix(l.Name, place+"/")) != c.as {
+				continue // a job reads only the runs of its own client, which a head's name gives
+			}
 			if was, known := last[l.Name]; known && was.mark == l.Mark {
 				read[l.Name] = was
 			} else {

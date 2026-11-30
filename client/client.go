@@ -7,15 +7,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 
@@ -273,53 +269,16 @@ func (c *Client) Submit(ctx context.Context, tree *Tree, life time.Duration) (st
 		return "", err
 	}
 	name := c.sender.Next(c.Now())
-	submit := &instance.Submit{Prefix: tree.Prefix, Directory: tree.Directory, Files: map[string]instance.SubmitFile{}, File: tree.File}
-	var good []*Machine
-	for _, m := range tree.Machines {
-		switch {
-		case m.Problem != nil && store.CheckLocation(m.Location) != nil:
-			// A path that gives no location keeps nothing there.
-		case m.Problem != nil:
-			submit.Problems = append(submit.Problems, m.Location)
-		default:
-			good = append(good, m)
-		}
-	}
+	// Every machine and every file of the directory goes with the submit,
+	// among its uploads: the store keeps the files as the tree's.
 	s := store.Bounded(c.Store, store.SideBySide)
-	refs := make([]blob.Ref, len(good))
-	err := store.Each(ctx, store.SideBySide, len(good), func(i int) (err error) {
-		refs[i], err = good[i].Draft.Write(ctx, func(typ string, contents []byte) (blob.Ref, error) {
-			return blob.Write(ctx, s, store.Upload(c.ctl(), c.ID.Name, name, blob.NewName()), typ, blob.NewKey(), bytes.NewReader(contents))
-		})
-		return err
+	submit, err := instance.WriteTree(ctx, tree.Prefix, tree.Machines, tree.Files, nil, store.SideBySide, func(typ string, contents []byte) (blob.Ref, error) {
+		return blob.Write(ctx, s, store.Upload(c.ctl(), c.ID.Name, name, blob.NewName()), typ, blob.NewKey(), bytes.NewReader(contents))
 	})
 	if err != nil {
 		return "", err
 	}
-	for i, m := range good {
-		submit.Files[m.Location] = instance.SubmitFile{Definition: refs[i], Hash: m.Draft.Hash(),
-			Secrets: secretsOf(m.Draft), Values: m.Draft.Values()}
-	}
-	// Every file of the directory goes with the submit: the store keeps
-	// them as the tree's files.
-	paths := slices.Sorted(maps.Keys(tree.Files))
-	source := make([]instance.SourceFile, len(paths))
-	err = store.Each(ctx, store.SideBySide, len(paths), func(i int) (err error) {
-		contents := tree.Files[paths[i]]
-		sum := sha256.Sum256(contents)
-		source[i].Hash = hex.EncodeToString(sum[:])
-		source[i].File, err = blob.Write(ctx, s, store.Upload(c.ctl(), c.ID.Name, name, blob.NewName()), blob.TypeOf(paths[i]), blob.NewKey(), bytes.NewReader(contents))
-		return err
-	})
-	if err != nil {
-		return "", err
-	}
-	if len(paths) > 0 {
-		submit.Source = map[string]instance.SourceFile{}
-	}
-	for i, name := range paths {
-		submit.Source[name] = source[i]
-	}
+	submit.Directory, submit.File = tree.Directory, tree.File
 	return name, c.send(ctx, name, life, &instance.Message{Kind: instance.KindSubmit, Submit: submit})
 }
 
@@ -605,7 +564,7 @@ func (c *Client) Receipt(ctx context.Context, message string) (*instance.Receipt
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
-	at := store.Receipt(c.ctl(), c.ID.Name, message)
+	at := store.Receipt(c.ctl(), c.name(), message)
 	data, mark, err := c.Store.Read(ctx, at)
 	if err != nil || mark == store.None {
 		return nil, err

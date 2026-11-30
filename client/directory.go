@@ -4,15 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/zummed/corbie/machine"
-	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
 
@@ -74,8 +71,12 @@ func ReadTree(dir, at string) (*Tree, error) {
 		return nil, err
 	}
 	t := &Tree{Prefix: at, Directory: full, Files: map[string][]byte{}}
-	if src, err := os.ReadFile(filepath.Join(full, ignoreFile)); err == nil {
-		t.Files[ignoreFile] = src
+	// The files that may be machines, by their paths: which of them are,
+	// and what each reads, is the same for a directory and for a tree a job
+	// builds.
+	var paths []string
+	if _, err := os.Stat(filepath.Join(full, ignoreFile)); err == nil {
+		paths = append(paths, ignoreFile)
 	}
 	err = filepath.WalkDir(full, func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -101,21 +102,18 @@ func ReadTree(dir, at string) (*Tree, error) {
 			t.Tests = append(t.Tests, rel)
 			return nil
 		}
-		m := &Machine{Path: rel}
-		m.Location = at + "/" + strings.TrimSuffix(m.Path, ".yaml")
-		m.Draft, m.Problem = readMachine(full, m.Path, t.Files, func(file string, src []byte, load func(string) ([]byte, error)) (*machine.Draft, error) {
-			return machine.ParseAt(file, src, load, func(file string) bool { return located(listed, file) })
-		})
-		t.Machines = append(t.Machines, m)
+		paths = append(paths, rel)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+	if t.Machines, err = machine.ReadTree(at, "", paths, loader(full, t.Files)); err != nil {
+		return nil, err
+	}
 	if err := readAll(full, t.Files); err != nil {
 		return nil, err
 	}
-	machine.Place(at, t.Machines)
 	return t, nil
 }
 
@@ -173,9 +171,7 @@ func ReadFile(dir, rel, at string, job ScriptJob) (*Tree, error) {
 			return nil, err
 		}
 	} else {
-		m.Draft, m.Problem = readMachine(dir, rel, t.Files, func(file string, src []byte, load func(string) ([]byte, error)) (*machine.Draft, error) {
-			return machine.ParseAt(file, src, load, nil)
-		})
+		t.Machines, _ = machine.ReadTree(at, rel, nil, loader(dir, t.Files))
 	}
 	return t, nil
 }
@@ -201,13 +197,6 @@ func readIgnore(dir string) (map[string]bool, error) {
 		return nil, err
 	}
 	return machine.ParseIgnore(src)
-}
-
-// located says whether a file of a tree's directory, by its path from it,
-// is a machine at a location: a *.yaml file outside .git, no test file, that
-// .corbieignore does not list, itself or by a directory above it.
-func located(listed map[string]bool, file string) bool {
-	return machine.Located(listed, file)
 }
 
 // ContextOf gives the context of a file run from dir, and the file's path
@@ -303,14 +292,4 @@ func loader(dir string, read map[string][]byte) func(string) ([]byte, error) {
 		}
 		return src, err
 	}
-}
-
-// secretsOf gives the names of the secrets a draft's jobs and its child
-// definitions name, in order.
-func secretsOf(d *machine.Draft) []string {
-	all := map[string]bool{}
-	for _, name := range secret.Named(d.Allows()) {
-		all[name] = true
-	}
-	return slices.Sorted(maps.Keys(all))
 }

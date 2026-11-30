@@ -264,7 +264,14 @@ func TestGateway(t *testing.T) {
 	if status, text := c.listed("/runs?all&at="+at, id); status != 200 || at == "" || !strings.Contains(text, id) {
 		t.Fatalf("the listing at %q was answered %d %s", at, status, text)
 	}
-	for _, query := range []string{"?all&at=/elsewhere", "?all&at=" + at + "&key=alice"} {
+	// Narrowed to a prefix, and to a number of the newest.
+	if status, text := c.listed("/runs?all&newest=1&under="+at[:strings.LastIndexByte(at, '/')], id); status != 200 || !strings.Contains(text, id) {
+		t.Fatalf("the listing under the prefix was answered %d %s", status, text)
+	}
+	if status, _, text := c.do("GET", "/runs?all&newest=0", ""); status != 400 {
+		t.Fatalf("a listing of the 0 newest was answered %d %s", status, text)
+	}
+	for _, query := range []string{"?all&under=/elsewhere", "?all&at=/elsewhere", "?all&at=" + at + "&key=alice"} {
 		if status, _, text := c.do("GET", "/runs"+query, ""); status != 200 || strings.TrimSpace(text) != "[]" {
 			t.Fatalf("the listing %s was answered %d %s", query, status, text)
 		}

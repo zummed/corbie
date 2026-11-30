@@ -637,7 +637,7 @@ GET  /trees?at=/house                  { "version": "3f9a…", "files": { "rooms
 ```
 4. The directory is gone when it answers.
 
-A start is the caller's client starting a transient location, as `corbie run start <location>` does. The location's file lists `client:<that client>` in `receive:`, or that client owns the tree. A start in a tree another client owns is a call, and the run is shown from the call's result. A route names a run by its ID. A listing narrowed with `?at=<location>`, and `&key=<key>` at a keyed location, gives the IDs of the runs there.
+A start is the caller's client starting a transient location, as `corbie run start <location>` does. The location's file lists `client:<that client>` in `receive:`, or that client owns the tree. A start in a tree another client owns is a call, and the run is shown from the call's result. A route names a run by its ID. A listing narrowed with `?at=<location>`, and `&key=<key>` at a keyed location, gives the IDs of the runs there. `?under=<prefix>` narrows it to the runs at a prefix or under it, and `?newest=<n>` to at most n, the newest first.
 
 A gateway is started with `corbie start gateway`, alone or beside a controller and a runner. A request with a field the gateway does not know is refused.
 

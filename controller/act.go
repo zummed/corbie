@@ -1,7 +1,12 @@
 package controller
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
 	"fmt"
 	"path"
@@ -38,14 +43,16 @@ var (
 	// newest first and at most limit of them.
 	ListRuns func(ctx context.Context, s store.Store, ctl *identity.Identity, as, at string, limit int) (any, error)
 	// ShowRun gives one run as a client is shown it, and with record its
-	// record too, as JSON. refused is why that client is shown no such run.
-	ShowRun func(ctx context.Context, s store.Store, ctl *identity.Identity, as, id string, record bool) (run any, entries []byte, refused, err error)
+	// record too, as JSON of at most max bytes. refused is why that client
+	// is shown no such run, or that its record is larger.
+	ShowRun func(ctx context.Context, s store.Store, ctl *identity.Identity, as, id string, record bool, max int) (run any, entries []byte, refused, err error)
 )
 
 // DefaultRuns is how many runs a job's ls gives by default.
 const DefaultRuns = 100
 
-// maxBuilt is the largest a tree a job built may be, written out.
+// maxBuilt is the largest a tree a job built may be, written out, and the
+// largest record a job is given.
 const maxBuilt = 4 << 20
 
 // actInput gives a text of the input of a client's act.
@@ -64,8 +71,8 @@ func (b *build) actFor(job *instance.Going) (*machine.Error, error) {
 	client := store.InstanceClient(b.inst)
 	switch job.Client {
 	case machine.ActExport, machine.ActSubmit:
-		if err := store.CheckLocation(value); err != nil || value == "/" {
-			return b.p.failf("input.at: %q is not a tree's prefix: it is / and the names of one or more directories, as /home", value), nil
+		if why := noPrefix(value); why != "" {
+			return b.p.failf("input.at: %s", why), nil
 		}
 		if job.Client == machine.ActSubmit {
 			input, _ := job.Input.(map[string]any)
@@ -91,7 +98,7 @@ func (b *build) actFor(job *instance.Going) (*machine.Error, error) {
 		switch {
 		case head == nil:
 			return b.p.failf("%v", instance.ErrNoRun), nil
-		case store.InstanceClient(id) != client && !slices.Contains(head.Readers, client):
+		case !instance.Reads(id, head, client, false):
 			return b.p.failf("%v", instance.Others(id)), nil
 		case head.Location == "":
 			return b.p.failf("the run %s is at no location", id), nil
@@ -127,7 +134,7 @@ func (b *build) act(job *instance.Going) {
 	job.Due = b.sendTime().Add(time.Duration(timeout(job)))
 	job.Wake = b.wakeFor(wakeAnswer, job.Full())
 	b.index++
-	b.ask(instance.Ask{Kind: instance.AskClient, Name: job.Full(), Job: &job.Job, Message: store.JobSubmit(b.p.now, b.inst, b.step.Number, b.index)})
+	b.ask(instance.Ask{Kind: instance.AskClient, Name: job.Full(), Job: &job.Job, At: job.Due, Message: store.JobSubmit(b.p.now, b.inst, b.step.Number, b.index)})
 	b.ask(instance.Ask{Kind: instance.AskWake, At: job.Due, What: job.Wake})
 }
 
@@ -149,7 +156,7 @@ func (p *pass) carryAct(inst string, step *instance.Step, ask *instance.Ask) err
 		}
 		tree = built
 	default:
-		output, failure, err := p.read(inst, ask.Job)
+		output, failure, err := p.read(inst, step, ask)
 		if err != nil {
 			return err
 		}
@@ -157,7 +164,9 @@ func (p *pass) carryAct(inst string, step *instance.Step, ask *instance.Ask) err
 	}
 	tree.Job = ask.Name
 	msg := &instance.Message{Kind: instance.KindSubmit, From: inst, Cause: asked(inst, step), Submit: tree}
-	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
+	// The message is good until the job's result is due, as a client's is
+	// good for a time: one taken later is refused.
+	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), ask.At, msg, p.c.ID.Card)
 	if err != nil || failure == nil {
 		return err
 	}
@@ -209,7 +218,8 @@ func (p *pass) built(inst string, job *machine.Job) (*instance.Submit, *machine.
 // read does ls or show for a job, as the client that owns the instance's
 // tree: the runs that client reads, shaped by the client's own code. A
 // run's record is given as a blob in the instance's record.
-func (p *pass) read(inst string, job *machine.Job) (any, *machine.Error, error) {
+func (p *pass) read(inst string, step *instance.Step, ask *instance.Ask) (any, *machine.Error, error) {
+	job := ask.Job
 	if ListRuns == nil || ShowRun == nil {
 		return nil, p.failf("this controller was built without the client's code that shows a run"), nil
 	}
@@ -227,7 +237,7 @@ func (p *pass) read(inst string, job *machine.Job) (any, *machine.Error, error) 
 		return map[string]any{"runs": runs}, nil, nil
 	}
 	record, _ := input["record"].(bool)
-	run, entries, refused, err := ShowRun(p.ctx, p.store, p.c.ID, as, actInput(job, "run"), record)
+	run, entries, refused, err := ShowRun(p.ctx, p.store, p.c.ID, as, actInput(job, "run"), record, maxBuilt)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -239,7 +249,14 @@ func (p *pass) read(inst string, job *machine.Job) (any, *machine.Error, error) 
 		return nil, nil, err
 	}
 	if record {
-		ref, err := blob.Write(p.ctx, p.store, store.Blob(p.ctl, inst, blob.NewName()), blob.TypeOf("record.json"), blob.NewKey(), strings.NewReader(string(entries)))
+		// The blob's name and key follow from the ask, so a carry-out done
+		// again names the blob the first one wrote.
+		mac := hmac.New(sha256.New, step.State.Seed)
+		mac.Write([]byte("record\x00" + ask.Message))
+		sum := mac.Sum(nil)
+		name := store.Stamp(step.Time) + "-" + hex.EncodeToString(sum[:10])
+		mac.Write([]byte("\x00key"))
+		ref, err := blob.Write(p.ctx, p.store, store.Blob(p.ctl, inst, name), blob.TypeOf("record.json"), base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), bytes.NewReader(entries))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -279,11 +296,86 @@ func (p *pass) actResult(inst, job, message string, output any, failure *machine
 	return p.failJob(inst, job, message+".failed", large)
 }
 
+// What differs for a submit or an export a job's step asked for
+//
+// The message is taken by the steps of a client's. These say the three
+// things that differ: where the files are, whether the job still waits for
+// the answer, and where the answer goes.
+
+// built says whether a submit or an export is one a job's step asked for.
+func (a *arrival) built() bool { return a.job != "" }
+
+// uploads is where a submit's files are: among the uploads the client sent
+// with it, or, for a tree a job built, among the blobs of its run's record.
+func (p *pass) uploads(a *arrival) string {
+	if a.built() {
+		return store.Blobs(p.ctl, a.job)
+	}
+	return store.Uploaded(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:])
+}
+
+// beside is where an export's files are copied: beside a client's receipt,
+// or into the record of a job's run.
+func (p *pass) beside(a *arrival, base string) string {
+	if a.built() {
+		return store.Blobs(p.ctl, a.job)
+	}
+	return store.ReceiptBlobs(p.ctl, a.sender, base)
+}
+
+// cause is what a submit gives as the cause of the runs it starts: the
+// client's message, or the step of the run whose job asked.
+func (a *arrival) cause(client, base string) *instance.Cause {
+	if a.built() && a.msg.Cause != nil {
+		return a.msg.Cause
+	}
+	return &instance.Cause{Client: client, Message: base, Principal: a.msg.Principal}
+}
+
+// late says why a submit or an export comes too late, if it does: the
+// message is past its time, or the job that asked for it waits no longer,
+// timed out or cancelled with its run.
+func (p *pass) late(a *arrival) (string, error) {
+	// A job's message is named and timed by the controller's own clock, so
+	// no allowance is made for clocks that differ.
+	if !a.good(p.now) || a.built() && p.now.After(a.until) {
+		return fmt.Sprintf("the message came too late: it was good until %s", a.until.Format("2006-01-02T15:04:05Z07:00")), nil
+	}
+	if !a.built() {
+		return "", nil
+	}
+	head, _, err := instance.ReadHead(p.ctx, p.store, p.c.ID.Card, a.job)
+	if err != nil && !isAltered(err) {
+		return "", err
+	}
+	// The head may not be written yet, or may have moved on since it was
+	// read: the steps say whether the job waits.
+	from := 1
+	if head != nil {
+		from = head.Step
+	}
+	latest, err := instance.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, a.job, from)
+	if err != nil {
+		return "", err
+	}
+	if latest == nil && head != nil && !head.HasEnded() {
+		return "", nil
+	}
+	if latest != nil {
+		for _, job := range latest.State.Jobs {
+			if job.Full() == a.msg.Submit.Job && job.Outcome == nil {
+				return "", nil
+			}
+		}
+	}
+	return fmt.Sprintf("the job %s of the run %s no longer waits for it", a.msg.Submit.Job, a.job), nil
+}
+
 // answerSubmit answers a submit or an export. A client is written its receipt.
 // A job whose step asked for the message is written its result first: what
 // the receipt gives as its output, or the refusal as its error.
 func (p *pass) answerSubmit(a *arrival, r *instance.Receipt) error {
-	if a.job != "" {
+	if a.built() {
 		base := a.name[strings.LastIndexByte(a.name, '/')+1:]
 		var output any
 		var failure *machine.Error

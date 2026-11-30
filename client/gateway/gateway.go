@@ -156,10 +156,18 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.start(w, r, c)
 		}
 	case len(parts) == 1 && r.Method == http.MethodGet:
-		if !takes(w, query, "all", "status", "parent", "label", "at", "key", "watch") {
+		if !takes(w, query, "all", "status", "parent", "label", "at", "under", "key", "newest", "watch") {
 			return
 		}
-		filter := client.Filter{Status: query.Get("status"), Parent: query.Get("parent"), Location: query.Get("at"), Key: query.Get("key"), Finished: query.Has("all")}
+		filter := client.Filter{Status: query.Get("status"), Parent: query.Get("parent"), Location: query.Get("at"), Under: query.Get("under"), Key: query.Get("key"), Finished: query.Has("all")}
+		if query.Has("newest") {
+			n, err := strconv.Atoi(query.Get("newest"))
+			if err != nil || n < 1 {
+				fail(w, http.StatusBadRequest, fmt.Errorf("newest is a number of runs, 1 or more"))
+				return
+			}
+			filter.Newest = n
+		}
 		if filter.Status != "" && !slices.Contains(client.Statuses, filter.Status) {
 			fail(w, http.StatusBadRequest, fmt.Errorf("status is %s", strings.Join(client.Statuses, ", ")))
 			return

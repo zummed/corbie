@@ -272,6 +272,15 @@ func MatchLocation(pattern, location string) bool {
 	return checkFull(location) == nil && matchLocation(pattern, location)
 }
 
+// Under says whether a location is at a prefix or under it, as an at: or a
+// runs: entry covers it.
+func Under(prefix, location string) bool {
+	if prefix == "/" {
+		return MatchLocation("/**", location)
+	}
+	return MatchLocation(prefix, location) || MatchLocation(prefix+"/**", location)
+}
+
 // matchLocation matches a pattern of locations against a location, or
 // against another pattern as if it were one.
 func matchLocation(pattern, location string) bool {
@@ -494,12 +503,12 @@ func (s *Set) matches(entry, kind, value string) bool {
 	entryKind, scope, ok := strings.Cut(entry, ":")
 	if ok && entryKind == At && kind == Send {
 		// Where a client submits trees, its runs send.
-		return MatchLocation(scope, value) || MatchLocation(scope+"/**", value)
+		return Under(scope, value)
 	}
 	if ok && (entryKind == At || entryKind == Runs) && kind == Runs {
 		// Runs are read at a prefix and under it, and where a client
 		// submits a tree, its runs are read.
-		return MatchLocation(scope, value) || MatchLocation(scope+"/**", value)
+		return Under(scope, value)
 	}
 	if !ok || entryKind != kind {
 		return false

@@ -154,6 +154,9 @@ func TestJobListsAndShowsRuns(t *testing.T) {
 		"watch/show.yaml": "flow: show\ninput: { run: string }\nstages:\n  show: { job: { client: show, input: { run: \"${input.run}\", record: true }, allow: [runs:/home] } }\n  read: { job: { script: ./read.js, input: { record: \"${stages.show.output.record}\" } } }\noutput: { run: \"${stages.show.output}\", record: \"${stages.read.output}\" }\n",
 		"watch/read.js":   `return blobs.read(input.record, { as: "json" }).map(e => e.step ? "step" : e.name)`,
 		"watch/at.yaml":   "flow: at\nstages:\n  ls: { job: { client: ls, input: { at: /home }, allow: [at:/home] } }\noutput: ${stages.ls.output.runs.length}\n",
+		"big/loud.yaml":   "flow: loud\nstages:\n  say: { job: { script: ./loud.js } }\n",
+		"big/loud.js":     `for (let i = 0; i < 5; i++) emit("note", "a".repeat(1 << 20))`,
+		"watch/big.yaml":  "flow: big\ninput: { run: string }\nstages:\n  show: { job: { client: show, input: { run: \"${input.run}\", record: true }, allow: [runs:/big] } }\n",
 	})
 	m.ok("", "run", "submit", filepath.Join(dir, "home"))
 	m.ok("", "run", "submit", filepath.Join(dir, "watch"))
@@ -220,6 +223,16 @@ func TestJobListsAndShowsRuns(t *testing.T) {
 	if !strings.Contains(string(kinds), `"step"`) || !strings.Contains(string(kinds), `"log"`) {
 		t.Errorf("the record's entries are %s", kinds)
 	}
+	// A record past 4 MiB fails the job, with the reason.
+	m.ok("", "run", "submit", filepath.Join(dir, "big"))
+	var loud struct{ ID string }
+	if err := json.Unmarshal([]byte(m.ok("", "run", "start", "/big/loud", "--wait", "--json")), &loud); err != nil || loud.ID == "" {
+		t.Fatalf("the loud run: %v", err)
+	}
+	if status, out, said := m.run("", "run", "start", "/watch/big", "--input", `{"run": "`+loud.ID+`"}`, "--wait"); status == 0 ||
+		!strings.Contains(out+said, "the record of the run "+loud.ID+" is larger than 4 MiB, the most a job is given of one") {
+		t.Errorf("a record past the limit ended %d: %s%s", status, out, said)
+	}
 	// An at: entry is a runs: entry for its prefix.
 	if out := m.ok("", "run", "start", "/watch/at", "--wait"); !strings.Contains(out, "output: 2") {
 		t.Errorf("under at:/home the listing gave %s", out)
@@ -262,7 +275,7 @@ stages:
 			t.Errorf("the submit ended %d and lacks %q:\n%s%s", status, want, out, said)
 		}
 	}
-	if status, out, said := m.run("", "run", "start", "/b/relative", "--wait"); status == 0 || !strings.Contains(out+said, `input.at: "home" is not a tree's prefix`) {
+	if status, out, said := m.run("", "run", "start", "/b/relative", "--wait"); status == 0 || !strings.Contains(out+said, `input.at: not a name a store can hold: the location "home" does not start with /`) {
 		t.Errorf("a prefix not written in full ended %d: %s%s", status, out, said)
 	}
 	if status, out, said := m.run("", "run", "start", "/b/stale", "--wait"); status == 0 || !strings.Contains(out+said, "and the submit was built from version ") || !strings.Contains(out+said, ": export the tree again") {

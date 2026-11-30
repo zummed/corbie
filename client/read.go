@@ -103,7 +103,7 @@ func runOf(head *instance.Head) *Run {
 
 // mine says whether a run is in one of the client's trees.
 func (c *Client) mine(run string) bool {
-	return c.ID != nil && store.InstanceClient(run) == c.name()
+	return c.reads(run, nil)
 }
 
 // name is the name of the client whose runs this Client reads.
@@ -117,7 +117,7 @@ func (c *Client) name() string {
 // reads says whether the client may read what is inside a run: one of its
 // own, or one whose head lists it among the clients its file's read: names.
 func (c *Client) reads(run string, head *instance.Head) bool {
-	return c.mine(run) || c.ID != nil && head != nil && slices.Contains(head.Readers, c.name())
+	return c.ID != nil && instance.Reads(run, head, c.name(), c.as == "")
 }
 
 // readable gives no error for a run the client may read what is inside of,
@@ -474,7 +474,7 @@ func (c *Client) call(ctx context.Context, id, called string) (*Run, error) {
 // result reads what became of a run this client called, beside the call's
 // receipt: nil while the run is running.
 func (c *Client) result(ctx context.Context, id string) (*instance.CallResult, error) {
-	at := store.Result(c.ctl(), c.ID.Name, StartMessage(id))
+	at := store.Result(c.ctl(), c.name(), StartMessage(id))
 	data, mark, err := c.Store.Read(ctx, at)
 	if err != nil || mark == store.None {
 		return nil, err

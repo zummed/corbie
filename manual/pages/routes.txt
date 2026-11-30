@@ -46,8 +46,8 @@ Submit a tree
 
 - Send every file a machine names: its scripts, the files it includes, and `.corbieignore`.
 - The gateway reads the files as `corbie run submit` reads a directory (`corbie manual a-directory`).
-- The answer is `{ "taken", "refused", "tree", "problems" }`. `tree` holds what `corbie run submit --json`
-  prints: `locations`, `cancelled`, `before`, `missing` and `untrusted`.
+- The answer is `{ "taken", "refused", "tree", "problems" }`, which `corbie run submit --json` prints too.
+  `tree` holds `locations`, `cancelled`, `before`, `missing` and `untrusted`.
 - `problems` gives what is wrong with each file that is no machine, by its location. Its location keeps what was recorded before.
 
 `POST /trees/remove` removes the tree at `at`, with its runs and the secrets and values set at `at` or under it.

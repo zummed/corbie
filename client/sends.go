@@ -252,6 +252,22 @@ func (t *Tree) Problems() map[string]string {
 	return out
 }
 
+// A SubmitAnswer is the answer to a submit, as the command line's --json and
+// a gateway give it: whether the controller took it, why not, what it did
+// to the tree, and what is wrong with each file that is no machine, by its
+// location.
+type SubmitAnswer struct {
+	Taken    bool                `json:"taken"`
+	Refused  string              `json:"refused,omitzero"`
+	Tree     *instance.Submitted `json:"tree,omitzero"`
+	Problems map[string]string   `json:"problems,omitzero"`
+}
+
+// Answer gives the answer to a submit of the tree, from its receipt.
+func (t *Tree) Answer(receipt *instance.Receipt) SubmitAnswer {
+	return SubmitAnswer{Taken: receipt.Taken, Refused: receipt.Refused, Tree: receipt.Tree, Problems: t.Problems()}
+}
+
 // Submitted waits for what a taken submit or removal leaves going: each run
 // it cancelled has ended, and each run it started has been taken up.
 func (c *Client) Submitted(ctx context.Context, done *instance.Submitted, interval time.Duration) error {

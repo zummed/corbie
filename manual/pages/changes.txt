@@ -33,6 +33,10 @@ A call that was refused or not delivered is not made again, whatever its
 job's `restart:` says, at a keyed location and a singleton as at a transient
 one.
 
+`corbie run submit --json` prints `{ taken, refused, tree, problems }`, as a
+gateway answers a submit. What it printed at the top, `locations`,
+`cancelled`, `before`, `missing` and `untrusted`, is in `tree`.
+
 A token in a gateway's token file has at least 16 characters, as the UI's
 has: a gateway does not start on a shorter one.
 

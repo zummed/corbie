@@ -456,15 +456,6 @@ type submit struct {
 	Life      machine.Duration `json:"life,omitzero"`
 }
 
-// submitted is the answer to a submit: its receipt, and what is wrong with
-// each file that could not be read as a machine, by its location.
-type submitted struct {
-	Taken    bool                `json:"taken"`
-	Refused  string              `json:"refused,omitzero"`
-	Tree     *instance.Submitted `json:"tree,omitzero"`
-	Problems map[string]string   `json:"problems,omitzero"`
-}
-
 // submit records a tree from an upload form. Its parts are:
 //
 //	submit          the prefix and what else a submit carries, as JSON
@@ -566,11 +557,9 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		reply(w, nil, err)
 		return
 	}
-	answer := submitted{Taken: receipt.Taken, Refused: receipt.Refused, Tree: receipt.Tree}
-	for location, problem := range tree.Problems() {
-		if answer.Problems == nil {
-			answer.Problems = map[string]string{}
-		}
+	// A problem's text names no path of the gateway's own computer.
+	answer := tree.Answer(receipt)
+	for location, problem := range answer.Problems {
 		answer.Problems[location] = plain(errors.New(problem))
 	}
 	reply(w, answer, nil)

@@ -452,7 +452,7 @@ the removal is in the controller's inbox; the controller acts on it when it next
 - A submit at a prefix that no `at:` entry of the client's ceiling matches is refused.
 - A file under a directory whose name starts with a dot is read as any other: `.work/review.yaml` submitted at `/project` is at `/project/.work/review`.
 - A file beside a directory of the same name, as `boiler.yaml` beside `boiler/x.yaml`, is refused with the files below it, because a location has nothing below it. They are reported among the files with problems.
-- A file with a problem is reported, and its location keeps what was recorded before. A problem with one file leaves the rest done. In JSON, `problems` gives each problem's text by location.
+- A file with a problem is reported, and its location keeps what was recorded before. A problem with one file leaves the rest done. With `--json` the command prints `{ taken, refused, tree, problems }`, as a gateway answers a submit: `tree` is what the submit did, and `problems` gives each problem's text by location.
 - A file that marks a job for approval and has no `before` hook is recorded, since it may run as another machine's child under that machine's hooks. A run started at its location is refused.
 - A singleton is given no input. One whose `input:` needs some is refused, and reported. It reads the context's absolute path as `${run.context}`.
 - When a client submits a different directory at a prefix it holds, the submit prints `/home: last submitted from /srv/old-house`.

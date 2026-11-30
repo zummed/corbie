@@ -89,13 +89,16 @@ func Test_client_submit_problems_in_json(t *testing.T) {
 		t.Fatalf("a submit with --json of a bad file ended %d: %s%s", status, out, said)
 	}
 	var printed struct {
-		Locations []map[string]any
-		Problems  map[string]string
+		Taken bool
+		Tree  struct {
+			Locations []map[string]any
+		}
+		Problems map[string]string
 	}
 	if err := json.Unmarshal([]byte(out), &printed); err != nil {
 		t.Fatalf("the submit printed %s", out)
 	}
-	if !strings.Contains(printed.Problems["/bad/a"], "limits.runs") {
+	if !printed.Taken || !strings.Contains(printed.Problems["/bad/a"], "limits.runs") {
 		t.Fatalf("the JSON gives the problems %v", printed.Problems)
 	}
 }

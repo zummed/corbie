@@ -696,20 +696,17 @@ func (e *Env) submit(tree *client.Tree) error {
 	if err != nil {
 		return err
 	}
+	// The JSON is the answer a gateway gives to a submit, with the problems
+	// by location, as the text gives them under each file.
+	printed := tree.Answer(receipt)
 	if !receipt.Taken {
-		e.Print(receipt, func() string { return "refused: " + receipt.Refused + "\n" })
+		e.Print(printed, func() string { return "refused: " + receipt.Refused + "\n" })
 		return errRunFailed
 	}
 	done := receipt.Tree
 	if err := c.Submitted(e.ctx, done, interval); err != nil {
 		return err
 	}
-	// The problems go with the JSON, keyed by location, as the text gives
-	// them under each file.
-	printed := struct {
-		*instance.Submitted
-		Problems map[string]string `json:"problems,omitzero"`
-	}{Submitted: done, Problems: tree.Problems()}
 	err = e.Print(printed, func() string {
 		var b strings.Builder
 		if done.Before != "" {

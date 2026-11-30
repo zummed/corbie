@@ -100,7 +100,7 @@ Input
   list, map                  an array, an object
   blob                       a blob, such as a file given with --input-file
   any                        any value
-  ? after the type           the name may be left out; inside { } YAML needs it in quotes
+  ? after the type           the name may be left out: `depth: "number?"`, the type in quotes inside { }
 
 The controller checks the input when the run starts.
 

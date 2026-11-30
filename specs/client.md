@@ -393,7 +393,7 @@ The store holds the tree's files, and a directory is a copy of them.
 
 ```
 corbie run submit <dir> --at <prefix>   replaces the tree's files with the directory's
-a job's trees.submit                    replaces the files the script gives (see plugin.md)
+a job with client: submit               replaces them with the tree a script built (see plugin.md)
 POST /trees, to a gateway               replaces them with the files of the form
 corbie run export <prefix> [<dir>]      writes the tree's files into the directory
 ```
@@ -630,11 +630,10 @@ A submit is an upload form: the prefix, and each file of the directory by its pa
 2. It reads them as `corbie run submit` reads a directory, and sends the submit as the caller's client.
 3. It answers with the receipt, and what is wrong with each file that is no machine, by its location.
 
-The part `submit` may give `from`, a version of the tree: the submit is taken only while the tree is at that version. `GET /trees?at=<prefix>` gives the tree's files to the tree's client, as `{ version, files }`. Each file is `{ text }`, or `{ base64 }` where its bytes are no UTF-8 text. With `directory=<dir>` the tree names that directory as the one that holds its files, as `corbie run export` has it. So a program reads a tree, changes a file and submits the tree from the version it read:
+`GET /trees?at=<prefix>` gives the tree's files to the tree's client, as `{ version, files }`. Each file is `{ text }`, or `{ base64 }` where its bytes are no UTF-8 text. With `directory=<dir>` the tree names that directory as the one that holds its files, as `corbie run export` has it. `corbie run export` through a gateway asks this route.
 
 ```
 GET  /trees?at=/house                  { "version": "3f9a…", "files": { "rooms/hall.yaml": { "text": "…" } } }
-POST /trees   submit={"at": "/house", "from": "3f9a…"}, file:rooms/hall.yaml=…, and every other file
 ```
 4. The directory is gone when it answers.
 

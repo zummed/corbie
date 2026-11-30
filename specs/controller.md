@@ -69,7 +69,7 @@ A bug in what the process runs gives a made definition that process, so its answ
 - Which hooks run for a made machine's jobs is under Words from outside (see Machines). Nothing a made machine wrote of a hook is kept, so a process that skips the check of its `hooks:` gains nothing, and its jobs give hooks no `meta`.
 - Every hook is an owner's words, and the controller fills it in from the input of the machine that declares it and from the job, in its own process. No process fills in a hook, and an answer cannot name one.
 - A name in an answer goes into names in the store, so it is one a definition could hold, of at most 100 characters. Any other fails the machine.
-- The controller knows which machines are made while running from its own record, and fails one whose answer sends to an address or calls.
+- The controller knows which machines are made while running from its own record, and fails one whose answer sends to an address, calls or does a client's act.
 
 An answer is data of at most 4 MiB, nested at most 1000 deep, of at most 1024 sends, and with the state it adds to at most 4 MiB. Past any of these the machine fails, since a step is read on every later pass. The controller compiles and evaluates none of it, and no step an answer leads to can end the controller or stop its passes.
 
@@ -143,18 +143,24 @@ An export is a submit that names no file and is marked as an export. The control
 
 An export waits for a submit of the tree still being carried out, and changes no machine and no run.
 
-A job that names a tree in `trees:` is sent the tree's files when the job is sent:
+A job with `client:` is carried out by the controller, as the client that owns the tree of the job's run (see [Machines](machine.md#a-clients-act)):
 
-1. The controller checks that every layer of the job, its tree's client's ceiling included, holds `at:` for the prefix, and that the client that owns the run's tree may submit there. Otherwise the job is not sent, and ends `denied`.
-2. It copies the tree's files into the instance's record, and sends the job their names with the tree's version.
+1. While the run's step is worked out, the controller checks that every layer of the job, its tree's client's ceiling included, holds the permission the act needs. Otherwise the job ends `denied`.
+2. When it carries out the step, it writes the message that client would send into its own inbox, named by the run, the step and the job.
+3. It takes the message by the steps it takes a client's by, with every check of those steps.
+4. Where it would write the client a receipt, it writes the job's result: the receipt's content as the output, or the refusal as the error.
 
-A tree a script submitted comes with the job's result:
+| Act | The message | What differs from a client's |
+|---|---|---|
+| `export` | a submit marked as an export, naming no directory | each file is copied into the run's record, and the output names it there |
+| `submit` | the submit the job's process built | its files are blobs of the run's record, it names no directory, and it is refused when the tree is not at the version it was built from |
+| `ls`, `show` | none: the controller reads the heads and the record itself | it gives only the runs that client reads, those of its trees and those whose head lists it |
 
-1. The controller checks that the job names the tree, that every file is among the blobs of the instance's record, that the client may still submit there, and that the tree is at the version the job was sent. Otherwise the job fails, `denied` or `error`, and nothing is recorded.
-2. The step that takes the result asks for the tree to be recorded, and the job ends `done`.
-3. The controller records the tree in its next pass, by the steps of a client's submit, as one from the client that owns the instance's tree that named no directory.
-
-The submit takes what a client's does and no more: the directory, and whether it is a removal or an export, are not the job's to say. A tree of one file stays one.
+- The submit takes what a client's does and no more: it is no removal and no export, and a tree of one file stays one.
+- A submit whose tree holds a file that is no blob of the run's record, or names another prefix than the job's `at`, is refused.
+- The job ends when the tree is recorded, so a job after it reads the new version.
+- `ls` and `show` shape a run by the code a client's `run ls` and `run show` use. A run that client does not read is refused as it is to the client: there is no such run of its own.
+- A carry-out done again writes the same message, and a message taken again after a stop writes the same result.
 
 A removal of a tree is a submit that names no file and is marked as a removal. The controller checks it by steps 1 and 2, refuses one that names a file, and then does this:
 

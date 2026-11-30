@@ -301,7 +301,7 @@ A `default` that `properties` and `items` do not lead to from the top, such as o
 
 ## Jobs
 
-A machine contains jobs, which do its work. A job is a script, a machine, or a send. A machine is named by its file (`machine:`) or by its location (`call:`), and a send delivers an event and returns nothing.
+A machine contains jobs, which do its work. A job is a script, a machine, a send, or a client's act. A machine is named by its file (`machine:`) or by its location (`call:`), a send delivers an event and returns nothing, and a client's act is one the controller carries out as the client of the run's tree.
 
 | Job | What runs |
 |---|---|
@@ -309,8 +309,9 @@ A machine contains jobs, which do its work. A job is a script, a machine, or a s
 | `machine: ./child.yaml` | the machine of that file, as a child run |
 | `call: services/weather` | the machine at that location, as a run of its own whose result is the job's output, or the run there that answers the call (see Sending and calling) |
 | `send: { to, event, data }` | nothing: the job delivers the event to a run and returns nothing |
+| `client: submit` | no script: the controller does the act of that name, as the client of the run's tree (see A client's act) |
 
-A script or a machine has an input, the permissions it may use, a limit on time, and optionally a restart policy. A script also has a limit on memory and tags that choose which runners may take it. It may name trees in `trees:`, each by its prefix, written out or filled from the input: it is sent their files, and may submit them (see [Plugins](plugin.md#trees)).
+A script or a machine has an input, the permissions it may use, a limit on time, and optionally a restart policy. A script also has a limit on memory and tags that choose which runners may take it.
 
 A program using Corbie as a library can list a definition's jobs, each with its place, such as `stages.a.job`.
 
@@ -472,6 +473,32 @@ A run started by a send or a call:
 - It holds a copy of the blobs the event names, so it needs nothing of the sender's record.
 
 For what a machine made while running may address, see [Words from outside](#words-from-outside).
+
+## A client's act
+
+A job with `client:` names an act of a client, by the name the command line has for it. The controller carries it out as the client that owns the tree of the job's run, by the code that takes that client's own message, and the job's output is what the client would be given.
+
+```yaml
+job:
+  client: submit
+  input: { at: /house, tree: "${stages.build.output.tree}" }
+  allow: [at:/house]
+```
+
+| `client:` | `input:` | Needs | Output |
+|---|---|---|---|
+| `export` | `at`, a tree's prefix | `at:<prefix>` | `{ at, version, files }`, each file a blob by its path |
+| `submit` | `at`, and `tree`, which `trees.build` gave | `at:<prefix>` | `{ version, missing }`, as a submit's receipt gives them |
+| `ls` | `at`, a prefix, and optionally `limit` | `runs:<prefix>` | `{ runs }`, each as `corbie run ls --json` gives it, the newest first |
+| `show` | `run`, a run's ID, and optionally `record` | `runs:<prefix>` at or above the run's location | the run as `corbie run show --json` gives it, with its steps where `record` is true |
+
+- The job has an input, the permissions it may use and a limit on time. No runner takes part, and no script runs.
+- The act is all the job names: `input:` is filled as any job's is, and `client:` is written out.
+- A refusal the client would be given fails the job, with the controller's words as its error.
+- `ls` gives at most 100 runs by default.
+- A machine made while running has no such job: one that asks for it fails.
+
+A flow reads a tree, changes it in a script and submits it in three stages (see [Plugins](plugin.md#trees)).
 
 ## Children
 

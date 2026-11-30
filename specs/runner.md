@@ -35,15 +35,13 @@ A result, and an emitted value the machine acts on, each go to the controller as
 
 The runner reads no definition, so what reading one costs falls on that job alone. A job's process can store anything as a definition, as a script can with `blobs.make`, so the check that counts is the controller's, when a job starts the machine (see Machines).
 
-## A tree a script submits
+## A tree a script builds
 
-1. The job arrives with what it was sent of each tree it names in `trees:`: the tree's version and its files, as blobs in the instance's record.
-2. A script calls `trees.submit`.
-3. The job's process puts the script's files over the tree's, and fills out and checks every machine, under the job's time and memory limits.
-4. It sends each changed file and each stored definition to the runner as a blob the job makes, and the runner writes each one into the instance's record.
-5. The job's result names the tree's prefix, the version the job was sent and those blobs.
+1. A script calls `trees.build` with the files a job with `client: export` gave, and its changes.
+2. The job's process reads each of those files from the instance's record, puts the changes over them, and fills out and checks every machine, under the job's time and memory limits.
+3. It sends each changed file, each stored definition and the tree written out to the runner as blobs the job makes, and the runner writes each one into the instance's record.
 
-The runner reads no definition and records no tree. The controller records the tree when it takes the result, and takes nothing the job's process said on trust (see [Controller](controller.md)).
+The runner reads no definition and records no tree. The controller checks the tree when a job submits it, and takes nothing the job's process said on trust (see [Controller](controller.md)).
 
 ## Cancelling
 

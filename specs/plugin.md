@@ -4,7 +4,7 @@ A script can do nothing outside itself except by calling a plugin. This area is 
 
 ## Three layers
 
-A library, written in script, calls plugins: a Graph helper, a paging loop, an API wrapper. A plugin, written in Go, asks Corbie for a way out: http, net, fs, exec, crypto and the rest. The ways out are kept by Corbie, and there are five: open a connection, open a path, start a program, read a variable, read and submit a tree.
+A library, written in script, calls plugins: a Graph helper, a paging loop, an API wrapper. A plugin, written in Go, asks Corbie for a way out: http, net, fs, exec, crypto and the rest. The ways out are kept by Corbie, and there are four: open a connection, open a path, start a program, read a variable.
 
 **The ways out** are few and Corbie keeps them. A plugin never opens anything by itself, except that `time` reads the runner's zone files. It asks Corbie for a way to connect, a path, a program or a variable, and Corbie checks the job's permissions, notes what was used, puts secrets in where they are bound to go, and hands the thing over or refuses. Because there is one place, the checks, the record of what was used and the handling of secrets are the same for every plugin and cannot be forgotten by one.
 
@@ -20,8 +20,7 @@ A library, written in script, calls plugins: a Graph helper, a paging loop, an A
 | Path | a file's real location, to read or to write | `fs.read`, `fs.write` |
 | Program | a started program, given its arguments, variables and files | `exec` |
 | Variable | the value of one of the runner's variables | `env` |
-| Tree | the files of a tree the job names, and a submit of that tree | `at`, by the controller |
-| The job's own channel | its result, what it emits, its blobs, the machines it defines | nothing; every job has it |
+| The job's own channel | its result, what it emits, its blobs, the machines it defines, the trees it builds | nothing; every job has it |
 
 A plugin that connects is given a way to open connections, not one open connection, because many services hand out further addresses to connect to. Each address is checked like the first, and a secret can be had only for an address it is bound to.
 
@@ -59,7 +58,7 @@ A plugin's page in the manual is its specification. It lists each call, its opti
 | `html`, `xml` | reading a page or a document as a tree |
 | `yaml` | reading a YAML document as data, and writing data as YAML |
 | `time` | the date and time of day an instant has in a time zone, the instant of a date and time in one, and a wait |
-| `trees` | reading the files of a tree the job names, and submitting the tree |
+| `trees` | building a tree from files, for a job that submits it |
 | `websocket` | a connection that carries messages both ways, kept alive while the script works |
 | `ssh` | running a command on another computer |
 | `blobs` | making and reading blobs |
@@ -98,44 +97,39 @@ A server that has the Skills extension, `io.modelcontextprotocol/skills`, gives 
 
 ## Trees
 
-A script reads a tree's files and submits the tree with the plugin `trees`. The job names each tree in `trees:`, and every layer of the job holds `at:` for the tree's prefix (see [Permissions](permission.md)).
+A script changes a tree's files and builds the tree with the plugin `trees`. The script needs no permission: a job with `client: export` gave it the files, and a job with `client: submit` submits what it built (see [Machines](machine.md#a-clients-act)).
 
 ```yaml
 # builder/change.yaml                   location /builder/change
 flow: change
 input: { path: string, text: string }
 stages:
-  change:
+  read:
+    job: { client: export, input: { at: /house }, allow: [at:/house] }
+  build:
     job:
-      script: ./change.js
-      input: { path: "${input.path}", text: "${input.text}" }
-      trees: [/house]
-      allow: [at:/house]
+      script: ./build.js
+      input: { tree: "${stages.read.output}", path: "${input.path}", text: "${input.text}" }
+  submit:
+    when: ${stages.build.output.problems.length == 0}
+    job: { client: submit, input: { at: /house, tree: "${stages.build.output.tree}" }, allow: [at:/house] }
 ```
 
 ```js
-// builder/change.js
-trees.submit("/house", { files: { [input.path]: input.text } })
+// builder/build.js
+return trees.build(input.tree, { files: { [input.path]: input.text } })
 ```
 
-| Call | Gives |
-|---|---|
-| `trees.list("/house")` | `{ version, paths }`: the tree's version, and the path of each of its files |
-| `trees.read("/house", { path })` | one file's text |
-| `trees.check("/house", { files })` | what is wrong with each file that is no machine, a line for each, with `files` in the tree |
-| `trees.submit("/house", { files })` | nothing: the tree goes with the job's result |
+`trees.build(tree, { files })` gives `{ problems, tree }`:
 
-1. The controller sends the job the tree's files as they are when it sends the job, with the tree's version.
-2. `files` maps a path to a file's text, or to null for a file to remove. The plugin puts them over the files the job was sent.
-3. `check` and `submit` read that tree in the job's process, as a client's submit reads a directory, under the job's time and memory limits.
-4. `submit` fails as bad input when a file is no machine. Otherwise the tree, written out, goes with the job's result.
-5. When the job ends `done`, the controller records the tree, as a submit from the client that owns the tree of the job's run (see [Controller](controller.md)).
+1. `tree` is the output of a job with `client: export`. `files` maps a path to a file's text, or to null for a file to remove.
+2. The plugin puts `files` over the tree's files and reads them in the job's process, as a client's submit reads a directory, under the job's time and memory limits.
+3. `problems` gives what is wrong with each file that is no machine: its path and the text.
+4. With no problem, `tree` is a blob that holds the tree written out, its prefix and the version it was built from.
 
-- A job submits a tree once.
-- A tree that was submitted again after the job was sent is not recorded, and the job fails.
-- A prefix that holds no tree gives no files and an empty version, and a submit there makes the tree.
+- The submit is refused when the tree is at another version than the one it was built from, so a flow that is refused reads the tree again.
+- A prefix that holds no tree exports no files and an empty version, and a submit of a tree built from that makes the tree.
 - A tree of one file stays a tree of one file.
-- The plugin starts, cancels and sends nothing. A job starts a run with `call:` or `send:`.
 
 Corbie also comes with libraries written in script, among them the standard turn of an agent.
 

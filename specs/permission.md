@@ -97,21 +97,28 @@ shop$ corbie client card | ssh ctl corbie controller enrol - --ceiling "at:/shop
 - The shop client can call `/work/services/lookup`, and cannot submit at `/work` or cancel the runs there.
 - A run of `/work/services/lookup` has the work client's ceiling and the secrets set at its location, whoever called it.
 
-## A job that submits a tree
+## A job that does a client's act
 
-A job is sent a tree's files, and submits the tree, only when the job names the tree in `trees:` and every layer of the job holds `at:` for its prefix (see [Plugins](plugin.md#trees)).
+A job with `client:` does an act of the client that owns its run's tree, where every layer of the job holds the permission the act needs (see [Machines](machine.md#a-clients-act)).
 
 ```
-the job in /builder/change      trees: [/house], allow: [at:/house]
+the job in /builder/change      client: submit, input: { at: /house }, allow: [at:/house]
 the client's ceiling            [at:/builder, at:/house, network]
 
-the job may                     read the files of /house, and submit /house
+the job may                     submit /house
 ```
 
-- The job submits as the client that owns the tree of its run. A tree another client owns is refused when the job is sent.
-- The runner's ceiling takes no part, and holds no `at:`: the controller sends the files and records the tree.
-- No group holds `at`, so a job has it only where its definition writes `at:` or `all`. A start's list that narrows a run holds `at:` for a tree the run submits.
-- A machine made while running is allowed nothing by default, so a model does not give itself `at:`.
+| Permission | Allows |
+|---|---|
+| `at:<prefix>` | `export` and `submit` of the tree at the prefix |
+| `runs:<prefix>` | `ls` and `show` of the runs at the prefix or under it |
+
+- The job acts as the client that owns the tree of its run. A tree another client owns is refused, and so is a run that client does not read.
+- An `at:` entry is a `runs:` entry for its prefix, so a job allowed to submit a tree reads its runs.
+- A job allowed `runs:` and no `at:` reads runs and changes nothing.
+- The runner's ceiling takes no part, and holds neither kind: the controller carries the act out.
+- No group holds `at` or `runs`, so a job has one only where its definition writes it or `all`. A start's list that narrows a run holds the entry for an act the run does.
+- A machine made while running has no such job, so a model does not give itself either.
 - `approve: [at:/house]` marks each job that declares it, as it marks a job that declares any other permission.
 
 ## Sending and calling

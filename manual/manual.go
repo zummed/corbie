@@ -84,6 +84,17 @@ func summary(text string) string {
 	return strings.TrimSpace(line)
 }
 
+func init() {
+	// The plugin manual gives a script these pages.
+	plugin.Manual = func() []plugin.ManualPage {
+		var out []plugin.ManualPage
+		for _, p := range Pages() {
+			out = append(out, plugin.ManualPage{Name: p.Name, Group: p.Group, Summary: p.Summary, Text: p.Text})
+		}
+		return out
+	}
+}
+
 // Pages lists every page: the ideas, the commands, each machine type and
 // each plugin and library the binary holds.
 func Pages() []Page {

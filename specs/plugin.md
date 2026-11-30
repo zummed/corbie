@@ -63,6 +63,7 @@ A plugin's page in the manual is its specification. It lists each call, its opti
 | `blobs` | making and reading blobs |
 | `secrets` | handles to secrets |
 | `machines` | defining a machine while a job runs |
+| `manual` | the pages of the manual the binary carries |
 | `llm` | calling a model |
 | `mcp` | the tools of an MCP server, over the web or from a program it starts, calls to them, and calls that end later |
 

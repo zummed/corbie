@@ -64,6 +64,14 @@ type Ordered struct {
 }
 
 // NewOrdered gives an empty Ordered.
+// A ManualPage is one page of the manual the binary carries.
+type ManualPage struct{ Name, Group, Summary, Text string }
+
+// Manual gives the pages of the manual the binary carries, in the manual's
+// order. The package manual sets it, so a binary built without that package
+// carries none and Manual is nil.
+var Manual func() []ManualPage
+
 func NewOrdered() *Ordered { return &Ordered{Values: map[string]any{}} }
 
 // Set sets a key's value and gives the map, so that one is written in a

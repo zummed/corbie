@@ -34,6 +34,9 @@ The detailed rules behind [the Manual overview](../manual.md).
 **R-man-21** `corbie mcp` gives a model the same two things: the list of pages, and one page as the same text a person reads.
 *Accept:* the model server's manual tool, asked for the list, gives the same names `corbie manual` prints; for every page, what the tool gives and what `corbie manual <page>` prints are the same text.
 
+**R-man-29** A script reads the binary's pages with the plugin `manual`, which needs no permission: `manual.pages()` gives each page's name, group and summary in the manual's order, and `manual.page(name)` the text `corbie manual <name>` prints. A name that is no page is `not_found`.
+*Accept:* the examples of the page `manual`, which `Test_man_example_output_matches_the_page` runs.
+
 **R-man-28** Run in a directory that holds `.packs/`, `corbie manual` and the model server's manual tool add the pages of each pack there: each `.txt` file under `.packs/<pack>/pages/`, named by the file without `.txt`, in a group named for the pack, listed before Corbie's pages. A pack's page whose name the manual already has is left out. The pages are read the same way for every pack, and no pack's name is in that reading.
 *Accept:* `Test_man_a_packs_pages_join_the_manual`: in a project with two packs, `corbie manual` lists each pack's page under the pack's name before `Start`, prints a pack's page whole, still prints Corbie's `scripts` where a pack has a page of that name, and the manual tool gives a pack's page; the model server's briefing says to read the packs' pages and names `github.com/zummed/corbie-packs/bot`.
 
@@ -45,7 +48,7 @@ The detailed rules behind [the Manual overview](../manual.md).
 Uses:
 
 - **Client.** The table of commands, from which each command's page is made (R-client-97); the `corbie manual` command and the model server's manual tool, which are how the pages are read.
-- **Plugins.** The plugins, libraries and extensions the binary holds, each carrying its pages; the calls and options of each, against which its page is checked.
+- **Plugins.** The public package's `Manual`, through which the plugin `manual` is handed the pages. The plugins, libraries and extensions the binary holds, each carrying its pages; the calls and options of each, against which its page is checked.
 - **Permissions.** The kinds of permission, and what each call asked for when its example ran.
 - **Machines, Flow, Statechart, Agent.** Each type supplies its own page.
 - **Runner, Roles.** A page's example is run as a job or as a run, in one process, as `corbie test` runs one.

@@ -130,6 +130,9 @@ type Start struct {
 	Life time.Duration
 }
 
+// ErrRefused is an export the controller refused.
+var ErrRefused = errors.New("refused")
+
 // ErrStart is a start that cannot be sent as it was given.
 var ErrStart = errors.New("the start cannot be sent")
 

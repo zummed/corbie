@@ -63,6 +63,8 @@ type Job struct {
 	Held bool
 	// Call is the address a call job calls, with #key at a key.
 	Call string
+	// Act is the client's act the job does.
+	Act string
 	// Runner is the runner the job was sent to.
 	Runner   string
 	Attempt  int
@@ -136,7 +138,7 @@ func stateOf(step *instance.Step, err error) (*State, error) {
 	out.Shown, out.Events = entry.Shown, entry.Events
 	for _, key := range slices.Sorted(maps.Keys(st.Jobs)) {
 		j := st.Jobs[key]
-		job := Job{Name: j.Name, Full: j.Full(), Hook: j.Hook, Held: j.Held, Runner: j.Runner, Attempt: j.Attempt, Restarts: j.Restarts,
+		job := Job{Name: j.Name, Full: j.Full(), Hook: j.Hook, Held: j.Held, Act: j.Client, Runner: j.Runner, Attempt: j.Attempt, Restarts: j.Restarts,
 			Began: j.Began, Due: j.Due, Again: j.Again}
 		if j.Call != nil {
 			job.Call = j.Call.At

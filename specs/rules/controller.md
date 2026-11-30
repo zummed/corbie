@@ -218,7 +218,7 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-ctl-112** The controller keeps as a tree's files only blobs among that submit's own uploads, each under a path inside the tree. A file named elsewhere could be another client's upload, and an export would copy it beside the receipt of whoever named it. *Test:* `ctl_submit_keeps_only_files_among_its_uploads`
 
-**C-ctl-117** The controller keeps no file whose path has a name that is `.git` or `.corbie`, in capitals or not, at any depth, or that is no path inside the tree: an export writes each file by its path, so such a file would be written into the directory's repository or its config. A directory's submit, `trees.build`, the controller and an export check a path by one function. *Test:* `ctl_job_submit_is_checked_again`
+**C-ctl-117** The controller keeps no file whose path has a name that is `.git` or `.corbie`, in capitals or not, or that Windows or macOS takes for another name, at any depth, or that is no path inside the tree: an export writes each file by its path, so such a file would be written into the directory's repository or its config. A directory's submit, `trees.build`, the controller and an export check a path by one function. *Test:* `ctl_job_submit_is_checked_again`
 
 **C-ctl-118** A client's start whose list is not permissions written out in full is refused, and the receipt names the entry: a deny entry that matches nothing would be believed in force. The client's package refuses it first, by the same check. *Test:* `ctl_start_with_a_list_that_cannot_be_read_is_refused`
 

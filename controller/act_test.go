@@ -171,7 +171,7 @@ func Test_ctl_job_submit_is_checked_again(t *testing.T) {
 			other := w.submit(waiting, nil, nil)
 			w.settle()
 			tree.Source["notes"] = instance.SourceFile{File: w.latest(other).State.Definition, Hash: "h"}
-		}, "", "error", "the file notes is not among the submit's uploads"},
+		}, "", "error", "the file notes is not among the blobs of the job's run: the run that builds a tree submits it"},
 		"a file under .git": {func(w *world, run string, tree *instance.Submit) {
 			tree.Source["sub/.git/config"] = tree.Source["notes"]
 		}, "", "error", `"sub/.git/config" is not the path of a file in a tree`},

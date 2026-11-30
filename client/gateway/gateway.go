@@ -124,7 +124,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if takes(w, query, "at") {
 				// A refusal is the caller's mistake: the tree is not its own.
 				tree, err := c.Export(ctx, query.Get("at"), 0, g.interval())
-				if err != nil && strings.HasPrefix(err.Error(), "refused: ") {
+				if errors.Is(err, client.ErrRefused) {
 					fail(w, http.StatusForbidden, err)
 				} else if err != nil {
 					reply(w, nil, err)

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"fmt"
+	"math"
 	"path"
 	"slices"
 	"strings"
@@ -48,8 +49,12 @@ var (
 	ShowRun func(ctx context.Context, s store.Store, ctl *identity.Identity, as, id string, record bool, max int) (run any, entries []byte, refused, err error)
 )
 
-// DefaultRuns is how many runs a job's ls gives by default.
-const DefaultRuns = 100
+// DefaultRuns is how many runs a job's ls gives by default, and MostRuns the
+// most its limit asks for.
+const (
+	DefaultRuns = 100
+	MostRuns    = 1000
+)
 
 // maxBuilt is the largest a tree a job built may be, written out, and the
 // largest record a job is given.
@@ -84,6 +89,12 @@ func (b *build) actFor(job *instance.Going, in string) (*machine.Error, error) {
 		kind = permission.Runs
 		if err := store.CheckLocation(value); err != nil && value != "/" {
 			return b.p.failf("input.at: %q is not a prefix: it is / and the names of directories, as /home", value), nil
+		}
+		input, _ := job.Input.(map[string]any)
+		if limit, has := input["limit"]; has && limit != nil {
+			if n, ok := limit.(float64); !ok || n < 1 || n > MostRuns || n != math.Trunc(n) {
+				return b.p.failf("input.limit: a whole number from 1 to %d", MostRuns), nil
+			}
 		}
 	case machine.ActShow:
 		kind = permission.Runs
@@ -225,7 +236,7 @@ func (p *pass) read(inst string, step *instance.Step, ask *instance.Ask) (any, *
 	input, _ := job.Input.(map[string]any)
 	if job.Client == machine.ActLs {
 		limit := DefaultRuns
-		if n, ok := input["limit"].(float64); ok && n >= 1 {
+		if n, ok := input["limit"].(float64); ok {
 			limit = int(n)
 		}
 		runs, err := ListRuns(p.ctx, p.store, p.c.ID, as, actInput(job, "at"), limit)
@@ -302,6 +313,14 @@ func (p *pass) actResult(inst, job, message string, output any, failure *machine
 
 // built says whether a submit or an export is one a job's step asked for.
 func (a *arrival) built() bool { return a.job != "" }
+
+// uploaded names where a submit's files are, for a refusal.
+func (a *arrival) uploaded() string {
+	if a.built() {
+		return "the blobs of the job's run: the run that builds a tree submits it"
+	}
+	return "the submit's uploads"
+}
 
 // uploads is where a submit's files are: among the uploads the client sent
 // with it, or, for a tree a job built, among the blobs of its run's record.

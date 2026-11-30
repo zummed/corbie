@@ -78,7 +78,7 @@ func (c *Client) Export(ctx context.Context, prefix string, life, interval time.
 		return nil, err
 	}
 	if !receipt.Taken || receipt.Tree == nil {
-		return nil, fmt.Errorf("refused: %s", receipt.Refused)
+		return nil, fmt.Errorf("%w: %s", ErrRefused, receipt.Refused)
 	}
 	out := &Exported{Version: receipt.Tree.Version, Files: map[string][]byte{}}
 	paths := slices.Sorted(maps.Keys(receipt.Tree.Files))

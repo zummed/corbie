@@ -10,7 +10,9 @@ After 0.47.0
 
 `corbie run submit <directory>` sends every file in the directory and below
 it, but for .git and .corbie, and the store keeps them as the tree's files.
-Move a file that should not be in the store out of the directory.
+Move a file that should not be in the store out of the directory. A submit
+is refused for a file whose name Windows or macOS takes for another: one
+that ends in . or a space, holds : or ends in ~ and a number, such as GIT~1.
 
   corbie run export <prefix> <directory>   writes the tree's files into a directory
   corbie run diff <prefix> <directory>     compares them with a directory, and writes nothing

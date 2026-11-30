@@ -58,18 +58,30 @@ func TreeName(part string) bool {
 	return !strings.EqualFold(part, ".git") && !strings.EqualFold(part, ConfigDir)
 }
 
+// portable says whether a name is the same file on every file system: one
+// that does not end in . or a space, holds no : and no character that is
+// not shown, and is no short name Windows makes, as GIT~1. Windows and macOS
+// take such a name for another, which may be .git or the config directory.
+func portable(part string) bool {
+	short := strings.LastIndexByte(part, '~')
+	return !strings.HasSuffix(part, ".") && !strings.HasSuffix(part, " ") &&
+		!strings.ContainsFunc(part, func(r rune) bool { return r == ':' || !unicode.IsPrint(r) }) &&
+		(short < 0 || strings.Trim(part[short+1:], "0123456789") != "" || part[short+1:] == "")
+}
+
 // TreePath checks the path of a file a tree holds, from the tree's
 // directory: names joined by /, none of them empty, ., .., .git or the
-// config directory in capitals or not, and no \. It is the one rule for what a directory's
+// config directory in capitals or not, none that another file system takes
+// for another name, and no \. It is the one rule for what a directory's
 // submit sends, what a job builds, what the controller keeps and what an
 // export writes.
 func TreePath(name string) error {
 	ok := fs.ValidPath(name) && name != "." && !strings.Contains(name, `\`)
 	for _, part := range strings.Split(name, "/") {
-		ok = ok && TreeName(part)
+		ok = ok && TreeName(part) && portable(part)
 	}
 	if !ok {
-		return fmt.Errorf("%q is not the path of a file in a tree: a path is names joined by /, with no \\ and no name that is empty, ., .., .git or %s, in capitals or not", name, ConfigDir)
+		return fmt.Errorf("%q is not the path of a file in a tree: a path is names joined by /, with no \\ or :, and no name that is empty, ., .., .git or %s in capitals or not, that ends in . or a space, or that ends in ~ and a number", name, ConfigDir)
 	}
 	return nil
 }

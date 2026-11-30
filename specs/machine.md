@@ -489,7 +489,7 @@ job:
 |---|---|---|---|
 | `export` | `at`, a tree's prefix | `at:<prefix>` | `{ at, version, files }`, each file a blob by its path |
 | `submit` | `at`, and `tree`, which `trees.build` gave | `at:<prefix>` | `{ version, missing, untrusted }`, as a submit's receipt gives them |
-| `ls` | `at`, a prefix, and optionally `limit` | `runs:<prefix>` | `{ runs }`, each as `corbie run ls --json` gives it, the newest first |
+| `ls` | `at`, a prefix, and optionally `limit`, from 1 to 1000 and 100 by default | `runs:<prefix>` | `{ runs }`, each as `corbie run ls --json` gives it, the newest first |
 | `show` | `run`, a run's ID, and optionally `record` | `runs:<prefix>` at or above the run's location | the run as `corbie run show --json` gives it; where `record` is true, with `record`, a blob that holds the entries of its record |
 
 - The job has an input, the permissions it may use and a limit on time. No runner takes part, and no script runs.

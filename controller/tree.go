@@ -413,7 +413,7 @@ func (p *pass) checkTree(a *arrival, msg *instance.Submit) (string, error) {
 			return err.Error(), nil
 		}
 		if path.Dir(msg.Source[name].File.At) != uploads {
-			return fmt.Sprintf("the file %s is not among the submit's uploads", name), nil
+			return fmt.Sprintf("the file %s is not among %s", name, a.uploaded()), nil
 		}
 	}
 	if msg.Remove && len(msg.Source) > 0 {
@@ -422,7 +422,7 @@ func (p *pass) checkTree(a *arrival, msg *instance.Submit) (string, error) {
 	for _, location := range sortedKeys(msg.Files) {
 		def := msg.Files[location].Definition
 		if path.Dir(def.At) != uploads {
-			return fmt.Sprintf("the file at %s is not among the submit's uploads", location), nil
+			return fmt.Sprintf("the file at %s is not among %s", location, a.uploaded()), nil
 		}
 		named, err := blob.Named(p.ctx, p.store, def)
 		if blob.Unusable(err) {

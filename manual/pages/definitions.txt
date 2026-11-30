@@ -401,7 +401,7 @@ script runs.
 
   client: export   input: { at: /home }            needs at:/home     gives { at, version, files }
   client: submit   input: { at: /home, tree }      needs at:/home     gives { version, missing, untrusted }
-  client: ls       input: { at: /home, limit }     needs runs:/home   gives { runs }, the newest first, 100 by default
+  client: ls       input: { at: /home, limit }     needs runs:/home   gives { runs }, the newest first, 100 by default and 1000 at most
   client: show     input: { run: <id>, record }    needs runs: for the run's location   gives the run
 
 - `files` holds each file of the tree as a blob, by its path.

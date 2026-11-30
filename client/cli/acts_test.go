@@ -160,6 +160,7 @@ func TestJobListsAndShowsRuns(t *testing.T) {
 	dir := files(t, map[string]string{
 		"home/hall.yaml":  "flow: hall\nstages:\n  say: { job: { script: ./hall.js } }\noutput: ${stages.say.output}\n",
 		"home/hall.js":    `log("lit"); return "the hall is dark"`,
+		"watch/many.yaml": "flow: many\ninput: { limit: number }\nstages:\n  ls: { job: { client: ls, input: { at: /home, limit: \"${input.limit}\" }, allow: [runs:/home] } }\n",
 		"watch/ls.yaml":   "flow: ls\nstages:\n  ls: { job: { client: ls, input: { at: /home, limit: 5 }, allow: [runs:/home] } }\noutput: ${stages.ls.output}\n",
 		"watch/show.yaml": "flow: show\ninput: { run: string }\nstages:\n  show: { job: { client: show, input: { run: \"${input.run}\", record: true }, allow: [runs:/home] } }\n  read: { job: { script: ./read.js, input: { record: \"${stages.show.output.record}\" } } }\noutput: { run: \"${stages.show.output}\", record: \"${stages.read.output}\" }\n",
 		"watch/read.js":   `return blobs.read(input.record, { as: "json" }).map(e => e.step ? "step" : e.name)`,
@@ -242,6 +243,21 @@ func TestJobListsAndShowsRuns(t *testing.T) {
 	if status, out, said := m.run("", "run", "start", "/watch/big", "--input", `{"run": "`+loud.ID+`"}`, "--wait"); status == 0 ||
 		!strings.Contains(out+said, "the record of the run "+loud.ID+" is larger than 4 MiB, the most a job is given of one") {
 		t.Errorf("a record past the limit ended %d: %s%s", status, out, said)
+	}
+	// A limit is a whole number from 1 to 1000.
+	for _, limit := range []string{"0", "1.5", "1001", "1e300"} {
+		if status, out, said := m.run("", "run", "start", "/watch/many", "--input", `{"limit": `+limit+`}`, "--wait"); status == 0 ||
+			!strings.Contains(out+said, "input.limit: a whole number from 1 to 1000") {
+			t.Errorf("the limit %s ended %d: %s%s", limit, status, out, said)
+		}
+	}
+	// The record says the act was asked for.
+	var lister struct{ ID string }
+	if err := json.Unmarshal([]byte(m.ok("", "run", "start", "/watch/many", "--input", `{"limit": 2}`, "--wait", "--json")), &lister); err != nil || lister.ID == "" {
+		t.Fatalf("the run that lists: %v", err)
+	}
+	if out := m.ok("", "run", "show", lister.ID, "--record"); !strings.Contains(out, "-> job ls: a client's act, ls") {
+		t.Errorf("the record lacks the act:\n%s", out)
 	}
 	// An at: entry is a runs: entry for its prefix.
 	if out := m.ok("", "run", "start", "/watch/at", "--wait"); !strings.Contains(out, "output: 2") {

@@ -63,8 +63,8 @@ func cmdUp(e *Env, args []string) error {
 	if e.whole && (e.Given("store") || os.Getenv("CORBIE_STORE") != "") {
 		return fmt.Errorf("on a serverless host corbie up gives each copy of the function a store of its own, and takes no --store and no CORBIE_STORE: corbie start runs a function on a bucket")
 	}
-	if e.Given("at") && at == "" {
-		return Mistake("--at is empty: a prefix is / and the names of one or more directories, as /home")
+	if err := e.atGiven(at); err != nil {
+		return err
 	}
 	dir, err := filepath.Abs(in)
 	if err != nil {

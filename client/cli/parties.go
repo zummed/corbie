@@ -1733,8 +1733,11 @@ func cmdControllerTreeRemove(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(rest) != 1 || store.CheckLocation(rest[0]) != nil || rest[0] == "/" {
-		return Mistake("name the prefix of one tree: / and the names of one or more directories, as /home")
+	if len(rest) != 1 {
+		return Mistake("name the prefix of one tree, as /home")
+	}
+	if err := store.CheckPrefix(rest[0]); err != nil {
+		return Mistake("%v", err)
 	}
 	ctl, s, err := e.Controller()
 	if err != nil {

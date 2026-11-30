@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -187,6 +188,18 @@ func CheckLocation(location string) error {
 		if strings.Contains(part, "*") {
 			return fmt.Errorf("%w: the location %q has the part %q: a location holds no *", ErrName, location, part)
 		}
+	}
+	return nil
+}
+
+// CheckPrefix says whether a text can be a tree's prefix: a location, and
+// not "/", where the secrets and values every tree uses are set.
+func CheckPrefix(prefix string) error {
+	if err := CheckLocation(prefix); err != nil {
+		return err
+	}
+	if prefix == "/" {
+		return errors.New("/ is never a tree: a prefix is / and the names of one or more directories, as /home")
 	}
 	return nil
 }

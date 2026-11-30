@@ -129,7 +129,7 @@ output: ${stages.copy.output}
 	if _, err := remote.Step(ctx, id, 99); !errors.Is(err, client.ErrNoStep) {
 		t.Errorf("a step the record does not hold gave %v", err)
 	}
-	if _, err := remote.Start(ctx, client.Start{At: "nowhere"}); err == nil || !strings.Contains(err.Error(), "a start names the location") {
+	if _, err := remote.Start(ctx, client.Start{At: "nowhere"}); err == nil || !strings.Contains(err.Error(), "a start names a location") {
 		t.Errorf("a start at no location gave %v", err)
 	}
 	if _, err := client.Remote(c.url, "wrong").List(ctx, client.Filter{}); err == nil || !strings.Contains(err.Error(), "does not show a token") {

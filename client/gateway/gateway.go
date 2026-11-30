@@ -166,8 +166,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			filter.Newest = n
 		}
-		if filter.Status != "" && !slices.Contains(client.Statuses, filter.Status) {
-			fail(w, http.StatusBadRequest, fmt.Errorf("status is %s", strings.Join(client.Statuses, ", ")))
+		if err := filter.Check(); err != nil {
+			fail(w, http.StatusBadRequest, err)
 			return
 		}
 		labels, err := client.ParseLabels(query["label"])
@@ -346,10 +346,6 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 		}
 	}
 	var err error
-	if err := store.CheckLocation(s.At); err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("a start names the location the run starts at, as at: %v", err))
-		return
-	}
 	// An input of null is no input.
 	if st.Input, err = client.WithFiles(s.Input, files); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -489,8 +485,8 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusBadRequest, fmt.Errorf("the part submit cannot be read: %v", err))
 		return
 	}
-	if err := store.CheckLocation(s.At); err != nil || s.At == "/" {
-		fail(w, http.StatusBadRequest, fmt.Errorf("a submit names the prefix the tree is recorded at, as at: / and the names of one or more directories, as /home"))
+	if err := store.CheckPrefix(s.At); err != nil {
+		fail(w, http.StatusBadRequest, fmt.Errorf("a submit names the prefix the tree is recorded at, as at: %w", err))
 		return
 	}
 	if s.File != "" && !local(s.File) {

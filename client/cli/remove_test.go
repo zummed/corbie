@@ -52,8 +52,13 @@ func TestRemoveRemovesATree(t *testing.T) {
 	if out := m.ok("", "run", "submit", filepath.Join(dir, "home"), "--at", "/home/again"); !strings.Contains(out, "/home/again/devices/boiler   singleton   started") {
 		t.Fatalf("a submit under the removed prefix printed %s", out)
 	}
-	for _, args := range [][]string{{"run", "remove"}, {"run", "remove", "/"}, {"run", "remove", "home"}, {"run", "remove", "/a", "/b"}} {
-		if status, _, said := m.run("", args...); status != 2 || !strings.Contains(said, "name the prefix of one tree") {
+	for says, args := range map[string][]string{
+		"name the prefix of one tree, as /home":     {"run", "remove"},
+		"/ is never a tree":                         {"run", "remove", "/"},
+		`the location "home" does not start with /`: {"run", "remove", "home"},
+		"name the prefix of one tree, as /home\n":   {"run", "remove", "/a", "/b"},
+	} {
+		if status, _, said := m.run("", args...); status != 2 || !strings.Contains(said, says) {
 			t.Errorf("corbie %s ended %d and said %s", strings.Join(args, " "), status, said)
 		}
 	}
@@ -75,7 +80,7 @@ func TestOwnerRemovesAnyTree(t *testing.T) {
 	if status, _, said := m.run("", "controller", "tree", "remove", "/away"); status != 1 || !strings.Contains(said, "no tree is recorded at /away") {
 		t.Fatalf("a removal where no tree is ended %d and said %s", status, said)
 	}
-	if status, _, said := m.run("", "controller", "tree", "remove", "/"); status != 2 || !strings.Contains(said, "name the prefix of one tree") {
+	if status, _, said := m.run("", "controller", "tree", "remove", "/"); status != 2 || !strings.Contains(said, "/ is never a tree") {
 		t.Fatalf("a removal at / ended %d and said %s", status, said)
 	}
 	m.ok("", "controller", "tree", "remove", "/home")

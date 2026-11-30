@@ -118,7 +118,7 @@ func (s *starting) job(file string) (client.ScriptJob, error) {
 func (s *starting) record(file, at string, takesAt bool) (*client.Tree, error) {
 	if at == "" {
 		at = client.PrefixOf(file)
-		if err := store.CheckLocation(at); err != nil || at == "/" {
+		if err := store.CheckPrefix(at); err != nil {
 			fix := "give the file another name"
 			if takesAt {
 				fix += ", or give --at"
@@ -521,8 +521,8 @@ func cmdSubmit(e *Env, args []string) error {
 		return Mistake("name one directory, one definition or one script file: each directory or file is a tree of its own")
 	}
 	name := names[0]
-	if e.Given("at") && at == "" {
-		return Mistake("--at is empty: a prefix is / and the names of one or more directories, as /home")
+	if err := e.atGiven(at); err != nil {
+		return err
 	}
 	// The flags are a script file's job's. A definition gives its jobs
 	// their own.
@@ -748,6 +748,15 @@ func (e *Env) submit(tree *client.Tree) error {
 	return err
 }
 
+// atGiven refuses an --at that was given with nothing in it: a command with
+// no --at names its tree by the directory's or the file's name.
+func (e *Env) atGiven(at string) error {
+	if e.Given("at") && at == "" {
+		return Mistake("--at is empty: a prefix is / and the names of one or more directories, as /home")
+	}
+	return nil
+}
+
 // cmdExport writes the files of the tree at a prefix into a directory, by
 // default the current one. It removes no file: it prints each file of the
 // directory that the tree does not hold.
@@ -756,8 +765,11 @@ func cmdExport(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(rest) < 1 || len(rest) > 2 || store.CheckLocation(rest[0]) != nil || rest[0] == "/" {
+	if len(rest) < 1 || len(rest) > 2 {
 		return Mistake("name the prefix of one tree, as /home, and the directory its files are written into")
+	}
+	if err := store.CheckPrefix(rest[0]); err != nil {
+		return Mistake("%v", err)
 	}
 	dir := "."
 	if len(rest) == 2 {
@@ -841,8 +853,11 @@ func cmdRemoveTree(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(rest) != 1 || store.CheckLocation(rest[0]) != nil || rest[0] == "/" {
-		return Mistake("name the prefix of one tree: / and the names of one or more directories, as /home")
+	if len(rest) != 1 {
+		return Mistake("name the prefix of one tree, as /home")
+	}
+	if err := store.CheckPrefix(rest[0]); err != nil {
+		return Mistake("%v", err)
 	}
 	c, err := e.Client()
 	if err != nil {
@@ -1214,8 +1229,8 @@ func cmdLs(e *Env, args []string) error {
 	if filter.Labels, err = client.ParseLabels(labels); err != nil {
 		return Mistake("--label: %v", err)
 	}
-	if filter.Status != "" && !slices.Contains(client.Statuses, filter.Status) {
-		return Mistake("--status is %s", strings.Join(client.Statuses, ", "))
+	if err := filter.Check(); err != nil {
+		return Mistake("--%v", err)
 	}
 	c, err := e.Client()
 	if err != nil {

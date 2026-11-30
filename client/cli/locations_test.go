@@ -77,7 +77,7 @@ states:
 		args []string
 	}{
 		{"flag provided but not defined: -at", []string{"run", "start", "/hello", "--at", "/x"}},
-		{"--at /: a prefix is / and the names", []string{"run", "submit", filepath.Join(dir, "hello.yaml"), "--at", "/"}},
+		{"--at /: / is never a tree: a prefix is / and the names", []string{"run", "submit", filepath.Join(dir, "hello.yaml"), "--at", "/"}},
 	} {
 		if status, _, said := m.run("", mistake.args...); status != 2 || !strings.Contains(said, mistake.says) {
 			t.Errorf("corbie %s ended %d, and said:\n%s", strings.Join(mistake.args, " "), status, said)

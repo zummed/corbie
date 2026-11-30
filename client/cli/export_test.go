@@ -71,8 +71,13 @@ func TestExportWritesATreesFiles(t *testing.T) {
 	if status, out, said := m.run("", "run", "export", "/nowhere", t.TempDir()); status == 0 || !strings.Contains(out+said, "no tree is recorded at /nowhere") {
 		t.Errorf("an export of no tree ended %d, printed %s and said %s", status, out, said)
 	}
-	for _, args := range [][]string{{"run", "export"}, {"run", "export", "/"}, {"run", "export", "home"}, {"run", "export", "/a", "b", "c"}} {
-		if status, _, said := m.run("", args...); status != 2 || !strings.Contains(said, "name the prefix of one tree") {
+	for says, args := range map[string][]string{
+		"name the prefix of one tree, as /home, and":               {"run", "export"},
+		"/ is never a tree":                                        {"run", "export", "/"},
+		`the location "home" does not start with /`:                {"run", "export", "home"},
+		"name the prefix of one tree, as /home, and the directory": {"run", "export", "/a", "b", "c"},
+	} {
+		if status, _, said := m.run("", args...); status != 2 || !strings.Contains(said, says) {
 			t.Errorf("corbie %s ended %d and said %s", strings.Join(args, " "), status, said)
 		}
 	}

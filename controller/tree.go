@@ -446,11 +446,8 @@ func (p *pass) checkTree(a *arrival, msg *instance.Submit) (string, error) {
 
 // noPrefix says why a text is no tree's prefix, if it is none.
 func noPrefix(prefix string) string {
-	if err := store.CheckLocation(prefix); err != nil {
+	if err := store.CheckPrefix(prefix); err != nil {
 		return err.Error()
-	}
-	if prefix == "/" {
-		return "/ is never a tree: it is where secrets and values every tree uses are set"
 	}
 	return ""
 }

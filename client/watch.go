@@ -52,6 +52,15 @@ func (f Filter) finished() bool {
 // run that is listed can be.
 var Statuses = []string{instance.Running, instance.Done, instance.Failed, instance.Cancelled}
 
+// Check says whether a listing can be narrowed as the filter narrows it:
+// its status is one a listed run can have.
+func (f Filter) Check() error {
+	if f.Status != "" && !slices.Contains(Statuses, f.Status) {
+		return fmt.Errorf("status is %s", strings.Join(Statuses, ", "))
+	}
+	return nil
+}
+
 func (f Filter) keeps(r *Run) bool {
 	if f.Status != "" && r.Status != f.Status {
 		return false
@@ -80,6 +89,9 @@ func (f Filter) keeps(r *Run) bool {
 // every instance, not only roots. A client sees its own and those whose
 // file's read: lists it; a viewer with access to heads sees everyone's.
 func (c *Client) List(ctx context.Context, filter Filter) ([]*Run, error) {
+	if err := filter.Check(); err != nil {
+		return nil, err
+	}
 	if c.remote != nil {
 		var runs []*Run
 		return runs, c.remote.get(ctx, "/runs?"+filter.query().Encode(), &runs)

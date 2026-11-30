@@ -63,8 +63,8 @@ func ReadTree(dir, at string) (*Tree, error) {
 			return nil, fmt.Errorf("the directory's name gives the prefix %s, which cannot be one: a part holds no #, * or +; give --at", at)
 		}
 	}
-	if err := store.CheckLocation(at); err != nil || at == "/" {
-		return nil, fmt.Errorf("--at %s: a prefix is / and the names of one or more directories, as /home, and is not / alone", at)
+	if err := store.CheckPrefix(at); err != nil {
+		return nil, fmt.Errorf("--at %s: %w", at, err)
 	}
 	listed, err := readIgnore(full)
 	if err != nil {
@@ -156,8 +156,8 @@ func readAll(dir string, files map[string][]byte) error {
 // wraps it, with job. A file that cannot be read as a machine is given with
 // its Problem.
 func ReadFile(dir, rel, at string, job ScriptJob) (*Tree, error) {
-	if err := store.CheckLocation(at); err != nil || at == "/" {
-		return nil, fmt.Errorf("--at %s: a prefix is / and the names of one or more directories, as /home, and is not / alone", at)
+	if err := store.CheckPrefix(at); err != nil {
+		return nil, fmt.Errorf("--at %s: %w", at, err)
 	}
 	m := &Machine{Path: rel, Location: at}
 	t := &Tree{Prefix: at, Directory: dir, Machines: []*Machine{m}, Files: map[string][]byte{}, File: rel}

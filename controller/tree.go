@@ -654,54 +654,19 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 }
 
 // setUnder gives the names in the store of the secrets and values set at a
-// prefix or under it. On a file system that ignores case, /Work and /work
-// are one directory: it says why a removal is refused where one of them was
-// set at a location of another case, as a remove of that one is.
+// prefix or under it, and why a removal of them is refused where it is.
 func (p *pass) setUnder(prefix string) (names []string, refused string, err error) {
-	under, err := store.Names(p.store.List(p.ctx, strings.TrimSuffix(store.LocationDir(p.ctl, prefix), "/+")))
-	if err != nil {
-		return nil, "", err
-	}
-	for _, name := range under {
-		if _, _, ok := settingAt(p.ctl, name); ok {
-			names = append(names, name)
+	set, why, err := secret.Under(p.ctx, p.store, p.ctl, prefix, p.c.SideBySide)
+	if err != nil || why != nil {
+		if why != nil {
+			refused = why.Error()
 		}
+		return nil, refused, err
 	}
-	others := make([]string, len(names))
-	err = p.each(len(names), func(i int) error {
-		data, _, err := p.store.Read(p.ctx, names[i])
-		if v, bad := identity.Parse(data); err == nil && data != nil && bad == nil && v.At != names[i] && strings.EqualFold(v.At, names[i]) {
-			others[i] = v.At
-		}
-		return err
-	})
-	if err != nil {
-		return nil, "", err
-	}
-	for i, other := range others {
-		if other != "" {
-			what, at, _ := settingAt(p.ctl, names[i])
-			_, set, _ := settingAt(p.ctl, other)
-			return nil, fmt.Sprintf("the %s is set at %s, which this store keeps in the same file as %s because its file system ignores case", what, set, at), nil
-		}
+	for _, one := range set {
+		names = append(names, one.File)
 	}
 	return names, "", nil
-}
-
-// settingAt reads the name in the store of a secret or a value set at a
-// location, as a receipt gives it: "secret NAME" or "value NAME", and the
-// location.
-func settingAt(ctl, name string) (what, at string, ok bool) {
-	at, entry, ok := store.ParseLocation(ctl, name)
-	if !ok {
-		return "", "", false
-	}
-	for kind, word := range map[string]string{"secrets/": "secret ", "values/": "value "} {
-		if found, is := strings.CutPrefix(entry, kind); is && !strings.Contains(found, "/") {
-			return word + found, at, true
-		}
-	}
-	return "", "", false
 }
 
 // holds says whether a location's singleton has a run: its key's file names
@@ -754,17 +719,13 @@ func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 			return err
 		}
 	}
-	err = p.each(len(d.Unset), func(i int) error {
-		_, err := p.store.Delete(p.ctx, d.Unset[i], store.Overwrite)
-		return err
-	})
-	if err != nil {
+	if err := secret.RemoveAll(p.ctx, p.store, d.Unset, p.c.SideBySide); err != nil {
 		return err
 	}
 	receipt := &instance.Receipt{Taken: true, Tree: &instance.Submitted{Locations: d.Done, Cancelled: cancelled, Before: d.Before, Missing: d.Missing, Untrusted: d.Untrusted, Version: entry.Version}}
 	for _, name := range d.Unset {
-		what, at, _ := settingAt(p.ctl, name)
-		receipt.Tree.Removed = append(receipt.Tree.Removed, what+" at "+at)
+		set, _ := secret.Parse(p.ctl, name)
+		receipt.Tree.Removed = append(receipt.Tree.Removed, set.Kind+" "+set.Name+" at "+set.At)
 	}
 	if !msg.Remove {
 		if err := p.answerSubmit(a, receipt); err != nil {
@@ -888,13 +849,9 @@ func (p *pass) deleteAll(under string, gone func(name string) bool) error {
 	})
 }
 
-// cancelAt cancels every root run at the locations given, of the runs of the
-// tree's client, but for those the submit starts. It gives the runs by their
-// locations.
-func (p *pass) cancelAt(client, base string, locations []string, starts map[string]bool) (map[string][]string, error) {
-	if len(locations) == 0 {
-		return nil, nil
-	}
+// runningHeads gives the heads of a client's runs that are listed as
+// running, a child's included. One that cannot be read is nil.
+func (p *pass) runningHeads(client string) ([]*instance.Head, error) {
 	names, err := store.Names(p.store.List(p.ctx, store.Running(p.ctl)+"/"+client))
 	if err != nil {
 		return nil, err
@@ -908,6 +865,17 @@ func (p *pass) cancelAt(client, base string, locations []string, starts map[stri
 		heads[i] = head
 		return err
 	})
+	return heads, err
+}
+
+// cancelAt cancels every root run at the locations given, of the runs of the
+// tree's client, but for those the submit starts. It gives the runs by their
+// locations.
+func (p *pass) cancelAt(client, base string, locations []string, starts map[string]bool) (map[string][]string, error) {
+	if len(locations) == 0 {
+		return nil, nil
+	}
+	heads, err := p.runningHeads(client)
 	if err != nil {
 		return nil, err
 	}
@@ -950,19 +918,7 @@ func (p *pass) replacing(client, location, self string, replaces []string) (bool
 // runningAt says whether a run of a client's other than one named is
 // running at a location, a child included.
 func (p *pass) runningAt(client, location, other string) (bool, error) {
-	names, err := store.Names(p.store.List(p.ctx, store.Running(p.ctl)+"/"+client))
-	if err != nil {
-		return false, err
-	}
-	heads := make([]*instance.Head, len(names))
-	err = p.each(len(names), func(i int) error {
-		head, _, err := instance.ReadHead(p.ctx, p.store, p.c.ID.Card, store.InstanceOf(p.ctl, names[i]))
-		if isAltered(err) {
-			return nil
-		}
-		heads[i] = head
-		return err
-	})
+	heads, err := p.runningHeads(client)
 	if err != nil {
 		return false, err
 	}
@@ -1026,14 +982,11 @@ func (p *pass) startSingleton(cause *instance.Cause, base string, done instance.
 // While that run's start is still waiting, the runs that start replaces
 // come after it.
 func (p *pass) replaced(file *instance.KeyFile) ([]string, error) {
-	step, err := instance.Current(p.ctx, p.store, p.c.ID.Card, p.c.ID, file.Run)
-	if err != nil && !isAltered(err) {
+	has, begun, err := p.live(file)
+	if err != nil || !has {
 		return nil, err
 	}
-	if step != nil {
-		if step.State.Status != instance.Running {
-			return nil, nil
-		}
+	if begun {
 		return []string{file.Run}, nil
 	}
 	data, mark, err := p.store.Read(p.ctx, file.Start)
@@ -1180,12 +1133,12 @@ func (b *build) located(start *arrival) (*instance.Start, error) {
 	// are counted by their key files, as a keyed location's are. A start
 	// taken again finds the key file of its own ID, and is counted already.
 	if file.Lifetime == machine.LifetimeTransient && file.Runs > 0 {
-		files, err := store.Names(p.store.List(p.ctx, store.Keys(p.ctl, s.Location)))
+		files, err := p.keyFilesAt(s.Location)
 		if err != nil {
 			return nil, err
 		}
-		if len(files) >= file.Runs && !slices.Contains(files, store.Key(p.ctl, s.Location, b.inst)) {
-			return no("%s is at its limit of %d runs", s.Location, file.Runs)
+		if why := atLimit(s.Location, file.Runs, len(files)); why != "" && !slices.Contains(files, store.Key(p.ctl, s.Location, b.inst)) {
+			return no("%s", why)
 		}
 	}
 	// A singleton started again waits for every run it replaces to end,

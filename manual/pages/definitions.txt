@@ -37,7 +37,7 @@ expressions read `input`, `values` and `run`.
 
   timeout: 1h    how long a run may take; default no limit
   depth: 16      levels of child runs below a run that a client or a submit started; default 16, 0 for none
-  jobs: 100      how many jobs a run may start; default no limit
+  jobs: 100      how many jobs a run may start, its hooks' among them; default no limit
   runs: 50       of a keyed or transient file, how many runs at its location may be running at once; default no limit
   turns: 20      an agent's turns, as in `corbie manual agent`
   show: 16KB     the most an agent's model is shown of one result or list, as in `corbie manual agent`
@@ -278,7 +278,7 @@ A job with `restart:` runs again when it ends. With none it runs once.
 - The job restarts with the input it was first given, and a machine as a new
   child run, from its start.
 - A denial and a cancel are never restarted, so a job cancelled by hand stays
-  stopped.
+  stopped. Neither is a call or a send that was refused or not delivered.
 - A delay that doubles starts again once an attempt has stayed up for twice its
   longest wait.
 - The machine sees only the final outcome: the last attempt's, past the limit.

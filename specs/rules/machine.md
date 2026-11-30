@@ -271,10 +271,10 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-76** By default a root may have sixteen levels of machines below it, a hook that is a machine uses a level like any child, and a job that would go deeper fails.
 *Accept:* parity cases 79, 78 and 100.
 
-**R-mach-79** A definition may limit how many jobs its instance starts, and a job past the limit fails. The limit counts the jobs the instance itself starts, not the tree below it.
+**R-mach-79** A definition may limit how many jobs its instance starts, and a job past the limit fails. The limit counts the jobs the instance itself starts, a hook's among them, not the tree below it.
 *Accept:* a flow limited to three jobs has four stages in a chain; the first three run and the fourth stage's job fails with `job limit reached`. Parity cases 80, 81, 82, 83, 99 and 101: every job they ask for starts and none fails for the limit.
 
-**R-mach-81** A job past the depth limit or the job limit is not restarted.
+**R-mach-81** A job past the depth limit or the job limit is not restarted, and neither is a call or a send that was refused or not delivered, whatever the lifetime of the location it names.
 *Accept:* a stage with `restart: { limit: 2 }` whose child would be a ninth level; the record shows the job refused once with `depth limit reached` and no later attempt.
 
 ## Waiting on the outside

@@ -26,6 +26,13 @@ that owns the run's tree: `corbie manual definitions`.
   client: ls, client: show         need runs: for the prefix, a new kind of permission
   trees.build                      builds, in a script, the tree a job submits: corbie manual trees
 
+A hook's job counts against `limits: { jobs: }`: a run with hooks starts
+more jobs than its stages, so raise a limit that such a run now reaches.
+
+A call that was refused or not delivered is not made again, whatever its
+job's `restart:` says, at a keyed location and a singleton as at a transient
+one.
+
 A token in a gateway's token file has at least 16 characters, as the UI's
 has: a gateway does not start on a shorter one.
 

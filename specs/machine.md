@@ -606,7 +606,7 @@ A hook's `allow:` scopes are filled from the declaring machine's input and value
 - A hook's `machine:` is named by its file. An expression there is refused: it would give a machine made while running.
 - A run started by a send or a call takes no hook from its sender, so no run changes a job in another tree.
 - A machine made while running writes no hooks: one that does fails as it starts. The hooks above it are for its jobs (see [Words from outside](#words-from-outside)).
-- A hook that is a machine uses a level, as any child does. A hook's job is not counted against `limits: { jobs: }`.
+- A hook that is a machine uses a level, as any child does. A hook's job is a job its instance starts: it is counted against `limits: { jobs: }`, and a hook past the limit refuses its job.
 - A job that is no longer wanted while a hook runs for it is dropped, and the hook's job is cancelled.
 - A hook has no time limit of its own: its job's `timeout:` is how long it may take.
 
@@ -702,6 +702,7 @@ job:
 
 - The controller restarts a job with the input it was first given, and not the input a hook gave in its place. A machine job restarts as a new child run, from its start.
 - A denial and a cancel are never restarted, so a job cancelled by hand stays stopped.
+- A call or a send that is refused or not delivered is never restarted, at a transient location, a keyed one and a singleton alike. A call whose run ran and failed, or ended with the call not answered, is.
 - A delay that doubles starts again once an attempt has stayed up for twice its longest wait.
 - The machine sees only the final outcome, which is the last attempt's once the limit is passed. The record shows each attempt.
 - Every value an attempt emits is delivered, so a job that repeats itself delivers its values again.

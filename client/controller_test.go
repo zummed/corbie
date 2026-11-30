@@ -89,6 +89,20 @@ func TestLimits(t *testing.T) {
 	if r.Status != "failed" || !strings.Contains(r.Error, "d: job limit reached") {
 		t.Fatalf("the run ended %s: %s", r.Status, r.Error)
 	}
+	// A hook's job is a job the instance starts, and is counted: two stages
+	// and a hook before each are four jobs, so the limit of three is
+	// reached at the second stage's hook, which refuses its job.
+	hooked := run(t, l, `
+		flow: hooked
+		limits: { jobs: 3 }
+		hooks: { ok: { before: ./yes.js } }
+		stages:
+		  a: { job: { script: ./add.js, input: { n: 0 } } }
+		  b: { job: { script: ./add.js, input: { n: "${stages.a.output.n}" } } }
+	`, map[string]string{"add.js": scripts["add.js"], "yes.js": `return { ok: true }`}, nil)
+	if hooked.Status != "failed" || !strings.Contains(hooked.Error, "job limit reached") {
+		t.Fatalf("the run with hooks ended %s: %s", hooked.Status, hooked.Error)
+	}
 	// A root may have only so many levels of machines below it.
 	nested := `
 		flow: top

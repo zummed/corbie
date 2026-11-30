@@ -59,7 +59,7 @@ func (a *arrival) callJob() bool {
 // is checked: against the job's own lists, the lists the run was started
 // under and its tree client's ceiling. It gives the failure of a call that
 // cannot be made.
-func (b *build) callTo(job *instance.Going) (string, *machine.Error, error) {
+func (b *build) callTo(job *instance.Going, in string) (string, *machine.Error, error) {
 	at := job.Call.At
 	if !strings.HasPrefix(at, "/") && b.st.Tree == "" {
 		return "", b.p.failf("%s is read from the tree's prefix, and the run is in no tree", at), nil
@@ -68,9 +68,7 @@ func (b *build) callTo(job *instance.Going) (string, *machine.Error, error) {
 	if err := store.CheckLocation(at); err != nil {
 		return "", b.p.failf("%v", err), nil
 	}
-	own := permission.Layer{Name: fmt.Sprintf("the job %q in the definition of %q", job.Name, b.def.Name), Allow: job.Allow, Deny: job.Deny}
-	own.Fix = "add the line %s to the allow list of " + own.Name
-	refused, err := b.refusedSend(at, own, b.st.Above.Layers)
+	refused, err := b.refusedSend(at, layersOf(b.st, &job.Job, in))
 	return at, refused, err
 }
 
@@ -78,7 +76,7 @@ func (b *build) callTo(job *instance.Going) (string, *machine.Error, error) {
 // names in full, and checks it as callTo does. A send that is not delivered
 // is no failure: it is noted as the job is carried out. An answer to a call
 // needs no send: entry.
-func (b *build) sendJobTo(job *instance.Going) (*machine.Error, error) {
+func (b *build) sendJobTo(job *instance.Going, in string) (*machine.Error, error) {
 	at, why := b.addressAt(job.Send.At)
 	if why != "" {
 		return nil, nil
@@ -86,9 +84,7 @@ func (b *build) sendJobTo(job *instance.Going) (*machine.Error, error) {
 	var refused *machine.Error
 	var err error
 	if job.Send.At.Job == "" {
-		own := permission.Layer{Name: fmt.Sprintf("the job %q in the definition of %q", job.Name, b.def.Name), Allow: job.Allow, Deny: job.Deny}
-		own.Fix = "add the line %s to the allow list of " + own.Name
-		refused, err = b.refusedSend(at, own, b.st.Above.Layers)
+		refused, err = b.refusedSend(at, layersOf(b.st, &job.Job, in))
 	}
 	if refused == nil && err == nil {
 		to := *job.Send.At
@@ -251,24 +247,24 @@ func (b *build) answerCall(ask *instance.Ask, s *machine.Send) {
 // result of the calling job, with the blobs the output names copied into the
 // caller's record first. A send job that answered then ends done.
 func (p *pass) giveAnswer(inst string, step *instance.Step, ask *instance.Ask) error {
-	result := &instance.Result{Job: ask.Answer, Status: instance.Done}
+	var msg *instance.Message
 	if ask.Error != nil {
-		result.Status, result.Error = ask.Error.Status, ask.Error
+		msg = jobFailed(ask.To, inst, ask.Answer, asked(inst, step), ask.Error, ask.Final)
 	} else {
 		output, err := p.handUp(ask.Output, ask.To)
 		if err != nil {
 			return err
 		}
-		result.Output = output
+		msg = &instance.Message{Kind: instance.KindResult, Instance: ask.To, From: inst, Cause: asked(inst, step),
+			Result: &instance.Result{Job: ask.Answer, Status: instance.Done, Output: output}}
 	}
-	msg := &instance.Message{Kind: instance.KindResult, Instance: ask.To, From: inst, Cause: asked(inst, step), Result: result}
 	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
 	if err != nil {
 		return err
 	}
 	if failure != nil {
-		failure.Error = "the answer could not be given to the call: " + failure.Error
-		msg.Result = &instance.Result{Job: ask.Answer, Status: machine.StatusError, Error: failure}
+		failure.Error, failure.Status = "the answer could not be given to the call: "+failure.Error, machine.StatusError
+		msg = jobFailed(ask.To, inst, ask.Answer, asked(inst, step), failure, true)
 		if _, err := p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, msg, p.c.ID.Card); err != nil {
 			return err
 		}
@@ -393,9 +389,7 @@ func (b *build) noCall(start *arrival, why string) {
 // once.
 func (p *pass) callFailed(a *arrival, why string) error {
 	s := a.msg.Start
-	msg := &instance.Message{Kind: instance.KindResult, Instance: a.msg.From, From: a.msg.Instance, Cause: a.msg.Cause,
-		Result: &instance.Result{Job: s.Above.CallJob, Status: machine.StatusError, Final: true,
-			Error: &machine.Error{Status: machine.StatusError, Error: why}}}
+	msg := jobFailed(a.msg.From, a.msg.Instance, s.Above.CallJob, a.msg.Cause, &machine.Error{Status: machine.StatusError, Error: why}, true)
 	if _, err := p.send(a.name+".failed", noEnd, msg, p.c.ID.Card); err != nil {
 		return err
 	}
@@ -458,7 +452,8 @@ func (b *build) recorded(def *machine.Definition) error {
 // to it is: against every layer of the run and the receiver's receive:.
 func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded, error) {
 	own := fmt.Sprintf("the definition of %q", def.Name)
-	refused, err := b.refusedSend(at, permission.Layer{Name: own, Allow: []string{"send:" + at}, Deny: def.Deny, Fix: "add the line %s to the allow list of " + own}, b.st.Above.Layers)
+	layer := permission.Layer{Name: own, Allow: []string{"send:" + at}, Deny: def.Deny, Fix: "add the line %s to the allow list of " + own}
+	refused, err := b.refusedSend(at, append([]permission.Layer{layer}, b.st.Above.Layers...))
 	if err != nil {
 		return machine.Recorded{}, err
 	}

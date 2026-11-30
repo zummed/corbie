@@ -8,8 +8,6 @@ import (
 
 	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
-	"github.com/zummed/corbie/permission"
-	"github.com/zummed/corbie/store"
 )
 
 // A hook is a job a definition names that runs before a job starts or after
@@ -143,7 +141,7 @@ func (b *build) hooksFor(job *instance.Going, after bool) ([]instance.HookRef, e
 // acting on, or nil while a step's requests are taken.
 func (b *build) startHook(job *instance.Going, a *arrival) {
 	ref := job.Hooks[0]
-	hook, err := b.fillHook(job, ref)
+	hook, home, err := b.fillHook(job, ref)
 	if err != nil {
 		if b.err != nil {
 			return
@@ -157,11 +155,15 @@ func (b *build) startHook(job *instance.Going, a *arrival) {
 	}
 	b.st.Asked[hook.Name]++
 	going := &instance.Going{Job: *hook, Asked: b.st.Asked[hook.Name], Attempt: 1, For: job.Key()}
-	b.st.Jobs[going.Key()] = going
-	if going.IsMachine() && b.st.Above.Depth+1 > b.st.Above.MaxDepth {
-		b.fail(going, "depth limit reached: a root may have %d levels of machines below it", b.st.Above.MaxDepth)
+	if failure := b.admit(going, home); failure != nil || b.err != nil {
+		if b.err != nil {
+			return
+		}
+		job.Hooks = job.Hooks[1:]
+		b.hookSaid(job, ref, &machine.Error{Error: fmt.Sprintf("the hook %s could not be started: %s", ref.Name, failure.Error)}, nil, false, a)
 		return
 	}
+	b.st.Jobs[going.Key()] = going
 	b.launch(going)
 }
 
@@ -170,30 +172,29 @@ func (b *build) startHook(job *instance.Going, a *arrival) {
 // definition that declares it, and its job has the layers of that machine
 // and, as a job of that definition does, the lists written for the whole of
 // it.
-func (b *build) fillHook(job *instance.Going, ref instance.HookRef) (*machine.Job, error) {
-	hooks, input, def, beside, run := b.st.Hooks, b.st.Input, b.def, b.st.Definition, b.hookRun(ref.Level)
-	// The lists written for the whole definition, and why they could not be
-	// filled in where they could not.
-	var allow []string
-	var unfilled error
-	var err error
+func (b *build) fillHook(job *instance.Going, ref instance.HookRef) (*machine.Job, *jobHome, error) {
+	hooks, input, run := b.st.Hooks, b.st.Input, b.hookRun(ref.Level)
+	home := &jobHome{beside: b.st.Definition, join: true}
 	if ref.Level >= 0 {
 		above := b.st.Above.Hooks[ref.Level]
-		hooks, input, beside = above.Hooks, above.Input, above.Definition
-		if def, err = b.p.definitionAt(beside); err != nil {
+		hooks, input, home.beside = above.Hooks, above.Input, above.Definition
+		var err error
+		if home.def, err = b.p.definitionAt(home.beside); err != nil {
 			if !errors.Is(err, machine.ErrDefinition) {
 				b.err = err
 			}
-			return nil, err
+			return nil, nil, err
 		}
-		allow, unfilled = b.allowOf(def, input, run, b.seed("hook-allow", fmt.Sprint(ref.Level)))
+		// The lists written for the whole definition, and why they could
+		// not be filled in where they could not.
+		if home.allow, err = b.allowOf(home.def, input, run, b.seed("hook-allow", fmt.Sprint(ref.Level))); err != nil {
+			home.unfilled = err.Error()
+		}
 	} else {
-		if err = b.ownDefinition(); err != nil {
-			return nil, err
+		if err := b.load(true); err != nil {
+			return nil, nil, err
 		}
-		if def, allow = b.def, b.read.Allow; b.read.Unfilled != "" {
-			unfilled = errors.New(b.read.Unfilled)
-		}
+		home.def, home.allow, home.unfilled = b.def, b.read.Allow, b.read.Unfilled
 	}
 	spec, place := hooks[ref.Name].Before, "hooks."+ref.Name+".before"
 	if ref.After {
@@ -204,7 +205,7 @@ func (b *build) fillHook(job *instance.Going, ref instance.HookRef) (*machine.Jo
 	eval := machine.NewEvaluator(b.time, b.seed("hook", fmt.Sprint(b.step.Number), job.Full(), ref.Name), run)
 	filled, err := spec.Fill(eval, scope, place, name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// A hook that writes no input is given the job, and after it the output.
 	if spec.Input == nil && !filled.IsSend() {
@@ -215,75 +216,33 @@ func (b *build) fillHook(job *instance.Going, ref instance.HookRef) (*machine.Jo
 		filled.Input = given
 	}
 	filled.Name, filled.Hook, filled.Above, filled.Level = name, ref.Name, ref.Level >= 0, max(ref.Level, 0)
-	if !filled.IsMachine() {
-		// A script, a call or a send of the definition has the lists written
-		// for the whole of it.
-		if unfilled != nil {
-			return nil, unfilled
-		}
-		filled.Allow = append(slices.Clone(allow), filled.Allow...)
-		filled.Deny = append(slices.Clone(def.Deny), filled.Deny...)
-	}
-	if !filled.IsCall() && !filled.IsSend() {
-		if filled.Found, err = found(filled, def, beside); err != nil {
-			return nil, err
-		}
-		return filled, nil
-	}
-	// A call or a send is checked against the hook's own lists and the
-	// layers of the machine that declares it.
-	own := permission.Layer{Name: fmt.Sprintf("the hook %q in the definition of %q", ref.Name, def.Name), Allow: filled.Allow, Deny: filled.Deny}
-	own.Fix = "add the line %s to the allow list of " + own.Name
-	at, why := "", ""
-	if filled.IsCall() {
-		if at = filled.Call.At; !strings.HasPrefix(at, "/") && b.st.Tree == "" {
-			return nil, fmt.Errorf("%s is read from the tree's prefix, and the run is in no tree", at)
-		}
-		at = machine.Resolve(b.st.Tree, at)
-		if err := store.CheckLocation(at); err != nil {
-			return nil, err
-		}
-	} else if at, why = b.addressAt(filled.Send.At); why != "" {
-		// A send that cannot be delivered is no failure: it is noted as the
-		// job is carried out.
-		return filled, nil
-	}
-	refused, err := b.refusedSend(at, own, layersAbove(b.st, filled))
-	if err != nil {
-		b.err = err
-		return nil, err
-	}
-	if refused != nil {
-		return nil, errors.New(refused.Error)
-	}
-	if filled.IsCall() {
-		call := *filled.Call
-		call.At = at
-		filled.Call = &call
-	} else {
-		to := *filled.Send.At
-		to.At = at
-		filled.Send = &machine.Send{At: &to, Event: filled.Send.Event, Data: filled.Send.Data}
-	}
-	return filled, nil
+	return filled, home, nil
 }
 
-// ownDefinition reads the instance's definition and the lists written for
-// the whole of it, where no step of the machine has read them.
-func (b *build) ownDefinition() error {
-	var err error
+// load reads the instance's definition where no step of the machine has
+// read it and, with lists, the lists written for the whole of it. It gives
+// what is wrong with a definition that cannot be read, which each caller
+// acts on in its own way; an error of the store is the step's. An
+// expression of a machine made while running is never evaluated in the
+// controller, so its lists are not read.
+func (b *build) load(lists bool) error {
 	if b.def == nil {
-		if b.def, err = b.p.definition(b.st); err != nil {
+		def, err := b.p.definition(b.st)
+		if err != nil {
 			if !errors.Is(err, machine.ErrDefinition) {
 				b.err = err
 			}
 			return err
 		}
+		b.def = def
 	}
-	if b.read == nil {
+	if lists && b.read == nil {
 		b.read = &stepOut{}
-		if b.read.Allow, err = b.definitionAllow(); err != nil {
-			b.read.Unfilled = err.Error()
+		if !b.st.Above.Made {
+			var err error
+			if b.read.Allow, err = b.definitionAllow(); err != nil {
+				b.read.Unfilled = err.Error()
+			}
 		}
 	}
 	return nil
@@ -393,13 +352,15 @@ func (b *build) outcome(job *instance.Going, failure *machine.Error, a *arrival)
 	b.sources = append(b.sources, a)
 }
 
-// dropHooks cancels the hooks running for a job that is no longer wanted.
-func (b *build) dropHooks(job *instance.Going) {
+// stop ends a job that is no longer wanted, and the hooks running for it:
+// each is cancelled, its wake is removed, and it is forgotten.
+func (b *build) stop(job *instance.Going) {
+	b.cancel(job)
+	b.unwakeJob(job)
+	b.forget(job)
 	for _, key := range sortedKeys(b.st.Jobs) {
 		if hook := b.st.Jobs[key]; hook.For == job.Key() {
-			b.cancel(hook)
-			b.unwakeJob(hook)
-			b.forget(hook)
+			b.stop(hook)
 		}
 	}
 }

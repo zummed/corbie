@@ -4,10 +4,8 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/instance"
@@ -219,9 +217,24 @@ func (p *pass) aimAt(at, key string, live bool) (*target, error) {
 	if t.file == nil || t.file.Runs == 0 {
 		return t, nil
 	}
-	files, err := store.Names(p.store.List(p.ctx, store.Keys(p.ctl, at)))
+	files, err := p.keyFilesAt(at)
 	t.runs = len(files)
 	return t, err
+}
+
+// keyFilesAt gives the key files at a location, one for each run that counts
+// against the location's limits: { runs }.
+func (p *pass) keyFilesAt(at string) ([]string, error) {
+	return store.Names(p.store.List(p.ctx, store.Keys(p.ctl, at)))
+}
+
+// atLimit says why a location starts no further run, where as many runs
+// count against its limits: { runs } as it allows.
+func atLimit(at string, limit, running int) string {
+	if limit > 0 && running >= limit {
+		return fmt.Sprintf("%s is at its limit of %d runs", at, limit)
+	}
+	return ""
 }
 
 // aim says where a send to { at } or { at, key } goes: to the run that has
@@ -237,11 +250,11 @@ func (t *target) aim(at string, keyed bool) (to string, starts bool, why string)
 	if why := machine.Addressable(at, t.file.Lifetime, keyed); why != "" {
 		return "", false, why
 	}
-	switch {
-	case !keyed && t.file.Lifetime != machine.LifetimeTransient:
+	if !keyed && t.file.Lifetime != machine.LifetimeTransient {
 		return "", false, fmt.Sprintf("no run of the singleton at %s is running", at)
-	case t.file.Runs > 0 && t.runs >= t.file.Runs:
-		return "", false, fmt.Sprintf("%s is at its limit of %d runs", at, t.file.Runs)
+	}
+	if why := atLimit(at, t.file.Runs, t.runs); why != "" {
+		return "", false, why
 	}
 	return "", true, ""
 }
@@ -293,17 +306,16 @@ func sendsTo(r machine.Request) bool { return r.Send != nil && r.Send.At != nil 
 // under, read from the tree's prefix, and then its tree client's ceiling,
 // which is written in full. The runner's ceiling takes no part: no runner
 // carries a send.
-func (b *build) refusedSend(at string, own permission.Layer, above []permission.Layer) (*machine.Error, error) {
-	return b.refused(permission.Send, at, own, above)
+func (b *build) refusedSend(at string, layers []permission.Layer) (*machine.Error, error) {
+	return b.refused(permission.Send, at, layers)
 }
 
 // refused says why a job may not use a permission: a layer of the job, or
 // its tree client's ceiling, does not hold it.
-func (b *build) refused(kind, value string, own permission.Layer, above []permission.Layer) (*machine.Error, error) {
+func (b *build) refused(kind, value string, layers []permission.Layer) (*machine.Error, error) {
 	denied := func(r *permission.Refusal) *machine.Error {
 		return &machine.Error{Status: machine.StatusDenied, Error: r.Error(), Refused: r.What, Layer: r.Layer, Fix: r.Fix}
 	}
-	layers := append([]permission.Layer{own}, above...)
 	if r := (&permission.Set{Layers: layers, Prefix: b.st.Tree}).Check(kind, value); r != nil {
 		return denied(r), nil
 	}
@@ -342,7 +354,8 @@ func (b *build) sendTo(s *machine.Send) (denied bool) {
 			return true
 		}
 		own := fmt.Sprintf("the definition of %q", b.def.Name)
-		refused, err := b.refusedSend(at, permission.Layer{Name: own, Allow: b.read.Allow, Deny: b.def.Deny, Fix: "add the line %s to the allow list of " + own}, b.st.Above.Layers)
+		layer := permission.Layer{Name: own, Allow: b.read.Allow, Deny: b.def.Deny, Fix: "add the line %s to the allow list of " + own}
+		refused, err := b.refusedSend(at, append([]permission.Layer{layer}, b.st.Above.Layers...))
 		if err != nil {
 			b.err = err
 			return true
@@ -484,18 +497,12 @@ func (b *build) sent(a *arrival) {
 		b.drop(a)
 		return
 	}
-	if b.def == nil {
-		def, err := b.p.definition(b.st)
-		if err != nil && !errors.Is(err, machine.ErrDefinition) {
-			b.err = err
-			return
-		}
-		if err != nil {
+	if err := b.load(false); err != nil {
+		if b.err == nil {
 			// The step fails the run for its definition, as any step does.
 			b.give(machine.Event{Name: a.msg.Event.Name, Data: a.msg.Event.Data, Sender: a.msg.Sender}, a)
-			return
 		}
-		b.def = def
+		return
 	}
 	if why := b.refuses(a.msg, b.def); why != "" {
 		b.undeliver(a, why)
@@ -566,7 +573,7 @@ func (b *build) told(a *arrival, why string) {
 	if isCallEvent(a.msg) {
 		// A call that is not delivered fails its job.
 		b.ask(instance.Ask{Kind: instance.AskAnswer, To: a.msg.From, Answer: a.msg.Sender.Job, Message: b.message("answer"),
-			Error: &machine.Error{Status: machine.StatusError, Error: notDelivered(a.msg, why)}})
+			Error: &machine.Error{Status: machine.StatusError, Error: notDelivered(a.msg, why)}, Final: true})
 		return
 	}
 	if client, message, ok := a.client(); ok {
@@ -809,8 +816,7 @@ func (p *pass) undeliver(a *arrival, why string) error {
 	if isCallEvent(a.msg) {
 		// A call that is not delivered fails its job.
 		failure := &machine.Error{Status: machine.StatusError, Error: notDelivered(a.msg, why)}
-		msg := &instance.Message{Kind: instance.KindResult, Instance: a.msg.From, From: a.msg.Instance, Cause: a.msg.Cause,
-			Result: &instance.Result{Job: a.msg.Sender.Job, Status: failure.Status, Error: failure}}
+		msg := jobFailed(a.msg.From, a.msg.Instance, a.msg.Sender.Job, a.msg.Cause, failure, true)
 		_, err := p.send(store.Message(p.ctl, p.ctl, noteName(a.name)), noEnd, msg, p.c.ID.Card)
 		return err
 	}
@@ -948,7 +954,7 @@ func (p *pass) route(a *arrival) error {
 	own := to.At == "" && to.Run != "" && store.InstanceClient(to.Run) == a.sender && store.CheckInstance(to.Run) == nil
 	switch err := to.Check(); {
 	case !a.good(p.now):
-		return refuse("the message came too late: it was good until %s", a.until.Format(time.RFC3339))
+		return refuse("%s", tooLate(a))
 	case own:
 	case err != nil:
 		return refuse("%v", err)

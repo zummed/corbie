@@ -66,7 +66,7 @@ func actInput(job *machine.Job, name string) string {
 // the permission it needs against the job's own lists, the lists the run
 // was started under and its tree client's ceiling. It gives the failure of
 // an act that cannot be done.
-func (b *build) actFor(job *instance.Going) (*machine.Error, error) {
+func (b *build) actFor(job *instance.Going, in string) (*machine.Error, error) {
 	kind, value := permission.At, actInput(&job.Job, "at")
 	client := store.InstanceClient(b.inst)
 	switch job.Client {
@@ -107,9 +107,7 @@ func (b *build) actFor(job *instance.Going) (*machine.Error, error) {
 	default:
 		return b.p.failf("%q is no act of a client: the acts are %s", job.Client, strings.Join(machine.ClientActs, ", ")), nil
 	}
-	own := permission.Layer{Name: fmt.Sprintf("the job %q in the definition of %q", job.Name, b.def.Name), Allow: job.Allow, Deny: job.Deny}
-	own.Fix = "add the line %s to the allow list of " + own.Name
-	refused, err := b.refused(kind, value, own, b.st.Above.Layers)
+	refused, err := b.refused(kind, value, layersOf(b.st, &job.Job, in))
 	if err != nil || refused != nil {
 		return refused, err
 	}
@@ -339,7 +337,7 @@ func (p *pass) late(a *arrival) (string, error) {
 	// A job's message is named and timed by the controller's own clock, so
 	// no allowance is made for clocks that differ.
 	if !a.good(p.now) || a.built() && p.now.After(a.until) {
-		return fmt.Sprintf("the message came too late: it was good until %s", a.until.Format("2006-01-02T15:04:05Z07:00")), nil
+		return tooLate(a), nil
 	}
 	if !a.built() {
 		return "", nil

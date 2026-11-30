@@ -415,6 +415,9 @@ type Ask struct {
 	Client string `json:"client,omitzero"`
 	// Answer is the calling job of the run To that an answer goes to.
 	Answer string `json:"answer,omitzero"`
+	// Final says an answer that fails the calling job is not to be tried
+	// again: the call was not delivered.
+	Final bool `json:"final,omitzero"`
 	// Direct says the event was sent to one run by its ID, which is To.
 	Direct bool `json:"direct,omitzero"`
 	// Undelivered says the event was for a child that is not running, or

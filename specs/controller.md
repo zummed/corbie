@@ -97,7 +97,7 @@ Some things are the same whatever the machine's type, and the controller does th
 - **Children.** It starts child machines, passes events between parent and child in order, copies what a child hands up into the parent's record, and cancels everything below a machine that ends or is cancelled. A script job is cancelled by a message to its runner.
 - **Time.** It keeps timers and delivers them, and ends a machine whose timeout has passed. That machine fails as out of time and everything below it is cancelled.
 - **Tickets.** It makes tickets and takes their answers.
-- **Limits.** It counts depth and jobs against their limits, and a keyed or transient location's running runs against `limits: { runs }`.
+- **Limits.** It counts depth and jobs against their limits, a hook's job as any other, since every job starts by one route, and a keyed or transient location's running runs against `limits: { runs }`.
 - **Hooks.** It holds a job while the hooks before it run, each once for the job, and starts or refuses it as they end. It keeps a job's outcome while the hooks after it run, and then gives the machine the outcome.
 
 ## Trees and locations
@@ -269,7 +269,7 @@ A call of a keyed location or a singleton is a send of the event `call`, and goe
 3. The run that takes it keeps the caller's address in its state, until it answers.
 4. The run's first send to that address is written as the calling job's result, with the blobs its data names copied into the caller's record. It needs no `send:` entry.
 
-The calling job fails, with the reason, in each of these cases:
+The calling job fails, with the reason, in each of these cases, and where the call was not delivered it is not made again:
 
 - The call is not delivered, for any reason a send is not.
 - The run that takes it has no rule for `call` in the state it is in, as it takes the call or as it offers a kept call again.

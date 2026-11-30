@@ -5,7 +5,7 @@ Each section lists what changed after one release, the newest first.
 compatible before version 1: a file or a command written the old way is
 refused.
 
-After 0.46.0
+After 0.47.0
 ------------
 
 `corbie run submit <directory>` sends every file in the directory and below
@@ -49,6 +49,15 @@ has: a gateway does not start on a shorter one.
 
 `at:` is written in a definition and in a start's list, where it was refused.
 `at:` and `runs:` are refused in a runner's ceiling.
+
+A call of `open` for a toolkit that is open opens it again: the model is
+shown the toolkit's instructions as they are now, and its tools are offered
+afresh. The list `toolkits` names each toolkit the agent offers, open or
+not, and `open` stays offered. Instructions need not tell a model whether a
+toolkit is open.
+
+After 0.46.0
+------------
 
 Change a script that depends on the order a plugin writes a map's keys in. A
 map a script gives a call keeps the order its keys were written in, where it

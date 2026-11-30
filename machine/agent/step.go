@@ -784,21 +784,33 @@ func (s *stepper) ask(name, jobName string, request, shown map[string]any) (*mac
 // openable gives the toolkits the model can open, each as the open that
 // would open it: the agent's entries that name a toolkit and are offered,
 // in the list toolkits, and the toolkits in each open list. One that is
-// open, or has open: true and so is opened before the first turn, is left
-// out.
+// open is opened again by the same open.
 func (s *stepper) openable() map[string]*opening {
 	out := map[string]*opening{}
 	for name, tool := range s.a.Tools {
-		if _, open := s.st.Opened[name]; tool.Toolkit && !tool.Open && !open && s.offers(name) {
+		if tool.Toolkit && s.offers(name) {
 			out[name] = &opening{List: name, Entry: name}
 		}
 	}
 	for list, k := range s.st.Opened {
 		for _, e := range k.Entries {
-			as := shownAs(list, e.Name)
-			if _, open := s.st.Opened[as]; e.Kind == toolkit.KindToolkit && !open {
+			if e.Kind == toolkit.KindToolkit {
+				as := shownAs(list, e.Name)
 				out[as] = &opening{List: as, Entry: k.Entry, Path: append(slices.Clone(k.Path), e.Name)}
 			}
+		}
+	}
+	return out
+}
+
+// told gives the toolkits the model is told it can open: those it can
+// open, but for an entry with open: true, which the agent opens before the
+// first turn.
+func (s *stepper) told() map[string]*opening {
+	out := s.openable()
+	for as, o := range out {
+		if len(o.Path) == 0 && s.a.Tools[o.Entry].Open {
+			delete(out, as)
 		}
 	}
 	return out
@@ -829,7 +841,7 @@ func (s *stepper) opener() map[string]any {
 	for _, k := range s.st.Opened {
 		stored = stored || k.Stored != nil
 	}
-	if len(s.openable()) == 0 && !stored {
+	if len(s.told()) == 0 && !stored {
 		return nil
 	}
 	text := func() any { return map[string]any{"type": "string"} }
@@ -846,7 +858,7 @@ func howToOpen(list string) string {
 // toolkitsIn gives the toolkits of a list that the model can open, each
 // with its name and its description, as the model is shown them.
 func (s *stepper) toolkitsIn(list string) []any {
-	can := s.openable()
+	can := s.told()
 	out := []any{}
 	for _, as := range sortedNames(can) {
 		if in, name, description := s.within(can[as]); in == list {
@@ -885,9 +897,6 @@ func (s *stepper) chosen(args any) (*opening, string) {
 	}
 	if _, open := s.st.Opened[list]; !open && list != toolkitsList {
 		return nil, fmt.Sprintf("there is no list named %q: a list is %s, or a toolkit that is open", list, toolkitsList)
-	}
-	if _, open := s.st.Opened[name]; open && list == toolkitsList {
-		return nil, fmt.Sprintf("the toolkit %q is open already: its tools are offered to you, each under the name %s_ and its own", name, name)
 	}
 	return nil, fmt.Sprintf("there is no toolkit named %q to open in the list %q", name, list)
 }
@@ -940,10 +949,6 @@ func (s *stepper) read(c *call, output any) error {
 		}
 		return nil
 	}
-	if _, open := s.st.Opened[shown]; open {
-		c.Error = fmt.Sprintf("the toolkit %q is open", shown)
-		return nil
-	}
 	o := &opening{List: shown, Entry: k.Entry, Path: append(slices.Clone(k.Path), e.Name)}
 	tool := map[string]any{"toolkit": o.Entry, "open": true, "said": f.Said, "path": o.Path}
 	job, err := s.ask(o.Entry, c.Job, map[string]any{"do": toolkit.Open, "toolkit": o.Path}, tool)
@@ -965,26 +970,37 @@ func (s *stepper) take(o *opening, answer any) (string, error) {
 		return "", fmt.Errorf("the toolkit gave no answer to an open: it answers { instructions, entries }")
 	}
 	k := &kit{Entry: o.Entry, Path: o.Path}
+	// A toolkit opened again gives its list afresh: the names its tools had
+	// are free for them. An answer that is refused leaves the list as it
+	// was.
+	if s.st.Opened == nil {
+		s.st.Opened = map[string]*kit{}
+	}
+	was, open := s.st.Opened[o.List]
+	delete(s.st.Opened, o.List)
+	refused := func(err error) (string, error) {
+		if open {
+			s.st.Opened[o.List] = was
+		}
+		return "", err
+	}
 	seen := map[string]bool{}
 	for _, item := range items {
 		e := asEntry(item)
 		if e == nil {
-			return "", fmt.Errorf("the toolkit gave no answer to an open: an entry is { kind, name, description, args }")
+			return refused(fmt.Errorf("the toolkit gave no answer to an open: an entry is { kind, name, description, args }"))
 		}
 		shown := shownAs(o.List, e.Name)
 		if e.Kind == toolkit.KindTool {
 			if wrong := s.taken(e.Name, shown); wrong != "" {
-				return "", errors.New(wrong)
+				return refused(errors.New(wrong))
 			}
 			if seen[shown] {
-				return "", fmt.Errorf("the tool %q would be shown to the model as %q, which another tool has", e.Name, shown)
+				return refused(fmt.Errorf("the tool %q would be shown to the model as %q, which another tool has", e.Name, shown))
 			}
 			seen[shown] = true
 		}
 		k.Entries = append(k.Entries, e)
-	}
-	if s.st.Opened == nil {
-		s.st.Opened = map[string]*kit{}
 	}
 	s.st.Opened[o.List] = k
 	instructions, _ := given["instructions"].(string)

@@ -227,6 +227,9 @@ agent with many tools shows the model the ones it has opened.
   its job. The agent gives a toolkit's tool no blob: a name the
   model was shown is sent as the text it is.
 - With no instructions, `open` returns `Opened net.`.
+- `open` for a toolkit that is open opens it again: the model is shown its
+  instructions as they are now, and its tools are offered afresh. The list
+  of toolkits names each one, open or not.
 - In a tool's name, characters other than letters, digits, `_` and `-`
   become `_`.
 - An open that gives a tool whose name as shown, such as `net_show_status`,
@@ -259,8 +262,8 @@ agent with many tools shows the model the ones it has opened.
   file: blob }` is offered as a name, and the tool's job reads the blob.
 - An agent given a `conversation` has open each toolkit in its `opened`
   that the agent has, whose `when:` holds and that has no `approve: true`.
-  It runs no open for it, and gives no instructions again. The model opens
-  any other toolkit with `open`.
+  It runs no open for it at the start, and gives no instructions again
+  until the model opens it. The model opens any other toolkit with `open`.
 
 A toolkit answers a call with `{ working, state }` where the work goes on,
 such as a task of an MCP server, or `{ requests, state }` where it needs

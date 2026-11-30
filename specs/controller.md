@@ -131,7 +131,6 @@ A submit changes no other tree. Only the tree's client cancels the runs at its l
 The tree's files are every file the directory held, each a blob at the tree's prefix. The tree's version is the SHA-256 of their paths and of the hashes of their contents, and the receipt gives it.
 
 - A file whose contents the tree holds keeps its blob, and a file gone from the directory goes.
-- A submit may name the version it was made from. It is refused when the tree is at another, and the refusal names both.
 - A submit from a directory is refused after a submit that named no directory, as a job's and a gateway's caller's do, until an export has named that directory: the directory lacks what that submit changed. The refusal gives the command, `corbie run export <prefix> <dir>`.
 - A tree that keeps no files, as one an application built from definitions, refuses neither.
 

@@ -222,11 +222,7 @@ func (p *pass) submit(a *arrival) error {
 	if entry != nil && entry.Submit > base {
 		return p.refuseSubmit(a, base, fmt.Sprintf("a later submit of the tree %s was taken before this one", msg.Prefix))
 	}
-	why := stale(msg, entry)
-	if a.job != "" {
-		why = staleFor(msg, entry)
-	}
-	if why != "" {
+	if why := stale(msg, entry, a.job != ""); why != "" {
 		return p.refuseSubmit(a, base, why)
 	}
 	if entry != nil {
@@ -264,44 +260,28 @@ func (p *pass) submit(a *arrival) error {
 	return p.carryTree(a, base, fresh)
 }
 
-// stale says why a submit is refused for what the tree holds, if it is: the
-// tree is not at the version the submit names, or the submit is from a
-// directory and the tree was last submitted from none, so that the
-// directory lacks what that submit changed.
-func stale(msg *instance.Submit, before *treeEntry) string {
+// stale says why a submit is refused for what the tree holds, if it is. A
+// tree a job built is refused when the tree is not at the version it was
+// built from, or was built from a prefix with no tree and there is one now.
+// A submit from a directory is refused when the tree was last submitted
+// from none, so that the directory lacks what that submit changed.
+func stale(msg *instance.Submit, before *treeEntry, built bool) string {
 	version := ""
 	if before != nil {
 		version = before.Version
 	}
 	switch {
-	case msg.Remove:
-	case msg.From != "" && msg.From != version && version == "":
-		return fmt.Sprintf("the tree %s has no files, and the submit was made from version %s", msg.Prefix, msg.From)
-	case msg.From != "" && msg.From != version:
-		return fmt.Sprintf("the tree %s is at version %s, and the submit was made from version %s: read the tree's files again", msg.Prefix, version, msg.From)
+	case built && msg.From == version:
+	case built && version == "":
+		return fmt.Sprintf("the tree %s has no files, and the submit was built from version %s: export the tree again", msg.Prefix, msg.From)
+	case built && msg.From == "":
+		return fmt.Sprintf("the tree %s is at version %s, and the submit was built from a prefix with no tree: export the tree again", msg.Prefix, version)
+	case built:
+		return fmt.Sprintf("the tree %s is at version %s, and the submit was built from version %s: export the tree again", msg.Prefix, version, msg.From)
 	case before != nil && before.Loose && msg.Directory != "" && msg.Directory != before.Synced:
 		return fmt.Sprintf("the tree %s was submitted from no directory, so %s lacks what that submit changed: run corbie run export %s %s first", msg.Prefix, msg.Directory, msg.Prefix, msg.Directory)
 	}
 	return ""
-}
-
-// staleFor says why a tree a job submits is refused for what the tree
-// holds: it was built from one version, or from a prefix with no tree, and
-// the tree is no longer so.
-func staleFor(msg *instance.Submit, before *treeEntry) string {
-	version := ""
-	if before != nil {
-		version = before.Version
-	}
-	switch {
-	case msg.From == version:
-		return ""
-	case version == "":
-		return fmt.Sprintf("the tree %s has no files, and the submit was built from version %s: export the tree again", msg.Prefix, msg.From)
-	case msg.From == "":
-		return fmt.Sprintf("the tree %s is at version %s, and the submit was built from a prefix with no tree: export the tree again", msg.Prefix, version)
-	}
-	return fmt.Sprintf("the tree %s is at version %s, and the submit was built from version %s: export the tree again", msg.Prefix, version, msg.From)
 }
 
 // export answers a client that asks for its tree's files: the receipt

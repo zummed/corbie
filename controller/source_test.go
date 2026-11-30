@@ -108,40 +108,6 @@ func Test_ctl_submit_keeps_the_trees_files(t *testing.T) {
 	}
 }
 
-// A submit that names a version is taken only while the tree is at that
-// version, so a change made from files read before another submit is
-// refused.
-func Test_ctl_submit_from_another_version_is_refused(t *testing.T) {
-	w := newWorld(t)
-	machines := map[string]string{"/x/m": waiting}
-	tree := func(text, from string) *client.Tree {
-		made := withFiles(w.tree("/x", "", machines, nil), map[string]string{"notes": text})
-		made.From = from
-		return made
-	}
-	first := w.submitTree(w.client, tree("one", ""))
-	if r := w.submitTree(w.client, tree("early", strings.Repeat("0", 64))); r.Taken || !strings.Contains(r.Refused, "is at version "+first.Tree.Version) || !strings.Contains(r.Refused, "read the tree's files again") {
-		t.Fatalf("a submit from another version gave %+v", r)
-	}
-	second := w.submitTree(w.client, tree("two", first.Tree.Version))
-	if !second.Taken || second.Tree.Version == first.Tree.Version {
-		t.Fatalf("a submit from the tree's version gave %+v", second)
-	}
-	if r := w.submitTree(w.client, tree("three", first.Tree.Version)); r.Taken {
-		t.Fatalf("a submit from the version before gave %+v", r)
-	}
-	if _, files := w.export(w.client, w.c1, "/x", ""); files["notes"] != "two" {
-		t.Fatalf("the tree holds %v", files)
-	}
-	if r := w.submitTree(w.client, withFiles(func() *client.Tree {
-		made := w.tree("/new", "", map[string]string{"/new/m": waiting}, nil)
-		made.From = first.Tree.Version
-		return made
-	}(), map[string]string{"a": "b"})); r.Taken || !strings.Contains(r.Refused, "has no files") {
-		t.Fatalf("a submit from a version of no tree gave %+v", r)
-	}
-}
-
 // After a submit from no directory, as a gateway's caller makes, a submit
 // from a directory is refused until an export has written the tree's files
 // there: the directory lacks what that submit changed.

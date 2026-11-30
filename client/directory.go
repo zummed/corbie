@@ -35,9 +35,6 @@ type Tree struct {
 	// tree's files, and a gateway is sent them. A tree of one file holds the
 	// files that were read.
 	Files map[string][]byte
-	// From is the version the tree in the store must be at for a submit to
-	// be taken: any, where it is empty.
-	From string
 	// File is, for a tree of one file, that file's path from the directory.
 	File string
 }

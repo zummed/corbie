@@ -207,8 +207,8 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 **R-ctl-156** A submit keeps every file of the directory at the tree's prefix, each a blob, and the tree's version is the SHA-256 of their paths and of the hashes of their contents; the receipt gives it. A file whose contents the tree holds keeps its blob, a file gone from the directory goes, and a removal of the tree leaves none.
 *Accept:* `Test_ctl_submit_keeps_the_trees_files`. A submit stopped after any write leaves the files one never stopped leaves (`Test_ctl_submit_stopped_after_every_write`).
 
-**R-ctl-157** A submit that names the version it was made from is refused while the tree is at another version, and the refusal names both. One that names none is taken at any version.
-*Accept:* `Test_ctl_submit_from_another_version_is_refused`.
+**R-ctl-157** A tree a job built is refused, at the job's submit, while the tree is not at the version it was built from, and the refusal names both. A client's submit is taken at any version.
+*Accept:* `Test_ctl_job_submit_is_checked_again`.
 
 **R-ctl-158** After a submit that named no directory, a submit from a directory is refused while the tree keeps files, and the refusal gives the command `corbie run export <prefix> <dir>`. An export that names the directory lets that directory submit, and no other. A tree that keeps no files refuses nothing.
 *Accept:* `Test_ctl_directory_submit_waits_for_an_export`.

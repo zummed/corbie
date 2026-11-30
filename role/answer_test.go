@@ -200,7 +200,7 @@ func Test_role_serverless_host_calls_a_gateway_for_each_request(t *testing.T) {
 	t.Setenv("AWS_SESSION_TOKEN", "")
 	config := setUp(t, "s3://bkt/main?region=test-1&endpoint="+served.URL, func() bool { return held.has("/inbox/") })
 	tokens := filepath.Join(t.TempDir(), "tokens")
-	os.WriteFile(tokens, []byte("alices host-client alice@example.com\n"), 0o600)
+	os.WriteFile(tokens, []byte("alices-own-token-1 host-client alice@example.com\n"), 0o600)
 	// A serverless host unpacks a package readable by everyone.
 	os.Chmod(filepath.Join(config, "client", "identity"), 0o644)
 	t.Setenv("TMPDIR", t.TempDir())
@@ -208,10 +208,10 @@ func Test_role_serverless_host_calls_a_gateway_for_each_request(t *testing.T) {
 	serving, stop := context.WithCancel(ctx)
 	host := &requests{
 		events: []string{
-			asked("GET", "/client", "", "", false, map[string]string{"authorization": "Bearer alices"}),
-			asked("GET", "/client", "", "", false, map[string]string{"cookie": "token=alices"}),
+			asked("GET", "/client", "", "", false, map[string]string{"authorization": "Bearer alices-own-token-1"}),
+			asked("GET", "/client", "", "", false, map[string]string{"cookie": "token=alices-own-token-1"}),
 			asked("OPTIONS", "/runs", "", "", false, map[string]string{"origin": "https://app.example.com"}),
-			asked("GET", "/runs", "watch", "", false, map[string]string{"authorization": "Bearer alices"}),
+			asked("GET", "/runs", "watch", "", false, map[string]string{"authorization": "Bearer alices-own-token-1"}),
 		},
 		limits:  []time.Duration{30 * time.Second, 30 * time.Second, 30 * time.Second, 2 * time.Second},
 		answers: map[string]string{}, modes: map[string]string{},
@@ -258,13 +258,13 @@ func Test_role_serverless_host_runs_a_whole_corbie(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "hello.yaml"), []byte("flow: hello\nstages:\n  greet: { job: { script: ./greet.js, input: \"${input}\" } }\noutput: ${stages.greet.output}\n"), 0o600)
 	os.WriteFile(filepath.Join(dir, "greet.js"), []byte("return { said: \"hello, \" + input.name, file: blobs.make(\"zebra\", { type: \"text/plain\" }) }\n"), 0o600)
 	tokens := filepath.Join(t.TempDir(), "tokens")
-	os.WriteFile(tokens, []byte("the-token\n"), 0o600)
+	os.WriteFile(tokens, []byte("the-token-of-sixteen\n"), 0o600)
 	t.Setenv("TMPDIR", t.TempDir())
 	t.Chdir(t.TempDir())
 
 	serving, stop := context.WithCancel(ctx)
 	start := base64.StdEncoding.EncodeToString([]byte(`{"at": "/work/hello", "input": {"name": "host"}}`))
-	headers := map[string]string{"authorization": "Bearer the-token", "content-type": "application/json"}
+	headers := map[string]string{"authorization": "Bearer the-token-of-sixteen", "content-type": "application/json"}
 	host := &requests{
 		events: []string{
 			asked("POST", "/runs", "wait", start, true, headers),

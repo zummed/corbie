@@ -71,9 +71,14 @@ func (c *Client) Who(ctx context.Context) (Who, error) {
 	return Who{Client: c.ID.Name, Principal: c.Principal}, nil
 }
 
-// As gives the same client sending its messages for a principal.
-func (c *Client) As(principal string) *Client {
-	return &Client{ID: c.ID, Controller: c.Controller, Store: c.Store, Now: c.Now, Principal: principal}
+// As gives the same client sending its messages for a principal. A client
+// that sends to a gateway is refused: the gateway's token names its
+// principal.
+func (c *Client) As(principal string) (*Client, error) {
+	if c.remote != nil {
+		return nil, errors.New("a client that sends to a gateway names no principal: the gateway's token names it")
+	}
+	return &Client{ID: c.ID, Controller: c.Controller, Store: c.Store, Now: c.Now, Principal: principal, as: c.as}, nil
 }
 
 func (c *Client) ctl() string { return c.Controller.Name }
@@ -160,6 +165,11 @@ func (c *Client) Start(ctx context.Context, start Start) (string, error) {
 	for name := range start.Labels {
 		if err := checkLabel(name); err != nil {
 			return "", fmt.Errorf("%w: the label %q: %w", ErrStart, name, err)
+		}
+	}
+	if start.Allow != nil {
+		if err := start.Allow.Check(); err != nil {
+			return "", fmt.Errorf("%w: the list the run is started with: %w", ErrStart, err)
 		}
 	}
 	if c.remote != nil {

@@ -218,6 +218,12 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-ctl-112** The controller keeps as a tree's files only blobs among that submit's own uploads, each under a path inside the tree. A file named elsewhere could be another client's upload, and an export would copy it beside the receipt of whoever named it. *Test:* `ctl_submit_keeps_only_files_among_its_uploads`
 
+**C-ctl-117** The controller keeps no file whose path has a name that is `.git` or `.corbie`, at any depth, or that is no path inside the tree: an export writes each file by its path, so such a file would be written into the directory's repository or its config. A directory's submit, `trees.build`, the controller and an export check a path by one function. *Test:* `ctl_job_submit_is_checked_again`
+
+**C-ctl-118** A client's start whose list is not permissions written out in full is refused, and the receipt names the entry: a deny entry that matches nothing would be believed in force. The client's package refuses it first, by the same check. *Test:* `ctl_start_with_a_list_that_cannot_be_read_is_refused`
+
+**C-ctl-119** A note the controller writes a run is in the run's record once, however often the carry-out that wrote it is done again. *Test:* `ctl_ended_run_with_a_note_takes_what_comes_later`
+
 **R-ctl-161** A job with `client:` is carried out by the controller as the client that owns the tree of the job's run: it writes the message that client would send into its own inbox, takes it by the steps of a client's message, and where it writes that client a receipt it first writes the job's result, the receipt's content as the output or the refusal as the error. The runs a job's submit starts name the job's run and step as their cause. An `export` copies each file into the run's record and gives `{ at, version, files }`, and gives no file and an empty version where no tree is; a `submit` gives `{ version, missing, untrusted }` once the tree is recorded. `ls` and `show` send no message: the controller gives the runs in that client's trees, shaped by the code a client's `run ls` and `run show` use.
 *Accept:* `Test_ctl_job_exports_and_submits_a_tree`, `TestJobExportsBuildsAndSubmitsATree` and `TestJobListsAndShowsRuns`. A controller stopped after any write of a job's export and submit leaves what one never stopped leaves (`Test_ctl_acts_stopped_after_every_write`).
 

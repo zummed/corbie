@@ -172,6 +172,12 @@ func Test_ctl_job_submit_is_checked_again(t *testing.T) {
 			w.settle()
 			tree.Source["notes"] = instance.SourceFile{File: w.latest(other).State.Definition, Hash: "h"}
 		}, "", "error", "the file notes is not among the submit's uploads"},
+		"a file under .git": {func(w *world, run string, tree *instance.Submit) {
+			tree.Source["sub/.git/config"] = tree.Source["notes"]
+		}, "", "error", `"sub/.git/config" is not the path of a file in a tree`},
+		"a file under the config directory": {func(w *world, run string, tree *instance.Submit) {
+			tree.Source[".corbie/config"] = tree.Source["notes"]
+		}, "", "error", `".corbie/config" is not the path of a file in a tree`},
 		"a tree built from another version": {nil, strings.Repeat("0", 64), "error", "and the submit was built from version " + strings.Repeat("0", 64) + ": export the tree again"},
 		"a tree built where none was":       {nil, "none", "error", "and the submit was built from a prefix with no tree: export the tree again"},
 	} {

@@ -2,6 +2,7 @@ package machine
 
 import (
 	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -49,6 +50,27 @@ func ParseIgnore(src []byte) (map[string]bool, error) {
 	return listed, nil
 }
 
+// TreeName says whether a name on the way to a file may be in a tree: every
+// name but .git and the config directory, which a submit of a directory
+// passes over.
+func TreeName(part string) bool { return part != ".git" && part != ConfigDir }
+
+// TreePath checks the path of a file a tree holds, from the tree's
+// directory: names joined by /, none of them empty, ., .., .git or the
+// config directory, and no \. It is the one rule for what a directory's
+// submit sends, what a job builds, what the controller keeps and what an
+// export writes.
+func TreePath(name string) error {
+	ok := fs.ValidPath(name) && name != "." && !strings.Contains(name, `\`)
+	for _, part := range strings.Split(name, "/") {
+		ok = ok && TreeName(part)
+	}
+	if !ok {
+		return fmt.Errorf("%q is not the path of a file in a tree: a path is names joined by /, with no \\ and no name that is empty, ., .., .git or %s", name, ConfigDir)
+	}
+	return nil
+}
+
 // Located says whether a file of a tree's directory, by its path from it,
 // is a machine at a location: a *.yaml file outside .git and the config
 // directory, no test file, that .corbieignore does not list, itself or by a
@@ -58,7 +80,7 @@ func Located(listed map[string]bool, file string) bool {
 		return false
 	}
 	for at := path.Clean(file); at != "."; at = path.Dir(at) {
-		if listed[at] || path.Base(at) == ".git" || path.Base(at) == ConfigDir {
+		if listed[at] || !TreeName(path.Base(at)) {
 			return false
 		}
 	}

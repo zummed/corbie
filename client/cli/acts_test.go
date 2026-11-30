@@ -278,6 +278,12 @@ stages:
 	if status, out, said := m.run("", "run", "start", "/b/relative", "--wait"); status == 0 || !strings.Contains(out+said, `input.at: not a name a store can hold: the location "home" does not start with /`) {
 		t.Errorf("a prefix not written in full ended %d: %s%s", status, out, said)
 	}
+	for _, name := range []string{"sub/.git/config", "sub/.corbie/config", ".git/config"} {
+		input, _ := json.Marshal(map[string]any{"at": "/home", "files": map[string]any{name: "x"}})
+		if status, out, said := m.run("", "run", "start", "/b/change", "--input", string(input), "--wait"); status == 0 || !strings.Contains(out+said, "is not the path of a file in a tree") {
+			t.Errorf("a tree built with %s ended %d: %s%s", name, status, out, said)
+		}
+	}
 	if status, out, said := m.run("", "run", "start", "/b/stale", "--wait"); status == 0 || !strings.Contains(out+said, "and the submit was built from version ") || !strings.Contains(out+said, ": export the tree again") {
 		t.Fatalf("the stale submit ended %d: %s%s", status, out, said)
 	}

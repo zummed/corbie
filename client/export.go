@@ -12,6 +12,7 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/store"
 )
 
@@ -43,13 +44,28 @@ func (e *Exported) Wire() map[string]any {
 	return map[string]any{"version": e.Version, "files": files}
 }
 
+// check refuses a tree that holds a file no directory is to be given, such
+// as one under .git: an export writes each file by its path.
+func (e *Exported) check(prefix string) error {
+	for _, name := range slices.Sorted(maps.Keys(e.Files)) {
+		if err := machine.TreePath(name); err != nil {
+			return fmt.Errorf("the tree %s is not exported: %w", prefix, err)
+		}
+	}
+	return nil
+}
+
 // Export gives the files of the tree at a prefix, which only the tree's
 // client is given. directory is where they are to be written, which the
 // tree then names as the directory that holds its files: none, where it is
 // empty. A refusal is an error.
 func (c *Client) Export(ctx context.Context, prefix, directory string, life, interval time.Duration) (*Exported, error) {
 	if c.remote != nil {
-		return c.remote.export(ctx, prefix, directory)
+		out, err := c.remote.export(ctx, prefix, directory)
+		if err != nil {
+			return nil, err
+		}
+		return out, out.check(prefix)
 	}
 	if err := c.identity(); err != nil {
 		return nil, err
@@ -80,7 +96,7 @@ func (c *Client) Export(ctx context.Context, prefix, directory string, life, int
 	for i, name := range paths {
 		out.Files[name] = contents[i]
 	}
-	return out, nil
+	return out, out.check(prefix)
 }
 
 // export asks a gateway for a tree's files.

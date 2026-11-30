@@ -2,12 +2,14 @@ package serve
 
 import (
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/zummed/corbie/client"
 )
 
 // newToken makes a token: 16 random bytes, written as hex.
@@ -24,17 +26,11 @@ func readToken(file string) (string, error) {
 		return "", err
 	}
 	token := strings.TrimSpace(string(data))
-	if len(token) < 16 {
-		return "", errShortToken
+	if err := client.CheckToken(token); err != nil {
+		return "", fmt.Errorf("the token file: %w", err)
 	}
 	return token, nil
 }
-
-type tokenError string
-
-func (e tokenError) Error() string { return string(e) }
-
-const errShortToken = tokenError("the token file holds fewer than 16 characters: a token that short is guessed")
 
 // guard lets through a request that shows the token, and refuses every
 // other, having done nothing. A browser shows it once, in the address it
@@ -44,7 +40,7 @@ const errShortToken = tokenError("the token file holds fewer than 16 characters:
 func guard(token, listen string, next http.Handler) http.Handler {
 	_, port, _ := net.SplitHostPort(listen)
 	name := "corbie-ui-" + port
-	same := func(s string) bool { return subtle.ConstantTimeCompare([]byte(s), []byte(token)) == 1 }
+	same := func(s string) bool { return client.SameToken(s, token) }
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
 			http.Error(w, "a request from a page of another origin is refused", http.StatusForbidden)

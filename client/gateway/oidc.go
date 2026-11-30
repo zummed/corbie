@@ -253,7 +253,7 @@ func (i *Issuer) Caller(ctx context.Context, token string) (*client.Client, erro
 	var clients []string
 	for _, c := range i.Clients {
 		if slices.Contains(named, c.ID.Name) {
-			return c.As(principal), nil
+			return c.As(principal)
 		}
 		clients = append(clients, c.ID.Name)
 	}

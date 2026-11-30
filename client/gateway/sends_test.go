@@ -52,7 +52,7 @@ func Test_client_gateway_submits_a_tree(t *testing.T) {
 	t.Setenv("TMPDIR", temp)
 	s := newSeveral(t)
 	editor, viewer := s.enrol("editor", "all", "at:/**"), s.enrol("viewer")
-	as := s.serve(editor, map[string]*client.Client{"edits": editor.As("alice@example.com"), "views": viewer})
+	as := s.serve(editor, map[string]*client.Client{"edits": sendingAs(editor, "alice@example.com"), "views": viewer})
 	edits, views := as("edits"), as("views")
 
 	status, answer, text := edits.tree(`{"at": "/house", "directory": "/srv/house"}`, house)

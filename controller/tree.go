@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -414,8 +413,8 @@ func (p *pass) checkTree(a *arrival, msg *instance.Submit) (string, error) {
 	}
 	uploads := p.uploads(a)
 	for _, name := range sortedKeys(msg.Source) {
-		if !fs.ValidPath(name) || name == "." || strings.Contains(name, `\`) {
-			return fmt.Sprintf("%q is not the path of a file in the tree %s", name, msg.Prefix), nil
+		if err := machine.TreePath(name); err != nil {
+			return err.Error(), nil
 		}
 		if path.Dir(msg.Source[name].File.At) != uploads {
 			return fmt.Sprintf("the file %s is not among the submit's uploads", name), nil

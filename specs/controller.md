@@ -118,8 +118,9 @@ $ corbie run submit house --at /home
 1. The controller refuses a prefix that the client's ceiling's `at:` entries do not match.
 2. It refuses a prefix inside or above another tree, and a tree another client owns, naming that tree or its owner.
 3. It refuses a file whose location would be below another's, such as `boiler/x.yaml` beside `boiler.yaml`.
-4. It keeps every file of the directory at the tree's prefix, and records each machine, written out with its includes, at its location. It acts on what changed (see A changed or removed file).
-5. The receipt names the directory that last submitted there, the values and secrets the files use that are not set at their locations or above, and the clients the files' `read:` lists that the controller does not trust.
+4. It refuses a file whose path has a name that is `.git` or `.corbie`, at any depth, as it refuses a path that is no path inside the tree: a directory's submit sends none, and an export would write it into a directory.
+5. It keeps every file of the directory at the tree's prefix, and records each machine, written out with its includes, at its location. It acts on what changed (see A changed or removed file).
+6. The receipt names the directory that last submitted there, the values and secrets the files use that are not set at their locations or above, and the clients the files' `read:` lists that the controller does not trust.
 
 The controller writes the tree's entry before anything else, naming the submit and the SHA-256 of what its message says. Nothing of a submit is recorded unless steps 1 to 3 pass at that moment, and a submit is carried on only where it is the one the tree's entry was written for:
 
@@ -217,6 +218,7 @@ The controller carries out a set or a remove only where the client may set there
 - `drain` is the default for keyed and transient files. A singleton is always `restart`, and its new run starts once every run it replaces has ended, their children included.
 - A singleton started again is given no input, as one started the first time.
 - Only the controller's start of a singleton names the runs it replaces. A client's start that names any is refused.
+- A client's start whose list cannot be read as permissions written out in full is refused, and the receipt names the entry.
 - A keyed run cancelled by a restart starts fresh at the next send to its key.
 - Events a cancelled run had kept under `defer:` are noted as undelivered in each sender's record.
 - The controller finds a location's runs by listing its tree client's running heads, each of which names its location.
@@ -241,7 +243,7 @@ These sends are noted as undelivered in the sender's record and fail nothing:
 - The address names a run by its ID that is not at the location the address gives, or a client.
 - A run that had kept the event under `defer:` was cancelled.
 
-An undelivered message is deleted, and then a note goes to the sender's record, written after the sender's end if it has ended. A controller stopped between the two writes no note. Events from one run to one run arrive once each, in the order sent, and nothing is promised between two senders.
+A note written twice, as by a carry-out done again, is in the record once. An undelivered message is deleted, and then a note goes to the sender's record, written after the sender's end if it has ended. A controller stopped between the two writes no note. Events from one run to one run arrive once each, in the order sent, and nothing is promised between two senders.
 
 A call is a job the controller carries out itself, and a client's start of a location in another client's tree is one too. A call of a transient location starts a run there:
 

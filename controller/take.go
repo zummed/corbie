@@ -345,8 +345,17 @@ func (b *build) arrive(a *arrival) error {
 	return nil
 }
 
-// note writes the controller's note in the record.
+// note writes the controller's note in the record, once: a note written
+// again by a carry-out done again, after the run took and deleted the
+// first, is dropped.
 func (b *build) note(a *arrival) {
+	if slices.Contains(b.st.Noted, mark(a.name)) {
+		b.drop(a)
+		return
+	}
+	if b.st.Noted = append(b.st.Noted, mark(a.name)); len(b.st.Noted) > 16 {
+		b.st.Noted = b.st.Noted[len(b.st.Noted)-16:]
+	}
 	b.use(a)
 	b.record(machine.Event{Name: a.label(), Data: a.msg.Note}, a, true)
 	b.ask(instance.Ask{Kind: instance.AskNote, Text: a.msg.Note})
@@ -1457,6 +1466,9 @@ func (p *pass) begin(inst string, waiting []*arrival) (*taken, error) {
 		return &b.out, nil
 	case start.kind == identity.Client && len(s.Replaces) > 0:
 		b.refuse(start, "a client's start replaces no run: a singleton is started again when its tree is submitted")
+		return &b.out, nil
+	case start.kind == identity.Client && s.Allow != nil && s.Allow.Check() != nil:
+		b.refuse(start, "the list the run was started with: %v", s.Allow.Check())
 		return &b.out, nil
 	case start.isSend() || s.Location != "" && (s.Above == nil || isCall(s)) && (start.kind == identity.Client || start.kind == identity.Controller):
 		// A start of a location: the run begins from the file recorded

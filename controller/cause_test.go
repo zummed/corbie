@@ -209,7 +209,7 @@ const still = `
 // starts. A message that names none leaves none.
 func Test_inst_cause_names_the_principal(t *testing.T) {
 	w := newWorld(t)
-	alice, bob := w.client.As("alice@example.com"), w.client.As("bob@example.com")
+	alice, bob := sendingAs(w.client, "alice@example.com"), sendingAs(w.client, "bob@example.com")
 	files := map[string]string{"/t/front": front, "/t/helper": helper, "/t/room": talk, "/t/still": still,
 		"/t/lookup": strings.Replace(waiter, "initial: w", "receive: [client:c2]\n\tinitial: w", 1)}
 	if r := w.submitTree(alice, w.tree("/t", "/srv/t", files, nil)); !r.Taken {
@@ -263,7 +263,7 @@ func Test_inst_cause_names_the_principal(t *testing.T) {
 		t.Fatalf("no run has the key %s: %v", key, w.at("/t/room"))
 	}
 	// A call into another client's tree.
-	carol := w.other("c2", "send:/t/**").As("carol@example.com")
+	carol := sendingAs(w.other("c2", "send:/t/**"), "carol@example.com")
 	id, err := carol.Start(ctx, client.Start{At: "/t/lookup"})
 	if err != nil {
 		t.Fatal(err)
@@ -297,7 +297,7 @@ func Test_inst_cause_names_the_principal(t *testing.T) {
 // message that started a run is in the run's record alone.
 func Test_inst_head_names_no_principal(t *testing.T) {
 	w := newWorld(t)
-	alice := w.client.As("alice@example.com")
+	alice := sendingAs(w.client, "alice@example.com")
 	if r := w.submitTree(alice, w.tree("/t", "/srv/t", map[string]string{"/t/still": still, "/t/lookup": waiter}, nil)); !r.Taken {
 		t.Fatalf("the tree was refused: %s", r.Refused)
 	}
@@ -349,7 +349,7 @@ const signed = `
 // gives none.
 func Test_machine_reads_the_principal_of_a_run_and_of_an_event(t *testing.T) {
 	w := newWorld(t)
-	alice, bob := w.client.As("alice@example.com"), w.client.As("bob@example.com")
+	alice, bob := sendingAs(w.client, "alice@example.com"), sendingAs(w.client, "bob@example.com")
 	if r := w.submitTree(w.client, w.tree("/t", "/srv/t", map[string]string{"/t/signed": signed}, nil)); !r.Taken {
 		t.Fatalf("the tree was refused: %s", r.Refused)
 	}
@@ -397,4 +397,13 @@ func Test_machine_reads_the_principal_of_a_run_and_of_an_event(t *testing.T) {
 	if out, _ := w.latest(run).State.Output.(map[string]any); out["asked"] != "" || out["noted"] != "" {
 		t.Fatalf("with no principal named, the run ended with %v", w.latest(run).State.Output)
 	}
+}
+
+// sendingAs gives a client sending its messages for a principal.
+func sendingAs(c *client.Client, principal string) *client.Client {
+	as, err := c.As(principal)
+	if err != nil {
+		panic(err)
+	}
+	return as
 }

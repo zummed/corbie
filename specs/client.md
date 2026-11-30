@@ -413,7 +413,7 @@ schedules/old.yaml    not in the tree
 - `<dir>` is the current directory by default, and is made where there is none.
 - A file left in the directory is in the tree again after the next submit from it.
 - An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
-- A link in the directory is no file of the tree.
+- A link in the directory is no file of the tree, and neither is anything named `.git` or `.corbie`, at any depth. A tree that holds such a path is not exported.
 - After a submit that names no directory, as a job's or a gateway's caller's, a submit from a directory is refused until an export has written the files there: `the tree /home was submitted from no directory, so /srv/house lacks what that submit changed: run corbie run export /home /srv/house first`.
 - A tree of one file keeps the files that were read: the file, and what it names.
 
@@ -668,7 +668,7 @@ corbie start gateway --client viewer --client editor --token-file tokens   the s
 - An empty line and a line that starts with `#` are passed over.
 - A line with a token alone names the client of a gateway that has one client.
 - With no token file, the gateway makes a token for each client and prints it, and no request has a principal.
-- A token on two lines stops the gateway from starting, and so does a line whose client the gateway does not have. Each names the line.
+- A token on two lines stops the gateway from starting, and so do a token of fewer than 16 characters and a line whose client the gateway does not have. Each names the line.
 - The gateway reads the file when it starts, and says how many tokens it gave each client, and for which principals.
 
 A gateway also takes the tokens of an OIDC issuer, such as Microsoft Entra ID:
@@ -768,7 +768,7 @@ corbie run submit house --gateway https://corbie.example.com
 
 ## For a model
 
-`corbie mcp` serves two tools to a model: the manual, and the command line. A command runs with the config the server was started on. The server needs nothing running and keeps nothing.
+`corbie mcp` serves two tools to a model: the manual, and the command line. A command runs with the config the server was started on, and a call that names a config, a store or a gateway is refused. The server needs nothing running and keeps nothing.
 
 ```
 corbie mcp                                        the model may run every command of Corbie's

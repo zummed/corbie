@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"io/fs"
 	"maps"
 	"path"
 	"slices"
@@ -46,9 +45,9 @@ func (c *channel) BuildTree(tree plugin.Tree, files map[string][]byte) ([]plugin
 		held[name] = true
 	}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		switch top, _, _ := strings.Cut(name, "/"); {
-		case !fs.ValidPath(name) || name == "." || strings.Contains(name, `\`) || top == ".git" || top == machine.ConfigDir:
-			return nil, nil, plugin.Errorf(plugin.BadInput, "%q is not the path of a file in the tree %s", name, tree.At)
+		switch err := machine.TreePath(name); {
+		case err != nil:
+			return nil, nil, plugin.Errorf(plugin.BadInput, "%v", err)
 		case files[name] == nil && !held[name]:
 			return nil, nil, plugin.Errorf(plugin.BadInput, "the tree %s holds no file %s to remove", tree.At, name)
 		case files[name] == nil:

@@ -317,7 +317,7 @@ func Test_client_run_name_is_one_field_everywhere(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{"hello.yaml": hello, "greet.js": `emit("note", 1); return { text: "hello " + input.name }`})
 	token := filepath.Join(dir, "token")
-	os.WriteFile(token, []byte("the-token\n"), 0o600)
+	os.WriteFile(token, []byte("the-token-of-sixteen\n"), 0o600)
 	_, saying := m.staying("start", "gateway", "--listen", "127.0.0.1:0", "--token-file", token)
 	address := regexp.MustCompile(`listening on (http://\S+)`)
 	until(t, "the gateway", func() bool { return address.MatchString(saying.String()) })
@@ -326,7 +326,7 @@ func Test_client_run_name_is_one_field_everywhere(t *testing.T) {
 	get := func(method, path, body string) string {
 		t.Helper()
 		req, _ := http.NewRequest(method, url+path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer the-token")
+		req.Header.Set("Authorization", "Bearer the-token-of-sixteen")
 		if kind != "" {
 			req.Header.Set("Content-Type", kind)
 		}

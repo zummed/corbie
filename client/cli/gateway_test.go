@@ -43,7 +43,7 @@ states:
   closed:
     on: { knock: closed, open: opened }
   opened: { end: done }
-`, "tokens": "# the viewer\nviews viewer\n#old editor\nalices editor alice@example.com\n\nbobs\teditor   Bob  Smith\n"})
+`, "tokens": "# the viewer\nthe-viewers-token viewer\n#old editor\nalices-own-token-1 editor alice@example.com\n\nbobs-own-token-12\teditor   Bob  Smith\n"})
 	clients := []string{"--client", viewer.config, "--client", editor.config}
 	listening := regexp.MustCompile(`listening on (http://\S+)`)
 	gateway := func(flags ...string) (url, said string) {
@@ -69,18 +69,18 @@ states:
 
 	url, said := gateway("--token-file", filepath.Join(dir, "tokens"))
 	// It says what the file gave each client, and prints no token.
-	if !strings.Contains(said, "gateway for the clients viewer, editor, listening on") || strings.Contains(said, "views") || strings.Contains(said, "alices") ||
+	if !strings.Contains(said, "gateway for the clients viewer, editor, listening on") || strings.Contains(said, "the-viewers-token") || strings.Contains(said, "alices-own-token-1") ||
 		!strings.Contains(said, "gateway tokens for the client viewer: 1\n") || !strings.Contains(said, "gateway tokens for the client editor: 2, for Bob Smith, alice@example.com\n") {
 		t.Fatalf("the gateway said %s", said)
 	}
 	at := editor.recorded(filepath.Join(dir, "door.yaml"))
 	// Each token is answered as its line's client.
-	status, started := ask(url, "alices", "POST", "/runs", `{"at": "`+at+`"}`)
+	status, started := ask(url, "alices-own-token-1", "POST", "/runs", `{"at": "`+at+`"}`)
 	if status != 200 || !strings.Contains(started, `"id":"editor/`) {
 		t.Fatalf("alice's start was answered %d %s", status, started)
 	}
 	run := id.FindStringSubmatch(started)[1]
-	if status, called := ask(url, "views", "POST", "/runs", `{"at": "`+at+`"}`); status != 200 || !strings.Contains(called, `"id":"viewer/`) {
+	if status, called := ask(url, "the-viewers-token", "POST", "/runs", `{"at": "`+at+`"}`); status != 200 || !strings.Contains(called, `"id":"viewer/`) {
 		t.Fatalf("the viewer's start was answered %d %s", status, called)
 	}
 	for _, wrong := range []string{"", "alice", "viewer", "editor", "#", "#old"} {
@@ -90,7 +90,7 @@ states:
 	}
 	// The principal of a line is the rest of the line, and the run shows the
 	// principal that started it.
-	if status, text := ask(url, "bobs", "POST", "/runs/"+run+"/events", `{"event": "knock"}`); status != 200 || !strings.Contains(text, `"taken":true`) {
+	if status, text := ask(url, "bobs-own-token-12", "POST", "/runs/"+run+"/events", `{"event": "knock"}`); status != 200 || !strings.Contains(text, `"taken":true`) {
 		t.Fatalf("bob's event was answered %d %s", status, text)
 	}
 	if shown := editor.ok("", "run", "show", run); !strings.Contains(shown, `  principal: "alice@example.com"`+"\n") {
@@ -118,9 +118,10 @@ states:
 
 	// A file the gateway cannot act on stops it from starting.
 	for text, want := range map[string]string{
-		"one viewer\ntwo editor\none editor\n": "line 3 has the token of line 1",
-		"one viewer\ntwo nobody\n":             "line 2 names the client nobody, and the gateway's clients are: viewer, editor",
-		"one viewer\ntwo\n":                    "line 2 names no client, and the gateway has several: viewer, editor",
+		"the-first-token-1 viewer\nthe-second-token- editor\nthe-first-token-1 editor\n": "line 3 has the token of line 1",
+		"the-first-token-1 viewer\nthe-second-token- nobody\n":                           "line 2 names the client nobody, and the gateway's clients are: viewer, editor",
+		"the-first-token-1 viewer\nthe-second-token-\n":                                  "line 2 names no client, and the gateway has several: viewer, editor",
+		"the-first-token-1 viewer\nshort editor\n":                                       "line 2: a token has at least 16 characters",
 	} {
 		bad := filepath.Join(t.TempDir(), "tokens")
 		os.WriteFile(bad, []byte(text), 0o600)
@@ -131,10 +132,10 @@ states:
 	}
 	// A line with a token alone names the client of a gateway that has one.
 	alone := filepath.Join(t.TempDir(), "token")
-	os.WriteFile(alone, []byte("the-token\n"), 0o600)
+	os.WriteFile(alone, []byte("the-token-of-sixteen\n"), 0o600)
 	_, saying := m.staying("start", "gateway", "--listen", "127.0.0.1:0", "--token-file", alone)
 	until(t, "the gateway", func() bool { return listening.MatchString(saying.String()) })
-	if status, text := ask(listening.FindStringSubmatch(saying.String())[1], "the-token", "GET", "/runs", ""); status != 200 || !strings.Contains(saying.String(), "gateway for the client box-client, listening on") {
+	if status, text := ask(listening.FindStringSubmatch(saying.String())[1], "the-token-of-sixteen", "GET", "/runs", ""); status != 200 || !strings.Contains(saying.String(), "gateway for the client box-client, listening on") {
 		t.Errorf("a token alone was answered %d %s by %s", status, text, saying.String())
 	}
 }
@@ -147,7 +148,7 @@ func Test_client_commands_through_a_gateway(t *testing.T) {
 	m, _ := working(t, "all")
 	editor := m.second("editor", "all,at:/**")
 	dir := files(t, map[string]string{
-		"tokens":                    "the-token editor alice@example.com\n",
+		"tokens":                    "the-token-of-sixteen editor alice@example.com\n",
 		"house/devices/boiler.yaml": "statechart: boiler\nlifetime: singleton\ninitial: idle\nstates:\n  idle:\n    ticket: knock\n    on: { poke: idle, knock: idle, stop: off }\n  off: { end: done }\n",
 		"house/greet.yaml":          "include: shared/base.yaml\nflow: greet\nstages:\n  say: { job: { script: ./greet.js, input: { name: \"${input.name}\" } } }\noutput: { text: \"${stages.say.output.text}\", report: \"${stages.say.output.report}\", colour: \"${values.COLOUR}\" }\n",
 		"house/greet.js":            `log("greeting"); return { text: "hello " + input.name, report: blobs.make("the report") }`,
@@ -161,7 +162,7 @@ func Test_client_commands_through_a_gateway(t *testing.T) {
 	listening := regexp.MustCompile(`listening on (http://\S+)`)
 	until(t, "the gateway", func() bool { return listening.MatchString(saying.String()) })
 	url := listening.FindStringSubmatch(saying.String())[1]
-	t.Setenv("CORBIE_GATEWAY_TOKEN", "the-token")
+	t.Setenv("CORBIE_GATEWAY_TOKEN", "the-token-of-sixteen")
 	// A computer with nothing set up.
 	bare := machine{t, filepath.Join(t.TempDir(), "none")}
 	via := func(args ...string) (int, string, string) {

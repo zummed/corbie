@@ -88,8 +88,10 @@ func ReadTree(dir, at string) (*Tree, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		switch {
-		case d.IsDir() && (d.Name() == ".git" || d.Name() == ConfigName):
+		case !machine.TreeName(d.Name()) && d.IsDir():
 			return filepath.SkipDir
+		case !machine.TreeName(d.Name()):
+			return nil
 		case listed[rel] && d.IsDir():
 			t.Listed = append(t.Listed, rel+"/")
 			return filepath.SkipDir
@@ -132,8 +134,11 @@ func readAll(dir string, files map[string][]byte) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (d.Name() == ".git" || d.Name() == ConfigName) {
+		if !machine.TreeName(d.Name()) && d.IsDir() {
 			return filepath.SkipDir
+		}
+		if !machine.TreeName(d.Name()) {
+			return nil
 		}
 		rel, err := filepath.Rel(dir, name)
 		if err != nil || !d.Type().IsRegular() {

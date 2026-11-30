@@ -32,8 +32,8 @@ runs a gateway at a free port (`corbie manual a-project`).
     gateway for the client laptop-client, listening on http://127.0.0.1:8371
 
 The gateway prints a new token each time it starts: `$TOKEN` below. With
-`--token-file <file>` it reads a token from a file and prints none. A request
-without a token of the gateway's gets 401.
+`--token-file <file>` it reads a token of at least 16 characters from a file
+and prints none. A request without a token of the gateway's gets 401.
 
 Start a run
 -----------

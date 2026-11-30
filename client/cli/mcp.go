@@ -229,7 +229,7 @@ func (e *Env) call(ctx context.Context, t table, name string, arguments map[stri
 				return fmt.Sprintf("the command %q is not one this server was started with permission for", whole), true
 			}
 			if namesConfigOrStore(args) {
-				return "a call may not name a config or a store: the server's own are used", true
+				return "a call may not name a config, a store or a gateway: the server's own are used", true
 			}
 			var out, errOut bytes.Buffer
 			status := runProgram(ctx, g.path, args[1:], e.programEnv(), strings.NewReader(""), &out, &errOut)
@@ -256,7 +256,7 @@ func (e *Env) call(ctx context.Context, t table, name string, arguments map[stri
 			}
 		}
 		if namesConfigOrStore(rest) {
-			return "a call may not name a config or a store: the server's own are used", true
+			return "a call may not name a config, a store or a gateway: the server's own are used", true
 		}
 		// A config or a store the server's line named is given to the
 		// command; one the environment names reaches it as it is.
@@ -281,12 +281,13 @@ func may(allow []string, name string) bool {
 	return len(allow) == 0 || slices.Contains(allow, name)
 }
 
-// namesConfigOrStore says whether a command line names a config or a
-// store.
+// namesConfigOrStore says whether a command line names a config, a store
+// or a gateway: a call runs with the server's own, and a gateway a model
+// named would be sent the gateway's token.
 func namesConfigOrStore(args []string) bool {
 	return slices.ContainsFunc(args, func(arg string) bool {
 		flag := strings.TrimLeft(strings.SplitN(arg, "=", 2)[0], "-")
-		return strings.HasPrefix(arg, "-") && (flag == "config" || flag == "store")
+		return strings.HasPrefix(arg, "-") && (flag == "config" || flag == "store" || flag == "gateway")
 	})
 }
 

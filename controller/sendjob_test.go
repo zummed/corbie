@@ -370,6 +370,10 @@ func Test_ctl_ended_run_with_a_note_takes_what_comes_later(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle()
+	// The same note written again, as a carry-out done again writes it once
+	// the run has taken and deleted the first, is recorded once.
+	w.put(w.ctl, "second.note", &instance.Message{Kind: instance.KindNote, Instance: run, From: run, Note: "a second note"}, w.ctl.Card, time.Time{})
+	w.settle()
 	notes := w.keyNotes(run)
 	if len(notes) != 2 || notes[1] != "a second note" {
 		t.Fatalf("the ended flow's record says %v", notes)

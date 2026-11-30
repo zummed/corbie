@@ -6,8 +6,6 @@ package gateway
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -204,16 +202,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // caller gives the client the token of a request names, or why the request
 // is refused. Every token of the gateway's is compared, each in a way that
 // takes the same time whether the one shown is nearly right or wholly wrong,
-// and whatever its length: what is compared is a digest of each, and two
-// digests are of one length. A token that is none of them is the issuer's
+// and whatever its length. A token that is none of them is the issuer's
 // to name a client by, where the gateway has an issuer.
 func (g *Gateway) caller(r *http.Request) (*client.Client, error) {
 	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	shown := sha256.Sum256([]byte(token))
 	var named *client.Client
 	for held, c := range g.Callers {
-		digest := sha256.Sum256([]byte(held))
-		if subtle.ConstantTimeCompare(shown[:], digest[:]) == 1 && held != "" && bearer {
+		if client.SameToken(token, held) && bearer {
 			named = c
 		}
 	}
@@ -364,10 +359,6 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 	st.Timeout, st.Life = time.Duration(s.Timeout), time.Duration(s.Life)
 	// The start's own list, which narrows the run and everything below.
 	if len(s.Allow)+len(s.Deny) > 0 {
-		if err := permission.CheckList(slices.Concat(s.Allow, s.Deny)); err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
-		}
 		st.Allow = &permission.Layer{Allow: s.Allow, Deny: s.Deny}
 	}
 	// A wait that cannot be read is refused before anything starts, and so

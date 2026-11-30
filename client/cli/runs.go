@@ -151,13 +151,12 @@ func (s *starting) start(e *Env, script bool) (client.Start, error) {
 	var start client.Start
 	// The start's own list, which narrows the run and everything below.
 	if !script && len(s.allow)+len(s.deny) > 0 {
-		if err := permission.CheckList(s.allow); err != nil {
-			return start, Mistake("--allow: %v", err)
-		}
-		if err := permission.CheckList(s.deny); err != nil {
-			return start, Mistake("--deny: %v", err)
-		}
 		start.Allow = &permission.Layer{Allow: s.allow, Deny: s.deny}
+		// The package refuses a list it cannot read; the command line says
+		// so first, as a mistake in the line.
+		if err := start.Allow.Check(); err != nil {
+			return start, Mistake("--%v", err)
+		}
 	}
 	if s.input != "" {
 		text := []byte(s.input)

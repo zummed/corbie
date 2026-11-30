@@ -197,6 +197,9 @@ type State struct {
 	// Answered remembers, by a short mark, the last few tickets answered, so a
 	// second answer can be told it came second.
 	Answered []string `json:"answered,omitzero"`
+	// Noted remembers, by a short mark, the last few notes the controller
+	// wrote the run, so one written again is recorded once.
+	Noted []string `json:"noted,omitzero"`
 	// Callers are the calls the run has taken and not answered, oldest
 	// first: each caller's address, with its calling job.
 	Callers []machine.Address `json:"callers,omitzero"`

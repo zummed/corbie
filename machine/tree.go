@@ -51,13 +51,16 @@ func ParseIgnore(src []byte) (map[string]bool, error) {
 }
 
 // TreeName says whether a name on the way to a file may be in a tree: every
-// name but .git and the config directory, which a submit of a directory
-// passes over.
-func TreeName(part string) bool { return part != ".git" && part != ConfigDir }
+// name but .git and the config directory, in capitals or not, which a
+// submit of a directory passes over. A file system that takes .GIT for .git
+// would write such a file into the repository.
+func TreeName(part string) bool {
+	return !strings.EqualFold(part, ".git") && !strings.EqualFold(part, ConfigDir)
+}
 
 // TreePath checks the path of a file a tree holds, from the tree's
 // directory: names joined by /, none of them empty, ., .., .git or the
-// config directory, and no \. It is the one rule for what a directory's
+// config directory in capitals or not, and no \. It is the one rule for what a directory's
 // submit sends, what a job builds, what the controller keeps and what an
 // export writes.
 func TreePath(name string) error {
@@ -66,7 +69,7 @@ func TreePath(name string) error {
 		ok = ok && TreeName(part)
 	}
 	if !ok {
-		return fmt.Errorf("%q is not the path of a file in a tree: a path is names joined by /, with no \\ and no name that is empty, ., .., .git or %s", name, ConfigDir)
+		return fmt.Errorf("%q is not the path of a file in a tree: a path is names joined by /, with no \\ and no name that is empty, ., .., .git or %s, in capitals or not", name, ConfigDir)
 	}
 	return nil
 }

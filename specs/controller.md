@@ -118,7 +118,7 @@ $ corbie run submit house --at /home
 1. The controller refuses a prefix that the client's ceiling's `at:` entries do not match.
 2. It refuses a prefix inside or above another tree, and a tree another client owns, naming that tree or its owner.
 3. It refuses a file whose location would be below another's, such as `boiler/x.yaml` beside `boiler.yaml`.
-4. It refuses a file whose path has a name that is `.git` or `.corbie`, at any depth, as it refuses a path that is no path inside the tree: a directory's submit sends none, and an export would write it into a directory.
+4. It refuses a file whose path has a name that is `.git` or `.corbie`, in capitals or not, at any depth, as it refuses a path that is no path inside the tree: a directory's submit sends none, and an export would write it into a directory.
 5. It keeps every file of the directory at the tree's prefix, and records each machine, written out with its includes, at its location. It acts on what changed (see A changed or removed file).
 6. The receipt names the directory that last submitted there, the values and secrets the files use that are not set at their locations or above, and the clients the files' `read:` lists that the controller does not trust.
 

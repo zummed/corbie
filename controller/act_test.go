@@ -547,3 +547,41 @@ func Test_ctl_export_is_refused_as_a_submit_is(t *testing.T) {
 		t.Fatalf("another client's export gave %+v", r)
 	}
 }
+
+// mover is a flow whose one job exports the tree /x, held by a hook that
+// gives it the tree /y to export in its place.
+const mover = `
+	flow: mover
+	hooks:
+	  move:
+	    before:
+	      machine:
+	        statechart: says
+	        initial: said
+	        states:
+	          said: { end: done, output: { ok: true, input: { at: /y } } }
+	stages:
+	  read: { job: { client: export, input: { at: /x }, allow: [at:/x] } }
+	output: ${stages.read.output}
+`
+
+// The input a hook gives a client's act is checked as the job's own was: a
+// hook that names another tree than the job's lists allow has the job
+// denied, and nothing of that tree is given.
+func Test_ctl_hook_cannot_move_a_clients_act(t *testing.T) {
+	w := newWorld(t)
+	w.xTree()
+	if r := w.submitTree(w.client, w.tree("/y", "/srv/y", map[string]string{"/y/m": waiting}, nil)); !r.Taken {
+		t.Fatalf("the tree gave %+v", r)
+	}
+	place, _ := w.place(w.client, mover, nil)
+	run := w.startAt(w.client, place, client.Start{})
+	w.settle()
+	status, text := w.failed(run)
+	if status != "denied" || !strings.Contains(text, "at:/y") {
+		t.Fatalf("the run ended %s: %s", status, text)
+	}
+	if out := w.latest(run).State.Output; out != nil {
+		t.Errorf("the run gave %v", out)
+	}
+}

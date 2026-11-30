@@ -289,6 +289,19 @@ func (b *build) hookEnded(hook *instance.Going, outcome machine.Event, a *arriva
 	b.hookSaid(job, ref, failure, replace, has && yes, a)
 }
 
+// actAgain checks a client's act whose input a hook gave, as admit checked
+// the job's own. It gives the failure of an act that cannot be done.
+func (b *build) actAgain(job *instance.Going) *machine.Error {
+	if err := b.load(false); err != nil {
+		return &machine.Error{Error: err.Error()}
+	}
+	refused, err := b.actFor(job, b.def.Name)
+	if err != nil {
+		b.err = err
+	}
+	return refused
+}
+
 // hookSaid acts on a hook's answer for a job: a yes, or a no with its
 // failure. Before a job, a yes lets it go on to its next hook and then
 // start, with the input the hook gave in place of its own, and a no denies
@@ -308,6 +321,21 @@ func (b *build) hookSaid(job *instance.Going, ref instance.HookRef, failure *mac
 				job.Changed, job.Given = true, job.Input
 			}
 			job.Input = replace
+			// A client's act names its tree or its run in its input, so the
+			// input a hook gave is checked as the job's own was. No hook is a client's
+			// act, so the job is written in the run's own definition.
+			if job.IsClient() {
+				refused := b.actAgain(job)
+				if b.err != nil {
+					return
+				}
+				if refused != nil {
+					refused.Status = machine.StatusDenied
+					job.Held, job.Hooks = false, nil
+					b.outcome(job, refused, a)
+					return
+				}
+			}
 		}
 		if len(job.Hooks) > 0 {
 			b.startHook(job, a)

@@ -218,7 +218,7 @@ func Test_ctl_submit_keeps_only_files_among_its_uploads(t *testing.T) {
 	if r := send(name, map[string]instance.SourceFile{"notes": {File: elsewhere, Hash: "h"}}); r == nil || r.Taken || !strings.Contains(r.Refused, "the file notes is not among the submit's uploads") {
 		t.Fatalf("a file in a record gave %+v", r)
 	}
-	for i, bad := range []string{"../notes", "/notes", "a//b", ".", `a\b`, ".git/config", "sub/.git/config", "sub/.corbie/config"} {
+	for i, bad := range []string{"../notes", "/notes", "a//b", ".", `a\b`, ".git/config", "sub/.git/config", "sub/.corbie/config", ".GIT/config", "sub/.Corbie/x"} {
 		name := "20261010T120000.000000Z-00001" + string(rune('0'+i))
 		ref, err := blob.Write(ctx, w.client.Store, store.Upload("ctl", "c1", name, blob.NewName()), "text/plain", blob.NewKey(), strings.NewReader("x"))
 		if err != nil {

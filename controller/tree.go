@@ -45,8 +45,7 @@ import (
 // written reads that it was taken and deletes the entry.
 //
 // An export is a submit with no file, marked as one. It copies the tree's
-// files beside its receipt, and changes only the directory the tree's entry
-// names.
+// files beside its receipt, and records nothing.
 //
 // The owner's removal is one the controller's own key sent. It removes any
 // client's tree, is refused nothing a client's ceiling or a tree's client

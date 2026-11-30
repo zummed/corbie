@@ -415,7 +415,7 @@ schedules/old.yaml    not in the tree
 - `<dir>` is the current directory by default, and is made where there is none.
 - A file left in the directory is in the tree again after the next submit from it.
 - An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
-- A link in the directory is no file of the tree, and neither is anything named `.git` or `.corbie`, at any depth. A tree that holds such a path is not exported.
+- A link in the directory is no file of the tree, and neither is anything named `.git` or `.corbie`, in capitals or not, at any depth. A tree that holds such a path is not exported.
 - An export records nothing: the controller keeps no note of the directory.
 
 ```

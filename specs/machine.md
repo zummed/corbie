@@ -498,7 +498,7 @@ job:
 - `ls` and `show` give the runs in the trees that client owns. A run in another client's tree is refused, also where its file's `read:` lists the client.
 - `show` gives a run that has started at a location. A run waiting to start, a refused start and a client's call into another client's tree are refused.
 - `ls` gives at most 100 runs by default.
-- A record is at most 4 MiB. `show` with `record` fails for a larger one, and says so.
+- A record is at most 4 MiB. `show` with `record` fails for a larger one, with the reason.
 - The act is carried out while the job waits. A job that timed out, or was cancelled with its run, before the controller took its submit records nothing.
 - A machine made while running has no such job: one that asks for it fails.
 

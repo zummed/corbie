@@ -34,7 +34,7 @@ or a handle to a secret for each of `args` and `env`. Null is refused: leave
 the variable out.
 
 A hook's job counts against `limits: { jobs: }`: a run with hooks starts
-more jobs than its stages, so raise a limit that such a run now reaches.
+more jobs than its stages, so raise the limit of a run that now fails with "job limit reached".
 
 A call that was refused or not delivered is not made again, whatever its
 job's `restart:` says, at a keyed location and a singleton as at a transient

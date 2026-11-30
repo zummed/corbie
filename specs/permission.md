@@ -207,7 +207,7 @@ A definition may list in `approve:` permissions a job may use only after a yes. 
 
 A called run takes only its own file's hooks: one that marks a job and has no `before` hook of its own is refused as it starts. A call and a `job: { send: … }` are jobs, so the caller's `approve: [send:…]` marks them. Each declares only `send:` to the location it names, so `approve: [send:a]` marks a call to `a` and not one to `b` in the same machine. A statechart's send action is no job, and is never held.
 
-Approval only ever holds. An approved job gets exactly what its layers already allowed, and no hook gives a job what a layer refuses. A job never stops halfway to wait for a person.
+Approval only ever holds. An approved job gets exactly what its layers already allowed, and no hook gives a job what a layer refuses: the input a hook gives a client's act is checked as the job's own is. A job never stops halfway to wait for a person.
 
 ## What a job used
 

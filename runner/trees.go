@@ -41,7 +41,10 @@ func (c *channel) whole(ref blob.Ref) ([]byte, error) {
 // machine or, with nothing wrong, the tree written out, as a blob.
 func (c *channel) BuildTree(tree plugin.Tree, files map[string][]byte) ([]plugin.TreeProblem, *blob.Ref, error) {
 	held := map[string]bool{}
-	for name := range tree.Files {
+	for _, name := range slices.Sorted(maps.Keys(tree.Files)) {
+		if err := machine.TreePath(name); err != nil {
+			return nil, nil, plugin.Errorf(plugin.BadInput, "%v", err)
+		}
 		held[name] = true
 	}
 	for _, name := range slices.Sorted(maps.Keys(files)) {

@@ -196,7 +196,8 @@ send.
   check        start one small run, and report which part of a setup did not
                respond
   test         run a definition or a script in this process, with no setup
-  run          submit, remove, start, ls, show, cancel, send, reply
+  run          submit, export, diff, remove, start, ls, show, cancel, send,
+               reply
   controller   card, enrol, remove, parties, secret, value, policy, cancel, tree
   runner       card, trust, remove
   client       card, trust, remove, show, secret, value
@@ -305,6 +306,8 @@ func TestHelpIsAskedForWithTheFlag(t *testing.T) {
 	run := `The commands of corbie run:
 
   submit   record a directory or a file as a tree
+  export   write a tree's files into a directory
+  diff     compare a tree's files with a directory
   remove   remove a tree of this client's, with its runs, secrets and values
   start    start a run of a transient location and print its ID
   ls       list runs

@@ -268,6 +268,20 @@ func (h held) may(act Act, name string) error {
 	return h.p.check(act, name)
 }
 
-// Notice says that something was written under a path, and not what: a
-// party learns no name by it.
-func (h held) Notice(under string) (<-chan struct{}, func()) { return h.s.Notice(under) }
+// picking is a store that says a name was written only where a caller
+// picks the name.
+type picking interface {
+	noticeIf(under string, picks func(name string) bool) (<-chan struct{}, func())
+}
+
+// Notice says that something the party may read was written under a path,
+// and not what: a party learns no name by it, and nothing of a name it may
+// not read. The memory store picks no names and says so for every name:
+// its parties are in one process, and one that waits there is woken by a
+// name it may list and not read.
+func (h held) Notice(under string) (<-chan struct{}, func()) {
+	if s, ok := h.s.(picking); ok {
+		return s.noticeIf(under, func(name string) bool { return h.p.Allows(ActRead, name) })
+	}
+	return h.s.Notice(under)
+}

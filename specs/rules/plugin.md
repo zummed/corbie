@@ -34,16 +34,23 @@ The detailed rules behind the [Plugins overview](../plugin.md). Requirements are
 *Accept:* a stand-in plugin asks for `HOME` in a job allowed `env:HOME` and gets the runner's value. Asked for `PATH`, it is refused.
 
 **R-plug-12** The job's own channel is its result, what it emits, its blobs and the machines it defines; it is checked against nothing, every job has it, and nothing leaves a job except by these ways.
-*Accept:* in a job no layer allows anything, the `blobs` and `machines` plugins work, and `emit` and the script's return value reach the record and the result. The public package gives a plugin a way to connect, a path, a program, a variable and the job's own channel, and no other means of reaching outside the job.
+*Accept:* in a job no layer allows anything, the `blobs` and `machines` plugins work, and `emit` and the script's return value reach the record and the result. The public package gives a plugin a way to connect, a path, a program, a variable, the trees the job names and the job's own channel, and no other means of reaching outside the job.
 
 **R-plug-14** A plugin that wraps someone else's library turns off whatever that library would find by itself: the computer's variables, files in the user's home, and its own lookups.
 *Accept:* the runner has proxy variables set, and its user's home holds settings, known hosts and keys for the programs the wrapped libraries imitate. Requests through `http`, `websocket` and `llm` go straight to their hosts. `ssh` signs in with nothing but what the script gave and trusts no host the script did not name. Each name a script gives reaches Corbie's check as it was written.
 
-**C-plug-02** The code of a plugin that comes with Corbie reaches files, connections, programs and variables only through what Corbie hands it. A check over what each one is built from fails the build when one uses the operating system's own means. Whether a plugin's reach is checked can then be answered without reading the plugin. *Test:* `plug_bundled_reach_only_through_ways_out`
+**C-plug-02** The code of a plugin that comes with Corbie reaches files, connections, programs and variables only through what Corbie hands it. A check over what each one is built from fails the build when one uses the operating system's own means, builds a web client of its own, or works out for itself the connection a web address is reached over. Whether a plugin's reach is checked can then be answered without reading the plugin. *Test:* `plug_bundled_reach_only_through_ways_out`
+
+**C-plug-37** What the public package itself uses of the operating system's means to open a file, a connection or a program is listed, and a use that is not listed fails the build. The package is the one place every check is made, so a new way out is one a reader has looked at. *Test:* `plug_package_reach_is_listed`
 
 **C-plug-04** A connection opened for one destination is never used for a request to another, and none is kept from one job to the next. A connection is the outcome of one check and may be signed in. Used again, it carries a request past the check that request should have had. *Test:* `plug_connection_not_reused_across_destinations`
 
 **C-plug-05** A name is handed to Corbie unresolved. No library a plugin wraps looks a name up first. A lookup the library makes never passes the check, and it tells the outside the name. *Test:* `plug_wrapped_library_makes_no_lookup`
+
+**R-plug-63** The plugin `trees` builds a tree for a job that submits it: `trees.build(tree, { files })` takes the output of a job with `client: export`, puts `files` over the tree's, a file given as null removed, and gives `{ problems, tree }`: what is wrong with each file that is no machine, as its path and the text, or with no problem the tree written out, as a blob. It needs no permission. A first argument that is no export's output, a path outside the tree and a file to remove that the tree lacks are `bad_input`.
+*Accept:* `TestJobExportsBuildsAndSubmitsATree`, and the example of the page `trees`.
+
+**C-plug-36** A tree a script builds is read, filled out and checked in the job's process, under the job's time and memory limits, and the runner reads no definition. What reading a tree costs then falls on that job alone. *Test:* `TestJobExportsBuildsAndSubmitsATree`
 
 ## One shape
 

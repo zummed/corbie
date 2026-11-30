@@ -957,3 +957,41 @@ func Test_ctl_call_is_answered_by_a_send_job(t *testing.T) {
 		t.Fatalf("the keyed run is %s with the jobs %v and the callers %v", st.Status, st.Jobs, st.Callers)
 	}
 }
+
+// A call that is refused or not delivered is not made again, whatever its
+// job's restart: says, at a transient location and at a keyed one alike. A
+// call whose run ran and failed is made again, as Test_ctl_call_restarts
+// has it.
+func Test_ctl_refused_call_is_not_restarted(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"a transient location": {
+			"/t/caller": strings.Replace(caller, `input: "${input}" }`, `input: "${input}", restart: { limit: 3 } }`, 1),
+			"/t/lookup": strings.Replace(lookup, "statechart: lookup", "statechart: lookup\n\treceive: [client:nobody]", 1),
+		},
+		"a keyed location": {
+			"/t/caller": strings.Replace(keyCaller, `timeout: 10s }`, `timeout: 10s, restart: { limit: 3 } }`, 1),
+			"/t/kv":     strings.Replace(kv, "statechart: kv", "statechart: kv\n\treceive: [client:nobody]", 1),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			run := w.calls(files, map[string]any{"n": 3})
+			w.tick(time.Hour)
+			w.settle()
+			if head := w.head(run); head.Status != instance.Failed {
+				t.Fatalf("the caller is %s", head.Status)
+			}
+			calls := 0
+			for _, step := range w.steps(run) {
+				for _, ask := range step.Asks {
+					if ask.Kind == instance.AskCall {
+						calls++
+					}
+				}
+			}
+			if calls != 1 {
+				t.Fatalf("the refused call was made %d times: %s", calls, w.failure(run))
+			}
+		})
+	}
+}

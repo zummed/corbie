@@ -70,16 +70,10 @@ type Model struct {
 // whose description it takes: any machine is one tool, whose arguments are
 // the machine's input, and a toolkit is a toolkit, which the model opens.
 type Tool struct {
-	Description string           `json:"description,omitzero"`
-	Args        map[string]any   `json:"args,omitzero"`
-	Job         *machine.JobSpec `json:"job"`
+	machine.ToolSpec
 	// Agent says the tool's job is an agent: the model is shown what that
 	// agent replied, and not the conversation it had.
 	Agent bool `json:"agent,omitzero"`
-	// Machine is the file of the machine the entry names, and Call its
-	// location. Job runs it with the input the entry fixes.
-	Machine string `json:"machine,omitzero"`
-	Call    string `json:"call,omitzero"`
 	// Toolkit says the machine the entry names is a toolkit.
 	Toolkit bool `json:"toolkit,omitzero"`
 	// Open says a toolkit is opened before the first turn.
@@ -88,9 +82,6 @@ type Tool struct {
 	// starts: the entry is offered only if it holds.
 	When string `json:"when,omitzero"`
 }
-
-// named says the entry names a machine, by its file or its location.
-func (t *Tool) named() bool { return t.Machine != "" || t.Call != "" }
 
 // place is where an entry of a name is in the definition.
 func place(name string) string { return "tools." + name }
@@ -337,22 +328,9 @@ func fillTool(p *machine.Parser, a *Agent, shape *machine.Shape, place, name str
 		tf.Done()
 		return
 	}
-	for _, field := range []string{"input", "approve", "meta", "open"} {
-		if tf.Has(field) {
-			p.Problem(place+"."+field, "%s: belongs to an entry with machine: or call:; a tool with job: writes its input, approve and meta in the job", field)
-		}
-	}
-	tf.Value("input")
-	tf.Bool("approve")
-	tf.Value("meta")
-	tf.Bool("open")
-	tool := &Tool{Description: tf.Text("description"), When: tf.Cond("when")}
-	args, _ := tf.Map("args")
-	tool.Args = filled(p, place+".args", args)
-	if job, ok := tf.Value("job"); ok {
-		tool.Job = p.Job(place+".job", job)
-		tool.Agent = tool.Job != nil && p.MachineType(tool.Job.Machine) == "agent"
-	}
+	p.OnlyNamed(tf, place, "an entry", "open")
+	tool := &Tool{ToolSpec: p.Tool(tf, place, "an entry", shortForm), When: tf.Cond("when")}
+	tool.Agent = tool.Job != nil && p.MachineType(tool.Job.Machine) == "agent"
 	tf.Done()
 	a.Tools[name] = tool
 }
@@ -402,12 +380,7 @@ func (t *Tool) read(m machine.Recorded) []wrong {
 		return []wrong{{At: at, Text: m.Refused}}
 	}
 	t.Description, t.Agent, t.Toolkit = m.Description, m.Type == "agent", m.Type == "toolkit"
-	if m.Description == "" {
-		out = append(out, wrong{At: at, Text: fmt.Sprintf("%s has no description:, which the model is given as the entry's", the)})
-	}
-	if t.Call != "" && m.Lifetime != machine.LifetimeTransient {
-		out = append(out, wrong{At: at, Text: fmt.Sprintf("%s is %s: an entry calls a transient location only", the, m.Lifetime)})
-	}
+	out = append(out, m.Named(at, the, "entry", t.Call != "")...)
 	if t.Open && !t.Toolkit {
 		out = append(out, wrong{At: ".open", Text: fmt.Sprintf("%s is no toolkit: open: is for an entry that names a toolkit", the)})
 	}
@@ -481,7 +454,7 @@ func (agentType) Fill(p *machine.Parser, f *machine.Fields) any {
 	a.Prompt, _ = f.Value("prompt")
 	a.Conversation, _ = f.Value("conversation")
 	if reply, _ := f.Map("reply"); reply != nil {
-		a.Reply = filled(p, "reply", reply)
+		a.Reply = p.Args("reply", shortForm, reply)
 	}
 	a.Tools = map[string]*Tool{}
 	tools, order := f.Map("tools")
@@ -507,8 +480,8 @@ func (agentType) Fill(p *machine.Parser, f *machine.Fields) any {
 		// A blob tool gives the model no more than it is shown in place.
 		input := maps.Clone(tool.input)
 		input["limit"] = float64(cmp.Or(a.Show, showLimit))
-		a.Tools[name] = &Tool{Description: tool.description, Args: filled(p, "tools."+name+".args", tool.args),
-			Job: &machine.JobSpec{Script: "corbie:" + name + ".js", Input: input, Alone: true}}
+		a.Tools[name] = &Tool{ToolSpec: machine.ToolSpec{Description: tool.description, Args: p.Args("tools."+name+".args", shortForm, tool.args),
+			Job: &machine.JobSpec{Script: "corbie:" + name + ".js", Input: input, Alone: true}}}
 	}
 	// The job that makes a turn: Corbie's own script, or one the
 	// definition puts in its place. It is written exactly what it needs and
@@ -527,17 +500,6 @@ func (agentType) Fill(p *machine.Parser, f *machine.Fields) any {
 		a.Turn.Allow = append(a.Model.permissions(), a.Turn.Allow...)
 	}
 	return a
-}
-
-// filled gives a shape in full form, reporting a short form it cannot fill
-// out at its place.
-func filled(p *machine.Parser, place string, shape map[string]any) map[string]any {
-	out, err := shortForm.Full(shape)
-	if err != nil {
-		p.Problem(place, "%v", err)
-		return shape
-	}
-	return out
 }
 
 // Check reports what is wrong with an agent in full form.
@@ -585,39 +547,7 @@ func checkTool(c *machine.Checker, name string, tool *Tool) {
 	if name == turnJob || name == previewJob {
 		c.Problem(place, "the tool %q has the name of a job the agent itself makes", name)
 	}
-	if tool.Job == nil {
-		c.Problem(place, "a tool needs a job")
-		return
-	}
-	if tool.named() {
-		// What the machine gives was checked as it was read, and one at a
-		// location in full is read when the run starts.
-		if tool.Args != nil {
-			if _, err := machine.CompileShape(tool.Args); err != nil {
-				c.Problem(place, "%v", err)
-			}
-		}
-		c.Job(place, tool.Job, "input")
-		return
-	}
-	if tool.Description == "" {
-		c.Problem(place+".description", "a tool says what it is for, for the model to choose by")
-	} else if machine.HasExpr(tool.Description) {
-		c.Problem(place+".description", "a description is plain text, with no expression")
-	}
-	if _, err := machine.CompileShape(tool.Args); err != nil {
-		c.Problem(place+".args", "%v", err)
-	}
-	c.Job(place+".job", tool.Job, "args", "input")
-	// A job that reads an argument the shape does not name would always
-	// find it missing: the model is never told of it, whatever else the
-	// shape allows.
-	properties, _ := tool.Args["properties"].(map[string]any)
-	for _, read := range machine.ReadsIn(append([]any{tool.Job.Input}, tool.Job.Addressed()...), "args") {
-		if _, named := properties[read.Name]; !named {
-			c.Problem(place+".job", "it reads \"args.%s\", which the tool's args do not name", read.Name)
-		}
-	}
+	c.Tool(place, &tool.ToolSpec)
 }
 
 func sortedNames[V any](m map[string]V) []string {

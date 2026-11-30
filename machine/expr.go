@@ -19,6 +19,7 @@ import (
 	"github.com/dop251/goja"
 	"github.com/dop251/goja/ast"
 	"github.com/dop251/goja/parser"
+	"github.com/zummed/corbie/permission"
 )
 
 // Any value in a definition may be an expression, written ${…}. A value
@@ -48,7 +49,7 @@ func split(text string) ([]part, error) {
 		if i < 0 {
 			break
 		}
-		end, err := exprEnd(text[i+2:])
+		end, err := permission.ExprEnd(text[i+2:])
 		if err != nil {
 			return nil, err
 		}
@@ -62,30 +63,6 @@ func split(text string) ([]part, error) {
 		parts = append(parts, part{text: text})
 	}
 	return parts, nil
-}
-
-// exprEnd finds the brace that closes an expression, passing over braces
-// inside it and inside its strings.
-func exprEnd(src string) (int, error) {
-	depth := 0
-	for i := 0; i < len(src); i++ {
-		switch c := src[i]; c {
-		case '{':
-			depth++
-		case '}':
-			if depth == 0 {
-				return i, nil
-			}
-			depth--
-		case '"', '\'', '`':
-			for i++; i < len(src) && src[i] != c; i++ {
-				if src[i] == '\\' {
-					i++
-				}
-			}
-		}
-	}
-	return 0, errors.New("an expression is opened with ${ and never closed")
 }
 
 // IsOneExpr says whether a text is exactly one expression.

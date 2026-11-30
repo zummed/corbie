@@ -306,7 +306,7 @@ func (b *build) arrive(a *arrival) error {
 		return nil
 	}
 	if !a.good(b.p.now) {
-		b.refuse(a, "the message came too late: it was good until %s", a.until.Format(time.RFC3339))
+		b.refuse(a, "%s", tooLate(a))
 		return nil
 	}
 	msg := a.msg
@@ -345,8 +345,23 @@ func (b *build) arrive(a *arrival) error {
 	return nil
 }
 
-// note writes the controller's note in the record.
+// tooLate is the refusal of a message taken after the time it was good
+// until.
+func tooLate(a *arrival) string {
+	return "the message came too late: it was good until " + a.until.Format(time.RFC3339)
+}
+
+// note writes the controller's note in the record, once: a note written
+// again by a carry-out done again, after the run took and deleted the
+// first, is dropped.
 func (b *build) note(a *arrival) {
+	if slices.Contains(b.st.Noted, mark(a.name)) {
+		b.drop(a)
+		return
+	}
+	if b.st.Noted = append(b.st.Noted, mark(a.name)); len(b.st.Noted) > 16 {
+		b.st.Noted = b.st.Noted[len(b.st.Noted)-16:]
+	}
 	b.use(a)
 	b.record(machine.Event{Name: a.label(), Data: a.msg.Note}, a, true)
 	b.ask(instance.Ask{Kind: instance.AskNote, Text: a.msg.Note})
@@ -535,31 +550,18 @@ func (b *build) restart(job *instance.Going, event machine.Event, a *arrival) {
 // machine made while running is never evaluated in the controller, and such a
 // machine's hooks are those above it, which need none of this.
 func (b *build) renew(job *instance.Going) {
-	var err error
-	if b.def == nil {
-		if b.def, err = b.p.definition(b.st); err != nil {
-			if !errors.Is(err, machine.ErrDefinition) {
-				b.err = err
-				return
-			}
+	if err := b.load(true); err != nil {
+		if b.err == nil {
 			b.breach(nil, b.p.failf("%v", err))
-			return
 		}
-	}
-	if b.read == nil {
-		b.read = &stepOut{}
-		if !b.st.Above.Made {
-			if b.read.Allow, err = b.definitionAllow(); err != nil {
-				b.read.Unfilled = err.Error()
-			}
-		}
+		return
 	}
 	// A job restarts with the input it was first given, and its hooks run
 	// for that input.
 	if job.Changed {
 		job.Input = job.Given
 	}
-	if err = b.begin(&job.Job, job); err != nil {
+	if err := b.begin(&job.Job, job); err != nil {
 		b.err = err
 	}
 }
@@ -761,14 +763,12 @@ func (b *build) machine() error {
 // the step itself fails, the instance fails, and stepped is false. ignored
 // lists the events the machine had no rule for.
 func (b *build) consult() (ignored []int, stepped bool, err error) {
-	if b.def == nil {
-		if b.def, err = b.p.definition(b.st); err != nil {
-			if !errors.Is(err, machine.ErrDefinition) {
-				return nil, false, err
-			}
-			b.breach(nil, b.p.failf("%v", err))
-			return nil, false, nil
+	if err := b.load(false); err != nil {
+		if b.err != nil {
+			return nil, false, b.err
 		}
+		b.breach(nil, b.p.failf("%v", err))
+		return nil, false, nil
 	}
 	read, err := b.readStep(nil, nil)
 	if err != nil || read == nil {
@@ -912,7 +912,7 @@ func (b *build) message(what string) string {
 // apply turns what a machine asked for into what the controller will do.
 func (b *build) apply(requests []machine.Request) error {
 	if b.st.Above.Made && slices.ContainsFunc(requests, addresses) {
-		b.end(instance.Failed, nil, b.p.failf("a machine made while running sends only to its parent and its children, and calls nothing"))
+		b.end(instance.Failed, nil, b.p.failf("a machine made while running sends only to its parent and its children, calls nothing and does no act of a client"))
 		return nil
 	}
 	if err := b.readAddresses(requests); err != nil {
@@ -937,10 +937,7 @@ func (b *build) apply(requests []machine.Request) error {
 			}
 		case r.Cancel != "":
 			if job, ok := b.st.Jobs[r.Cancel]; ok {
-				b.cancel(job)
-				b.unwakeJob(job)
-				b.forget(job)
-				b.dropHooks(job)
+				b.stop(job)
 			}
 		case sendsTo(r):
 			if b.sendTo(r.Send) {
@@ -998,10 +995,7 @@ func (b *build) start(req *machine.Job) error { return b.begin(req, nil) }
 // far, and its lists were joined to the definition's when it first started.
 func (b *build) begin(req *machine.Job, earlier *instance.Going) error {
 	if old, ok := b.st.Jobs[req.Name]; ok {
-		b.cancel(old)
-		b.unwakeJob(old)
-		b.forget(old)
-		b.dropHooks(old)
+		b.stop(old)
 	}
 	if b.st.Asked == nil {
 		b.st.Asked = map[string]int{}
@@ -1024,59 +1018,14 @@ func (b *build) begin(req *machine.Job, earlier *instance.Going) error {
 		b.st.Jobs = map[string]*instance.Going{}
 	}
 	b.st.Jobs[job.Name] = job
-	b.st.JobsStarted++
-	if !job.Alone && !job.IsMachine() && earlier == nil {
-		// The lists written for the whole definition are for the scripts
-		// it runs. A machine it starts has its own.
-		if b.read.Unfilled != "" {
-			// A scope that cannot be filled fails the job before anything
-			// is sent.
-			b.fail(job, "%s", b.read.Unfilled)
-			return nil
+	home := &jobHome{def: b.def, beside: b.st.Definition, allow: b.read.Allow, unfilled: b.read.Unfilled, join: earlier == nil}
+	if failure := b.admit(job, home); failure != nil || b.err != nil {
+		if b.err == nil {
+			b.deny(job, failure)
 		}
-		job.Allow = append(slices.Clone(b.read.Allow), job.Allow...)
-		job.Deny = append(slices.Clone(b.def.Deny), job.Deny...)
+		return nil
 	}
-	if job.IsSend() {
-		// A send job is checked as a send action is, against every layer of
-		// the run and the job's own lists, while the step is worked out.
-		failure, err := b.sendJobTo(job)
-		if err != nil {
-			b.err = err
-			return nil
-		}
-		if failure != nil {
-			b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"), Error: failure})
-			return nil
-		}
-	} else if job.IsCall() {
-		// A call is checked as a send is, against every layer of the run
-		// and the job's own lists, while the step is worked out.
-		at, failure, err := b.callTo(job)
-		if err != nil {
-			b.err = err
-			return nil
-		}
-		if failure != nil {
-			b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"), Error: failure})
-			return nil
-		}
-		call := *job.Call
-		call.At = at
-		job.Call = &call
-	} else {
-		var err error
-		if job.Found, err = found(&job.Job, b.def, b.st.Definition); err != nil {
-			b.fail(job, "%v", err)
-			return nil
-		}
-	}
-	switch {
-	case b.def.Jobs > 0 && b.st.JobsStarted > b.def.Jobs:
-		b.fail(job, "job limit reached: this instance may start %d jobs", b.def.Jobs)
-	case job.IsMachine() && b.st.Above.Depth+1 > b.st.Above.MaxDepth:
-		b.fail(job, "depth limit reached: a root may have %d levels of machines below it", b.st.Above.MaxDepth)
-	default:
+	{
 		// The hooks before the job run first, one at a time. The job is held
 		// before anything of it exists: no message to a runner, and no child.
 		// A job marked for approval starts only after one of them.
@@ -1084,20 +1033,95 @@ func (b *build) begin(req *machine.Job, earlier *instance.Going) error {
 		switch {
 		case err != nil:
 			// A hook whose when: cannot be evaluated refuses the job.
-			b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"),
-				Error: &machine.Error{Status: machine.StatusDenied, Error: err.Error()}})
+			b.deny(job, &machine.Error{Status: machine.StatusDenied, Error: err.Error()})
 		case len(refs) > 0:
 			job.Held, job.Hooks = true, refs
 			b.ask(instance.Ask{Kind: instance.AskHold, Name: job.Full(), Job: &job.Job})
 			b.startHook(job, nil)
 		case b.marked(job):
-			b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"),
-				Error: &machine.Error{Status: machine.StatusDenied, Error: "the job needs approval and no hook runs before it: give a hook with before: a when: that holds for it"}})
+			b.deny(job, &machine.Error{Status: machine.StatusDenied, Error: "the job needs approval and no hook runs before it: give a hook with before: a when: that holds for it"})
 		default:
 			b.launch(job)
 		}
 	}
 	return nil
+}
+
+// A jobHome is the definition a job is written in: the instance's own, or
+// for a hook taken from above, the definition that declares the hook.
+type jobHome struct {
+	def      *machine.Definition
+	beside   blob.Ref // the definition as stored, beside which its files are
+	allow    []string // the allow list written for the whole definition
+	unfilled string   // why that list could not be filled in, if it could not
+	join     bool     // whether the job is yet to be given the definition's lists
+}
+
+// admit takes a job into the run before anything of it exists, by the one
+// route every job starts by, a hook's included. It gives the job the lists
+// written for the whole of its definition, checks what it sends, calls or
+// does as a client against every layer, finds its script or its machine,
+// and counts it against the instance's limit of jobs and the root's limit
+// of levels. It gives why the job does not start.
+func (b *build) admit(job *instance.Going, home *jobHome) *machine.Error {
+	b.st.JobsStarted++
+	if home.join && !job.Alone && !job.IsMachine() {
+		// The lists written for the whole definition are for the scripts
+		// it runs. A machine it starts has its own. A scope that cannot be
+		// filled fails the job before anything is sent.
+		if home.unfilled != "" {
+			return b.p.failf("%s", home.unfilled)
+		}
+		job.Allow = append(slices.Clone(home.allow), job.Allow...)
+		job.Deny = append(slices.Clone(home.def.Deny), job.Deny...)
+	}
+	// A send, a call and a client's act are checked against every layer of
+	// the run and the job's own lists, while the step is worked out.
+	var failure *machine.Error
+	var err error
+	switch {
+	case job.IsSend():
+		failure, err = b.sendJobTo(job, home.def.Name)
+	case job.IsCall():
+		var at string
+		if at, failure, err = b.callTo(job, home.def.Name); failure == nil && err == nil {
+			call := *job.Call
+			call.At = at
+			job.Call = &call
+		}
+	case job.IsClient():
+		failure, err = b.actFor(job, home.def.Name)
+	default:
+		if job.Found, err = found(&job.Job, home.def, home.beside); err != nil {
+			failure, err = b.p.failf("%v", err), nil
+		}
+	}
+	if err != nil {
+		b.err = err
+		return nil
+	}
+	if failure != nil {
+		return failure
+	}
+	if bad := b.load(false); bad != nil {
+		if b.err != nil {
+			return nil
+		}
+		return b.p.failf("%v", bad)
+	}
+	switch {
+	case b.def.Jobs > 0 && b.st.JobsStarted > b.def.Jobs:
+		return b.p.failf("job limit reached: this instance may start %d jobs", b.def.Jobs)
+	case job.IsMachine() && b.st.Above.Depth+1 > b.st.Above.MaxDepth:
+		return b.p.failf("depth limit reached: a root may have %d levels of machines below it", b.st.Above.MaxDepth)
+	}
+	return nil
+}
+
+// deny fails a job that does not start: nothing of it was sent.
+func (b *build) deny(job *instance.Going, failure *machine.Error) {
+	job.Runner, job.Child, job.Called = "", "", ""
+	b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"), Error: failure})
 }
 
 // found says where a job's script or machine is, in the definition that
@@ -1159,8 +1183,7 @@ func (b *build) allowOf(def *machine.Definition, input any, run machine.Run, see
 // machine as a result does, as a message the carry-out writes, and the job
 // is not tried again.
 func (b *build) fail(job *instance.Going, format string, args ...any) {
-	job.Runner, job.Child, job.Called = "", "", ""
-	b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"), Error: b.p.failf(format, args...)})
+	b.deny(job, b.p.failf(format, args...))
 }
 
 // launch sends a job on its way: a script to a runner, a machine as a
@@ -1171,6 +1194,10 @@ func (b *build) launch(job *instance.Going) {
 	if job.IsCall() {
 		b.used(permission.Send + ":" + job.Call.At)
 		b.call(job)
+		return
+	}
+	if job.IsClient() {
+		b.act(job)
 		return
 	}
 	if job.IsSend() {
@@ -1441,6 +1468,9 @@ func (p *pass) begin(inst string, waiting []*arrival) (*taken, error) {
 		return &b.out, nil
 	case start.kind == identity.Client && len(s.Replaces) > 0:
 		b.refuse(start, "a client's start replaces no run: a singleton is started again when its tree is submitted")
+		return &b.out, nil
+	case start.kind == identity.Client && s.Allow != nil && s.Allow.Check() != nil:
+		b.refuse(start, "the list the run was started with: %v", s.Allow.Check())
 		return &b.out, nil
 	case start.isSend() || s.Location != "" && (s.Above == nil || isCall(s)) && (start.kind == identity.Client || start.kind == identity.Controller):
 		// A start of a location: the run begins from the file recorded

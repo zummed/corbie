@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 pwd > "$d/pwd.$n"; ls -A > "$d/ls.$n"; env > "$d/env.$n"
-cat > "$d/stdin.$n"
+head -n 1 > "$d/stdin.$n"
 cat "$d/reply.$n"
 `), 0o755)
 	for i, reply := range replies {
@@ -40,18 +40,39 @@ cat "$d/reply.$n"
 	return dir
 }
 
-// printed is what the program prints for a reply: the answer a piece at a
-// time, and then the result.
+// printed is what the program prints for a reply. With no calls, it is the
+// answer a piece at a time and then the result. With calls, each
+// { name, input }, it is a message of the model's that says the text and
+// calls each offered tool, after which the program is stopped.
 func printed(text string, calls string) string {
-	answer := fmt.Sprintf(`{"text":%q,"tool_calls":%s}`, text, calls)
+	event := func(data string, args ...any) string {
+		return `{"type":"stream_event","event":` + fmt.Sprintf(data, args...) + `}`
+	}
+	var asked []struct {
+		Name  string
+		Input json.RawMessage
+	}
+	json.Unmarshal([]byte(calls), &asked)
+	if len(asked) > 0 {
+		lines := []string{`{"type":"system","subtype":"init"}`,
+			event(`{"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":1}}}`),
+			event(`{"type":"content_block_start","index":0,"content_block":{"type":"text"}}`),
+			event(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":%q}}`, text)}
+		for i, call := range asked {
+			lines = append(lines, event(`{"type":"content_block_start","index":%d,"content_block":{"type":"tool_use","name":"mcp__corbie__%s"}}`, i+1, call.Name),
+				event(`{"type":"content_block_delta","index":%d,"delta":{"type":"input_json_delta","partial_json":%q}}`, i+1, string(call.Input)))
+		}
+		return strings.Join(append(lines, event(`{"type":"message_delta","usage":{"output_tokens":5}}`), event(`{"type":"message_stop"}`)), "\n") + "\n"
+	}
+	answer := fmt.Sprintf(`{"text":%q}`, text)
 	half := len(answer) / 2
 	piece := func(part string) string {
 		data, _ := json.Marshal(part)
-		return fmt.Sprintf(`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":%s}}}`, data)
+		return event(`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":%s}}`, data)
 	}
 	return strings.Join([]string{
 		`{"type":"system","subtype":"init"}`,
-		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"StructuredOutput"}}}`,
+		event(`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"StructuredOutput"}}`),
 		piece(answer[:half]), piece(answer[half:]),
 		`{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":` + answer + `,"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":5}}`,
 	}, "\n") + "\n"
@@ -132,10 +153,11 @@ func Test_model_local_program_starts_bare(t *testing.T) {
 			t.Fatalf("the program was given the variable %s", line)
 		}
 	}
-	// It was told the tools in its system text and not given them, and the
-	// second time it was shown the whole conversation with the results.
-	if system := kept(t, dir, "system.1"); !strings.Contains(system, "## add") || !strings.Contains(system, "tool_calls") {
-		t.Fatalf("the system text does not tell of the tools: %s", system)
+	// It was given the tools as its own to ask Corbie for, and none in its
+	// system text, and the second time it was shown the whole conversation
+	// with the results.
+	if system := kept(t, dir, "system.1"); system != "You add numbers." || !strings.Contains(args, "--mcp-config\n"+`{"mcpServers":{"corbie":{"name":"corbie","type":"sdk"}}}`+"\n") {
+		t.Fatalf("the program was started with %s and the system text %s", args, system)
 	}
 	second := kept(t, dir, "stdin.2")
 	if !strings.Contains(second, "what is 41 plus one?") || !strings.Contains(second, "Assistant called add") ||
@@ -231,7 +253,7 @@ func TestProgramAnswersInTheShapeWanted(t *testing.T) {
 	// Where a definition wants its result as data, the program is given the
 	// shape as part of what it must answer in, and what it puts there is
 	// the reply: a model need not write JSON inside its words.
-	answer := `{"text":"I have it.","tool_calls":[],"answer":{"sum":42,"note":"forty-one and one"}}`
+	answer := `{"text":"I have it.","answer":{"sum":42,"note":"forty-one and one"}}`
 	dir := standInProgram(t, strings.Join([]string{`{"type":"system","subtype":"init"}`,
 		`{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":` + answer + `,"usage":{"input_tokens":10,"output_tokens":5}}`}, "\n")+"\n")
 	l := local(t, "all")

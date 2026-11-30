@@ -168,7 +168,7 @@ func (t *tester) read(dir string, first bool) (*Tree, *Machine, error) {
 	case t.f.In == "" && first:
 		at := t.f.At
 		if at == "" {
-			at = "/" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(tested), ".js"), ".yaml")
+			at = PrefixOf(tested)
 		}
 		// The test file's directory is the directory the case is run from.
 		var context, rel string
@@ -281,16 +281,18 @@ func (t *tester) submit(tree *Tree, step *Step) (*instance.Submitted, string) {
 // and otherwise one started at the location with the case's input. A keyed
 // location's run is started by a step's send, and found then.
 func (t *tester) start(done *instance.Submitted) error {
-	for _, row := range done.Locations {
-		if row.Location == t.m.Location && row.Run != "" {
-			t.root = row.Run
-		}
+	singleton := StartedAt(done, t.m.Location) != ""
+	keyed := t.m.Draft.Definition.Lifetime == machine.LifetimeKeyed
+	if (singleton || keyed) && t.c.Input != nil {
+		return fmt.Errorf("input: a %s is given no input", t.m.Draft.Definition.Lifetime)
 	}
-	if t.root != "" || t.m.Draft.Definition.Lifetime == machine.LifetimeKeyed {
-		if t.c.Input != nil {
-			return fmt.Errorf("input: a %s is given no input", t.m.Draft.Definition.Lifetime)
-		}
+	if keyed {
 		return nil
+	}
+	if singleton {
+		var err error
+		t.root, err = t.l.RunAt(t.ctx, done, t.m.Location, Start{})
+		return err
 	}
 	files, closeAll, err := inputFiles(t.dir(), t.c.Files)
 	defer closeAll()
@@ -301,7 +303,7 @@ func (t *tester) start(done *instance.Submitted) error {
 	if err != nil {
 		return err
 	}
-	id, err := t.l.Start(t.ctx, Start{At: t.m.Location, Input: input})
+	id, err := t.l.RunAt(t.ctx, done, t.m.Location, Start{Input: input})
 	if err != nil {
 		return err
 	}
@@ -333,13 +335,13 @@ func receiptAs(receipt *instance.Receipt, step *Step, what string) string {
 	}
 	switch {
 	case refused == "" && !receipt.Taken:
-		return fmt.Sprintf("the %s was refused: %s", what, receipt.Refused)
+		return fmt.Sprintf("the %s was %s", what, receipt.Text())
 	case refused != "" && receipt.Taken:
 		return fmt.Sprintf("the %s was taken, and is to be refused with %q", what, refused)
 	case refused != "" && !strings.Contains(receipt.Refused, refused):
 		return fmt.Sprintf("the %s was refused with %q, which does not hold %q", what, receipt.Refused, refused)
 	case refused == "" && what == "send" && receipt.Acted != nil && !*receipt.Acted:
-		return "the run had no rule for the event sent"
+		return fmt.Sprintf("the %s was %s", what, receipt.Text())
 	}
 	return ""
 }

@@ -149,7 +149,7 @@ func TestAgentToolkitsAreOpenedByTheModel(t *testing.T) {
 	if shown := lastShown(m.Calls[3]); !strings.Contains(shown, "Opened payments.") {
 		t.Errorf("the open of payments, which has no instructions, gave: %s", shown)
 	}
-	if got := offeredNames(m.Calls[3].Tools); got != "add "+blobToolNames+" net_show payments_pay" {
+	if got := offeredNames(m.Calls[3].Tools); got != "add "+blobToolNames+" net_show open payments_pay" {
 		t.Errorf("with both open, the turn was offered: %s", got)
 	}
 	conversation := r.Output.(map[string]any)["conversation"].(map[string]any)
@@ -162,7 +162,7 @@ func TestAgentToolkitsAreOpenedByTheModel(t *testing.T) {
 	if got := strings.Join(f.jobs, " "); got != "turn show turn#2" {
 		t.Errorf("the run that carried on had the script jobs: %s", got)
 	}
-	if got := offeredNames(m2.Calls[0].Tools); got != "add "+blobToolNames+" net_show payments_pay" {
+	if got := offeredNames(m2.Calls[0].Tools); got != "add "+blobToolNames+" net_show open payments_pay" {
 		t.Errorf("the run that carried on was offered: %s", got)
 	}
 	if shown := jsonOf(m2.Calls[0]); strings.Count(shown, "Run show commands only.") != 1 {
@@ -187,9 +187,9 @@ func Test_agent_conversation_opens_only_what_open_would(t *testing.T) {
 	conversation["opened"] = map[string]any{"net": list("net", "show"), "payments": list("payments", "pay"), "add": list("add", "more"),
 		"gone": list("gone", "x"), "other": list("net", "wipe"), "bad": "text"}
 	for name, c := range map[string]struct{ old, new, want string }{
-		"as it is":                {"", "", "add " + blobToolNames + " net_show other_wipe payments_pay"},
+		"as it is":                {"", "", "add " + blobToolNames + " net_show open other_wipe payments_pay"},
 		"net marked for approval": {`input: { asker: "${input.question}" } }`, `input: { asker: "${input.question}" }, approve: true }`, "add " + blobToolNames + " open payments_pay"},
-		"payments not offered":    {"payments: { machine: ./toolkits/payments.yaml }", `payments: { machine: ./toolkits/payments.yaml, when: "${input.question == 'pay'}" }`, "add " + blobToolNames + " net_show other_wipe"},
+		"payments not offered":    {"payments: { machine: ./toolkits/payments.yaml }", `payments: { machine: ./toolkits/payments.yaml, when: "${input.question == 'pay'}" }`, "add " + blobToolNames + " net_show open other_wipe"},
 	} {
 		m := newModel(t, calls("c1", "other_wipe", `{}`), says("done"))
 		def := helper(m.URL, "conversation: ${input.so}\n\t\thooks: { check: { before: ./ask.js, when: \"${job.approve}\" } }")
@@ -398,6 +398,27 @@ func TestAgentHookReadsWhatTheModelSaidInAToolkitsRun(t *testing.T) {
 	want := `the lead read {\"args\":{\"command\":\"a\"},\"name\":\"show\",\"said\":\"let me see\",\"toolkit\":\"net\"}`
 	if shown := lastShown(m.Calls[2]); r.Status != "done" || !strings.Contains(shown, "denied") || !strings.Contains(shown, want) {
 		t.Errorf("the agent ended %s (%s), and the call was shown as: %s", r.Status, r.Error, shown)
+	}
+}
+
+// A call of open for a toolkit that is open opens it again: the open's job
+// runs, the model is shown the instructions, and the tools are offered as
+// they were.
+func TestAgentOpensAnOpenToolkitAgain(t *testing.T) {
+	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "open", opens("net")), calls("c3", "net_show", `{"command": "a"}`), says("done"))
+	l := local(t, "all")
+	f := follow(t, l, startHelper(t, l, helper(m.URL, ""), map[string]any{"question": "q"}))
+	if got := strings.Join(f.jobs, " "); got != "turn turn#2 turn#3 show turn#4" {
+		t.Errorf("the jobs were: %s", got)
+	}
+	if shown := lastShown(m.Calls[2]); !strings.Contains(shown, "Run show commands only. q is asking.") || strings.Contains(shown, `"is_error":true`) {
+		t.Errorf("the second open was shown as: %s", shown)
+	}
+	if got := offeredNames(m.Calls[2].Tools); got != "add "+blobToolNames+" net_show open" {
+		t.Errorf("after the second open the turn was offered: %s", got)
+	}
+	if shown := lastShown(m.Calls[3]); strings.Contains(shown, `"is_error":true`) {
+		t.Errorf("the call after the second open was shown as: %s", shown)
 	}
 }
 
@@ -930,8 +951,8 @@ func TestAgentToolChangesAreSentAsMessages(t *testing.T) {
 	if got, want := strings.Join(changesIn(m.Calls[1]), " "), "4:tool_addition:net_show"; got != want {
 		t.Errorf("the turn after the open was sent the changes %s, want %s", got, want)
 	}
-	// With both open, open is removed, and the earlier change is where it was.
-	if got, want := strings.Join(changesIn(m.Calls[3]), " "), "4:tool_addition:net_show 9:tool_removal:open 9:tool_addition:payments_pay"; got != want {
+	// With both open, open stays, and the earlier change is where it was.
+	if got, want := strings.Join(changesIn(m.Calls[3]), " "), "4:tool_addition:net_show 9:tool_addition:payments_pay"; got != want {
 		t.Errorf("the last turn was sent the changes %s, want %s", got, want)
 	}
 	// The messages before a change are sent again as they were.
@@ -946,7 +967,7 @@ func TestAgentToolChangesAreSentAsMessages(t *testing.T) {
 	if got := offeredNames(m2.Calls[0].Tools); got != first {
 		t.Errorf("the run that carried on was sent the tools %s", got)
 	}
-	if got := changesIn(m2.Calls[0]); len(got) != 3 || got[0] != "4:tool_addition:net_show" {
+	if got := changesIn(m2.Calls[0]); len(got) != 2 || got[0] != "4:tool_addition:net_show" {
 		t.Errorf("the run that carried on was sent the changes %v", got)
 	}
 	// Without tool_changes, the tools sent are those of each turn, with no beta.

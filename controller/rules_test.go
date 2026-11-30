@@ -3,6 +3,7 @@ package controller_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -953,5 +954,25 @@ func TestSecretALayerDoesNotAllowIsNotSentAndItsJobIsDenied(t *testing.T) {
 		if fmt.Sprint(told) != fmt.Sprint(want) || w.head(run).Status != instance.Done {
 			t.Errorf("%s: the run is %s, and the machine was told\n  %v\nwant\n  %v", c.name, w.head(run).Status, told, want)
 		}
+	}
+}
+
+// A start's list that cannot be read is refused by the client's package
+// before anything is sent, and by the controller where a client sent it all
+// the same: a deny entry that matches nothing would be believed in force.
+func Test_ctl_start_with_a_list_that_cannot_be_read_is_refused(t *testing.T) {
+	w := newWorld(t)
+	at, _ := w.place(w.client, waiting, nil)
+	bad := &permission.Layer{Allow: []string{"all"}, Deny: []string{"this is no permission"}}
+	if _, err := w.client.Start(ctx, client.Start{At: at, Allow: bad}); !errors.Is(err, client.ErrStart) || !strings.Contains(err.Error(), "deny: ") {
+		t.Fatalf("the package took the list: %v", err)
+	}
+	run, msg := w.start("c1", at)
+	msg.Start.Allow = bad
+	message := run[strings.IndexByte(run, '/')+1:]
+	w.leave(w.c1, message, msg)
+	w.settle()
+	if r := w.receipt(message); r == nil || r.Taken || !strings.Contains(r.Refused, "the list the run was started with: deny: ") {
+		t.Fatalf("the controller answered %+v", r)
 	}
 }

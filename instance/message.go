@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/zummed/corbie/blob"
@@ -112,6 +114,41 @@ type Submit struct {
 	Files     map[string]SubmitFile `json:"files,omitzero"`
 	Problems  []string              `json:"problems,omitzero"`
 	Remove    bool                  `json:"remove,omitzero"`
+	// Source is every file of the directory, by its path from it, among the
+	// message's uploads.
+	Source map[string]SourceFile `json:"source,omitzero"`
+	// From is the version the tree must be at for the submit to be taken:
+	// any, where it is empty.
+	From string `json:"from,omitzero"`
+	// Export marks a message that submits nothing and asks for the tree's
+	// files.
+	Export bool `json:"export,omitzero"`
+	// Force marks a submit from a directory that replaces a tree last
+	// changed from no directory, whatever the directory lacks of it.
+	Force bool `json:"force,omitzero"`
+	// File is, for a tree of one file, that file's path among the tree's
+	// files: its machine is at the prefix.
+	File string `json:"file,omitzero"`
+	// Job is, for a submit or an export a run's step asked for, the job that
+	// asked: the controller writes its result where it writes a client its
+	// receipt. Only the controller writes it.
+	Job string `json:"job,omitzero"`
+}
+
+// A SourceFile is one file of a tree: its contents, and their SHA-256.
+type SourceFile struct {
+	File blob.Ref `json:"file"`
+	Hash string   `json:"hash"`
+}
+
+// TreeVersion is the version of a tree: the SHA-256 of its files' paths and
+// of the hashes of their contents.
+func TreeVersion(hashes map[string]string) string {
+	sum := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(hashes)) {
+		sum.Write([]byte(name + "\x00" + hashes[name] + "\n"))
+	}
+	return hex.EncodeToString(sum.Sum(nil))
 }
 
 // A SubmitFile is one machine of a submit: its stored definition among the

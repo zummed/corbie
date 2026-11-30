@@ -8,7 +8,7 @@ The client is a public Go package in the Corbie repository. An application writt
 
 It does two kinds of thing.
 
-It **sends**: submit a tree, remove a tree, start a run of a location, cancel runs, send an event, answer a ticket, set, remove and list its secrets and values. To submit a tree it reads every file, writes each machine out with its includes resolved and its short forms filled out, checks the whole and reports everything wrong at once, and uploads the definitions and the files they name side by side, a bounded number at a time. A start names a location and may carry input, labels, a list that narrows what the run may do, and a timeout. Any value in the input may be a file, and the start is sent once every file is in the store.
+It **sends**: submit a tree, export a tree, remove a tree, start a run of a location, cancel runs, send an event, answer a ticket, set, remove and list its secrets and values. To submit a tree it reads every file, writes each machine out with its includes resolved and its short forms filled out, checks the whole and reports everything wrong at once, and uploads the definitions, the files they name and every file of the directory side by side, a bounded number at a time. A start names a location and may carry input, labels, a list that narrows what the run may do, and a timeout. Any value in the input may be a file, and the start is sent once every file is in the store.
 
 A label is `name=value`, or `name` alone with the empty value. A name is 1 to 256 characters, with no whitespace and no `=`, and a start gives each name once. The package reads labels written as text, for the command line, the gateway and `corbie ui`, and refuses a name given twice, naming it.
 
@@ -50,6 +50,8 @@ corbie test flow.yaml                   run a definition or a script in this pro
 
 corbie run submit flow.yaml             record one file as a tree, and start it if it is a singleton
 corbie run submit <dir> --at <prefix>   record a directory as a tree, and start its singletons
+corbie run export <prefix> [<dir>]      write a tree's files into a directory
+corbie run diff <prefix> [<dir>]        compare a tree's files with a directory
 corbie run remove <prefix>              remove a tree, with its runs and the secrets and values set in it
 corbie run start <location>             start a run of a transient location and print its ID
 corbie run ls                           list runs
@@ -354,7 +356,7 @@ $ corbie run start /home/schedules/away --wait
 A submit does this, and exits when each run it cancelled has ended and each start has been taken. The controller's start of a singleton is good until it is taken, so the submit waits for it with no limit:
 
 1. It reads every `*.yaml` in the directory and below it, but for `.git`, `.corbie`, test files and what `.corbieignore` lists, and writes out and checks each machine.
-2. It records every file at its location in the store, and removes the locations whose files have gone, cancelling every run there.
+2. It records every file at its location in the store, and removes the locations whose files have gone, cancelling every run there. It sends every file in the directory and below it, but for `.git` and `.corbie`, and the store keeps them as the tree's files.
 3. For a changed file, the runs already running at its location do as its `update:` says.
 4. It starts each singleton with no running run, and nothing else.
 5. It prints the names of values and secrets the files use that are not set at their locations or above. This is a reminder, not a refusal.
@@ -385,6 +387,57 @@ After the rows it prints `cancelled: <id>` for each run it cancelled, as `corbie
 - A file given alone, to `corbie run submit <file>` or `corbie test <file>`, is a tree of its own, and no list applies.
 
 A tree belongs to the client that first submitted it. Every run keeps the definition it started with, and a submit changes no other tree.
+
+### The tree's files
+
+The store holds the tree's files, and a directory is a copy of them.
+
+```
+corbie run submit <dir> --at <prefix>   replaces the tree's files with the directory's
+a job with client: submit               replaces them with the tree a script built (see plugin.md)
+POST /trees, to a gateway               replaces them with the files of the form
+corbie run export <prefix> [<dir>]      writes the tree's files into the directory
+corbie run diff <prefix> [<dir>]        compares the tree's files with the directory, and writes nothing
+```
+
+```
+$ corbie run export /home house
+devices/boiler.yaml   written
+schedules/old.yaml    not in the tree
+/home is at version 3f9a…
+```
+
+1. The client asks the controller for the tree's files. Only the tree's client is given them.
+2. It writes each file that differs from the tree's into the directory, and prints it as `written`.
+3. It prints each other file of the directory, but for `.git` and `.corbie`, as `not in the tree`, and removes none.
+4. It prints the tree's version, the SHA-256 of its files' paths and contents.
+
+- `<dir>` is the current directory by default, and is made where there is none.
+- A file left in the directory is in the tree again after the next submit from it.
+- An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
+- A link in the directory is no file of the tree, and neither is anything named `.git` or `.corbie`, in capitals or not, at any depth. A name that Windows or macOS takes for another is refused: one that ends in `.` or a space, holds `:` or a character that is not shown, or ends in `~` and a number. A tree that holds such a path is not exported.
+- An export records nothing: the controller keeps no note of the directory.
+
+```
+$ corbie run diff /home house
+devices/boiler.yaml   differs
+notes/draft.md        only in the directory
+schedules/old.yaml    only in the tree
+/home is at version 3f9a…
+```
+
+`corbie run diff` reads the tree's files as an export does, compares them with the directory's, and writes nothing. It exits 0 when the two hold the same files, and 1 when they differ.
+
+A job or a gateway's caller submits from no directory, and a directory then lacks what that submit changed. The next submit from a directory is checked against the tree:
+
+1. The controller compares the directory's files with the tree's.
+2. It refuses the submit when a file of the tree is not in the directory, or differs there: `the tree /home was last changed from no directory, and /srv/house lacks 1 of its files and differs in 2: corbie run diff /home /srv/house lists them, and corbie run submit --force replaces the tree`.
+3. `corbie run submit <dir> --force` replaces the tree with the directory's files.
+
+- A directory that holds every file of the tree as the tree has it, as one an export wrote, is submitted with no `--force`.
+- After a submit from a directory is taken, the next is not checked.
+- The check stops a mistake and guards nothing: the tree's client may replace its tree.
+- A tree of one file keeps the files that were read: the file, and what it names.
 
 `corbie run remove <prefix>` removes a tree, and exits when each run it cancelled has ended.
 
@@ -421,7 +474,7 @@ the removal is in the controller's inbox; the controller acts on it when it next
 - A submit at a prefix that no `at:` entry of the client's ceiling matches is refused.
 - A file under a directory whose name starts with a dot is read as any other: `.work/review.yaml` submitted at `/project` is at `/project/.work/review`.
 - A file beside a directory of the same name, as `boiler.yaml` beside `boiler/x.yaml`, is refused with the files below it, because a location has nothing below it. They are reported among the files with problems.
-- A file with a problem is reported, and its location keeps what was recorded before. A problem with one file leaves the rest done. In JSON, `problems` gives each problem's text by location.
+- A file with a problem is reported, and its location keeps what was recorded before. A problem with one file leaves the rest done. With `--json` the command prints `{ taken, refused, tree, problems }`, as a gateway answers a submit: `tree` is what the submit did, and `problems` gives each problem's text by location.
 - A file that marks a job for approval and has no `before` hook is recorded, since it may run as another machine's child under that machine's hooks. A run started at its location is refused.
 - A singleton is given no input. One whose `input:` needs some is refused, and reported. It reads the context's absolute path as `${run.context}`.
 - When a client submits a different directory at a prefix it holds, the submit prints `/home: last submitted from /srv/old-house`.
@@ -591,16 +644,22 @@ Each item of `record:` is of the runs of one machine:
 
 ## The gateway
 
-The gateway offers the package over HTTP for applications not written in Go. Its routes do everything a client does: submit a tree, remove a tree, start a run of a location with an input, list, show and cancel runs, read a run's record, one step of it, its definition, its tickets and its files, send events and answers to a run, send an event to a location or to a key at one, and set, remove and list secrets and values. One route says which client and principal the caller's token names. A listing and a record are each given as they stand, and with `?watch` as a stream that follows them. A stream the gateway closes ends with a message: `end` with the run when the run has ended, or `error` with the failure when the gateway could not read the store. A start is JSON, or an upload form when its input has files, which come out by their path in a result.
+The gateway offers the package over HTTP for applications not written in Go. Its routes do everything a client does: submit a tree, read a tree's files, remove a tree, start a run of a location with an input, list, show and cancel runs, read a run's record, one step of it, its definition, its tickets and its files, send events and answers to a run, send an event to a location or to a key at one, and set, remove and list secrets and values. One route says which client and principal the caller's token names. A listing and a record are each given as they stand, and with `?watch` as a stream that follows them. A stream the gateway closes ends with a message: `end` with the run when the run has ended, or `error` with the failure when the gateway could not read the store. A start is JSON, or an upload form when its input has files, which come out by their path in a result.
 
 A submit is an upload form: the prefix, and each file of the directory by its path from the directory.
 
 1. The gateway writes the files into a directory of its own computer.
 2. It reads them as `corbie run submit` reads a directory, and sends the submit as the caller's client.
 3. It answers with the receipt, and what is wrong with each file that is no machine, by its location.
+
+`GET /trees?at=<prefix>` gives the tree's files to the tree's client, as `{ version, files }`. Each file is `{ text }`, or `{ base64 }` where its bytes are no UTF-8 text. `corbie run export` and `corbie run diff` through a gateway ask this route.
+
+```
+GET  /trees?at=/house                  { "version": "3f9a…", "files": { "rooms/hall.yaml": { "text": "…" } } }
+```
 4. The directory is gone when it answers.
 
-A start is the caller's client starting a transient location, as `corbie run start <location>` does. The location's file lists `client:<that client>` in `receive:`, or that client owns the tree. A start in a tree another client owns is a call, and the run is shown from the call's result. A route names a run by its ID. A listing narrowed with `?at=<location>`, and `&key=<key>` at a keyed location, gives the IDs of the runs there.
+A start is the caller's client starting a transient location, as `corbie run start <location>` does. The location's file lists `client:<that client>` in `receive:`, or that client owns the tree. A start in a tree another client owns is a call, and the run is shown from the call's result. A route names a run by its ID. A listing narrowed with `?at=<location>`, and `&key=<key>` at a keyed location, gives the IDs of the runs there. `?under=<prefix>` narrows it to the runs at a prefix or under it, and `?newest=<n>` to at most n, the newest first.
 
 A gateway is started with `corbie start gateway`, alone or beside a controller and a runner. A request with a field the gateway does not know is refused.
 
@@ -631,7 +690,7 @@ corbie start gateway --client viewer --client editor --token-file tokens   the s
 - An empty line and a line that starts with `#` are passed over.
 - A line with a token alone names the client of a gateway that has one client.
 - With no token file, the gateway makes a token for each client and prints it, and no request has a principal.
-- A token on two lines stops the gateway from starting, and so does a line whose client the gateway does not have. Each names the line.
+- A token on two lines stops the gateway from starting, and so do a token of fewer than 16 characters and a line whose client the gateway does not have. Each names the line.
 - The gateway reads the file when it starts, and says how many tokens it gave each client, and for which principals.
 
 A gateway also takes the tokens of an OIDC issuer, such as Microsoft Entra ID:
@@ -731,7 +790,7 @@ corbie run submit house --gateway https://corbie.example.com
 
 ## For a model
 
-`corbie mcp` serves two tools to a model: the manual, and the command line. A command runs with the config the server was started on. The server needs nothing running and keeps nothing.
+`corbie mcp` serves two tools to a model: the manual, and the command line. A command runs with the config the server was started on, and a call that names a config, a store or a gateway is refused. The server needs nothing running and keeps nothing.
 
 ```
 corbie mcp                                        the model may run every command of Corbie's

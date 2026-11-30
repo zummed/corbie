@@ -6,7 +6,7 @@ A job can do nothing outside itself unless it is permitted. This area is how a p
 
 A permission is a kind and a scope: `fs.read:/srv/reports/**`, `net:api.github.com`, `exec:git`.
 
-There are eight kinds.
+There are nine kinds.
 
 | Kind | Allows | Scope |
 |---|---|---|
@@ -17,7 +17,8 @@ There are eight kinds.
 | `env` | reading a variable of the runner's | a name |
 | `secret` | sending a secret somewhere, and what that destination needs | a secret's name and a destination |
 | `send` | sending to or calling a location | a location |
-| `at` | submitting a tree, sending within it and setting secrets and values at or under it, in a client's ceiling only | a prefix, starting with `/` |
+| `at` | submitting a tree at the prefix, exporting its files and reading its runs; in a client's ceiling, also sending within it and setting secrets and values there | a prefix, starting with `/` |
+| `runs` | reading the runs at the prefix or under it | a prefix, starting with `/` |
 
 A scope is one of four things, matched the same way wherever it appears: a path, a host, a name, or a location. Any of them may use `*` for a part. A host with no port means every port, a host of `*` means every host, and a host written as an address, `10.0.0.*`, matches no name. An IPv4 address is written with its four parts, and `net:10.*` is refused where it is written. A path is checked where it really points, after links are followed. A link that is removed or moved is checked itself, so a path with no `*` names both the link and where it points.
 
@@ -32,7 +33,7 @@ On Windows:
 - A path and a program's name match in any case, and a program's name matches with or without `.exe` or `.com`.
 - A program named without its extension is found as its `.exe` or `.com`, and never as a batch file, whose arguments cmd.exe reads again as commands.
 
-Kinds are gathered into groups: `network`, `disk`, `exec` and `env`. A group allows every scope of its kinds. `send` and `at` are in no group. `all` allows everything, secrets, `send` and `at` included, and means the same in every layer. Being allowed a secret is not the same as being sent it: a job is sent only the secrets its definition names (see Secrets).
+Kinds are gathered into groups: `network`, `disk`, `exec` and `env`. A group allows every scope of its kinds. `send`, `at` and `runs` are in no group. `all` allows everything, secrets, `send`, `at` and `runs` included, and means the same in every layer. Being allowed a secret is not the same as being sent it: a job is sent only the secrets its definition names (see Secrets).
 
 ## Layers
 
@@ -96,6 +97,30 @@ shop$ corbie client card | ssh ctl corbie controller enrol - --ceiling "at:/shop
 - An `at:` entry is a `send:` entry for every location at or under its prefix, so each client's runs send within its own tree.
 - The shop client can call `/work/services/lookup`, and cannot submit at `/work` or cancel the runs there.
 - A run of `/work/services/lookup` has the work client's ceiling and the secrets set at its location, whoever called it.
+
+## A job that does a client's act
+
+A job with `client:` does an act of the client that owns its run's tree, where every layer of the job holds the permission the act needs (see [Machines](machine.md#a-clients-act)).
+
+```
+the job in /builder/change      client: submit, input: { at: /house }, allow: [at:/house]
+the client's ceiling            [at:/builder, at:/house, network]
+
+the job may                     submit /house
+```
+
+| Permission | Allows |
+|---|---|
+| `at:<prefix>` | `export` and `submit` of the tree at the prefix |
+| `runs:<prefix>` | `ls` and `show` of the runs at the prefix or under it |
+
+- The job acts as the client that owns the tree of its run. A tree another client owns is refused, and so is a run in another client's tree, also one whose file's `read:` lists that client.
+- An `at:` entry is a `runs:` entry for its prefix, so a job allowed to submit a tree reads its runs.
+- A job allowed `runs:` and no `at:` reads runs and changes nothing.
+- The runner's ceiling takes no part, and holds neither kind: the controller carries the act out.
+- No group holds `at` or `runs`, so a job has one only where its definition writes it or `all`. A start's list that narrows a run holds the entry for an act the run does.
+- A machine made while running has no such job, so a model does not give itself either.
+- `approve: [at:/house]` marks each job that declares it, as it marks a job that declares any other permission.
 
 ## Sending and calling
 
@@ -168,7 +193,7 @@ receive: [client:wall]
 
 ## Checking
 
-The check is made at the moment a script acts, and it is made in one place. A plugin never checks a permission and never opens anything by itself. It asks Corbie for a way to connect, a path, a program or a variable, and Corbie checks every layer, notes what was used, and hands over the thing or refuses (see Plugins).
+The check is made at the moment a script acts, and it is made in one place. A plugin never checks a permission and never opens anything by itself. It asks Corbie for a way to connect, a path, a program or a variable, and Corbie checks every layer, notes what was used, and hands over the thing or refuses (see Plugins). A tree is the one thing the controller checks: when it sends a job the tree's files, and again when it takes the tree the job submitted.
 
 A connection is checked by the name asked for and again by the address it resolves to, and only a checked address is connected to. Where a service hands out further addresses, each is checked the same way.
 
@@ -182,7 +207,7 @@ A definition may list in `approve:` permissions a job may use only after a yes. 
 
 A called run takes only its own file's hooks: one that marks a job and has no `before` hook of its own is refused as it starts. A call and a `job: { send: … }` are jobs, so the caller's `approve: [send:…]` marks them. Each declares only `send:` to the location it names, so `approve: [send:a]` marks a call to `a` and not one to `b` in the same machine. A statechart's send action is no job, and is never held.
 
-Approval only ever holds. An approved job gets exactly what its layers already allowed, and no hook gives a job what a layer refuses. A job never stops halfway to wait for a person.
+Approval only ever holds. An approved job gets exactly what its layers already allowed, and no hook gives a job what a layer refuses: the input a hook gives a client's act is checked as the job's own is. A job never stops halfway to wait for a person.
 
 ## What a job used
 
@@ -203,6 +228,8 @@ A machine a job made runs only when a job starts it, which takes `machine: ${…
 A script cannot reach outside itself except through the kinds above, and those are checked. Beyond that, these are true and Corbie says so.
 
 - A program a job starts does its own reading, writing and connecting, as the runner's user. The permissions govern the start and nothing after. A runner's owner can put a box around started programs (see Runner); Corbie does not build one.
+- A job allowed `runs:/house` reads the record of every run at `/house` or under it in a tree its client owns: each input, output, emit and ticket. A ticket's value is the right to answer it.
+- A job allowed `at:/house` writes every machine of `/house`, with each `allow:` there. It does all that the client's ceiling allows, with the secrets and values set at `/house` or under it, and its expressions run in the controller's own process, as an owner's do. A ceiling of `all` gives such a job everything.
 - A model through `corbie mcp` runs every command of Corbie's, as the user who started `corbie mcp`. `--allow` gives it only the commands named.
 - A model allowed `test` runs each script it writes as that user. Under `corbie test` the ceilings allow everything, so the only limit is the `allow:` lists the model wrote.
 - A permission to connect to a host governs the connection and nothing sent over it. A job allowed an MCP server can call any of its tools; what a call can do is set by the credentials the server is given.
@@ -230,7 +257,7 @@ A script cannot reach outside itself except through the kinds above, and those a
 ```
 
 - Two clients whose ceilings match one prefix each set secrets and values there while it holds no tree. What one set stays when the other submits a tree there, and that tree's runs use it. Either removes all of it with `corbie run remove`, as each could remove it name by name. The controller's owner gives each client its own prefix.
-- Whoever holds a token of a gateway is the client the token names, for everything a client does. With a token of a client whose ceiling has `at:`, they submit a tree and run any script within that ceiling.
+- Whoever holds a token of a gateway is the client the token names, for everything a client does. With a token of a client whose ceiling has `at:`, they read the files of that client's trees, submit a tree and run any script within that ceiling.
 - A gateway answers a page of any website. A page that has a token is the token's client, and a page that has none is refused.
 - A secret or a value set through a gateway is read by the gateway's process on its way to the controller.
 - Whoever controls a gateway's computer is every client the gateway acts as: it holds their keys.

@@ -119,7 +119,7 @@ func (p *pass) decide(a *arrival) (*instance.Receipt, error) {
 		return &instance.Receipt{Refused: fmt.Sprintf(format, args...)}, nil
 	}
 	if !a.good(p.now) {
-		return refuse("the message came too late: it was good until %s", a.until.Format("2006-01-02T15:04:05Z07:00"))
+		return refuse("%s", tooLate(a))
 	}
 	switch {
 	case set.Of != instance.OfSecret && set.Of != instance.OfValue:

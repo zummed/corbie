@@ -7,7 +7,9 @@ package instance
 import (
 	"context"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/zummed/corbie/blob"
@@ -58,6 +60,15 @@ type Head struct {
 
 // Ended says whether the instance has ended.
 func (h *Head) HasEnded() bool { return h.Status != Running }
+
+// Reads says whether a client reads what is inside a run: the run is in one
+// of the client's trees, or its head lists the client among those its
+// file's read: names. listed says whether the head's list counts: it does
+// for a client, which opens only what was sealed to it, and not for a job
+// that does a client's act, which the controller reads for with its own key.
+func Reads(run string, head *Head, client string, listed bool) bool {
+	return store.InstanceClient(run) == client || listed && head != nil && slices.Contains(head.Readers, client)
+}
 
 // A Step is one step entry of a record: the events that arrived and what
 // they came from, the state the instance was left in, and what the step
@@ -186,6 +197,9 @@ type State struct {
 	// Answered remembers, by a short mark, the last few tickets answered, so a
 	// second answer can be told it came second.
 	Answered []string `json:"answered,omitzero"`
+	// Noted remembers, by a short mark, the last few notes the controller
+	// wrote the run, so one written again is recorded once.
+	Noted []string `json:"noted,omitzero"`
 	// Callers are the calls the run has taken and not answered, oldest
 	// first: each caller's address, with its calling job.
 	Callers []machine.Address `json:"callers,omitzero"`
@@ -294,6 +308,9 @@ type Going struct {
 	// Answer says a call job waits for the answer of a keyed run or a
 	// singleton, from whichever run took the call.
 	Answer bool `json:"answer,omitzero"`
+	// Needs is the permission a client's act needs, worked out when the job
+	// is asked for.
+	Needs string `json:"needs,omitzero"`
 	// Due is when a job's result is due.
 	Due time.Time `json:"due,omitzero"`
 	// Began is when this attempt was sent on its way.
@@ -366,6 +383,7 @@ const (
 	AskHold    = "hold"    // a job is held for the hooks before it
 	AskNote    = "note"    // something to be seen in the record
 	AskTell    = "tell"    // a note for the record of the run that started this one
+	AskClient  = "client"  // do a client's act for a job
 )
 
 // An Ask is one thing a step asked for.
@@ -397,6 +415,9 @@ type Ask struct {
 	Client string `json:"client,omitzero"`
 	// Answer is the calling job of the run To that an answer goes to.
 	Answer string `json:"answer,omitzero"`
+	// Final says an answer that fails the calling job is not to be tried
+	// again: the call was not delivered.
+	Final bool `json:"final,omitzero"`
 	// Direct says the event was sent to one run by its ID, which is To.
 	Direct bool `json:"direct,omitzero"`
 	// Undelivered says the event was for a child that is not running, or
@@ -441,6 +462,24 @@ type Receipt struct {
 	Answers string `json:"answers,omitzero"`
 }
 
+// Text says a receipt in words: refused with the reason, or taken, with the
+// run that took an event and whether its machine acted on it.
+func (r *Receipt) Text() string {
+	by := ""
+	if r.Run != "" {
+		by = " by " + r.Run
+	}
+	switch {
+	case !r.Taken:
+		return "refused: " + r.Refused
+	case r.Acted != nil && !*r.Acted:
+		return "taken" + by + "; the machine had no rule for it"
+	case r.Acted != nil:
+		return "taken" + by + "; the machine acted on it"
+	}
+	return "taken" + by
+}
+
 // Listed is one secret or value a list gives: its name, the location it is
 // set at, and a plain value's value.
 type Listed struct {
@@ -462,6 +501,13 @@ type Submitted struct {
 	Missing   []string   `json:"missing,omitzero"`
 	Untrusted []string   `json:"untrusted,omitzero"`
 	Removed   []string   `json:"removed,omitzero"`
+	// Version is the tree's version once the submit is done, or as an export
+	// found it, and Files what an export gives: each file of the tree by its
+	// path, beside the receipt.
+	Version string              `json:"version,omitzero"`
+	Files   map[string]blob.Ref `json:"files,omitzero"`
+	// File is, for an export of a tree of one file, that file's path.
+	File string `json:"file,omitzero"`
 }
 
 // Recorded is what a submit did at one location: started, restarted,
@@ -604,4 +650,17 @@ func Current(ctx context.Context, s store.Store, ctl identity.Card, id *identity
 		return nil, err
 	}
 	return Latest(ctx, s, ctl, id, name, head.Step)
+}
+
+// ErrNoRun is a run that does not exist: it was never started, or it is
+// past keeping and gone.
+var ErrNoRun = errors.New("there is no such run")
+
+// ErrOthers is a run in a tree of another client, whose file's read: does
+// not list the client that asks: to that client it is no run.
+var ErrOthers = fmt.Errorf("%w of this client's", ErrNoRun)
+
+// Others says a run is in a tree of another client, naming the client.
+func Others(id string) error {
+	return fmt.Errorf("%w: the run is in a tree of the client %s, and its file's read: does not list this client", ErrOthers, store.InstanceClient(id))
 }

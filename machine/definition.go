@@ -97,7 +97,10 @@ type JobSpec struct {
 	Restart *Restart     `json:"restart,omitzero"`
 	Memory  int64        `json:"memory,omitzero"`
 	Tags    []string     `json:"tags,omitzero"`
-	Approve bool         `json:"approve,omitzero"`
+	// Client is an act of a client, which the controller carries out as the
+	// client of the run's tree: export, submit, ls or show.
+	Client  string `json:"client,omitzero"`
+	Approve bool   `json:"approve,omitzero"`
 	// Meta is data the job's hooks read, and nothing else does.
 	Meta any `json:"meta,omitzero"`
 	// Alone says the job has only its own permissions.
@@ -130,6 +133,20 @@ func (s *JobSpec) IsMachine() bool { return s.Machine != "" }
 // location.
 func (s *JobSpec) IsSend() bool { return s.Send != nil }
 func (s *JobSpec) IsCall() bool { return s.Call != nil }
+
+// IsClient says whether the job is a client's act.
+func (s *JobSpec) IsClient() bool { return s.Client != "" }
+
+// The acts of a client a job may name.
+const (
+	ActExport = "export"
+	ActSubmit = "submit"
+	ActLs     = "ls"
+	ActShow   = "show"
+)
+
+// ClientActs are the acts of a client a job may name, in order.
+var ClientActs = []string{ActExport, ActSubmit, ActLs, ActShow}
 
 // A SendSpec is an event a job sends, as a definition writes it.
 type SendSpec struct {
@@ -230,7 +247,7 @@ func (s *AddressSpec) fillCall(e *Evaluator, scope Scope, place string) (*Addres
 // cannot be filled gives the error of every part that failed.
 func (s *JobSpec) Fill(e *Evaluator, scope Scope, place, name string) (*Job, error) {
 	job := &Job{Name: name, Files: s.Files, Deny: s.Deny, Restart: s.Restart,
-		Memory: s.Memory, Tags: s.Tags, Approve: s.Approve, Meta: s.Meta, Alone: s.Alone}
+		Memory: s.Memory, Tags: s.Tags, Client: s.Client, Approve: s.Approve, Meta: s.Meta, Alone: s.Alone}
 	var errs []error
 	var err error
 	job.Input, err = e.Fill(s.Input, scope, place+".input")
@@ -438,16 +455,16 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 	}
 	c.jobs = append(c.jobs, PlacedJob{Place: place, Job: s})
 	kinds := 0
-	for _, is := range []bool{s.Script != "", s.Machine != "", s.IsSend(), s.IsCall()} {
+	for _, is := range []bool{s.Script != "", s.Machine != "", s.IsSend(), s.IsCall(), s.IsClient()} {
 		if is {
 			kinds++
 		}
 	}
 	switch {
 	case kinds > 1:
-		c.Problem(place, "a job writes one of script:, machine:, call: and send:")
+		c.Problem(place, "a job writes one of script:, machine:, call:, send: and client:")
 	case kinds == 0:
-		c.Problem(place, "a job writes one of script:, machine:, call: and send:, and this one writes none")
+		c.Problem(place, "a job writes one of script:, machine:, call:, send: and client:, and this one writes none")
 	case s.IsSend():
 		if s.Input != nil || s.Timeout != "" || s.Restart != nil || s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 {
 			c.Problem(place, "a send takes to, event and data, and approve, meta, allow and deny: it has no input, timeout, restart, memory, tags or files")
@@ -483,6 +500,13 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 			if err := CheckKey(key); err != nil {
 				c.Problem(place+".key", "%v", err)
 			}
+		}
+	case s.IsClient():
+		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 || s.Restart != nil {
+			c.Problem(place, "a client's act takes input, timeout, approve, meta, allow and deny: it has no restart, memory, tags or files")
+		}
+		if !slices.Contains(ClientActs, s.Client) {
+			c.Problem(place+".client", "%q: a client's act is written out, and is one of %s", s.Client, strings.Join(ClientActs, ", "))
 		}
 	case s.IsMachine():
 		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 {
@@ -584,13 +608,27 @@ func (c *Checker) permissions(place string, allow, deny []string) {
 		}
 	}
 	for i, entry := range deny {
-		at := fmt.Sprintf("%s.deny[%d]", place, i)
-		if HasExpr(entry) {
-			c.Problem(at, "%q: a deny entry is written out in full, with no expression", entry)
-		} else if err := permission.CheckWritten(entry); err != nil {
-			c.Problem(at, "%v", err)
-		}
+		c.writtenOut(fmt.Sprintf("%s.deny[%d]", place, i), entry, "a deny entry")
 	}
+}
+
+// writtenOut checks a permission that no expression fills: an entry of
+// deny: or of approve:.
+func (c *Checker) writtenOut(at, entry, what string) {
+	if HasExpr(entry) {
+		c.Problem(at, "%q: %s is written out in full, with no expression", entry, what)
+	} else if err := permission.CheckWritten(entry); err != nil {
+		c.Problem(at, "%v", err)
+	}
+}
+
+// LifetimeOf gives a lifetime as it is written, or the default where none
+// is: transient.
+func LifetimeOf(written string) string {
+	if written == "" {
+		return LifetimeTransient
+	}
+	return written
 }
 
 // Check gives everything wrong with a definition in full form. The second
@@ -694,12 +732,7 @@ func check(def *Definition) *Checker {
 		c.Problem("description", "a description is plain text, with no expression")
 	}
 	for i, entry := range def.Approve {
-		at := fmt.Sprintf("approve[%d]", i)
-		if HasExpr(entry) {
-			c.Problem(at, "%q: a permission that needs a yes is written out in full, with no expression", entry)
-		} else if err := permission.CheckWritten(entry); err != nil {
-			c.Problem(at, "%v", err)
-		}
+		c.writtenOut(fmt.Sprintf("approve[%d]", i), entry, "a permission that needs a yes")
 	}
 	for _, name := range sortedKeys(def.Hooks) {
 		h, place := def.Hooks[name], "hooks."+name
@@ -717,6 +750,9 @@ func check(def *Definition) *Checker {
 			// run as a hook takes no hook and no approve: list from above.
 			if job != nil && HasExpr(job.Machine) {
 				c.Problem(place, "a hook's machine is named by its file, with no expression")
+			}
+			if job != nil && job.IsClient() {
+				c.Problem(place, "a hook is a script, a machine, a call or a send, and no client's act")
 			}
 		}
 		names := []string{"input", "job"}

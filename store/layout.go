@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -127,6 +128,12 @@ func LocationBlobs(ctl, location string) string { return LocationDir(ctl, locati
 func LocationBlob(ctl, location, name string) string {
 	return LocationBlobs(ctl, location) + "/" + name
 }
+
+// Source is where a tree's files are kept, at its prefix, and SourceBlob the
+// name of one of them.
+func Source(ctl, prefix string) string           { return LocationDir(ctl, prefix) + "/source" }
+func SourceBlob(ctl, prefix, name string) string { return Source(ctl, prefix) + "/" + name }
+
 func Keys(ctl, location string) string   { return LocationDir(ctl, location) + "/keys" }
 func Secrets(ctl, at string) string      { return LocationDir(ctl, at) + "/secrets" }
 func Secret(ctl, at, name string) string { return Secrets(ctl, at) + "/" + name }
@@ -181,6 +188,18 @@ func CheckLocation(location string) error {
 		if strings.Contains(part, "*") {
 			return fmt.Errorf("%w: the location %q has the part %q: a location holds no *", ErrName, location, part)
 		}
+	}
+	return nil
+}
+
+// CheckPrefix says whether a text can be a tree's prefix: a location, and
+// not "/", where the secrets and values every tree uses are set.
+func CheckPrefix(prefix string) error {
+	if err := CheckLocation(prefix); err != nil {
+		return err
+	}
+	if prefix == "/" {
+		return errors.New("/ is never a tree: a prefix is / and the names of one or more directories, as /home")
 	}
 	return nil
 }
@@ -357,6 +376,15 @@ func LinkMessage(from string, step, index int, what string) string {
 type Sender struct {
 	mu   sync.Mutex
 	last time.Time
+}
+
+// JobSubmit names the message that carries a client's act a job asked for:
+// the time the step was taken, as a client's message is named, so that the
+// submits of one tree sort in the order they were made, and then the step
+// that asked.
+func JobSubmit(at time.Time, instance string, step, index int) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d", instance, step, index)))
+	return at.UTC().Truncate(time.Microsecond).Format(stampMicro) + "-job" + hex.EncodeToString(sum[:8])
 }
 
 // Next gives the name of the next message.

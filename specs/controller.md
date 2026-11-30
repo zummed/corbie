@@ -69,7 +69,7 @@ A bug in what the process runs gives a made definition that process, so its answ
 - Which hooks run for a made machine's jobs is under Words from outside (see Machines). Nothing a made machine wrote of a hook is kept, so a process that skips the check of its `hooks:` gains nothing, and its jobs give hooks no `meta`.
 - Every hook is an owner's words, and the controller fills it in from the input of the machine that declares it and from the job, in its own process. No process fills in a hook, and an answer cannot name one.
 - A name in an answer goes into names in the store, so it is one a definition could hold, of at most 100 characters. Any other fails the machine.
-- The controller knows which machines are made while running from its own record, and fails one whose answer sends to an address or calls.
+- The controller knows which machines are made while running from its own record, and fails one whose answer sends to an address, calls or does a client's act.
 
 An answer is data of at most 4 MiB, nested at most 1000 deep, of at most 1024 sends, and with the state it adds to at most 4 MiB. Past any of these the machine fails, since a step is read on every later pass. The controller compiles and evaluates none of it, and no step an answer leads to can end the controller or stop its passes.
 
@@ -97,7 +97,7 @@ Some things are the same whatever the machine's type, and the controller does th
 - **Children.** It starts child machines, passes events between parent and child in order, copies what a child hands up into the parent's record, and cancels everything below a machine that ends or is cancelled. A script job is cancelled by a message to its runner.
 - **Time.** It keeps timers and delivers them, and ends a machine whose timeout has passed. That machine fails as out of time and everything below it is cancelled.
 - **Tickets.** It makes tickets and takes their answers.
-- **Limits.** It counts depth and jobs against their limits, and a keyed or transient location's running runs against `limits: { runs }`.
+- **Limits.** It counts depth and jobs against their limits, a hook's job as any other, since every job starts by one route, and a keyed or transient location's running runs against `limits: { runs }`.
 - **Hooks.** It holds a job while the hooks before it run, each once for the job, and starts or refuses it as they end. It keeps a job's outcome while the hooks after it run, and then gives the machine the outcome.
 
 ## Trees and locations
@@ -118,8 +118,9 @@ $ corbie run submit house --at /home
 1. The controller refuses a prefix that the client's ceiling's `at:` entries do not match.
 2. It refuses a prefix inside or above another tree, and a tree another client owns, naming that tree or its owner.
 3. It refuses a file whose location would be below another's, such as `boiler/x.yaml` beside `boiler.yaml`.
-4. It records each file, written out with its includes, at its location, and acts on what changed (see A changed or removed file).
-5. The receipt names the directory that last submitted there, the values and secrets the files use that are not set at their locations or above, and the clients the files' `read:` lists that the controller does not trust.
+4. It refuses a file whose path has a name that is `.git` or `.corbie`, in capitals or not, or that Windows or macOS takes for another name, at any depth, as it refuses a path that is no path inside the tree: a directory's submit sends none, and an export would write it into a directory.
+5. It keeps every file of the directory at the tree's prefix, and records each machine, written out with its includes, at its location. It acts on what changed (see A changed or removed file).
+6. The receipt names the directory that last submitted there, the values and secrets the files use that are not set at their locations or above, and the clients the files' `read:` lists that the controller does not trust.
 
 The controller writes the tree's entry before anything else, naming the submit and the SHA-256 of what its message says. Nothing of a submit is recorded unless steps 1 to 3 pass at that moment, and a submit is carried on only where it is the one the tree's entry was written for:
 
@@ -127,6 +128,44 @@ The controller writes the tree's entry before anything else, naming the submit a
 - A message under the same name with another content is refused, and records nothing.
 
 A submit changes no other tree. Only the tree's client cancels the runs at its locations, and it and the clients a file's `read:` lists read them. Another client starts a run there only with a call or a send (see Sending and calling).
+
+The tree's files are every file the directory held, each a blob at the tree's prefix. The tree's version is the SHA-256 of their paths and of the hashes of their contents, and the receipt gives it.
+
+- A file whose contents the tree holds keeps its blob, and a file gone from the directory goes.
+- After a submit that named no directory, as a job's and a gateway's caller's do, a submit from a directory is refused when a file of the tree is not among its files, or differs there. The refusal counts those files and gives the commands, `corbie run diff <prefix> <dir>` and `corbie run submit --force`. A submit marked forced is taken.
+- A submit from a directory that is taken ends the check, until the next submit that names none.
+- A tree that keeps no files, as one an application built from definitions, refuses neither.
+
+An export is a submit that names no file and is marked as an export. The controller refuses it as it refuses a submit at the prefix, by steps 1 and 2, so it answers only the tree's client, within that client's ceiling:
+
+1. It copies each of the tree's files beside the receipt.
+2. Where the export names a directory, the tree's entry names it as the directory that holds the tree's files, and a submit from it is taken.
+3. The receipt gives the tree's version and each file by its path, sealed to the client.
+
+An export waits for a submit of the tree still being carried out, and changes no machine and no run.
+
+A job with `client:` is carried out by the controller, as the client that owns the tree of the job's run (see [Machines](machine.md#a-clients-act)):
+
+1. While the run's step is worked out, the controller checks that every layer of the job, its tree's client's ceiling included, holds the permission the act needs. Otherwise the job ends `denied`.
+2. When it carries out the step, it writes the message that client would send into its own inbox, named by the run, the step and the job.
+3. It takes the message by the steps it takes a client's by, with every check of those steps.
+4. Where it writes a client its receipt, it first writes the job's result: the receipt's content as the output, or the refusal as the error. The receipt is written beside it, in that client's receipts, and marks the message as answered.
+
+| Act | The message | What differs from a client's |
+|---|---|---|
+| `export` | a submit marked as an export, naming no directory | each file is copied into the run's record, and the output names it there |
+| `submit` | the submit the job's process built | its files are blobs of the run's record, it names no directory, and it is refused when the tree is not at the version it was built from |
+| `ls`, `show` | none: the controller reads the heads and the record itself | it gives only the runs in that client's trees |
+
+- The submit takes what a client's does and no more: it is no removal and no export, and a tree of one file stays one.
+- A submit whose tree holds a file that is no blob of the run's record, or names another prefix than the job's `at`, is refused.
+- The job ends when the tree is recorded, so a job after it reads the new version.
+- The message is good until the job's result is due. One taken later, or after the job stopped waiting, timed out or cancelled with its run, is refused and records nothing. A submit already begun is finished.
+- A client's submits of one tree are taken in the order of their names, which that client's clock gives. A job's submit is ordered by the version it was built from, and no name is compared with it.
+- The runs a job's submit starts name the job's run and step as their cause.
+- `ls` and `show` shape a run by the code a client's `run ls` and `run show` use. The controller opens every record with its own key, so it gives a job only the runs in that client's trees, and no run whose head lists the client: a client opens of those only what was sealed to it. Any other run is refused as it is to the client: there is no such run of its own.
+- `ls` reads the heads of that client's runs alone. A record a job is given is at most 4 MiB, as a tree a job built is, and a larger one fails the job.
+- A carry-out done again writes the same message, the same result and the same blob of a record, and a message taken again after a stop writes the same result.
 
 A removal of a tree is a submit that names no file and is marked as a removal. The controller checks it by steps 1 and 2, refuses one that names a file, and then does this:
 
@@ -180,6 +219,7 @@ The controller carries out a set or a remove only where the client may set there
 - `drain` is the default for keyed and transient files. A singleton is always `restart`, and its new run starts once every run it replaces has ended, their children included.
 - A singleton started again is given no input, as one started the first time.
 - Only the controller's start of a singleton names the runs it replaces. A client's start that names any is refused.
+- A client's start whose list cannot be read as permissions written out in full is refused, and the receipt names the entry.
 - A keyed run cancelled by a restart starts fresh at the next send to its key.
 - Events a cancelled run had kept under `defer:` are noted as undelivered in each sender's record.
 - The controller finds a location's runs by listing its tree client's running heads, each of which names its location.
@@ -204,7 +244,7 @@ These sends are noted as undelivered in the sender's record and fail nothing:
 - The address names a run by its ID that is not at the location the address gives, or a client.
 - A run that had kept the event under `defer:` was cancelled.
 
-An undelivered message is deleted, and then a note goes to the sender's record, written after the sender's end if it has ended. A controller stopped between the two writes no note. Events from one run to one run arrive once each, in the order sent, and nothing is promised between two senders.
+A note written twice, as by a carry-out done again, is in the record once. An undelivered message is deleted, and then a note goes to the sender's record, written after the sender's end if it has ended. A controller stopped between the two writes no note. Events from one run to one run arrive once each, in the order sent, and nothing is promised between two senders.
 
 A call is a job the controller carries out itself, and a client's start of a location in another client's tree is one too. A call of a transient location starts a run there:
 
@@ -230,7 +270,7 @@ A call of a keyed location or a singleton is a send of the event `call`, and goe
 3. The run that takes it keeps the caller's address in its state, until it answers.
 4. The run's first send to that address is written as the calling job's result, with the blobs its data names copied into the caller's record. It needs no `send:` entry.
 
-The calling job fails, with the reason, in each of these cases:
+The calling job fails, with the reason, in each of these cases, and where the call was not delivered it is not made again:
 
 - The call is not delivered, for any reason a send is not.
 - The run that takes it has no rule for `call` in the state it is in, as it takes the call or as it offers a kept call again.

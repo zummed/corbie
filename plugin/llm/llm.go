@@ -13,7 +13,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
-	"net"
 	nethttp "net/http"
 	"net/url"
 	"sort"
@@ -480,14 +479,8 @@ func (svc *web) send(ctx context.Context, job *plugin.Job, address string, key a
 	if target.User != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "the model's address may not hold a user name or a password")
 	}
-	port := target.Port()
-	if port == "" {
-		port = "443"
-		if target.Scheme == "http" {
-			port = "80"
-		}
-	}
-	revealed, err := job.RevealOver(key, net.JoinHostPort(target.Hostname(), port), target.Scheme == "https")
+	over, encrypted := plugin.Connection(target)
+	revealed, err := job.RevealOver(key, over, encrypted)
 	if err != nil {
 		return nil, err
 	}
@@ -495,13 +488,9 @@ func (svc *web) send(ctx context.Context, job *plugin.Job, address string, key a
 	if err != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "the request cannot be sent: %v", err)
 	}
-	client := &nethttp.Client{
-		Transport: &nethttp.Transport{Proxy: nil, DisableKeepAlives: true,
-			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) { return job.Dial(ctx, address) }},
-		// A call to a model service follows no redirect: an answer from
-		// anywhere else is not the service's.
-		CheckRedirect: func(*nethttp.Request, []*nethttp.Request) error { return nethttp.ErrUseLastResponse },
-	}
+	// A call to a model service follows no redirect: an answer from
+	// anywhere else is not the service's.
+	client := job.WebClient(nil, false)
 	req, err := nethttp.NewRequestWithContext(ctx, "POST", target.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "the request cannot be made")

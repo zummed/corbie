@@ -529,7 +529,7 @@ func Test_ctl_values_and_secrets_by_location(t *testing.T) {
 func (w *world) trees() string {
 	var b strings.Builder
 	for _, name := range w.list(store.Locations("ctl")) {
-		if location, entry, ok := store.ParseLocation("ctl", name); ok && !strings.HasPrefix(entry, "blobs/") {
+		if location, entry, ok := store.ParseLocation("ctl", name); ok && !strings.HasPrefix(entry, "blobs/") && !strings.HasPrefix(entry, "source/") {
 			fmt.Fprintf(&b, "%s %s\n", location, entry)
 		}
 	}
@@ -553,9 +553,11 @@ func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *in
 	w := newWorld(t)
 	plain := "flow: plain\nstages:\n  s: { job: { script: ./one.js } }\n"
 	gone := strings.Replace(waiting, "statechart: waiting", "statechart: gone", 1)
-	w.submitTree(w.client, w.tree("/x", "/srv/a", map[string]string{"/x/kept": waiting, "/x/gone": gone, "/x/plain": plain}, map[string]string{"one.js": "return 1"}))
+	w.submitTree(w.client, withFiles(w.tree("/x", "/srv/a", map[string]string{"/x/kept": waiting, "/x/gone": gone, "/x/plain": plain}, map[string]string{"one.js": "return 1"}),
+		map[string]string{"kept.yaml": "kept", "gone.yaml": "gone", "notes": "one"}))
 	changed := strings.Replace(waiting, "initial: w", "initial: w\n\ttitle: changed", 1)
-	message, err := w.client.Submit(ctx, w.tree("/x", "/srv/b", map[string]string{"/x/kept": changed, "/x/plain": plain + "title: p\n"}, map[string]string{"one.js": "return 1"}), 0)
+	message, err := w.client.Submit(ctx, withFiles(w.tree("/x", "/srv/b", map[string]string{"/x/kept": changed, "/x/plain": plain + "title: p\n"}, map[string]string{"one.js": "return 1"}),
+		map[string]string{"kept.yaml": "kept", "notes": "two", "new": "new"}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +578,8 @@ func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *in
 		w.settle()
 		w.tick(time.Second)
 	}
-	return w.trees(), w.receipt(message), s.stopped.Load()
+	_, files := w.export(w.client, w.c1, "/x", "")
+	return w.trees() + fmt.Sprintf("files: %v kept under %d names\n", files, len(w.list(store.Source("ctl", "/x")))), w.receipt(message), s.stopped.Load()
 }
 
 // A controller stopped after any single write of a submit leaves what a
@@ -588,7 +591,8 @@ func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *in
 func Test_ctl_submit_stopped_after_every_write(t *testing.T) {
 	want, wantReceipt, _ := submitStory(t, 1<<40, 0)
 	if !strings.Contains(want, "/x/kept runs: [cancelled running]") || !strings.Contains(want, "/x/gone runs: [cancelled]") ||
-		!strings.Contains(want, "waiting: [] uploads: []") || strings.Contains(want, "/x/gone file") {
+		!strings.Contains(want, "waiting: [] uploads: []") || strings.Contains(want, "/x/gone file") ||
+		!strings.Contains(want, "files: map[kept.yaml:kept new:new notes:two] kept under 3 names") {
 		t.Fatalf("the submit never stopped left:\n%s", want)
 	}
 	tooLate := instance.MessageLife + identity.ClockAllowance + time.Minute

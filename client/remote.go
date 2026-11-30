@@ -278,6 +278,9 @@ func (r *remote) submit(ctx context.Context, tree *Tree, life time.Duration) (st
 	if tree.File != "" {
 		request["file"] = tree.File
 	}
+	if tree.Force {
+		request["force"] = true
+	}
 	files := map[string]io.Reader{}
 	for path, contents := range tree.Files {
 		files["file:"+path+"\x00"+path] = bytes.NewReader(contents)
@@ -333,13 +336,16 @@ func (r *remote) setting(ctx context.Context, life time.Duration, set instance.S
 // query writes a filter as a listing's parameters.
 func (f Filter) query() url.Values {
 	q := url.Values{}
-	for name, value := range map[string]string{"status": f.Status, "parent": f.Parent, "at": f.Location, "key": f.Key} {
+	for name, value := range map[string]string{"status": f.Status, "parent": f.Parent, "at": f.Location, "under": f.Under, "key": f.Key} {
 		if value != "" {
 			q.Set(name, value)
 		}
 	}
 	if f.Finished {
 		q.Set("all", "")
+	}
+	if f.Newest > 0 {
+		q.Set("newest", strconv.Itoa(f.Newest))
 	}
 	for _, l := range f.Labels {
 		q.Add("label", l.String())

@@ -319,10 +319,49 @@ Given a file, it records it as a tree of one file.
 
   --at <prefix>   where the tree is recorded; by default / and the
                   directory's or the file's name, without .yaml or .js
+  --force         replace a tree that a job or a gateway's caller last
+                  changed, whatever the directory lacks of it
+
+After a job or a gateway's caller has changed the tree, a submit from a
+directory is refused when the directory lacks a file of the tree or differs
+in one. corbie run diff lists the files.
 
   corbie run start <location>   start a run of a transient location
   corbie manual a-directory     a tree of machines
 ` + scripts},
+		{Name: "run export", Usage: "<prefix> [<directory>]", Summary: "write a tree's files into a directory", Run: cmdExport, Help: `
+The store holds the files of each tree, and a directory is a copy of them. The
+command writes the files of the tree at the prefix into the directory, by
+default the current one.
+
+  1. It writes each file that differs from the tree's, and prints it as written.
+  2. It prints each other file of the directory as not in the tree, and removes
+     none. A file left there is in the tree again after the next submit.
+  3. It prints the tree's version.
+
+It overwrites a change made in the directory to a file the tree holds. Only
+the tree's client is given the files.
+
+  corbie run diff <prefix>        compare the tree's files with a directory
+  corbie run submit <directory>   record a tree
+  corbie manual a-directory       a tree of machines
+`},
+		{Name: "run diff", Usage: "<prefix> [<directory>]", Summary: "compare a tree's files with a directory", Run: cmdDiff, Help: `
+It compares the files of the tree at the prefix with those of the directory,
+by default the current one, and writes nothing.
+
+  1. It prints each file whose contents are not the same as differs.
+  2. It prints each file the directory lacks as only in the tree, and each
+     file the tree lacks as only in the directory.
+  3. It prints the tree's version.
+
+It exits 0 when the two hold the same files, and 1 when they differ. Only the
+tree's client is given the files.
+
+  corbie run export <prefix>      write the tree's files into a directory
+  corbie run submit <directory>   record a tree
+  corbie manual a-directory       a tree of machines
+`},
 		{Name: "run remove", Usage: "<prefix>", Summary: "remove a tree of this client's, with its runs, secrets and values", Run: cmdRemoveTree, Help: `
 It removes the tree recorded at the prefix. The controller does this:
 

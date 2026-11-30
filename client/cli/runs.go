@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -13,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/instance"
@@ -117,8 +117,8 @@ func (s *starting) job(file string) (client.ScriptJob, error) {
 // before.
 func (s *starting) record(file, at string, takesAt bool) (*client.Tree, error) {
 	if at == "" {
-		at = "/" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(file), ".js"), ".yaml")
-		if err := store.CheckLocation(at); err != nil || at == "/" {
+		at = client.PrefixOf(file)
+		if err := store.CheckPrefix(at); err != nil {
 			fix := "give the file another name"
 			if takesAt {
 				fix += ", or give --at"
@@ -150,13 +150,12 @@ func (s *starting) start(e *Env, script bool) (client.Start, error) {
 	var start client.Start
 	// The start's own list, which narrows the run and everything below.
 	if !script && len(s.allow)+len(s.deny) > 0 {
-		if err := permission.CheckList(s.allow); err != nil {
-			return start, Mistake("--allow: %v", err)
-		}
-		if err := permission.CheckList(s.deny); err != nil {
-			return start, Mistake("--deny: %v", err)
-		}
 		start.Allow = &permission.Layer{Allow: s.allow, Deny: s.deny}
+		// The package refuses a list it cannot read; the command line says
+		// so first, as a mistake in the line.
+		if err := start.Allow.Check(); err != nil {
+			return start, Mistake("--%v", err)
+		}
 	}
 	if s.input != "" {
 		text := []byte(s.input)
@@ -514,6 +513,8 @@ func cmdSubmit(e *Env, args []string) error {
 	e.Flags.StringVar(&s.timeout, "timeout", "", "")
 	s.jobFlags(e)
 	e.Flags.StringVar(&at, "at", "", "")
+	force := false
+	e.Flags.BoolVar(&force, "force", false, "")
 	names, err := e.Parse(args)
 	if err != nil {
 		return err
@@ -522,8 +523,8 @@ func cmdSubmit(e *Env, args []string) error {
 		return Mistake("name one directory, one definition or one script file: each directory or file is a tree of its own")
 	}
 	name := names[0]
-	if e.Given("at") && at == "" {
-		return Mistake("--at is empty: a prefix is / and the names of one or more directories, as /home")
+	if err := e.atGiven(at); err != nil {
+		return err
 	}
 	// The flags are a script file's job's. A definition gives its jobs
 	// their own.
@@ -539,12 +540,14 @@ func cmdSubmit(e *Env, args []string) error {
 		if err != nil {
 			return Mistake("%v", err)
 		}
+		tree.Force = force
 		return e.submit(tree)
 	}
 	tree, err := s.record(name, at, true)
 	if err != nil {
 		return err
 	}
+	tree.Force = force
 	return e.submit(tree)
 }
 
@@ -697,36 +700,16 @@ func (e *Env) submit(tree *client.Tree) error {
 	if err != nil {
 		return err
 	}
+	// The JSON is the answer a gateway gives to a submit, with the problems
+	// by location, as the text gives them under each file.
+	printed := tree.Answer(receipt)
 	if !receipt.Taken {
-		e.Print(receipt, func() string { return "refused: " + receipt.Refused + "\n" })
+		e.Print(printed, func() string { return "refused: " + receipt.Refused + "\n" })
 		return errRunFailed
 	}
 	done := receipt.Tree
-	for _, id := range done.Cancelled {
-		if _, err := c.Wait(e.ctx, id, interval); err != nil {
-			return err
-		}
-	}
-	for _, row := range done.Locations {
-		if row.Run != "" {
-			if err := c.Started(e.ctx, row.Run, interval); err != nil {
-				return err
-			}
-		}
-	}
-	// The problems go with the JSON, keyed by location, as the text gives
-	// them under each file.
-	printed := struct {
-		*instance.Submitted
-		Problems map[string]string `json:"problems,omitzero"`
-	}{Submitted: done}
-	for _, m := range tree.Machines {
-		if m.Problem != nil {
-			if printed.Problems == nil {
-				printed.Problems = map[string]string{}
-			}
-			printed.Problems[m.Location] = m.Problem.Error()
-		}
+	if err := c.Submitted(e.ctx, done, interval); err != nil {
+		return err
 	}
 	err = e.Print(printed, func() string {
 		var b strings.Builder
@@ -769,6 +752,165 @@ func (e *Env) submit(tree *client.Tree) error {
 	return err
 }
 
+// atGiven refuses an --at that was given with nothing in it: a command with
+// no --at names its tree by the directory's or the file's name.
+func (e *Env) atGiven(at string) error {
+	if e.Given("at") && at == "" {
+		return Mistake("--at is empty: a prefix is / and the names of one or more directories, as /home")
+	}
+	return nil
+}
+
+// treeAndDirectory reads what an export and a diff compare: the files of the
+// tree at the prefix the arguments name, and those of the directory they
+// name, by default the current one. An export makes the directory where
+// there is none.
+func (e *Env) treeAndDirectory(args []string, made bool) (prefix, dir string, tree *client.Exported, held map[string][]byte, err error) {
+	rest, err := e.Parse(args)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	if len(rest) < 1 || len(rest) > 2 {
+		return "", "", nil, nil, Mistake("name the prefix of one tree, as /home, and the directory that holds its files")
+	}
+	if err := store.CheckPrefix(rest[0]); err != nil {
+		return "", "", nil, nil, Mistake("%v", err)
+	}
+	dir = "."
+	if len(rest) == 2 {
+		dir = rest[1]
+	}
+	if made {
+		if err := os.MkdirAll(dir, 0o777); err != nil {
+			return "", "", nil, nil, err
+		}
+	}
+	if dir, err = filepath.Abs(dir); err != nil {
+		return "", "", nil, nil, err
+	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return "", "", nil, nil, err
+	}
+	c, err := e.Client()
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	err = e.waiting(0, func() (err error) {
+		tree, err = c.Export(e.ctx, rest[0], 0, interval)
+		return err
+	})
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	held, err = client.DirectoryFiles(dir)
+	return rest[0], dir, tree, held, err
+}
+
+// cmdDiff compares the files of the tree at a prefix with those of a
+// directory, by default the current one, and writes nothing. It fails when
+// they differ.
+func cmdDiff(e *Env, args []string) error {
+	prefix, dir, tree, held, err := e.treeAndDirectory(args, false)
+	if err != nil {
+		return err
+	}
+	done := struct {
+		Version   string   `json:"version"`
+		Differs   []string `json:"differs,omitzero"`
+		Tree      []string `json:"tree,omitzero"`
+		Directory []string `json:"directory,omitzero"`
+	}{Version: tree.Version}
+	for _, name := range slices.Sorted(maps.Keys(tree.Files)) {
+		switch was, has := held[name]; {
+		case !has:
+			done.Tree = append(done.Tree, name)
+		case !bytes.Equal(was, tree.Files[name]):
+			done.Differs = append(done.Differs, name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(held)) {
+		if _, has := tree.Files[name]; !has {
+			done.Directory = append(done.Directory, name)
+		}
+	}
+	err = e.Print(done, func() string {
+		var b strings.Builder
+		width := 0
+		for _, name := range slices.Concat(done.Differs, done.Tree, done.Directory) {
+			width = max(width, len(name))
+		}
+		for _, name := range done.Differs {
+			fmt.Fprintf(&b, "%-*s   differs\n", width, name)
+		}
+		for _, name := range done.Tree {
+			fmt.Fprintf(&b, "%-*s   only in the tree\n", width, name)
+		}
+		for _, name := range done.Directory {
+			fmt.Fprintf(&b, "%-*s   only in the directory\n", width, name)
+		}
+		fmt.Fprintf(&b, "%s is at version %s\n", prefix, tree.Version)
+		return b.String()
+	})
+	if n := len(done.Differs) + len(done.Tree) + len(done.Directory); err == nil && n > 0 {
+		return fmt.Errorf("%d files are not the same in the tree %s and in %s", n, prefix, dir)
+	}
+	return err
+}
+
+// cmdExport writes the files of the tree at a prefix into a directory, by
+// default the current one. It removes no file: it prints each file of the
+// directory that the tree does not hold.
+func cmdExport(e *Env, args []string) error {
+	prefix, dir, tree, held, err := e.treeAndDirectory(args, true)
+	if err != nil {
+		return err
+	}
+	// A file is written inside the directory and nowhere else.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	done := struct {
+		Version string   `json:"version"`
+		Written []string `json:"written,omitzero"`
+		Other   []string `json:"other,omitzero"`
+	}{Version: tree.Version}
+	for _, name := range slices.Sorted(maps.Keys(tree.Files)) {
+		if was, has := held[name]; has && bytes.Equal(was, tree.Files[name]) {
+			continue
+		}
+		file := filepath.FromSlash(name)
+		if err := root.MkdirAll(filepath.Dir(file), 0o777); err != nil {
+			return err
+		}
+		if err := root.WriteFile(file, tree.Files[name], 0o666); err != nil {
+			return err
+		}
+		done.Written = append(done.Written, name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(held)) {
+		if _, has := tree.Files[name]; !has {
+			done.Other = append(done.Other, name)
+		}
+	}
+	return e.Print(done, func() string {
+		var b strings.Builder
+		width := 0
+		for _, name := range slices.Concat(done.Written, done.Other) {
+			width = max(width, len(name))
+		}
+		for _, name := range done.Written {
+			fmt.Fprintf(&b, "%-*s   written\n", width, name)
+		}
+		for _, name := range done.Other {
+			fmt.Fprintf(&b, "%-*s   not in the tree\n", width, name)
+		}
+		fmt.Fprintf(&b, "%s is at version %s\n", prefix, tree.Version)
+		return b.String()
+	})
+}
+
 // cmdRemoveTree removes the tree at a prefix, and stays until each run the
 // removal cancelled has ended.
 func cmdRemoveTree(e *Env, args []string) error {
@@ -776,8 +918,11 @@ func cmdRemoveTree(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(rest) != 1 || store.CheckLocation(rest[0]) != nil || rest[0] == "/" {
-		return Mistake("name the prefix of one tree: / and the names of one or more directories, as /home")
+	if len(rest) != 1 {
+		return Mistake("name the prefix of one tree, as /home")
+	}
+	if err := store.CheckPrefix(rest[0]); err != nil {
+		return Mistake("%v", err)
 	}
 	c, err := e.Client()
 	if err != nil {
@@ -796,10 +941,8 @@ func cmdRemoveTree(e *Env, args []string) error {
 		return errRunFailed
 	}
 	done := receipt.Tree
-	for _, id := range done.Cancelled {
-		if _, err := c.Wait(e.ctx, id, interval); err != nil {
-			return err
-		}
+	if err := c.Submitted(e.ctx, done, interval); err != nil {
+		return err
 	}
 	return e.Print(done, func() string {
 		var b strings.Builder
@@ -1090,22 +1233,15 @@ func labelsOf(run *client.Run) string {
 func waitingOn(run *client.Run) string {
 	var parts []string
 	if run.Jobs > 0 {
-		parts = append(parts, plural(run.Jobs, "job"))
+		parts = append(parts, client.Counted(run.Jobs, "job"))
 	}
 	if run.Timers > 0 {
-		parts = append(parts, plural(run.Timers, "timer"))
+		parts = append(parts, client.Counted(run.Timers, "timer"))
 	}
 	if len(run.Tickets) > 0 {
 		parts = append(parts, "ticket "+strings.Join(run.Tickets, ", "))
 	}
 	return strings.Join(parts, ", ")
-}
-
-func plural(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
-	}
-	return fmt.Sprintf("%d %ss", n, what)
 }
 
 // entry prints one entry of a record as it is followed: the entries are
@@ -1118,110 +1254,18 @@ func (e *Env) entry(entry client.Entry) {
 	}
 	at := entry.Time.Format("15:04:05")
 	short := entry.ID[strings.LastIndexByte(entry.ID, '-')+1:]
-	if entry.Step == 0 {
-		data, _ := json.Marshal(entry.Data, json.Deterministic(true))
-		text := string(data)
-		if s, ok := entry.Data.(string); ok {
-			text = s
-		}
-		fmt.Fprintf(e.Out, "%s %s  %s %s: %s\n", at, short, entry.Job, entry.Name, text)
-		return
-	}
-	notes := true // whether the entry holds nothing but notes
-	for _, event := range entry.Events {
-		if event.Own && event.Name == instance.KindNote {
-			continue // printed once, as the note below
-		}
-		notes = false
-		line := event.Name
-		switch from := event.Sender; {
-		case from != nil && from.Client != "":
-			line += " from client:" + from.Client
-		case from != nil && from.Key != nil:
-			line += fmt.Sprintf(" from %s#%s %s", from.At, *from.Key, from.Run)
-		case from != nil:
-			line += fmt.Sprintf(" from %s %s", from.At, from.Run)
-		case event.From != "":
-			line += " from " + event.From
-		}
-		if principal := event.Cause.Principal; principal != "" {
-			line += fmt.Sprintf(" for %q", principal)
-		}
-		if failed, _ := event.Data.(map[string]any); failed["refused"] != nil {
-			// A refusal that reaches the run is printed in full with the
-			// run, once: each job it came from says only what was refused.
-			line += fmt.Sprintf(" denied: %v", failed["refused"])
-		} else if event.Data != nil {
-			data, _ := json.Marshal(event.Data, json.Deterministic(true))
-			line += " " + clip(string(data))
-		}
-		fmt.Fprintf(e.Out, "%s %s  step %d  <- %s\n", at, short, entry.Step, line)
-	}
-	for _, ask := range entry.Asks {
-		line := ""
-		notes = notes && ask.Kind == instance.AskNote
-		switch ask.Kind {
-		case instance.AskScript:
-			line = fmt.Sprintf("job %s: a script, on %s", ask.Name, ask.Runner)
-		case instance.AskChild:
-			line = fmt.Sprintf("job %s: a machine, %s", ask.Name, ask.Child)
-		case instance.AskCall:
-			to, run := ask.Location, ask.Run
-			if ask.Key != "" {
-				to += "#" + ask.Key
-			}
-			if run == "" {
-				run = ask.To
-			}
-			line = fmt.Sprintf("job %s: a call to %s, %s", ask.Name, to, run)
-		case instance.AskAnswer:
-			line = fmt.Sprintf("answer the job %s of %s", ask.Answer, ask.To)
-			if ask.Error != nil {
-				line = fmt.Sprintf("fail the job %s of %s: %s", ask.Answer, ask.To, ask.Error.Error)
-			}
-		case instance.AskCancel:
-			line = "cancel " + ask.Name
-		case instance.AskEvent:
-			line = fmt.Sprintf("send %s to %s", ask.Event.Name, client.SentTo(&ask))
-			switch {
-			case ask.Undelivered && ask.Text != "":
-				line += " · undelivered: " + ask.Text
-			case ask.Undelivered:
-				line += " · undelivered: it is not running"
-			case ask.Run != "":
-				line += " · started " + ask.Run
-			case ask.Location != "":
-				line += " · " + ask.To
-			}
-		case instance.AskFail:
-			line = fmt.Sprintf("%s fails: %s", ask.Name, ask.Error.Error)
-			if ask.Error.Refused != "" {
-				line = fmt.Sprintf("%s fails, denied: %s", ask.Name, ask.Error.Refused)
-			}
-		case instance.AskHold:
-			line = fmt.Sprintf("hold %s for its hooks", ask.Name)
-		case instance.AskNote:
-			line = ask.Text
+	for _, line := range entry.Lines() {
+		switch line.Way {
+		case "emit":
+			fmt.Fprintf(e.Out, "%s %s  %s\n", at, short, line.Text)
+		case "in":
+			fmt.Fprintf(e.Out, "%s %s  step %d  <- %s\n", at, short, entry.Step, line.Text)
+		case "out":
+			fmt.Fprintf(e.Out, "%s %s  step %d  -> %s\n", at, short, entry.Step, line.Text)
 		default:
-			continue
+			fmt.Fprintf(e.Out, "%s %s  step %d  %s\n", at, short, entry.Step, line.Text)
 		}
-		fmt.Fprintf(e.Out, "%s %s  step %d  -> %s\n", at, short, entry.Step, line)
 	}
-	// A note that comes after the run has ended does not end it again.
-	if entry.Status != instance.Running && !notes {
-		fmt.Fprintf(e.Out, "%s %s  step %d  %s\n", at, short, entry.Step, entry.Status)
-	}
-}
-
-func clip(text string) string {
-	if len(text) <= 200 {
-		return text
-	}
-	n := 200
-	for n > 0 && !utf8.RuneStart(text[n]) {
-		n--
-	}
-	return text[:n] + "…"
 }
 
 func cmdLs(e *Env, args []string) error {
@@ -1243,8 +1287,8 @@ func cmdLs(e *Env, args []string) error {
 	if filter.Labels, err = client.ParseLabels(labels); err != nil {
 		return Mistake("--label: %v", err)
 	}
-	if filter.Status != "" && !slices.Contains(client.Statuses, filter.Status) {
-		return Mistake("--status is %s", strings.Join(client.Statuses, ", "))
+	if err := filter.Check(); err != nil {
+		return Mistake("--%v", err)
 	}
 	c, err := e.Client()
 	if err != nil {
@@ -1490,21 +1534,7 @@ func (e *Env) answered(args []string, usage string, takes func(n int) bool, send
 	if err != nil {
 		return err
 	}
-	if err := e.Print(receipt, func() string {
-		by := ""
-		if receipt.Run != "" {
-			by = " by " + receipt.Run
-		}
-		switch {
-		case !receipt.Taken:
-			return "refused: " + receipt.Refused + "\n"
-		case receipt.Acted != nil && !*receipt.Acted:
-			return "taken" + by + "; the machine had no rule for it\n"
-		case receipt.Acted != nil:
-			return "taken" + by + "; the machine acted on it\n"
-		}
-		return "taken" + by + "\n"
-	}); err != nil {
+	if err := e.Print(receipt, func() string { return receipt.Text() + "\n" }); err != nil {
 		return err
 	}
 	if !receipt.Taken {
@@ -1548,17 +1578,14 @@ func (e *Env) cancelAt(location, lifeText string) error {
 	if err != nil {
 		return err
 	}
-	at, key, keyed := strings.Cut(location, "#")
-	runs, err := c.List(e.ctx, client.Filter{Location: at, Key: key, Status: instance.Running})
+	keyed := strings.Contains(location, "#")
+	runs, err := c.RunsAt(e.ctx, location)
 	if err != nil {
 		return err
 	}
 	var lines []string
 	refused := false
 	for _, run := range runs {
-		if run.Parent != "" {
-			continue
-		}
 		message, err := c.Cancel(e.ctx, run.ID, life)
 		if err != nil {
 			return err

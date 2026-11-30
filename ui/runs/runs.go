@@ -106,7 +106,7 @@ func (h *handler) listOf(ctx context.Context, n narrowing) (listView, error) {
 		mine = h.Client.ID.Name
 	}
 	errs := []error{err}
-	stepOf := func(r *client.Run) *instance.Step {
+	stepOf := func(r *client.Run) *client.State {
 		step, err := h.Steps.Latest(ctx, h.Client, r)
 		errs = append(errs, err)
 		return step
@@ -186,7 +186,7 @@ func (h *handler) runPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var entries []client.Entry
-	if h.mine(id) {
+	if h.reads(r.Context(), id) {
 		h.Client.Record(r.Context(), id, func(e client.Entry) { entries = append(entries, e) })
 	}
 	v, err := h.runOf(r.Context(), id, entries, &reading{})
@@ -210,7 +210,7 @@ func (h *handler) runPage(w http.ResponseWriter, r *http.Request) {
 // details of its newest row, which a page following the newest row shows.
 func (h *handler) newestShown(ctx context.Context, v *runView, entries []client.Entry) error {
 	last := rowAt(v.Rows, v.Follows)
-	if !v.Mine || last == nil {
+	if !v.Reads || last == nil {
 		return nil
 	}
 	s, err := h.shownAt(ctx, v.Run.ID, last, entries, h.byID(ctx), v.Run.Started)
@@ -228,7 +228,7 @@ func (h *handler) runStream(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	rec := newRecord()
-	if h.mine(id) {
+	if h.reads(ctx, id) {
 		go h.Client.Follow(ctx, id, h.Interval, rec.add)
 	}
 	changed := func() <-chan struct{} { return either(ctx, h.List.Changed(), rec.Changed()) }
@@ -250,8 +250,8 @@ func (h *handler) runStream(w http.ResponseWriter, r *http.Request) {
 // Steps, the row named by its key, of the run in the address, as JSON.
 func (h *handler) at(w http.ResponseWriter, r *http.Request) {
 	id, err := idOf(r)
-	if err != nil || !h.mine(id) {
-		page.Error(w, http.StatusNotFound, "only the client whose tree holds a run can read its record")
+	if err != nil || !h.reads(r.Context(), id) {
+		page.Error(w, http.StatusNotFound, "only a client that reads a run can read its record")
 		return
 	}
 	ctx := r.Context()
@@ -259,7 +259,7 @@ func (h *handler) at(w http.ResponseWriter, r *http.Request) {
 	// The record read is the page's run's where it started the row's run,
 	// for the drawing holds the runs between them.
 	from := id
-	if len(chainDown(of, id, byID)) > 1 && h.mine(of) {
+	if len(chainDown(of, id, byID)) > 1 && h.reads(ctx, of) {
 		from = of
 	}
 	var entries []client.Entry
@@ -273,7 +273,7 @@ func (h *handler) at(w http.ResponseWriter, r *http.Request) {
 	if p := cmp.Or(byID[of], byID[id]); p != nil {
 		day = p.Started
 	}
-	row := rowAt(rowsOf(id, entries, byID, h.mine, at, day), r.URL.Query().Get("row"))
+	row := rowAt(rowsOf(id, entries, byID, h.reader(ctx), at, day), r.URL.Query().Get("row"))
 	if row == nil || row.Run.ID != id {
 		page.Error(w, http.StatusNotFound, "the run has no such row")
 		return
@@ -293,8 +293,8 @@ func (h *handler) at(w http.ResponseWriter, r *http.Request) {
 // of the UI's client.
 func (h *handler) group(w http.ResponseWriter, r *http.Request) {
 	id, err := idOf(r)
-	if err != nil || !h.mine(id) {
-		page.Error(w, http.StatusNotFound, "only the client whose tree holds a run can read its record")
+	if err != nil || !h.reads(r.Context(), id) {
+		page.Error(w, http.StatusNotFound, "only a client that reads a run can read its record")
 		return
 	}
 	ctx := r.Context()
@@ -308,8 +308,8 @@ func (h *handler) group(w http.ResponseWriter, r *http.Request) {
 	if p := cmp.Or(byID[of], byID[id]); p != nil {
 		day = p.Started
 	}
-	row := rowAt(rowsOf(id, entries, byID, h.mine, at, day), r.URL.Query().Get("row"))
-	if row == nil || row.Run.ID != id || row.Trace == nil || !h.mine(row.Trace.Run.ID) {
+	row := rowAt(rowsOf(id, entries, byID, h.reader(ctx), at, day), r.URL.Query().Get("row"))
+	if row == nil || row.Run.ID != id || row.Trace == nil || !h.reads(ctx, row.Trace.Run.ID) {
 		page.Error(w, http.StatusNotFound, "the run has no such send or call")
 		return
 	}
@@ -323,7 +323,7 @@ func (h *handler) group(w http.ResponseWriter, r *http.Request) {
 		depth = d
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.MarshalWrite(w, traced(row.Trace, reached, byID, h.mine, at, day, depth+1), json.Deterministic(true))
+	json.MarshalWrite(w, traced(row.Trace, reached, byID, h.reader(ctx), at, day, depth+1), json.Deterministic(true))
 }
 
 // titled gives the runs of the list, each run in a tree of the UI's client
@@ -339,7 +339,7 @@ func (h *handler) titled(ctx context.Context) ([]*client.Run, map[string]fixed, 
 // the run: no root where the run is not the client's, what is fixed of a
 // run on the way is not read, or a machine was made while running.
 func (h *handler) rootOf(ctx context.Context, id string) (*client.Run, fixed, []string, error) {
-	if !h.mine(id) {
+	if !h.reads(ctx, id) {
 		return nil, fixed{}, nil, nil
 	}
 	runs, facts, err := h.titled(ctx)
@@ -392,7 +392,7 @@ func (h *handler) differs(ctx context.Context, id string) ([]string, error) {
 	if err != nil || step == nil {
 		return nil, err
 	}
-	return h.Differs(ctx, root.Location, step.State.Definition)
+	return h.Differs(ctx, root.Location, step.Definition)
 }
 
 // cardsOf gives the root of a run, and the cards of the jobs that started
@@ -448,8 +448,8 @@ func either(ctx context.Context, a, b <-chan struct{}) <-chan struct{} {
 // fetches it.
 func (h *handler) file(w http.ResponseWriter, r *http.Request) {
 	id, err := idOf(r)
-	if err != nil || !h.mine(id) {
-		page.Error(w, http.StatusNotFound, "only the client whose tree holds a run can read its files")
+	if err != nil || !h.reads(r.Context(), id) {
+		page.Error(w, http.StatusNotFound, "only a client that reads a run can read its files")
 		return
 	}
 	path := r.URL.Query().Get("path")
@@ -554,10 +554,8 @@ func refusal(a page.Answer) string {
 func receipt(a page.Answer) string {
 	var got struct {
 		ID      string `json:"id"`
-		Taken   bool   `json:"taken"`
+		Taken   *bool  `json:"taken"`
 		Refused string `json:"refused"`
-		Acted   *bool  `json:"acted"`
-		Run     string `json:"run"`
 	}
 	var each []string
 	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &each) == nil {
@@ -566,17 +564,14 @@ func receipt(a page.Answer) string {
 	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &got) != nil {
 		return strings.TrimSpace(a.Said + "\n" + a.Out)
 	}
+	var taken instance.Receipt
 	switch {
-	case got.Refused != "":
+	case got.Taken == nil && got.Refused != "":
 		return "refused: " + got.Refused
 	case got.ID != "":
 		return "started " + got.ID
-	case got.Acted != nil && !*got.Acted:
-		return "taken; the machine has no rule for the event"
-	case got.Taken && got.Run != "":
-		return "taken by " + got.Run
-	case got.Taken:
-		return "taken"
+	case got.Taken != nil && json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &taken) == nil:
+		return taken.Text()
 	}
 	return strings.TrimSpace(a.Said)
 }

@@ -20,9 +20,13 @@ A library, written in script, calls plugins: a Graph helper, a paging loop, an A
 | Path | a file's real location, to read or to write | `fs.read`, `fs.write` |
 | Program | a started program, given its arguments, variables and files | `exec` |
 | Variable | the value of one of the runner's variables | `env` |
-| The job's own channel | its result, what it emits, its blobs, the machines it defines | nothing; every job has it |
+| The job's own channel | its result, what it emits, its blobs, the machines it defines, the trees it builds | nothing; every job has it |
 
 A plugin that connects is given a way to open connections, not one open connection, because many services hand out further addresses to connect to. Each address is checked like the first, and a secret can be had only for an address it is bound to.
+
+A plugin that makes web requests is given one web client by the Job. The client uses no proxy, opens a connection for each request through the Job, keeps none, and follows no redirect, so a plugin that follows one makes a new request and reveals its secrets again. The Job also says which connection a web address is reached over, its host, its port and whether it is encrypted, and a secret sent to the address is revealed for that connection.
+
+What goes to a started program, its arguments, its variables and a secret as its input, is revealed by the Job as it starts the program. An argument or a variable is text, a number, true or false, or a handle to a secret, and null is refused.
 
 A plugin that wraps someone else's library turns off whatever that library would find by itself, such as the computer's variables, files in the user's home and its own lookups, so that nothing leaves except by the ways above.
 
@@ -58,11 +62,13 @@ A plugin's page in the manual is its specification. It lists each call, its opti
 | `html`, `xml` | reading a page or a document as a tree |
 | `yaml` | reading a YAML document as data, and writing data as YAML |
 | `time` | the date and time of day an instant has in a time zone, the instant of a date and time in one, and a wait |
+| `trees` | building a tree from files, for a job that submits it |
 | `websocket` | a connection that carries messages both ways, kept alive while the script works |
 | `ssh` | running a command on another computer |
 | `blobs` | making and reading blobs |
 | `secrets` | handles to secrets |
 | `machines` | defining a machine while a job runs |
+| `manual` | the pages of the manual the binary carries |
 | `llm` | calling a model |
 | `mcp` | the tools of an MCP server, over the web or from a program it starts, calls to them, and calls that end later |
 
@@ -92,6 +98,43 @@ A server that has the Skills extension, `io.modelcontextprotocol/skills`, gives 
 - The plugin checks the SHA-256 of each file it reads against the digest the skill's list gives for it, and fails with both where they differ. A file listed with no digest is not checked. That finds a file changed or cut short since the list was made. It is no control: the server writes both.
 - A skill whose files the server makes as they are asked for has no list of them, and is left out.
 - The plugin reads a file only when it is asked for, and runs nothing a skill holds.
+
+## Trees
+
+A script changes a tree's files and builds the tree with the plugin `trees`. The script needs no permission: a job with `client: export` gave it the files, and a job with `client: submit` submits what it built (see [Machines](machine.md#a-clients-act)).
+
+```yaml
+# builder/change.yaml                   location /builder/change
+flow: change
+input: { path: string, text: string }
+stages:
+  read:
+    job: { client: export, input: { at: /house }, allow: [at:/house] }
+  build:
+    job:
+      script: ./build.js
+      input: { tree: "${stages.read.output}", path: "${input.path}", text: "${input.text}" }
+  submit:
+    when: ${stages.build.output.problems.length == 0}
+    job: { client: submit, input: { at: /house, tree: "${stages.build.output.tree}" }, allow: [at:/house] }
+```
+
+```js
+// builder/build.js
+return trees.build(input.tree, { files: { [input.path]: input.text } })
+```
+
+`trees.build(tree, { files })` gives `{ problems, tree }`:
+
+1. `tree` is the output of a job with `client: export`. `files` maps a path to a file's text, or to null for a file to remove.
+2. The plugin puts `files` over the tree's files and reads them in the job's process, as a client's submit reads a directory, under the job's time and memory limits.
+3. `problems` gives what is wrong with each file that is no machine: its path and the text.
+4. With no problem, `tree` is a blob that holds the tree written out, its prefix and the version it was built from.
+
+- The submit is refused when the tree is at another version than the one it was built from, so a flow that is refused reads the tree again.
+- A prefix that holds no tree exports no files and an empty version, and a submit of a tree built from that makes the tree.
+- A tree of one file stays a tree of one file.
+- A tree with a problem is not built. A client's submit of a directory records the files that are machines and reports the rest; `trees.build` and that submit read and write a tree out by the same code, and differ in this alone.
 
 Corbie also comes with libraries written in script, among them the standard turn of an agent.
 

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
-	"slices"
 	"strconv"
 	"time"
 
@@ -75,25 +74,14 @@ func sameDay(a, b time.Time) bool {
 // run, or where the UI acts as no client.
 func (h *handler) in(ctx context.Context, run *client.Run) ([]string, error) {
 	c := h.Client
-	if c == nil || c.ID == nil || h.Latest == nil || store.InstanceClient(run.ID) != c.ID.Name {
+	if c == nil || c.ID == nil || h.Latest == nil || !c.ReadsRun(run) {
 		return nil, nil
 	}
 	step, err := h.Latest(ctx, c, run)
 	if err != nil || step == nil {
 		return nil, err
 	}
-	t, ok := machine.TypeOf(step.State.Type)
-	if !ok {
-		return nil, nil
-	}
-	shown := t.Show(step.State.Inner)
-	names := slices.Clone(shown.States)
-	for _, name := range sortedKeys(shown.Stages) {
-		if shown.Stages[name] == instance.Running {
-			names = append(names, name)
-		}
-	}
-	return names, nil
+	return step.In(), nil
 }
 
 // Differs gives how the definition now recorded at a location differs from
@@ -194,8 +182,7 @@ func differs(ctx context.Context, s store.Store, was, now blob.Ref) ([]string, e
 // stored files and machines, and each value's line. The paths of the
 // type's own fields are written from its top, as the file writes them.
 func compared(def *machine.Definition) ([]string, error) {
-	d := *def
-	d.Scripts, d.Machines, d.Lines = nil, nil, nil
+	d := def.Written()
 	data, err := json.Marshal(d)
 	if err != nil {
 		return nil, err

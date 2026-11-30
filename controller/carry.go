@@ -259,6 +259,9 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 	case instance.AskTell:
 		return p.tell(ask.To, inst, ask.Message, ask.Text, asked(inst, step))
 
+	case instance.AskClient:
+		return p.carryAct(inst, step, ask)
+
 	case instance.AskEvent:
 		if ask.Job != nil {
 			return p.sendJob(inst, step, ask)
@@ -295,8 +298,7 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		// parent is given the failure in the event's place, and the child is
 		// cancelled as its parent would cancel it.
 		failure.Error = fmt.Sprintf("the event %s could not be sent: %s", ask.Event.Name, failure.Error)
-		msg = &instance.Message{Kind: instance.KindResult, Instance: parent, From: child, Cause: asked(inst, step),
-			Result: &instance.Result{Job: job, Status: failure.Status, Error: failure, Final: true}}
+		msg = jobFailed(parent, child, job, asked(inst, step), failure, true)
 		if _, err := p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, msg, p.c.ID.Card); err != nil {
 			return err
 		}
@@ -328,8 +330,8 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		}
 		// A result that cannot be delivered fails the job it belongs to.
 		failure.Error = "the result could not be given to its parent: " + failure.Error
-		msg.Result = &instance.Result{Job: ask.Name, Status: machine.StatusError, Error: failure, Final: true}
-		_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, msg, p.c.ID.Card)
+		failure.Status = machine.StatusError
+		_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, jobFailed(ask.To, inst, ask.Name, asked(inst, step), failure, true), p.c.ID.Card)
 		return err
 
 	case instance.AskReceipt:
@@ -418,21 +420,36 @@ func (p *pass) same(name string, msg *instance.Message) (bool, error) {
 // the machine as a result does: as a message in the controller's own
 // inbox, under a name the entry gives.
 func (p *pass) failJob(inst, job, message string, failure *machine.Error) error {
-	msg := &instance.Message{Kind: instance.KindResult, Instance: inst, From: inst,
-		Result: &instance.Result{Job: job, Status: failure.Status, Error: failure, Final: true}}
-	_, err := p.send(store.Message(p.ctl, p.ctl, message), noEnd, msg, p.c.ID.Card)
+	_, err := p.send(store.Message(p.ctl, p.ctl, message), noEnd, jobFailed(inst, inst, job, nil, failure, true), p.c.ID.Card)
 	return err
+}
+
+// jobFailed is the result that fails a job of the run to, written by the
+// controller in from's name. final says the failure is not to be tried
+// again: the job was refused, or what it sent could not be delivered. A
+// run that ran and failed, or ended with a call not answered, is not final.
+func jobFailed(to, from, job string, cause *instance.Cause, failure *machine.Error, final bool) *instance.Message {
+	return &instance.Message{Kind: instance.KindResult, Instance: to, From: from, Cause: cause,
+		Result: &instance.Result{Job: job, Status: failure.Status, Error: failure, Final: final}}
 }
 
 // ownLayer is the layer a job's own permissions make, by name: a hook's by
 // the hook's.
-func ownLayer(job *machine.Job) permission.Layer {
-	name := fmt.Sprintf("the job %q in the definition of %q", job.Name, job.Found.In)
+func ownLayer(job *machine.Job, in string) permission.Layer {
+	name := fmt.Sprintf("the job %q in the definition of %q", job.Name, in)
 	if job.Hook != "" {
-		name = fmt.Sprintf("the hook %q in the definition of %q", job.Hook, job.Found.In)
+		name = fmt.Sprintf("the hook %q in the definition of %q", job.Hook, in)
 	}
 	return permission.Layer{Name: name, Allow: job.Allow, Deny: job.Deny,
 		Fix: "add the line %s to the allow list of " + name}
+}
+
+// layersOf gives every layer of a job but its tree client's ceiling, each
+// by name: the job's own lists in the definition named in, then those above
+// it. They are the layers a runner is sent, and those a send, a call and a
+// client's act are checked against.
+func layersOf(st *instance.State, job *machine.Job, in string) []permission.Layer {
+	return append([]permission.Layer{ownLayer(job, in)}, layersAbove(st, job)...)
 }
 
 // job builds the job a runner is sent: everything it needs to run the
@@ -465,8 +482,7 @@ func (p *pass) job(inst string, step *instance.Step, ask *instance.Ask) (*instan
 
 	// Every layer the controller knows of, each by name: the job in its
 	// definition, the start, each parent's job, and the client's ceiling.
-	job.Layers = append([]permission.Layer{ownLayer(asked)}, layersAbove(st, asked)...)
-	job.Layers = append(job.Layers, ceilingOf(client))
+	job.Layers = append(layersOf(st, asked, asked.Found.In), ceilingOf(client))
 	location := st.Location
 
 	// The values of the secrets the job names, and no others: those set
@@ -476,7 +492,7 @@ func (p *pass) job(inst string, step *instance.Step, ask *instance.Ask) (*instan
 	var unset []string
 	for _, name := range secret.Named(asked.Allow) {
 		if r := refusedSecret(job.Layers, asked.Allow, name); r != nil {
-			return nil, none, &machine.Error{Status: machine.StatusDenied, Error: r.Error(), Refused: r.What, Layer: r.Layer, Fix: r.Fix}, nil
+			return nil, none, denied(r), nil
 		}
 		value, found, err := secret.Get(p.ctx, p.store, p.c.ID, location, name)
 		if err != nil && !isAltered(err) {
@@ -557,7 +573,7 @@ func (p *pass) child(inst string, step *instance.Step, ask *instance.Ask) *insta
 	layers := slices.Clone(layersAbove(st, job))
 	_, made := blob.AsRef(job.Stored)
 	if made || len(job.Allow)+len(job.Deny) > 0 {
-		layers = append(layers, ownLayer(job))
+		layers = append(layers, ownLayer(job, job.Found.In))
 	}
 	above := &instance.Above{Parent: inst, Job: ask.Name, Depth: st.Above.Depth + 1, MaxDepth: st.Above.MaxDepth,
 		Layers:  layers,

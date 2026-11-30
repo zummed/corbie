@@ -111,22 +111,27 @@ func TestLocationScopes(t *testing.T) {
 }
 
 func TestWhereLocationsAreWritten(t *testing.T) {
-	// In a definition: send relative or in full, and never at.
-	for _, entry := range []string{"send:thermostats/*", "send:/work/**", "send:${input.to}", "send:.work/*"} {
+	// In a definition: send relative or in full, and at in full, for a job
+	// that submits a tree.
+	for _, entry := range []string{"send:thermostats/*", "send:/work/**", "send:${input.to}", "send:.work/*", "at:/home", "at:/**"} {
 		if err := CheckWritten(entry); err != nil {
 			t.Errorf("%s in a definition: %v", entry, err)
 		}
 	}
-	for _, entry := range []string{"at:/home", "at:/**", "at:home"} {
+	for _, entry := range []string{"at:home"} {
 		if CheckWritten(entry) == nil {
 			t.Errorf("%s passed in a definition", entry)
 		}
 	}
-	// In a start's list or a runner's ceiling: send in full, and never at.
-	if err := CheckList([]string{"send:/work/**", "network"}); err != nil {
+	// In a runner's ceiling: never at.
+	if CheckRunnerCeiling([]string{"at:/home"}) == nil || CheckRunnerCeiling([]string{"network", "send:/work/**"}) != nil {
+		t.Error("a runner's ceiling takes at:/home, or refuses what it takes")
+	}
+	// In a start's list: send and at, in full.
+	if err := CheckList([]string{"send:/work/**", "network", "at:/home"}); err != nil {
 		t.Errorf("a full send entry in a list: %v", err)
 	}
-	for _, entry := range []string{"send:thermostats/*", "at:/home"} {
+	for _, entry := range []string{"send:thermostats/*", "at:home"} {
 		if CheckList([]string{entry}) == nil {
 			t.Errorf("%s passed in a start's list", entry)
 		}
@@ -698,5 +703,60 @@ func TestAtEntryAllowsSendsUnderItsPrefix(t *testing.T) {
 	}
 	if set.Check(At, "/work/a") == nil {
 		t.Error("at:/work let a tree be submitted at /work/a")
+	}
+}
+
+// A runs entry allows reading the runs at its prefix and under it, and an
+// at entry is a runs entry for its prefix. Neither is in a group but all,
+// and a runner's ceiling takes neither.
+func TestRunsMatchesAtAndUnderAPrefix(t *testing.T) {
+	for _, c := range []struct {
+		allow string
+		at    string
+		want  bool
+	}{
+		{"runs:/home", "/home", true},
+		{"runs:/home", "/home/rooms/hall", true},
+		{"runs:/home", "/homes", false},
+		{"runs:/home/rooms", "/home", false},
+		{"at:/home", "/home/rooms/hall", true},
+		{"at:/home", "/work", false},
+		{"send:/home/**", "/home/rooms/hall", false},
+		{"network", "/home", false},
+		{"all", "/home", true},
+	} {
+		set := &Set{Layers: []Layer{{Name: "the list", Allow: []string{c.allow}}}}
+		if got := set.Check(Runs, c.at) == nil; got != c.want {
+			t.Errorf("%s allows runs at %s: %v, want %v", c.allow, c.at, got, c.want)
+		}
+	}
+	if set := (&Set{Layers: []Layer{{Name: "the list", Allow: []string{"all"}, Deny: []string{"runs:/home"}}}}); set.Check(Runs, "/home/rooms") == nil {
+		t.Errorf("a denied runs entry allows the runs under its prefix")
+	}
+	for _, entry := range []string{"runs:home", "runs:"} {
+		if CheckWritten(entry) == nil {
+			t.Errorf("%s is taken as written", entry)
+		}
+	}
+	if CheckWritten("runs:/home") != nil || CheckCeiling([]string{"runs:/home"}) != nil || CheckRunnerCeiling([]string{"runs:/home"}) == nil {
+		t.Errorf("runs:/home is written in a definition and a client's ceiling, and not in a runner's")
+	}
+}
+
+// A brace inside a string of an expression does not end the expression, so
+// the scope around it is read as the machine's own reader reads it.
+func TestScopeExpressionEndsPastItsStrings(t *testing.T) {
+	for written, want := range map[string]string{
+		`net:${input.h + "}"}`:       "net:x",
+		`net:${input.h + "}"}:443`:   "net:x:443",
+		`fs.read:/a/${ {a: 1}.a }/b`: "fs.read:/a/x/b",
+		`net:${input.h`:              "net:x",
+	} {
+		if got := withoutExpressions(written); got != want {
+			t.Errorf("%s was read as %s, and should be %s", written, got, want)
+		}
+	}
+	if end, err := ExprEnd(`input.h + "}"} after`); err != nil || end != 13 {
+		t.Errorf("the end was %d, %v", end, err)
 	}
 }

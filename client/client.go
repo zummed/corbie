@@ -36,6 +36,10 @@ type Client struct {
 	// the controller writes it into the cause of what each message does.
 	Principal string
 
+	// as is, for the controller's reading of runs for a job, the client
+	// whose runs are read: the Client then holds the controller's key.
+	as string
+
 	sender store.Sender
 	// remote is the gateway the client sends to, where it has no store and
 	// no identity of its own.
@@ -67,9 +71,14 @@ func (c *Client) Who(ctx context.Context) (Who, error) {
 	return Who{Client: c.ID.Name, Principal: c.Principal}, nil
 }
 
-// As gives the same client sending its messages for a principal.
-func (c *Client) As(principal string) *Client {
-	return &Client{ID: c.ID, Controller: c.Controller, Store: c.Store, Now: c.Now, Principal: principal}
+// As gives the same client sending its messages for a principal. A client
+// that sends to a gateway is refused: the gateway's token names its
+// principal.
+func (c *Client) As(principal string) (*Client, error) {
+	if c.remote != nil {
+		return nil, errors.New("a client that sends to a gateway names no principal: the gateway's token names it")
+	}
+	return &Client{ID: c.ID, Controller: c.Controller, Store: c.Store, Now: c.Now, Principal: principal, as: c.as}, nil
 }
 
 func (c *Client) ctl() string { return c.Controller.Name }
@@ -121,6 +130,9 @@ type Start struct {
 	Life time.Duration
 }
 
+// ErrRefused is an export the controller refused.
+var ErrRefused = errors.New("refused")
+
 // ErrStart is a start that cannot be sent as it was given.
 var ErrStart = errors.New("the start cannot be sent")
 
@@ -156,6 +168,11 @@ func (c *Client) Start(ctx context.Context, start Start) (string, error) {
 	for name := range start.Labels {
 		if err := checkLabel(name); err != nil {
 			return "", fmt.Errorf("%w: the label %q: %w", ErrStart, name, err)
+		}
+	}
+	if start.Allow != nil {
+		if err := start.Allow.Check(); err != nil {
+			return "", fmt.Errorf("%w: the list the run is started with: %w", ErrStart, err)
 		}
 	}
 	if c.remote != nil {
@@ -265,33 +282,16 @@ func (c *Client) Submit(ctx context.Context, tree *Tree, life time.Duration) (st
 		return "", err
 	}
 	name := c.sender.Next(c.Now())
-	submit := &instance.Submit{Prefix: tree.Prefix, Directory: tree.Directory, Files: map[string]instance.SubmitFile{}}
-	var good []*Machine
-	for _, m := range tree.Machines {
-		switch {
-		case m.Problem != nil && store.CheckLocation(m.Location) != nil:
-			// A path that gives no location keeps nothing there.
-		case m.Problem != nil:
-			submit.Problems = append(submit.Problems, m.Location)
-		default:
-			good = append(good, m)
-		}
-	}
+	// Every machine and every file of the directory goes with the submit,
+	// among its uploads: the store keeps the files as the tree's.
 	s := store.Bounded(c.Store, store.SideBySide)
-	refs := make([]blob.Ref, len(good))
-	err := store.Each(ctx, store.SideBySide, len(good), func(i int) (err error) {
-		refs[i], err = good[i].Draft.Write(ctx, func(typ string, contents []byte) (blob.Ref, error) {
-			return blob.Write(ctx, s, store.Upload(c.ctl(), c.ID.Name, name, blob.NewName()), typ, blob.NewKey(), bytes.NewReader(contents))
-		})
-		return err
+	submit, err := instance.WriteTree(ctx, tree.Prefix, tree.Machines, tree.Files, nil, store.SideBySide, func(typ string, contents []byte) (blob.Ref, error) {
+		return blob.Write(ctx, s, store.Upload(c.ctl(), c.ID.Name, name, blob.NewName()), typ, blob.NewKey(), bytes.NewReader(contents))
 	})
 	if err != nil {
 		return "", err
 	}
-	for i, m := range good {
-		submit.Files[m.Location] = instance.SubmitFile{Definition: refs[i], Hash: m.Draft.Hash(),
-			Secrets: secretsOf(m.Draft), Values: m.Draft.Values()}
-	}
+	submit.Directory, submit.File, submit.Force = tree.Directory, tree.File, tree.Force
 	return name, c.send(ctx, name, life, &instance.Message{Kind: instance.KindSubmit, Submit: submit})
 }
 
@@ -577,7 +577,7 @@ func (c *Client) Receipt(ctx context.Context, message string) (*instance.Receipt
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
-	at := store.Receipt(c.ctl(), c.ID.Name, message)
+	at := store.Receipt(c.ctl(), c.name(), message)
 	data, mark, err := c.Store.Read(ctx, at)
 	if err != nil || mark == store.None {
 		return nil, err

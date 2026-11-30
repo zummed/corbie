@@ -689,7 +689,7 @@ func cmdInit(e *Env, args []string) error {
 	if e.store == "" {
 		e.store = filepath.Join(cfg.Dir, "store")
 	}
-	limit, err := ceiling(ceilingText, nil, deny, permission.Layer{}, permission.CheckList)
+	limit, err := ceiling(ceilingText, nil, deny, permission.Layer{}, permission.CheckRunnerCeiling)
 	if err != nil {
 		return err
 	}
@@ -972,7 +972,7 @@ func cmdEnrol(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	check := permission.CheckList
+	check := permission.CheckRunnerCeiling
 	if card.Kind == identity.Client {
 		check = permission.CheckCeiling
 	}
@@ -1100,7 +1100,7 @@ func cmdTrust(kind identity.Kind) func(e *Env, args []string) error {
 				}
 			}
 		}
-		if trust.Ceiling, err = ceiling(ceilingText, allow, deny, has(old, card), permission.CheckList); err != nil {
+		if trust.Ceiling, err = ceiling(ceilingText, allow, deny, has(old, card), permission.CheckRunnerCeiling); err != nil {
 			return err
 		}
 		if trust.Prefixes, err = prefixes(at, trust.Prefixes); err != nil {
@@ -1733,8 +1733,11 @@ func cmdControllerTreeRemove(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(rest) != 1 || store.CheckLocation(rest[0]) != nil || rest[0] == "/" {
-		return Mistake("name the prefix of one tree: / and the names of one or more directories, as /home")
+	if len(rest) != 1 {
+		return Mistake("name the prefix of one tree, as /home")
+	}
+	if err := store.CheckPrefix(rest[0]); err != nil {
+		return Mistake("%v", err)
 	}
 	ctl, s, err := e.Controller()
 	if err != nil {

@@ -63,7 +63,7 @@ func (s several) serve(submits *client.Client, callers map[string]*client.Client
 func Test_client_gateway_token_names_its_client(t *testing.T) {
 	s := newSeveral(t)
 	editor, viewer := s.enrol("editor", "at:/**", "network"), s.enrol("viewer")
-	as := s.serve(editor, map[string]*client.Client{"first": editor, "second": editor.As(""), "views": viewer})
+	as := s.serve(editor, map[string]*client.Client{"first": editor, "second": sendingAs(editor, ""), "views": viewer})
 	first, second, views := as("first"), as("second"), as("views")
 
 	at := first.place(door, nil)
@@ -142,7 +142,7 @@ func Test_client_gateway_writes_the_tokens_principal(t *testing.T) {
 	s := newSeveral(t)
 	editor := s.enrol("editor", "at:/**")
 	as := s.serve(editor, map[string]*client.Client{
-		"alices": editor.As("alice@example.com"), "bobs": editor.As("bob@example.com"), "nobodys": editor})
+		"alices": sendingAs(editor, "alice@example.com"), "bobs": sendingAs(editor, "bob@example.com"), "nobodys": editor})
 	alice, bob, nobody := as("alices"), as("bobs"), as("nobodys")
 
 	at := alice.place(`

@@ -136,7 +136,10 @@ type Job struct {
 	Restart *Restart `json:"restart,omitzero"`
 	Memory  int64    `json:"memory,omitzero"`
 	Tags    []string `json:"tags,omitzero"`
-	Approve bool     `json:"approve,omitzero"`
+	// Client is an act of a client, which the controller carries out as the
+	// client of the run's tree.
+	Client  string `json:"client,omitzero"`
+	Approve bool   `json:"approve,omitzero"`
 	// Meta is data the job's hooks read, and nothing else does.
 	Meta any `json:"meta,omitzero"`
 	// Alone says the job has only its own permissions, and none of the
@@ -169,6 +172,9 @@ func (r *Job) IsMachine() bool { return r.Machine != "" || isDefinition(r.Stored
 // calls a location.
 func (r *Job) IsSend() bool { return r.Send != nil }
 func (r *Job) IsCall() bool { return r.Call != nil }
+
+// IsClient says whether the job is a client's act.
+func (r *Job) IsClient() bool { return r.Client != "" }
 
 // An Address names a run: the run of a singleton location, the run for a key
 // at a keyed location, or one run by its ID. As the sender of an event it may
@@ -405,6 +411,25 @@ type Recorded struct {
 // Wrong is what is wrong with a tool that names a machine, at a place under
 // the tool's: .machine or .call, or .input.<name> for a name it fixes.
 type Wrong struct{ At, Text string }
+
+// Named says what is wrong with the machine for a tool that names it: it
+// has no description, which is the tool's, or a tool that calls it finds it
+// at a location that is not transient. what is the tool as its machine's
+// type knows it: "entry" for an agent's, "tool" for a toolkit's.
+func (m Recorded) Named(at, the, what string, call bool) []Wrong {
+	var out []Wrong
+	if m.Description == "" {
+		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s has no description:, which is the %s's", the, what)})
+	}
+	if call && m.Lifetime != LifetimeTransient {
+		article := "a"
+		if strings.ContainsRune("aeiou", rune(what[0])) {
+			article = "an"
+		}
+		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s is %s: %s %s calls a transient location only", the, m.Lifetime, article, what)})
+	}
+	return out
+}
 
 // Args gives the arguments of a tool that names the machine: the machine's
 // input without the names the tool fixes, and no other name. It says what

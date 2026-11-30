@@ -1231,7 +1231,7 @@ func Test_ctl_sent_root_takes_nothing_from_its_sender(t *testing.T) {
 	if err := secret.SetValue(ctx, w.ctrl.Store, w.ctl, "/t/room", "WHERE", "room"); err != nil {
 		t.Fatal(err)
 	}
-	from := w.startAt(w.client, "/t/router", client.Start{Allow: &permission.Layer{Allow: []string{"send:**"}}, Labels: map[string]string{"app": "x"}})
+	from := w.startAt(w.client, "/t/router", client.Start{Allow: &permission.Layer{Allow: []string{"send:/**"}}, Labels: map[string]string{"app": "x"}})
 	w.settle()
 	w.say(from, "say", 1, "one")
 	w.settle()

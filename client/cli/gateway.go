@@ -186,6 +186,8 @@ func callersOf(text string, clients []*client.Client) (callers map[string]*clien
 			}
 		}
 		switch {
+		case client.CheckToken(token) != nil:
+			return nil, "", fmt.Errorf("line %d: %v", i+1, client.CheckToken(token))
 		case lines[token] > 0:
 			return nil, "", fmt.Errorf("line %d has the token of line %d: a token names one client", i+1, lines[token])
 		case named == nil && name == "":
@@ -193,7 +195,11 @@ func callersOf(text string, clients []*client.Client) (callers map[string]*clien
 		case named == nil:
 			return nil, "", fmt.Errorf("line %d names the client %s, and the gateway's clients are: %s", i+1, name, strings.Join(names, ", "))
 		}
-		callers[token], lines[token] = named.As(principal), i+1
+		as, err := named.As(principal)
+		if err != nil {
+			return nil, "", err
+		}
+		callers[token], lines[token] = as, i+1
 		if first == "" {
 			first = token
 		}

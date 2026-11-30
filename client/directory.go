@@ -4,16 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/zummed/corbie/machine"
-	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
 
@@ -24,28 +20,27 @@ type Tree struct {
 	// Directory is the directory's absolute path, every link followed. A
 	// machine reads it as run.context.
 	Directory string
-	Machines  []*Machine
+	// Force marks the submit of a directory that replaces a tree last
+	// changed from no directory, whatever the directory lacks of it.
+	Force    bool
+	Machines []*Machine
 	// Listed is each file and directory .corbieignore lists that the
 	// directory holds, from the directory, a directory ending in /.
 	Listed []string
 	// Tests is each test file of the directory, from the directory. A test
 	// file is no machine.
 	Tests []string
-	// Files is every file of the directory that was read, by its path from
-	// the directory: the machines, the scripts and the files they name, the
-	// files they include, and .corbieignore. A gateway is sent these.
+	// Files is every file of the directory, by its path from the directory,
+	// but for .git and the config directory: the store keeps them as the
+	// tree's files, and a gateway is sent them. A tree of one file holds the
+	// files that were read.
 	Files map[string][]byte
 	// File is, for a tree of one file, that file's path from the directory.
 	File string
 }
 
 // A Machine is one *.yaml file of a tree.
-type Machine struct {
-	Path     string // from the directory, such as devices/boiler.yaml
-	Location string // such as /home/devices/boiler
-	Draft    *machine.Draft
-	Problem  error // what stopped the file being read; Draft is nil
-}
+type Machine = machine.TreeFile
 
 // ReadTree reads every *.yaml in dir and below it as a machine, but for .git,
 // each test file and what the .corbieignore at the top of dir lists. A
@@ -71,16 +66,20 @@ func ReadTree(dir, at string) (*Tree, error) {
 			return nil, fmt.Errorf("the directory's name gives the prefix %s, which cannot be one: a part holds no #, * or +; give --at", at)
 		}
 	}
-	if err := store.CheckLocation(at); err != nil || at == "/" {
-		return nil, fmt.Errorf("--at %s: a prefix is / and the names of one or more directories, as /home, and is not / alone", at)
+	if err := store.CheckPrefix(at); err != nil {
+		return nil, fmt.Errorf("--at %s: %w", at, err)
 	}
 	listed, err := readIgnore(full)
 	if err != nil {
 		return nil, err
 	}
 	t := &Tree{Prefix: at, Directory: full, Files: map[string][]byte{}}
-	if src, err := os.ReadFile(filepath.Join(full, ignoreFile)); err == nil {
-		t.Files[ignoreFile] = src
+	// The files that may be machines, by their paths: which of them are,
+	// and what each reads, is the same for a directory and for a tree a job
+	// builds.
+	var paths []string
+	if _, err := os.Stat(filepath.Join(full, ignoreFile)); err == nil {
+		paths = append(paths, ignoreFile)
 	}
 	err = filepath.WalkDir(full, func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -92,8 +91,10 @@ func ReadTree(dir, at string) (*Tree, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		switch {
-		case d.IsDir() && (d.Name() == ".git" || d.Name() == ConfigName):
+		case !machine.TreeName(d.Name()) && d.IsDir():
 			return filepath.SkipDir
+		case !machine.TreeName(d.Name()):
+			return nil
 		case listed[rel] && d.IsDir():
 			t.Listed = append(t.Listed, rel+"/")
 			return filepath.SkipDir
@@ -106,40 +107,51 @@ func ReadTree(dir, at string) (*Tree, error) {
 			t.Tests = append(t.Tests, rel)
 			return nil
 		}
-		m := &Machine{Path: rel}
-		m.Location = at + "/" + strings.TrimSuffix(m.Path, ".yaml")
-		m.Draft, m.Problem = readMachine(full, m.Path, t.Files, func(file string, src []byte, load func(string) ([]byte, error)) (*machine.Draft, error) {
-			return machine.ParseAt(file, src, load, func(file string) bool { return located(listed, file) })
-		})
-		t.Machines = append(t.Machines, m)
+		paths = append(paths, rel)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	// A location's name is one the store holds, and a location has nothing
-	// below it: a file that breaks either is a problem, reported with the
-	// rest, and both files of a pair are.
-	placed := map[string]*Machine{}
-	for _, m := range t.Machines {
-		if err := store.CheckLocation(m.Location); err != nil {
-			m.Draft, m.Problem = nil, err
-			continue
-		}
-		placed[m.Location] = m
+	if t.Machines, err = machine.ReadTree(at, "", paths, loader(full, t.Files)); err != nil {
+		return nil, err
 	}
-	for _, m := range t.Machines {
-		if placed[m.Location] != m {
-			continue
-		}
-		for above := path.Dir(m.Location); above != at && above != "/"; above = path.Dir(above) {
-			if a := placed[above]; a != nil {
-				a.Draft, a.Problem = nil, fmt.Errorf("it is beside a directory of the same name, which holds the machine at %s: a location has nothing below it", m.Location)
-				m.Draft, m.Problem = nil, fmt.Errorf("it is below the location of %s: a location has nothing below it", a.Path)
-			}
-		}
+	if err := readAll(full, t.Files); err != nil {
+		return nil, err
 	}
 	return t, nil
+}
+
+// DirectoryFiles reads every file in dir and below it, by its path from dir,
+// but for .git and the config directory: what a submit of the directory
+// sends as the tree's files.
+func DirectoryFiles(dir string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	return files, readAll(dir, files)
+}
+
+// readAll reads every file in dir and below it into files, by its path from
+// dir, but for .git and the config directory. A link is no file.
+func readAll(dir string, files map[string][]byte) error {
+	return filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !machine.TreeName(d.Name()) && d.IsDir() {
+			return filepath.SkipDir
+		}
+		if !machine.TreeName(d.Name()) {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, name)
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		if rel = filepath.ToSlash(rel); files[rel] == nil {
+			files[rel], err = os.ReadFile(name)
+		}
+		return err
+	})
 }
 
 // ReadFile reads the file at rel in the context dir as a tree of its own,
@@ -147,8 +159,8 @@ func ReadTree(dir, at string) (*Tree, error) {
 // wraps it, with job. A file that cannot be read as a machine is given with
 // its Problem.
 func ReadFile(dir, rel, at string, job ScriptJob) (*Tree, error) {
-	if err := store.CheckLocation(at); err != nil || at == "/" {
-		return nil, fmt.Errorf("--at %s: a prefix is / and the names of one or more directories, as /home, and is not / alone", at)
+	if err := store.CheckPrefix(at); err != nil {
+		return nil, fmt.Errorf("--at %s: %w", at, err)
 	}
 	m := &Machine{Path: rel, Location: at}
 	t := &Tree{Prefix: at, Directory: dir, Machines: []*Machine{m}, Files: map[string][]byte{}, File: rel}
@@ -167,20 +179,18 @@ func ReadFile(dir, rel, at string, job ScriptJob) (*Tree, error) {
 			return nil, err
 		}
 	} else {
-		m.Draft, m.Problem = readMachine(dir, rel, t.Files, func(file string, src []byte, load func(string) ([]byte, error)) (*machine.Draft, error) {
-			return machine.ParseAt(file, src, load, nil)
-		})
+		t.Machines, _ = machine.ReadTree(at, rel, nil, loader(dir, t.Files))
 	}
 	return t, nil
 }
 
 // ignoreFile is the file at the top of a tree's directory that lists what
 // in it is no machine.
-const ignoreFile = ".corbieignore"
+const ignoreFile = machine.IgnoreFile
 
 // ConfigName is the name of the config directory corbie up makes in the
 // directory it submits. Nothing in it is a machine.
-const ConfigName = ".corbie"
+const ConfigName = machine.ConfigDir
 
 // readIgnore reads the paths the .corbieignore at the top of a directory
 // lists, each from the directory: one a line, and a directory for everything
@@ -194,34 +204,7 @@ func readIgnore(dir string) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	listed := map[string]bool{}
-	for i, line := range strings.Split(string(src), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if path.IsAbs(line) || strings.HasPrefix(line, "!") || path.Clean(line) == "." || slices.Contains(strings.Split(line, "/"), "..") ||
-			strings.ContainsFunc(line, func(r rune) bool { return strings.ContainsRune(`\*?[`, r) || unicode.IsControl(r) }) {
-			return nil, fmt.Errorf("%s line %d: %q: a line is a path inside the directory, not the directory itself, with no .., no / or ! at its start, no \\, *, ? or [ and no control character", ignoreFile, i+1, line)
-		}
-		listed[path.Clean(line)] = true
-	}
-	return listed, nil
-}
-
-// located says whether a file of a tree's directory, by its path from it,
-// is a machine at a location: a *.yaml file outside .git, no test file, that
-// .corbieignore does not list, itself or by a directory above it.
-func located(listed map[string]bool, file string) bool {
-	if !strings.HasSuffix(file, ".yaml") || IsTest(file) {
-		return false
-	}
-	for at := path.Clean(file); at != "."; at = path.Dir(at) {
-		if listed[at] || path.Base(at) == ".git" || path.Base(at) == ConfigName {
-			return false
-		}
-	}
-	return true
+	return machine.ParseIgnore(src)
 }
 
 // ContextOf gives the context of a file run from dir, and the file's path
@@ -319,23 +302,8 @@ func loader(dir string, read map[string][]byte) func(string) ([]byte, error) {
 	}
 }
 
-// secretsOf gives the names of the secrets a draft's jobs and its child
-// definitions name, in order.
-func secretsOf(d *machine.Draft) []string {
-	all := map[string]bool{}
-	var add func(d *machine.Draft)
-	add = func(d *machine.Draft) {
-		allow := slices.Clone(d.Definition.Allow)
-		for _, job := range machine.Jobs(d.Definition) {
-			allow = append(allow, job.Job.Allow...)
-		}
-		for _, name := range secret.Named(allow) {
-			all[name] = true
-		}
-		for _, child := range d.Children {
-			add(child)
-		}
-	}
-	add(d)
-	return slices.Sorted(maps.Keys(all))
+// PrefixOf gives the prefix a file submitted alone is at by default: / and
+// the file's name without its extension.
+func PrefixOf(file string) string {
+	return "/" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(file), ".js"), ".yaml")
 }

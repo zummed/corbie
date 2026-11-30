@@ -192,9 +192,15 @@ func Refs(v any) []Ref {
 // and no key is shown.
 func Show(v any) any {
 	shown, _ := Shown(v, func(path string, ref Ref) (any, error) {
-		return map[string]any{"$blob": path, "type": ref.Type, "size": float64(ref.Size)}, nil
+		return ref.ShownAt(path), nil
 	})
 	return shown
+}
+
+// ShownAt gives a blob as it is shown: the path to ask for it by, its type
+// and its size, and no key.
+func (r Ref) ShownAt(path string) map[string]any {
+	return map[string]any{"$blob": path, "type": r.Type, "size": float64(r.Size)}
 }
 
 // Find gives the reference at a path in a value, as Show named it.

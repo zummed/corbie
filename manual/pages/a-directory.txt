@@ -32,6 +32,8 @@ Reference
 ---------
 
   corbie run submit <directory> --at <prefix>   records the directory as a tree at the prefix
+  corbie run export <prefix> <directory>        writes the tree's files into the directory
+  corbie run diff <prefix> <directory>          compares the tree's files with the directory
   corbie run remove <prefix>                    removes the tree at the prefix
   corbie test <directory>...                    reads every machine, and runs every test file
   corbie test <file> --in <directory>           runs one machine with the tree it is in
@@ -109,6 +111,23 @@ Then it prints cancelled: <id> for each run it cancelled.
 - A file beside a directory of the same name, as boiler.yaml beside boiler/, is refused with the files below it: a location has nothing below it. The rest of the tree is recorded.
 - A singleton is given no input, so one whose input: needs a value is refused. A run reads the directory's absolute path as ${run.context}, its location as ${run.location}, and the tree's prefix as ${run.tree}.
 - The submit prints the secrets and values the files use that are not set at their locations or above, and the clients a `read:` lists that the controller does not trust.
+
+A submit sends every file in the directory and below it, but for .git and .corbie, and the store keeps them as the tree's files. `corbie run export <prefix> <directory>` writes them into a directory:
+
+1. It writes each file that differs from the tree's, and prints it as written.
+2. It prints each other file of the directory as not in the tree, and removes none.
+3. It prints the tree's version, which changes when a file does.
+
+- The directory is the current one by default. Only the tree's client is given the files.
+- An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
+- A file left in the directory is in the tree again after the next submit from it.
+
+`corbie run diff <prefix> <directory>` compares the tree's files with the directory's and writes nothing. It prints each file as differs, only in the tree or only in the directory, and exits 1 when the two differ.
+
+A job, or a program through a gateway, changes the tree from no directory. The next submit from a directory is then refused when a file of the tree is not in the directory, or differs there:
+
+1. Run `corbie run diff` to see the files.
+2. Run `corbie run export` to take the tree's files, or `corbie run submit <directory> --force` to replace the tree with the directory's.
 
 `corbie run remove <prefix>` removes a tree:
 

@@ -5,6 +5,59 @@ Each section lists what changed after one release, the newest first.
 compatible before version 1: a file or a command written the old way is
 refused.
 
+After 0.47.0
+------------
+
+`corbie run submit <directory>` sends every file in the directory and below
+it, but for .git and .corbie, and the store keeps them as the tree's files.
+Move a file that should not be in the store out of the directory. A submit
+is refused for a file whose name Windows or macOS takes for another: one
+that ends in . or a space, holds : or ends in ~ and a number, such as GIT~1.
+
+  corbie run export <prefix> <directory>   writes the tree's files into a directory
+  corbie run diff <prefix> <directory>     compares them with a directory, and writes nothing
+  GET /trees?at=<prefix>                   gives them to a gateway's caller, with the tree's version
+
+After a job, or a program through a gateway with no `directory`, has
+submitted a tree, `corbie run submit <directory>` is refused when the
+directory lacks a file of the tree or differs in one. `corbie run diff`
+lists the files, and `corbie run submit <directory> --force` replaces the
+tree.
+
+A job may be a client's act, which the controller carries out as the client
+that owns the run's tree: `corbie manual definitions`.
+
+  client: export, client: submit   need at: for the tree's prefix
+  client: ls, client: show         need runs: for the prefix, a new kind of permission
+  trees.build                      builds, in a script, the tree a job submits: corbie manual trees
+
+`exec.run` and `mcp.start` take text, a number, true or false,
+or a handle to a secret for each of `args` and `env`. Null is refused: leave
+the variable out.
+
+A hook's job counts against `limits: { jobs: }`: a run with hooks starts
+more jobs than its stages, so raise the limit of a run that now fails with "job limit reached".
+
+A call that was refused or not delivered is not made again, whatever its
+job's `restart:` says, at a keyed location and a singleton as at a transient
+one.
+
+`corbie run submit --json` prints `{ taken, refused, tree, problems }`, as a
+gateway answers a submit. What it printed at the top, `locations`,
+`cancelled`, `before`, `missing` and `untrusted`, is in `tree`.
+
+A token in a gateway's token file has at least 16 characters, as the UI's
+has: a gateway does not start on a shorter one.
+
+`at:` is written in a definition and in a start's list, where it was refused.
+`at:` and `runs:` are refused in a runner's ceiling.
+
+A call of `open` for a toolkit that is open opens it again: the model is
+shown the toolkit's instructions as they are now, and its tools are offered
+afresh. The list `toolkits` names each toolkit the agent offers, open or
+not, and `open` stays offered. Instructions need not tell a model whether a
+toolkit is open.
+
 After 0.46.0
 ------------
 

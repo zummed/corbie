@@ -20,7 +20,6 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/machine/agent"
 	"github.com/zummed/corbie/secret"
@@ -45,7 +44,7 @@ type Config struct {
 	// no client.
 	Client *client.Client
 	// Latest gives a run's latest step, which the Runs page reads too.
-	Latest   func(ctx context.Context, c *client.Client, run *client.Run) (*instance.Step, error)
+	Latest   func(ctx context.Context, c *client.Client, run *client.Run) (*client.State, error)
 	Interval time.Duration
 	Shell    page.Shell
 }
@@ -472,8 +471,7 @@ const commentAt = 45
 // its fields by name, the type's own among them, each value with the file
 // and line it was submitted from.
 func definitionOf(def *machine.Definition) ([]codeLine, error) {
-	d := *def
-	d.Scripts, d.Machines, d.Lines = nil, nil, nil
+	d := def.Written()
 	data, err := json.Marshal(d)
 	if err != nil {
 		return nil, err

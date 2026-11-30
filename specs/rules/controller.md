@@ -204,6 +204,35 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-ctl-100** A client's set, remove or list of secrets or values is answered by a receipt written before it is carried out, sealed to the client and to the controller; taken again, the message is answered by that receipt, and a taken set or remove is carried out again, as C-ctl-102 allows. Carried out first, a remove taken again after a stop would be refused as not set, and two copies taking it at once could answer it both ways. *Test:* `ctl_setting_taken_again_gives_the_same_answer`
 
+**R-ctl-156** A submit keeps every file of the directory at the tree's prefix, each a blob, and the tree's version is the SHA-256 of their paths and of the hashes of their contents; the receipt gives it. A file whose contents the tree holds keeps its blob, a file gone from the directory goes, and a removal of the tree leaves none.
+*Accept:* `Test_ctl_submit_keeps_the_trees_files`. A submit stopped after any write leaves the files one never stopped leaves (`Test_ctl_submit_stopped_after_every_write`).
+
+**R-ctl-157** A tree a job built is refused, at the job's submit, while the tree is not at the version it was built from, and the refusal names both. A client's submit is taken at any version. A client's submits of one tree are taken in the order of their names; no name is compared with a job's submit, which the controller's own clock names.
+*Accept:* `Test_ctl_job_submit_is_checked_again` and `Test_ctl_job_submit_is_not_ordered_by_names`.
+
+**R-ctl-158** After a submit that named no directory, a submit from a directory is refused when a file the tree keeps is not among the submit's files or differs there, unless the submit is marked forced. The refusal counts the files and gives the commands `corbie run diff <prefix> <dir>` and `corbie run submit --force`. A submit from a directory that is taken ends the check. A tree that keeps no files refuses nothing.
+*Accept:* `Test_ctl_directory_submit_is_checked_against_a_loose_tree`.
+
+**R-ctl-159** An export, which is a submit marked as an export that names no file, is refused as a submit at the prefix is, so it is answered only for the tree's client, within that client's ceiling: the receipt gives the tree's version and each file by its path, copied beside the receipt and sealed to the client. It records nothing, changes no machine and no run, and is refused where no tree is recorded.
+*Accept:* `Test_ctl_export_is_only_for_the_trees_client` and `Test_ctl_export_is_refused_as_a_submit_is`.
+
+**C-ctl-112** The controller keeps as a tree's files only blobs among that submit's own uploads, each under a path inside the tree. A file named elsewhere could be another client's upload, and an export would copy it beside the receipt of whoever named it. *Test:* `ctl_submit_keeps_only_files_among_its_uploads`
+
+**C-ctl-117** The controller keeps no file whose path has a name that is `.git` or `.corbie`, in capitals or not, or that Windows or macOS takes for another name, at any depth, or that is no path inside the tree: an export writes each file by its path, so such a file would be written into the directory's repository or its config. A directory's submit, `trees.build`, the controller and an export check a path by one function. *Test:* `ctl_job_submit_is_checked_again`
+
+**C-ctl-118** A client's start whose list is not permissions written out in full is refused, and the receipt names the entry: a deny entry that matches nothing would be believed in force. The client's package refuses it first, by the same check. *Test:* `ctl_start_with_a_list_that_cannot_be_read_is_refused`
+
+**C-ctl-119** A note the controller writes a run is in the run's record once, however often the carry-out that wrote it is done again. *Test:* `ctl_ended_run_with_a_note_takes_what_comes_later`
+
+**R-ctl-161** A job with `client:` is carried out by the controller as the client that owns the tree of the job's run: it writes the message that client would send into its own inbox, takes it by the steps of a client's message, and where it writes that client a receipt it first writes the job's result, the receipt's content as the output or the refusal as the error. The runs a job's submit starts name the job's run and step as their cause. An `export` copies each file into the run's record and gives `{ at, version, files }`, and gives no file and an empty version where no tree is; a `submit` gives `{ version, missing, untrusted }` once the tree is recorded. `ls` and `show` send no message: the controller gives the runs in that client's trees, shaped by the code a client's `run ls` and `run show` use.
+*Accept:* `Test_ctl_job_exports_and_submits_a_tree`, `TestJobExportsBuildsAndSubmitsATree` and `TestJobListsAndShowsRuns`. A controller stopped after any write of a job's export and submit leaves what one never stopped leaves (`Test_ctl_acts_stopped_after_every_write`).
+
+**C-ctl-115** A submit or an export a job asked for is carried out only while the job waits for it: one the controller takes after the job's result was due, or after the job timed out or was cancelled with its run, is refused and records nothing. A flow that went on as failed would otherwise have its tree changed afterwards. *Test:* `ctl_job_submit_taken_late_records_nothing`
+
+**C-ctl-116** A job's `ls` and `show` give only the runs in the trees of the client that owns the job's run's tree, and no run whose head lists that client. The controller opens every record with its own key, where a client opens only what was sealed to it, so a head's list would give a job records that client cannot open. A record a job is given is at most 4 MiB. *Test:* `ctl_job_reads_only_runs_in_its_clients_trees`
+
+**C-ctl-114** Nothing a job's process says of a tree it built is taken on trust: the tree is a blob of the run's record and is built for the prefix the job names, every file and definition is among the blobs of that record, the client may submit at the prefix, and the tree is at the version it was built from; the directory, a removal and an export are not the process's to say. Otherwise the job fails with the reason and nothing is recorded. A runner writes any blob it likes into a record, and a file named elsewhere could be another client's. *Test:* `ctl_job_submit_is_checked_again`
+
 **C-ctl-101** A set or a remove where the client may not set is refused before the controller reads what is set there, and a list gives nothing set where the client may not set. A remove refused as not set would tell a client which names are set in another client's tree. *Test:* `ctl_setting_refused_learns_nothing`
 
 **C-ctl-102** The controller carries out a set or a remove only where the client may set there at that moment, and only the one the receipt answered: the receipt holds the SHA-256 of the setting it answers (kind, act, location, name and value), and a message under that name with another setting is deleted, carried out not at all. A client chooses its messages' names and can send a message again under the name of one already deleted, and a receipt alone would let it carry out anything, at `/` included. *Test:* `ctl_setting_carried_out_only_as_answered_and_allowed`
@@ -366,6 +395,7 @@ Uses:
 - **Machine**: gives a type's step the definition, the state before and the events, and takes back the new state and the requests; checks a definition with the same code as the client (R-mach-17); starts children, counts depth and jobs, makes tickets and takes their answers, and runs the hooks before and after a job, as the Machines rules state (R-mach-65 to R-mach-115); gives a run its location and values, and what it read of the machines recorded at the locations its type names (R-ctl-152), and carries out sends and calls to addresses (R-mach-153 to R-mach-160).
 - **Blob**: copies what a child hands up into the parent's record, once and for every type (R-blob-23); copies a submit's uploads to their locations, a location's file into each run's record and a called run's output beside the call's result (R-blob-19), and a singleton's handed-over value into the run started in its place (R-ctl-133); reads the small blobs a step needs.
 - **Permission**: puts each layer that applies into a job by name, and reads the permissions a job declares against the `approve:` lists (R-perm-42); checks `send:` against a sender's layers and the receiver's `receive:` for a send or a call, and `at:` against the client's ceiling at a submit.
+- **Client**: shows runs to a job that does `ls` or `show` by that area's own code, which the client package hands the controller where both are in one binary; a controller built without it fails such a job with the reason (R-ctl-161).
 - **Secret**: puts into a job the values of the secrets it names and every layer allows, set nearest its run's location (R-sec-14); fails a job that names a secret that is not set (R-sec-20), and denies one that names a secret a layer does not allow; reads a run's values at its first step, and the secrets and values a submit's files use that are not set. Sets, removes and lists a client's secrets and values as the owner's are (R-sec-64).
 
 Used by:
@@ -374,3 +404,4 @@ Used by:
 - **Runner**: is sent jobs and cancels; returns results and the emits a machine wants.
 - **Flow, Statechart, Agent**: each supplies the step the controller runs, and relies on the controller for attempts, children, timers, tickets, limits and hooks.
 - **Role**: a controller's pass is the unit that area starts and bounds.
+- **UI**: reads a tree's entry and the file recorded at a location, with the controller's key, by the controller's own reader (`ReadTree`, `ReadRecorded`).

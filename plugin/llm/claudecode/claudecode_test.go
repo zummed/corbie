@@ -28,6 +28,9 @@ func (channel) Variable(name string) (string, bool, error)           { return os
 func (channel) ReadBlob(blob.Ref, int64, int64) ([]byte, error)      { return nil, nil }
 func (channel) WriteBlob(string, int64, io.Reader) (blob.Ref, error) { return blob.Ref{}, nil }
 func (channel) Define(string, map[string]string) (blob.Ref, error)   { return blob.Ref{}, nil }
+func (channel) BuildTree(plugin.Tree, map[string][]byte) ([]plugin.TreeProblem, *blob.Ref, error) {
+	return nil, nil, nil
+}
 
 // ask calls the model through a program named claude that reads what it
 // is sent and prints the lines it is given.
@@ -44,7 +47,7 @@ func asking(t *testing.T, hangs bool, lines ...string) map[string]any {
 		t.Skip("no shell on this machine")
 	}
 	dir := t.TempDir()
-	script := "#!/bin/sh\ncat > /dev/null\ncat \"$(dirname \"$0\")/reply\"\n"
+	script := "#!/bin/sh\nhead -n 1 > /dev/null\ncat \"$(dirname \"$0\")/reply\"\n"
 	if hangs {
 		script += "exec sleep 60\n"
 	}
@@ -75,21 +78,23 @@ const starts = `{"type":"stream_event","event":{"type":"content_block_start","in
 // service on the web: a reply that finished, one that asked for tools, and
 // one that ran out of room each say which they were.
 func TestProgramSaysWhyTheModelStopped(t *testing.T) {
-	finished := ask(t, starts, arriving(`{"text":"Hello.","tool_calls":[]}`),
+	finished := ask(t, starts, arriving(`{"text":"Hello."}`),
 		`{"type":"assistant","message":{"role":"assistant","content":[],"stop_reason":null}}`,
-		`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello.","tool_calls":[]},"usage":{"input_tokens":10,"output_tokens":5}}`)
+		`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`)
 	if finished["stop"] != "end" || finished["text"] != "Hello." {
 		t.Errorf("a reply that finished gave %v", finished)
 	}
-	tools := ask(t, starts,
-		`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"","tool_calls":[{"name":"look","input":{"at":"door"}}]},"usage":{"input_tokens":10,"output_tokens":5}}`)
+	tools := ask(t, event(`{"type":"message_start","message":{"usage":{}}}`),
+		event(`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"mcp__corbie__look"}}`),
+		event(`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"at\":\"door\"}"}}`),
+		event(`{"type":"message_stop"}`))
 	if calls, _ := tools["calls"].([]any); tools["stop"] != "tools" || len(calls) != 1 {
 		t.Errorf("a reply that asked for a tool gave %v", tools)
 	}
 	// Out of room, as the result says it: the same text as the finished
 	// reply, and told apart from it.
-	cut := ask(t, starts, arriving(`{"text":"Hello.","tool_calls":[]}`),
-		`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"max_tokens","structured_output":{"text":"Hello.","tool_calls":[{"name":"look","input":{}}]},"usage":{"input_tokens":10,"output_tokens":5}}`)
+	cut := ask(t, starts, arriving(`{"text":"Hello."}`),
+		`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"max_tokens","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`)
 	if calls, _ := cut["calls"].([]any); cut["stop"] != "length" || cut["text"] != "Hello." || len(calls) != 0 {
 		t.Errorf("a reply that ran out of room gave %v", cut)
 	}
@@ -116,8 +121,8 @@ func TestProgramIsGivenItsKeyAsTheKindItIs(t *testing.T) {
 		"sk-ant-api03-stand1n-key":   "ANTHROPIC_API_KEY",
 	} {
 		dir := t.TempDir()
-		os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\ncat > /dev/null\nhere=$(dirname \"$0\")\nenv | cut -d= -f1 > \"$here/given\"\ncat \"$here/reply\"\n"), 0o755)
-		os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello.","tool_calls":[]},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
+		os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nhead -n 1 > /dev/null\nhere=$(dirname \"$0\")\nenv | cut -d= -f1 > \"$here/given\"\ncat \"$here/reply\"\n"), 0o755)
+		os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
 		job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
 			Secrets: map[string]string{"K": value},
 			Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "secret:K@exec:claude"}}}}}
@@ -137,15 +142,15 @@ func TestProgramIsGivenItsKeyAsTheKindItIs(t *testing.T) {
 	}
 }
 
-// The system text, with every tool in it, reaches the program in a file,
-// and is not on its command line.
+// The system text reaches the program in a file, and is not on its command
+// line, and no tool is described in it or on the command line.
 func TestProgramReadsItsSystemTextFromAFile(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no shell on this machine")
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
-cat > /dev/null
+head -n 1 > /dev/null
 here=$(dirname "$0")
 printf '%s\n' "$@" > "$here/args"
 while [ $# -gt 0 ]; do
@@ -154,7 +159,7 @@ while [ $# -gt 0 ]; do
 done
 cat "$here/reply"
 `), 0o755)
-	os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello.","tool_calls":[]},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
 	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
 	t.Cleanup(job.End)
@@ -166,7 +171,7 @@ cat "$here/reply"
 	}
 	args, _ := os.ReadFile(filepath.Join(dir, "args"))
 	system, _ := os.ReadFile(filepath.Join(dir, "system"))
-	if !strings.HasPrefix(string(system), "You keep the house.") || !strings.Contains(string(system), "Look at a thing") {
+	if string(system) != "You keep the house." {
 		t.Errorf("the program's system text was %q", system)
 	}
 	if strings.Contains(string(args), "You keep the house.") || strings.Contains(string(args), "Look at a thing") {
@@ -182,7 +187,7 @@ func TestProgramAnswersInAShapeWithItsDefs(t *testing.T) {
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
-cat > /dev/null
+head -n 1 > /dev/null
 here=$(dirname "$0")
 while [ $# -gt 0 ]; do
   if [ "$1" = --json-schema ]; then printf '%s' "$2" > "$here/schema"; fi
@@ -212,23 +217,27 @@ cat "$here/reply"
 	}
 }
 
-// Each tool call the program answers with is held to its tool's name and
-// arguments. Arguments that hold a $ref are left open.
-func TestProgramAnswersInEachToolsArguments(t *testing.T) {
+// The offered tools are given to the program as its tools, each with its
+// name, its description and the shape of its arguments, a $ref with them,
+// when the program asks for them over its output.
+func TestProgramIsGivenEachToolWithItsArguments(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no shell on this machine")
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
-cat > /dev/null
 here=$(dirname "$0")
-while [ $# -gt 0 ]; do
-  if [ "$1" = --json-schema ]; then printf '%s' "$2" > "$here/schema"; fi
-  shift
-done
+printf '%s\n' "$@" > "$here/args"
+head -n 1 > /dev/null
+echo '{"type":"control_request","request_id":"r1","request":{"subtype":"mcp_message","server_name":"corbie","message":{"jsonrpc":"2.0","id":7,"method":"tools/list"}}}'
+head -n 1 > "$here/tools"
+echo '{"type":"control_request","request_id":"r2","request":{"subtype":"mcp_message","server_name":"corbie","message":{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"look"}}}}'
+head -n 1 > "$here/called"
+echo '{"type":"control_request","request_id":"r3","request":{"subtype":"can_use_tool"}}'
+head -n 1 > "$here/other"
 cat "$here/reply"
 `), 0o755)
-	os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello.","tool_calls":[]},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
 	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
 	t.Cleanup(job.End)
@@ -243,33 +252,74 @@ cat "$here/reply"
 		plugin.Options{"service": "claude-code", "model": "sonnet", "tools": tools}); err != nil {
 		t.Fatal(err)
 	}
-	var schema struct {
-		Properties struct {
-			Calls struct {
-				Items struct {
-					AnyOf []struct {
-						Properties struct {
-							Name  struct{ Const string }
-							Input map[string]any
+	if args, _ := os.ReadFile(filepath.Join(dir, "args")); !strings.Contains(string(args), "--mcp-config\n"+`{"mcpServers":{"corbie":{"name":"corbie","type":"sdk"}}}`+"\n") {
+		t.Fatalf("the program was started with %s", args)
+	}
+	var listed struct {
+		Type     string
+		Response struct {
+			Subtype   string
+			RequestID string `json:"request_id"`
+			Error     string
+			Response  struct {
+				Answer struct {
+					ID     int
+					Result struct {
+						IsError bool `json:"isError"`
+						Tools   []struct {
+							Name, Description string
+							InputSchema       map[string]any `json:"inputSchema"`
 						}
 					}
-				}
-			} `json:"tool_calls"`
+				} `json:"mcp_response"`
+			}
 		}
 	}
-	data, _ := os.ReadFile(filepath.Join(dir, "schema"))
-	if err := json.Unmarshal(data, &schema, json.MatchCaseInsensitiveNames(true)); err != nil {
-		t.Fatalf("the program was given %q: %v", data, err)
+	data, _ := os.ReadFile(filepath.Join(dir, "tools"))
+	if err := json.Unmarshal(data, &listed, json.MatchCaseInsensitiveNames(true)); err != nil {
+		t.Fatalf("the program was answered %q: %v", data, err)
 	}
-	calls := schema.Properties.Calls.Items.AnyOf
-	if len(calls) != 2 || calls[0].Properties.Name.Const != "look" || calls[1].Properties.Name.Const != "go" {
-		t.Fatalf("the program answers in %s", data)
+	given := listed.Response.Response.Answer
+	if listed.Type != "control_response" || listed.Response.Subtype != "success" || listed.Response.RequestID != "r1" || given.ID != 7 || len(given.Result.Tools) != 2 {
+		t.Fatalf("the program was answered %s", data)
 	}
-	if wide, _ := calls[0].Properties.Input["properties"].(map[string]any)["wide"].(map[string]any); wide["type"] != "boolean" {
-		t.Errorf("look's arguments are held to %v", calls[0].Properties.Input)
+	look, goes := given.Result.Tools[0], given.Result.Tools[1]
+	if wide, _ := look.InputSchema["properties"].(map[string]any)["wide"].(map[string]any); look.Name != "look" || look.Description != "Look at a thing" || wide["type"] != "boolean" {
+		t.Errorf("look is given as %v", look)
 	}
-	if input := calls[1].Properties.Input; len(input) != 1 || input["type"] != "object" {
-		t.Errorf("go's arguments, which hold a $ref, are held to %v", input)
+	if at, _ := goes.InputSchema["properties"].(map[string]any)["at"].(map[string]any); goes.Name != "go" || at["$ref"] != "#/$defs/place" || goes.InputSchema["$defs"] == nil {
+		t.Errorf("go, whose arguments hold a $ref, is given as %v", goes)
+	}
+	// The program runs no offered tool: a call that comes to Corbie is
+	// answered as an error, and so is anything else the program asks.
+	data, _ = os.ReadFile(filepath.Join(dir, "called"))
+	if err := json.Unmarshal(data, &listed, json.MatchCaseInsensitiveNames(true)); err != nil || !listed.Response.Response.Answer.Result.IsError {
+		t.Errorf("a call of a tool was answered %s: %v", data, err)
+	}
+	data, _ = os.ReadFile(filepath.Join(dir, "other"))
+	if err := json.Unmarshal(data, &listed, json.MatchCaseInsensitiveNames(true)); err != nil || listed.Response.Subtype != "error" || listed.Response.RequestID != "r3" {
+		t.Errorf("another request was answered %s: %v", data, err)
+	}
+}
+
+// The program reads its input until that ends, and Corbie ends it once the
+// program has written its result: the call does not wait for its time limit.
+func TestProgramIsSentNoMoreAfterItsResult(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("no shell on this machine")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nhead -n 1 > /dev/null\ncat \"$(dirname \"$0\")/reply\"\ncat > /dev/null\n"), 0o755)
+	os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
+	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
+		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
+	t.Cleanup(job.End)
+	module, _ := plugin.Find("llm")
+	began := time.Now()
+	out, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
+		plugin.Options{"service": "claude-code", "model": "sonnet"})
+	if err != nil || out.(map[string]any)["text"] != "Hello." || time.Since(began) > 10*time.Second {
+		t.Fatalf("the call gave %v, %v after %s", out, err, time.Since(began))
 	}
 }
 
@@ -277,23 +327,23 @@ cat "$here/reply"
 func event(data string) string { return `{"type":"stream_event","event":` + data + `}` }
 
 func Test_model_program_direct_call_is_the_call(t *testing.T) {
-	// The model calls the offered tool look twice, as if it were the
-	// program's own, after a few words. The program would then give the
-	// model its own error and go on; what it printed after is not the reply.
+	// The model calls the offered tool look twice, after a few words. The
+	// program would then refuse the calls and go on; what it printed after
+	// is not the reply.
 	message := []string{
 		event(`{"type":"message_start","message":{"usage":{"input_tokens":90,"cache_read_input_tokens":10,"output_tokens":1}}}`),
 		event(`{"type":"content_block_start","index":0,"content_block":{"type":"text"}}`),
 		event(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Looking."}}`),
-		event(`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"look"}}`),
+		event(`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"mcp__corbie__look"}}`),
 		event(`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"at\":"}}`),
 		event(`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"door\"}"}}`),
-		event(`{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","name":"look"}}`),
+		event(`{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","name":"mcp__corbie__look"}}`),
 		event(`{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"at\":\"window\"}"}}`),
 		event(`{"type":"message_delta","usage":{"output_tokens":20}}`),
 		event(`{"type":"message_stop"}`),
 	}
-	after := []string{starts, arriving(`{"text":"My tools are broken.","tool_calls":[]}`),
-		`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"My tools are broken.","tool_calls":[]},"usage":{"input_tokens":300,"output_tokens":40}}`}
+	after := []string{starts, arriving(`{"text":"My tools are broken."}`),
+		`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"My tools are broken."},"usage":{"input_tokens":300,"output_tokens":40}}`}
 	// The program does not end by itself, and is stopped once the message
 	// has ended.
 	began := time.Now()
@@ -330,7 +380,7 @@ func Test_model_program_direct_call_is_the_call(t *testing.T) {
 	// its answer is the reply.
 	both := append(slices.Clone(message[:8]), event(`{"type":"content_block_start","index":3,"content_block":{"type":"tool_use","name":"StructuredOutput"}}`),
 		event(`{"type":"message_stop"}`))
-	got = ask(t, append(both, `{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Done.","tool_calls":[]},"usage":{"input_tokens":3,"output_tokens":4}}`)...)
+	got = ask(t, append(both, `{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Done."},"usage":{"input_tokens":3,"output_tokens":4}}`)...)
 	if calls, _ := got["calls"].([]any); got["text"] != "Done." || len(calls) != 0 {
 		t.Errorf("a message with the answer as well gave %v", got)
 	}
@@ -338,13 +388,19 @@ func Test_model_program_direct_call_is_the_call(t *testing.T) {
 	// A subagent's message, and a call whose input is no object, are not the
 	// model's request.
 	sub := []string{`{"type":"stream_event","parent_tool_use_id":"toolu_1","event":{"type":"message_start","message":{"usage":{}}}}`,
-		`{"type":"stream_event","parent_tool_use_id":"toolu_1","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"look"}}}`,
+		`{"type":"stream_event","parent_tool_use_id":"toolu_1","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"mcp__corbie__look"}}}`,
 		`{"type":"stream_event","parent_tool_use_id":"toolu_1","event":{"type":"message_stop"}}`}
 	listed := []string{event(`{"type":"message_start","message":{"usage":{}}}`),
-		event(`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"look"}}`),
+		event(`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"mcp__corbie__look"}}`),
 		event(`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"[1]"}}`),
 		event(`{"type":"message_stop"}`)}
-	for name, lines := range map[string][]string{"a subagent's call": sub, "input that is no object": listed} {
+	// A tool the program was not given under the server's name is not an
+	// offered tool.
+	other := []string{event(`{"type":"message_start","message":{"usage":{}}}`),
+		event(`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"look"}}`),
+		event(`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"at\":\"door\"}"}}`),
+		event(`{"type":"message_stop"}`)}
+	for name, lines := range map[string][]string{"a subagent's call": sub, "input that is no object": listed, "a call under another name": other} {
 		got = ask(t, append(lines, after...)...)
 		if calls, _ := got["calls"].([]any); got["text"] != "My tools are broken." || len(calls) != 0 {
 			t.Errorf("%s gave %v", name, got)

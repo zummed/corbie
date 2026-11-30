@@ -16,7 +16,7 @@ The pages for commands are made from the one table of commands, and the list of 
 
 ## Reading it
 
-`corbie manual` lists the pages and `corbie manual <page>` prints one. `corbie mcp` gives a model the same two things. A program read with `cli.Program` has the same manual, with its own commands' pages and any it adds, the pages it adds before Corbie's. `corbie mcp`, allowed a command of the program, adds the program's pages to the manual it gives a model.
+`corbie manual` lists the pages and `corbie manual <page>` prints one. `corbie mcp` gives a model the same two things, and the plugin `manual` gives them to a script, so an agent's tool gives its model a page. A program read with `cli.Program` has the same manual, with its own commands' pages and any it adds, the pages it adds before Corbie's. `corbie mcp`, allowed a command of the program, adds the program's pages to the manual it gives a model.
 
 Run in a project that has added packs, `corbie manual` and the model server's manual tool give each pack's pages too:
 

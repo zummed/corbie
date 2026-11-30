@@ -350,7 +350,8 @@ func Copy(ctx context.Context, s store.Store, ref Ref, ctl, dir string) (Ref, er
 }
 
 // kept says whether a name is one a blob is kept under in a controller's
-// area: a record's blobs/<name>, a location's blobs/<name>, a receipt's
+// area: a record's blobs/<name>, a location's blobs/<name>, a tree's
+// source/<name>, a receipt's
 // blobs/<name>, or uploads/<client>/<message>/<name>. A name with a part
 // no store can hold is refused by the store.
 func kept(ctl, at string) bool {
@@ -359,7 +360,7 @@ func kept(ctl, at string) bool {
 		return at == store.Blob(ctl, instance, name)
 	}
 	if location, _, ok := store.ParseLocation(ctl, at); ok {
-		return at == store.LocationBlob(ctl, location, name)
+		return at == store.LocationBlob(ctl, location, name) || at == store.SourceBlob(ctl, location, name)
 	}
 	rest, ok := strings.CutPrefix(at, ctl+"/")
 	parts := strings.Split(rest, "/")

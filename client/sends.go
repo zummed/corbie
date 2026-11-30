@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
@@ -234,4 +235,65 @@ func (c *Client) Undelivered(ctx context.Context) ([]Undelivered, error) {
 		}
 	}
 	return found, nil
+}
+
+// Problems gives what is wrong with each file of the tree that is no
+// machine, by its location: nothing, where every file is one.
+func (t *Tree) Problems() map[string]string {
+	var out map[string]string
+	for _, m := range t.Machines {
+		if m.Problem != nil {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[m.Location] = m.Problem.Error()
+		}
+	}
+	return out
+}
+
+// A SubmitAnswer is the answer to a submit, as the command line's --json and
+// a gateway give it: whether the controller took it, why not, what it did
+// to the tree, and what is wrong with each file that is no machine, by its
+// location.
+type SubmitAnswer struct {
+	Taken    bool                `json:"taken"`
+	Refused  string              `json:"refused,omitzero"`
+	Tree     *instance.Submitted `json:"tree,omitzero"`
+	Problems map[string]string   `json:"problems,omitzero"`
+}
+
+// Answer gives the answer to a submit of the tree, from its receipt.
+func (t *Tree) Answer(receipt *instance.Receipt) SubmitAnswer {
+	return SubmitAnswer{Taken: receipt.Taken, Refused: receipt.Refused, Tree: receipt.Tree, Problems: t.Problems()}
+}
+
+// Submitted waits for what a taken submit or removal leaves going: each run
+// it cancelled has ended, and each run it started has been taken up.
+func (c *Client) Submitted(ctx context.Context, done *instance.Submitted, interval time.Duration) error {
+	for _, id := range done.Cancelled {
+		if _, err := c.Wait(ctx, id, interval); err != nil {
+			return err
+		}
+	}
+	for _, row := range done.Locations {
+		if row.Run != "" {
+			if err := c.Started(ctx, row.Run, interval); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// RunsAt gives the client's runs that are running at an address, a location
+// with #key at a keyed one, and that no other run started: the runs a
+// cancel at the address cancels.
+func (c *Client) RunsAt(ctx context.Context, address string) ([]*Run, error) {
+	at, key, _ := strings.Cut(address, "#")
+	runs, err := c.List(ctx, Filter{Location: at, Key: key, Status: instance.Running})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(runs, func(run *Run) bool { return run.Parent != "" }), nil
 }

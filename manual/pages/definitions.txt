@@ -37,7 +37,7 @@ expressions read `input`, `values` and `run`.
 
   timeout: 1h    how long a run may take; default no limit
   depth: 16      levels of child runs below a run that a client or a submit started; default 16, 0 for none
-  jobs: 100      how many jobs a run may start; default no limit
+  jobs: 100      how many jobs a run may start, its hooks' among them; default no limit
   runs: 50       of a keyed or transient file, how many runs at its location may be running at once; default no limit
   turns: 20      an agent's turns, as in `corbie manual agent`
   show: 16KB     the most an agent's model is shown of one result or list, as in `corbie manual agent`
@@ -100,7 +100,7 @@ Input
   list, map                  an array, an object
   blob                       a blob, such as a file given with --input-file
   any                        any value
-  ? after the type           the name may be left out; inside { } YAML needs it in quotes
+  ? after the type           the name may be left out: `depth: "number?"`, the type in quotes inside { }
 
 The controller checks the input when the run starts.
 
@@ -210,18 +210,20 @@ send that needs its result.
 Jobs
 ----
 
-A machine contains jobs. A job is a script, a machine, or a send. A machine is
-named by its file (`machine:`) or by its location (`call:`), and a send
-delivers an event and returns nothing. A runner executes a script; a machine
-named by its file runs as a child run, and one named by its location as a run
-of its own whose result is the job's output.
+A machine contains jobs. A job is a script, a machine, a send, or a client's
+act. A machine is named by its file (`machine:`) or by its location (`call:`),
+a send delivers an event and returns nothing, and a client's act (`client:`)
+is one the controller carries out. A runner executes a script; a machine named
+by its file runs as a child run, and one named by its location as a run of its
+own whose result is the job's output.
 
   script: ./fetch.js           a script file
   machine: ./child.yaml        a definition file, or a definition written in place
   send: { to, event, data }    an event sent to a run by its address
   call: services/weather      a location whose run the job calls and waits for, as below
   key: "${input.user}"         with call: of a keyed location, the key of the run it calls
-  input: { url: "${item}" }    the input of the script, the child run or the called run
+  client: export               an act of the client that owns the run's tree, as below
+  input: { url: "${item}" }    the input of the script, the child run, the called run or the act
   allow: [net:example.com]     for a script, what the job may do, with the definition's `allow:`;
                                for a machine, a limit on everything the child run does
   deny: [fs.write:/etc/**]     what the job may not do
@@ -276,7 +278,7 @@ A job with `restart:` runs again when it ends. With none it runs once.
 - The job restarts with the input it was first given, and a machine as a new
   child run, from its start.
 - A denial and a cancel are never restarted, so a job cancelled by hand stays
-  stopped.
+  stopped. Neither is a call or a send that was refused or not delivered.
 - A delay that doubles starts again once an attempt has stayed up for twice its
   longest wait.
 - The machine sees only the final outcome: the last attempt's, past the limit.
@@ -390,6 +392,34 @@ records, tickets and files, and those of the runs below them.
 - A run keeps the list it started with.
 - A client the controller does not trust reads nothing. The submit prints its name.
 
+A client's act
+--------------
+
+A job with `client:` does what the command of that name does, as the client
+that owns the tree of the job's run. The controller carries it out, and no
+script runs.
+
+  client: export   input: { at: /home }            needs at:/home     gives { at, version, files }
+  client: submit   input: { at: /home, tree }      needs at:/home     gives { version, missing, untrusted }
+  client: ls       input: { at: /home, limit }     needs runs:/home   gives { runs }, the newest first, 100 by default and 1000 at most
+  client: show     input: { run: <id>, record }    needs runs: for the run's location   gives the run
+
+- `files` holds each file of the tree as a blob, by its path.
+- `tree` is what `trees.build` gave a script: `corbie manual trees`.
+- `ls` gives each run as `corbie run ls --json` does, and `show` as
+  `corbie run show --json` does. With `record: true`, `show` adds `record`, a
+  blob that holds the entries `corbie run show --record --json` prints, as a list.
+- `ls` and `show` give the runs in that client's own trees. A run in another
+  client's tree is refused, also where its file's `read:` lists the client.
+- A record of more than 4 MiB fails `show` with `record: true`.
+- A submit or an export is carried out while the job waits. After the job's
+  timeout, or a cancel of its run, it records nothing.
+- A refusal the client would be given fails the job, with the refusal as its
+  error. A submit is refused when the tree is at another version than the one
+  it was built from.
+- The job is no hook, and takes `input:`, `allow:`, `deny:`, `timeout:`,
+  `approve:` and `meta:`.
+
 Events
 ------
 
@@ -451,7 +481,7 @@ it, and `job`. After a job they read `output`, the job's output.
   job.allow      the permissions the job declares
   job.approve    true when the job needs approval
   job.meta       the job's `meta:`
-  job.script, job.machine, job.call or job.send    what the job runs
+  job.script, job.machine, job.call, job.send or job.client    what the job runs
   job.key        the key of a call of a keyed location
   job.tool       for an agent's tool call: { name, args, said }, with `toolkit`
                  for a toolkit's tool; for a toolkit's job: { toolkit, name, args }
@@ -505,7 +535,7 @@ outside. It names no hook and no address.
   starts. The hooks above it that were not made while running run for its
   jobs, and its jobs give them no `meta`.
 - A machine made while running sends only to its parent and its children. A
-  send to an address or a call fails it.
+  send to an address, a call or a client's act fails it.
 - A machine made while running writes the names of its jobs and tools. Write a
   hook for its jobs with `when: "${job.approve}"`, and not with a name.
 - The entries a toolkit's job gives are words from outside too. Corbie keeps

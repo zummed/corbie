@@ -301,7 +301,7 @@ A `default` that `properties` and `items` do not lead to from the top, such as o
 
 ## Jobs
 
-A machine contains jobs, which do its work. A job is a script, a machine, or a send. A machine is named by its file (`machine:`) or by its location (`call:`), and a send delivers an event and returns nothing.
+A machine contains jobs, which do its work. A job is a script, a machine, a send, or a client's act. A machine is named by its file (`machine:`) or by its location (`call:`), a send delivers an event and returns nothing, and a client's act is one the controller carries out as the client of the run's tree.
 
 | Job | What runs |
 |---|---|
@@ -309,6 +309,7 @@ A machine contains jobs, which do its work. A job is a script, a machine, or a s
 | `machine: ./child.yaml` | the machine of that file, as a child run |
 | `call: services/weather` | the machine at that location, as a run of its own whose result is the job's output, or the run there that answers the call (see Sending and calling) |
 | `send: { to, event, data }` | nothing: the job delivers the event to a run and returns nothing |
+| `client: submit` | no script: the controller does the act of that name, as the client of the run's tree (see A client's act) |
 
 A script or a machine has an input, the permissions it may use, a limit on time, and optionally a restart policy. A script also has a limit on memory and tags that choose which runners may take it.
 
@@ -473,6 +474,36 @@ A run started by a send or a call:
 
 For what a machine made while running may address, see [Words from outside](#words-from-outside).
 
+## A client's act
+
+A job with `client:` names an act of a client, by the name the command line has for it. The controller carries it out as the client that owns the tree of the job's run, by the code that takes that client's own message, and the job's output is what the client would be given.
+
+```yaml
+job:
+  client: submit
+  input: { at: /house, tree: "${stages.build.output.tree}" }
+  allow: [at:/house]
+```
+
+| `client:` | `input:` | Needs | Output |
+|---|---|---|---|
+| `export` | `at`, a tree's prefix | `at:<prefix>` | `{ at, version, files }`, each file a blob by its path |
+| `submit` | `at`, and `tree`, which `trees.build` gave | `at:<prefix>` | `{ version, missing, untrusted }`, as a submit's receipt gives them |
+| `ls` | `at`, a prefix, and optionally `limit`, from 1 to 1000 and 100 by default | `runs:<prefix>` | `{ runs }`, each as `corbie run ls --json` gives it, the newest first |
+| `show` | `run`, a run's ID, and optionally `record` | `runs:<prefix>` at or above the run's location | the run as `corbie run show --json` gives it; where `record` is true, with `record`, a blob that holds the entries of its record |
+
+- The job has an input, the permissions it may use and a limit on time. No runner takes part, and no script runs.
+- The act is all the job names: `input:` is filled as any job's is, and `client:` is written out.
+- A refusal the client would be given fails the job, with the controller's words as its error.
+- `ls` and `show` give the runs in the trees that client owns. A run in another client's tree is refused, also where its file's `read:` lists the client.
+- `show` gives a run that has started at a location. A run waiting to start, a refused start and a client's call into another client's tree are refused.
+- `ls` gives at most 100 runs by default.
+- A record is at most 4 MiB. `show` with `record` fails for a larger one, with the reason.
+- The act is carried out while the job waits. A job that timed out, or was cancelled with its run, before the controller took its submit records nothing.
+- A machine made while running has no such job: one that asks for it fails.
+
+A flow reads a tree, changes it in a script and submits it in three stages (see [Plugins](plugin.md#trees)).
+
 ## Children
 
 Larger machines are built from smaller ones. A child is started by a job and its ending is one event to its parent. A child never outlives its parent: when a machine ends or is cancelled, every script job and every machine below it is cancelled too. A run started by a send or a call is a root and no child of its sender.
@@ -575,7 +606,7 @@ A hook's `allow:` scopes are filled from the declaring machine's input and value
 - A hook's `machine:` is named by its file. An expression there is refused: it would give a machine made while running.
 - A run started by a send or a call takes no hook from its sender, so no run changes a job in another tree.
 - A machine made while running writes no hooks: one that does fails as it starts. The hooks above it are for its jobs (see [Words from outside](#words-from-outside)).
-- A hook that is a machine uses a level, as any child does. A hook's job is not counted against `limits: { jobs: }`.
+- A hook that is a machine uses a level, as any child does. A hook's job is a job its instance starts: it is counted against `limits: { jobs: }`, and a hook past the limit refuses its job.
 - A job that is no longer wanted while a hook runs for it is dropped, and the hook's job is cancelled.
 - A hook has no time limit of its own: its job's `timeout:` is how long it may take.
 
@@ -671,6 +702,7 @@ job:
 
 - The controller restarts a job with the input it was first given, and not the input a hook gave in its place. A machine job restarts as a new child run, from its start.
 - A denial and a cancel are never restarted, so a job cancelled by hand stays stopped.
+- A call or a send that is refused or not delivered is never restarted, at a transient location, a keyed one and a singleton alike. A call whose run ran and failed, or ended with the call not answered, is.
 - A delay that doubles starts again once an attempt has stayed up for twice its longest wait.
 - The machine sees only the final outcome, which is the last attempt's once the limit is passed. The record shows each attempt.
 - Every value an attempt emits is delivered, so a job that repeats itself delivers its values again.

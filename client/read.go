@@ -67,6 +67,8 @@ type Run struct {
 	Timers  int               `json:"timers,omitzero"`
 	Tickets []string          `json:"tickets,omitzero"`
 	Labels  map[string]string `json:"labels,omitzero"`
+	// readers are the clients the run's head lists, as a listing read them.
+	readers []string
 }
 
 // Ended says whether the run has ended.
@@ -74,7 +76,7 @@ func (r *Run) HasEnded() bool { return r.Status != instance.Waiting && r.Status 
 
 // ErrNoRun is a run that does not exist: it was never started, or it is
 // past keeping and gone.
-var ErrNoRun = errors.New("there is no such run")
+var ErrNoRun = instance.ErrNoRun
 
 // ErrNeverTaken is a run whose start stopped being good before a controller
 // took it up.
@@ -86,12 +88,10 @@ var ErrNoRecord = errors.New("the run has no record to read")
 
 // ErrOthers is a run in a tree of another client, whose file's read: does
 // not list this client: to this client it is no run.
-var ErrOthers = fmt.Errorf("%w of this client's", ErrNoRun)
+var ErrOthers = instance.ErrOthers
 
 // others says a run is in a tree of another client, naming the client.
-func others(id string) error {
-	return fmt.Errorf("%w: the run is in a tree of the client %s, and its file's read: does not list this client", ErrOthers, store.InstanceClient(id))
-}
+func others(id string) error { return instance.Others(id) }
 
 // ErrCalled is a run this client started as a call into a tree of another
 // client: only the call's result is shown.
@@ -100,18 +100,26 @@ var ErrCalled = errors.New("the run is a call into a tree of another client, and
 func runOf(head *instance.Head) *Run {
 	return &Run{ID: head.Name, Machine: head.Machine, Type: head.Type, Status: head.Status, Failure: head.Failure,
 		Step: head.Step, Started: head.Started, Ended: head.Ended, Parent: head.Parent, Jobs: head.Jobs,
-		Location: head.Location, Key: head.Key, Cause: head.Cause, Timers: head.Timers, Tickets: head.Tickets, Labels: head.Labels}
+		Location: head.Location, Key: head.Key, Cause: head.Cause, Timers: head.Timers, Tickets: head.Tickets, Labels: head.Labels, readers: head.Readers}
 }
 
 // mine says whether a run is in one of the client's trees.
 func (c *Client) mine(run string) bool {
-	return c.ID != nil && store.InstanceClient(run) == c.ID.Name
+	return c.reads(run, nil)
+}
+
+// name is the name of the client whose runs this Client reads.
+func (c *Client) name() string {
+	if c.as != "" || c.ID == nil {
+		return c.as
+	}
+	return c.ID.Name
 }
 
 // reads says whether the client may read what is inside a run: one of its
 // own, or one whose head lists it among the clients its file's read: names.
 func (c *Client) reads(run string, head *instance.Head) bool {
-	return c.mine(run) || c.ID != nil && head != nil && slices.Contains(head.Readers, c.ID.Name)
+	return c.ID != nil && instance.Reads(run, head, c.name(), c.as == "")
 }
 
 // readable gives no error for a run the client may read what is inside of,
@@ -125,6 +133,23 @@ func (c *Client) readable(ctx context.Context, id string) error {
 		return err
 	}
 	return others(id)
+}
+
+// Reads says whether the client reads what is inside a run: one of its own
+// trees', or one whose head lists it among the clients its file's read:
+// names, whose steps its key opens. A client whose key was replaced is
+// shown such a run's head alone, as Show gives it.
+func (c *Client) Reads(ctx context.Context, id string) bool {
+	if c.ID == nil || c.remote != nil || c.readable(ctx, id) != nil {
+		return false
+	}
+	_, err := instance.Current(ctx, c.Store, c.Controller, c.ID, id)
+	return !errors.Is(err, identity.ErrNotForUs)
+}
+
+// ReadsRun says the same of a run as a listing gave it, and reads nothing.
+func (c *Client) ReadsRun(run *Run) bool {
+	return c.reads(run.ID, &instance.Head{Readers: run.readers})
 }
 
 // Show gives one run: where it stands and, once it has ended, how. It is
@@ -468,7 +493,7 @@ func (c *Client) call(ctx context.Context, id, called string) (*Run, error) {
 // result reads what became of a run this client called, beside the call's
 // receipt: nil while the run is running.
 func (c *Client) result(ctx context.Context, id string) (*instance.CallResult, error) {
-	at := store.Result(c.ctl(), c.ID.Name, StartMessage(id))
+	at := store.Result(c.ctl(), c.name(), StartMessage(id))
 	data, mark, err := c.Store.Read(ctx, at)
 	if err != nil || mark == store.None {
 		return nil, err

@@ -262,10 +262,11 @@ tools:
 - In a name the model is shown, a character other than a letter, a digit, `_` or `-` is written `_`.
 - An open whose list gives a tool that would be shown under the name of another tool, or under a name longer than 64 characters, goes back to the model as an error, and opens nothing.
 - The result of `open` is shown to the model whole, and is never stored as a blob. With no instructions, it is `Opened net.`.
+- A call of `open` for a toolkit that is open opens it again: the job runs, the model is shown the instructions as they are now, and the list the toolkit gives replaces the one it had. The list `toolkits` names each toolkit the agent offers, whether or not it is open.
 - `open` and `resume` are supplied by Corbie, and no entry may take the name `open`, `toolkits` or `resume`. `open` is not shown while no toolkit can be opened.
 - The description of `open`, and of `resume`, is the same at every turn, so no tool's definition changes during a run. What can be opened is in the conversation: the list `toolkits` before the prompt, and the toolkits inside a toolkit in the result of its open.
 - A model service keeps the start of a request in its cache, and the tools are at the start, so an open loses the cache by default. `model: { tool_changes: true }` keeps it, for a service and a model that take a change of tools as a message (see [Models](model.md#chat)).
-- An entry with `open: true` is opened before the first turn, by a job named `open`. The first turn is offered its tools and is shown its instructions, and `open` does not name it. A toolkit that fails to open then fails the agent.
+- An entry with `open: true` is opened before the first turn, by a job named `open`. The first turn is offered its tools and is shown its instructions, and the list `toolkits` does not name it. A toolkit that fails to open then fails the agent.
 - `approve: true` marks the open and every call through the entry for approval. A call a hook refuses goes back to the model as denied, with the hook's note, and a refused open opens nothing.
 - The agent's hooks run for the open and for each call, which are the agent's jobs. A toolkit's own hooks run for its tools' jobs, in its run (see [Toolkit](toolkit.md#authority)).
 - An answer with `working` or `requests` makes the call a task (see [A call that has not ended](#a-call-that-has-not-ended)). Any other answer with no `result` goes back to the model as an error.
@@ -387,7 +388,7 @@ A run that carries a conversation on runs nothing for it at its start. The conve
 - that entry is not marked `approve: true`;
 - a list whose names are a blob names a blob the conversation holds, and a stored list holds the reference of a blob.
 
-A list that is kept is open from the first turn, as the model was shown it: its tools are offered, `open` does not name it, and its instructions are in the conversation and are not given again. A toolkit with `open: true` that is kept is not opened again. Any other list is passed over, and the model opens that toolkit with `open`.
+A list that is kept is open from the first turn, as the model was shown it: its tools are offered, and its instructions are in the conversation and are not given again at the start. The model opens it again as it opens any toolkit that is open. A toolkit with `open: true` that is kept is not opened again. Any other list is passed over, and the model opens that toolkit with `open`.
 
 - Every call is the entry's job, which its hooks hold and the toolkit checks at its location. A kept list that misdescribes a tool misleads the model, and the toolkit refuses the call.
 - The run keeps each task whose entry it has, as a toolkit that is offered, and the model resumes it by its name. A task's state is the claim of whoever wrote the conversation.

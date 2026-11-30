@@ -30,7 +30,7 @@ version                                  the layout's version
   receipts/<sender>/<message>/           what became of each message a client sent
       receipt                            taken or refused
       result                             for a call, the run's status and its output or error
-      blobs/<name>                       the blobs a call's output names
+      blobs/<name>                       the blobs a call's output names, and the files an export gives
   running/<client>/<instance>            heads of instances that are running
   finished/<client>/<instance>           heads of instances that have ended
   records/<client>/<instance>/
@@ -41,7 +41,8 @@ version                                  the layout's version
       tried                              how many times a step has been taken in a process of its own
   wakes/<time>/<instance>/<name>         when an instance is next due attention
   locations/<location>/+/
-      tree                               at a tree's prefix: the client that owns the tree, and the directory last submitted there
+      tree                               at a tree's prefix: the client that owns the tree, its version, each of its files by its path, and the directory that last submitted it or holds its files
+      source/<name>                      at a tree's prefix: the tree's files, each a blob
       file                               the file recorded at the location, written out
       blobs/<name>                       the scripts and machines that file names
       keys/<hash>                        which run a key names, by the SHA-256 of the key; a singleton's is the empty key, a counted transient run's its own ID

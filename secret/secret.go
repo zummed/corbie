@@ -93,11 +93,78 @@ func check(ctx context.Context, s store.Store, ctl *identity.Identity, kind, at,
 	case mark == store.None:
 		return nil, nil
 	}
-	if v, err := identity.Parse(data); err == nil && v.At != path && strings.EqualFold(v.At, path) {
-		other, _, _ := store.ParseLocation(ctl.Name, v.At)
-		return fmt.Errorf("the %s %s is set at %s, which this store keeps in the same file as %s because its file system ignores case", kind, name, other, at), nil
+	return otherCase(ctl.Name, Setting{Kind: kind, Name: name, At: at, File: path}, data), nil
+}
+
+// otherCase refuses a secret or a value whose file holds one set at a
+// location of another case: on a file system that ignores case, /Work and
+// /work are one directory.
+func otherCase(ctl string, set Setting, data []byte) error {
+	if v, err := identity.Parse(data); err == nil && data != nil && v.At != set.File && strings.EqualFold(v.At, set.File) {
+		other, _, _ := store.ParseLocation(ctl, v.At)
+		return fmt.Errorf("the %s %s is set at %s, which this store keeps in the same file as %s because its file system ignores case", set.Kind, set.Name, other, set.At)
 	}
-	return nil, nil
+	return nil
+}
+
+// A Setting is a secret or a value set at a location, and its name in the
+// store.
+type Setting struct {
+	Kind, Name, At, File string
+}
+
+// Parse reads the name in the store of a secret or a value set at a
+// location. Any other name is none.
+func Parse(ctl, file string) (Setting, bool) {
+	at, entry, ok := store.ParseLocation(ctl, file)
+	for kind, dir := range map[string]string{Secret: "secrets/", Value: "values/"} {
+		if name, is := strings.CutPrefix(entry, dir); ok && is && !strings.Contains(name, "/") {
+			return Setting{Kind: kind, Name: name, At: at, File: file}, true
+		}
+	}
+	return Setting{}, false
+}
+
+// Under gives the secrets and values set at a prefix or under it, and why
+// a removal of them is refused where it is, as a remove of that one is: one
+// of them was set at a location of another case. limit is how many are read
+// side by side.
+func Under(ctx context.Context, s store.Store, ctl, prefix string, limit int) (set []Setting, refused, err error) {
+	under, err := store.Names(s.List(ctx, strings.TrimSuffix(store.LocationDir(ctl, prefix), "/+")))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, file := range under {
+		if one, ok := Parse(ctl, file); ok {
+			set = append(set, one)
+		}
+	}
+	others := make([]error, len(set))
+	err = store.Each(ctx, limit, len(set), func(i int) error {
+		data, _, err := s.Read(ctx, set[i].File)
+		if err == nil {
+			others[i] = otherCase(ctl, set[i], data)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, other := range others {
+		if other != nil {
+			return nil, other, nil
+		}
+	}
+	return set, nil, nil
+}
+
+// RemoveAll deletes secrets and values by their names in the store, limit
+// of them side by side.
+func RemoveAll(ctx context.Context, s store.Store, files []string, limit int) error {
+	return store.Each(ctx, limit, len(files), func(i int) error {
+		_, err := s.Delete(ctx, files[i], store.Overwrite)
+		return err
+	})
 }
 
 // entry is where a secret or a value set at a location is kept.
@@ -220,13 +287,13 @@ func remove(ctx context.Context, s store.Store, ctl *identity.Identity, kind, at
 // entries, files, blobs and keys among them, and a directory store reads
 // every file it lists.
 func List(ctx context.Context, s store.Store, ctl string) ([]Entry, error) {
-	return list(ctx, s, ctl, "secrets")
+	return list(ctx, s, ctl, Secret)
 }
 
 // ListValues gives the values set at every location, and where each is
 // set.
 func ListValues(ctx context.Context, s store.Store, ctl *identity.Identity) ([]Entry, error) {
-	entries, err := list(ctx, s, ctl.Name, "values")
+	entries, err := list(ctx, s, ctl.Name, Value)
 	if err != nil {
 		return nil, err
 	}
@@ -246,9 +313,8 @@ func list(ctx context.Context, s store.Store, ctl, kind string) ([]Entry, error)
 	}
 	var entries []Entry
 	for _, name := range names {
-		at, entry, ok := store.ParseLocation(ctl, name)
-		if found, ok2 := strings.CutPrefix(entry, kind+"/"); ok && ok2 && !strings.Contains(found, "/") {
-			entries = append(entries, Entry{Name: found, At: at})
+		if set, ok := Parse(ctl, name); ok && set.Kind == kind {
+			entries = append(entries, Entry{Name: set.Name, At: set.At})
 		}
 	}
 	return entries, nil

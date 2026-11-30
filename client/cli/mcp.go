@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -229,46 +230,26 @@ func (e *Env) call(ctx context.Context, t table, name string, arguments map[stri
 				return fmt.Sprintf("the command %q is not one this server was started with permission for", whole), true
 			}
 			if namesConfigOrStore(args) {
-				return "a call may not name a config or a store: the server's own are used", true
+				return errNamesConfig.Error(), true
 			}
 			var out, errOut bytes.Buffer
 			status := runProgram(ctx, g.path, args[1:], e.programEnv(), strings.NewReader(""), &out, &errOut)
 			return ran(status, out, errOut)
 		}
-		// The name a command is allowed by and the command that then runs
-		// are found by one reading of the command line, and a command that
-		// is refused is refused before any part of it runs.
-		cmd, rest := t.find(args)
-		if cmd == nil {
-			return fmt.Sprintf("%q is not a command", strings.Join(args, " ")), true
-		}
-		if !may(allow, cmd.Name) {
-			return fmt.Sprintf("the command %q is not one this server was started with permission for", cmd.Name), true
-		}
-		// corbie start's line names programs beside roles: it is read as
-		// corbie start reads it, and a program in it is refused.
-		if cmd.Name == "start" {
-			_, named, _ := items(cmd.env(ctx, nil, io.Discard, io.Discard), rest)
-			for _, it := range named {
-				if !slices.Contains(roles, it.name) {
-					return fmt.Sprintf("%q is a program on PATH, and corbie start never starts a program for a model", it.name), true
-				}
-			}
-		}
-		if namesConfigOrStore(rest) {
-			return "a call may not name a config or a store: the server's own are used", true
-		}
 		// A config or a store the server's line named is given to the
 		// command; one the environment names reaches it as it is.
-		full := []string{"--json"}
+		config, at := "", ""
 		if e.Given("config") {
-			full = append(full, "--config", e.config)
+			config = e.config
 		}
 		if e.Given("store") {
-			full = append(full, "--store", e.store)
+			at = e.store
 		}
 		var out, errOut bytes.Buffer
-		status := t.do(ctx, cmd, append(full, rest...), strings.NewReader(""), &out, &errOut)
+		status, err := t.call(ctx, args, config, at, func(name string) bool { return may(allow, name) }, strings.NewReader(""), &out, &errOut)
+		if err != nil {
+			return err.Error(), true
+		}
 		return ran(status, out, errOut)
 	}
 	return fmt.Sprintf("there is no tool named %q", name), true
@@ -281,12 +262,61 @@ func may(allow []string, name string) bool {
 	return len(allow) == 0 || slices.Contains(allow, name)
 }
 
-// namesConfigOrStore says whether a command line names a config or a
-// store.
+// errNamesConfig refuses a call that names a config, a store or a gateway.
+var errNamesConfig = errors.New("a call may not name a config, a store or a gateway: the server's own are used")
+
+// Call runs one command of Corbie's in this process for a caller that is no
+// terminal, as corbie mcp and the UI do: with --json, and with the config
+// and the store the caller was given. may says whether the caller may run
+// the command of a whole name; nil allows every command. An error is a
+// call that ran nothing: its words name no command, the command is not
+// allowed, it names a config, a store or a gateway itself, or it is a
+// corbie start that names a program. A program on PATH is never run.
+func Call(ctx context.Context, words []string, config, store string, may func(name string) bool, in io.Reader, out, errOut io.Writer) (int, error) {
+	return own().call(ctx, words, config, store, may, in, out, errOut)
+}
+
+// call is Call on a table. The name a command is allowed by and the command
+// that then runs are found by one reading of the command line, and a
+// command that is refused is refused before any part of it runs.
+func (t table) call(ctx context.Context, words []string, config, store string, may func(name string) bool, in io.Reader, out, errOut io.Writer) (int, error) {
+	cmd, rest := t.find(words)
+	if cmd == nil {
+		return 0, fmt.Errorf("%q is not a command", strings.Join(words, " "))
+	}
+	if may != nil && !may(cmd.Name) {
+		return 0, fmt.Errorf("the command %q is not one this server was started with permission for", cmd.Name)
+	}
+	// corbie start's line names programs beside roles: it is read as
+	// corbie start reads it, and a program in it is refused.
+	if cmd.Name == "start" {
+		_, named, _ := items(cmd.env(ctx, nil, io.Discard, io.Discard), rest)
+		for _, it := range named {
+			if !slices.Contains(roles, it.name) {
+				return 0, fmt.Errorf("%q is a program on PATH, and corbie start never starts a program for a model", it.name)
+			}
+		}
+	}
+	if namesConfigOrStore(rest) {
+		return 0, errNamesConfig
+	}
+	line := []string{"--json"}
+	if config != "" {
+		line = append(line, "--config", config)
+	}
+	if store != "" {
+		line = append(line, "--store", store)
+	}
+	return t.do(ctx, cmd, append(line, rest...), in, out, errOut), nil
+}
+
+// namesConfigOrStore says whether a command line names a config, a store
+// or a gateway: a call runs with the server's own, and a gateway a model
+// named would be sent the gateway's token.
 func namesConfigOrStore(args []string) bool {
 	return slices.ContainsFunc(args, func(arg string) bool {
 		flag := strings.TrimLeft(strings.SplitN(arg, "=", 2)[0], "-")
-		return strings.HasPrefix(arg, "-") && (flag == "config" || flag == "store")
+		return strings.HasPrefix(arg, "-") && (flag == "config" || flag == "store" || flag == "gateway")
 	})
 }
 

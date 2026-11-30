@@ -28,13 +28,14 @@ var ctx = context.Background()
 // world is a controller and a client on a memory store, with a clock the
 // test moves by hand.
 type world struct {
-	t      *testing.T
-	mem    *store.Memory
-	owner  store.Store
-	ctl    *identity.Identity
-	c1     *identity.Identity
-	ctrl   *controller.Controller
-	client *client.Client
+	t       *testing.T
+	mem     *store.Memory
+	owner   store.Store
+	ctl     *identity.Identity
+	c1      *identity.Identity
+	ctrl    *controller.Controller
+	client  *client.Client
+	exports int // how many exports the test has sent
 
 	mu     sync.Mutex
 	now    time.Time

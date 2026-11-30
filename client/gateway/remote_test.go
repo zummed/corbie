@@ -21,7 +21,7 @@ import (
 func Test_client_package_sends_to_a_gateway(t *testing.T) {
 	s := newSeveral(t)
 	editor, viewer := s.enrol("editor", "all", "at:/**"), s.enrol("viewer")
-	as := s.serve(editor, map[string]*client.Client{"edits": editor.As("alice@example.com"), "views": viewer})
+	as := s.serve(editor, map[string]*client.Client{"edits": sendingAs(editor, "alice@example.com"), "views": viewer})
 	c := as("edits")
 	remote, views := client.Remote(c.url, "edits"), client.Remote(c.url, "views")
 	ctx, stop := context.WithTimeout(context.Background(), 30*time.Second)
@@ -129,7 +129,7 @@ output: ${stages.copy.output}
 	if _, err := remote.Step(ctx, id, 99); !errors.Is(err, client.ErrNoStep) {
 		t.Errorf("a step the record does not hold gave %v", err)
 	}
-	if _, err := remote.Start(ctx, client.Start{At: "nowhere"}); err == nil || !strings.Contains(err.Error(), "a start names the location") {
+	if _, err := remote.Start(ctx, client.Start{At: "nowhere"}); err == nil || !strings.Contains(err.Error(), "a start names a location") {
 		t.Errorf("a start at no location gave %v", err)
 	}
 	if _, err := client.Remote(c.url, "wrong").List(ctx, client.Filter{}); err == nil || !strings.Contains(err.Error(), "does not show a token") {
@@ -163,5 +163,22 @@ func Test_client_package_gateway_message_not_taken(t *testing.T) {
 	}}
 	if _, err := client.Remote(c.url, c.token).Cancel(context.Background(), id, 200*time.Millisecond); !errors.Is(err, client.ErrNotTaken) {
 		t.Errorf("a cancel no controller takes gave %v", err)
+	}
+}
+
+// sendingAs gives a client sending its messages for a principal.
+func sendingAs(c *client.Client, principal string) *client.Client {
+	as, err := c.As(principal)
+	if err != nil {
+		panic(err)
+	}
+	return as
+}
+
+// A client that sends to a gateway names no principal: the gateway's token
+// names it, so As refuses and gives no client.
+func TestAsRefusesAClientThroughAGateway(t *testing.T) {
+	if c, err := client.Remote("http://127.0.0.1:1", "a-token-of-sixteen").As("alice@example.com"); err == nil || c != nil || !strings.Contains(err.Error(), "the gateway's token names it") {
+		t.Fatalf("As gave %v, %v", c, err)
 	}
 }

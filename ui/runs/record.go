@@ -29,98 +29,26 @@ type line struct {
 	End     string
 }
 
-// lines gives an entry of a record as Corbie's command line prints it,
-// which it keeps to itself, with the run named as name, and its time as
-// the steps of a run that started on day show it.
+// lines gives an entry of a record as Corbie's command line prints it, with
+// the run named as name, and its time as the steps of a run that started on
+// day show it.
 func lines(e client.Entry, name string, day time.Time) []line {
 	at := page.Clock(e.Time, day)
-	if e.Step == 0 {
-		data, _ := json.Marshal(e.Data, json.Deterministic(true))
-		text := string(data)
-		if s, ok := e.Data.(string); ok {
-			text = s
-		}
-		return []line{{Time: at, Machine: name, Text: fmt.Sprintf("%s %s: %s", e.Job, e.Name, text)}}
-	}
 	var out []line
-	add := func(way, text string) {
-		out = append(out, line{Time: at, Machine: name, Step: e.Step, Way: way, Text: text})
-	}
-	for _, event := range e.Events {
-		text := event.Name
-		switch from := event.Sender; {
-		case from != nil && from.Client != "":
-			text += " from client:" + from.Client
-		case from != nil:
-			text += " from " + senderOf(event.Event) + " " + from.Run
-		case event.From != "":
-			text += " from " + event.From
-		}
-		if failed, _ := event.Data.(map[string]any); failed["refused"] != nil {
-			text += fmt.Sprintf(" denied: %v", failed["refused"])
-		} else if event.Data != nil {
-			data, _ := json.Marshal(event.Data, json.Deterministic(true))
-			text += " " + clip(string(data))
-		}
-		add("in", text)
-	}
-	for _, ask := range e.Asks {
-		text := ""
-		switch ask.Kind {
-		case instance.AskScript:
-			text = fmt.Sprintf("job %s: a script, on %s", ask.Name, ask.Runner)
-		case instance.AskChild:
-			text = fmt.Sprintf("job %s: a machine, %s", ask.Name, ask.Child)
-		case instance.AskCancel:
-			text = "cancel " + ask.Name
-		case instance.AskEvent:
-			to := "its parent"
-			switch {
-			case ask.Location != "":
-				to = sentTo(&ask)
-			case ask.Client != "":
-				to = "client:" + ask.Client
-			case ask.Direct:
-				to = ask.To
-			case ask.Name != "":
-				to = ask.Name
-			}
-			text = fmt.Sprintf("send %s to %s", ask.Event.Name, to)
-			switch {
-			case ask.Undelivered:
-				text += " · undelivered: " + cmp.Or(ask.Text, "it is not running")
-			case ask.Run != "":
-				text += " · started " + ask.Run
-			case ask.Location != "":
-				text += " · " + ask.To
-			}
-		case instance.AskFail:
-			text = fmt.Sprintf("%s fails: %s", ask.Name, ask.Error.Error)
-			if ask.Error.Refused != "" {
-				text = fmt.Sprintf("%s fails, denied: %s", ask.Name, ask.Error.Refused)
-			}
-		case instance.AskHold:
-			text = fmt.Sprintf("hold %s for its hooks", ask.Name)
-		case instance.AskNote:
-			text = ask.Text
+	for _, l := range e.Lines() {
+		switch l.Way {
+		case "emit":
+			out = append(out, line{Time: at, Machine: name, Text: l.Text})
+		case "end":
+			out = append(out, line{Time: at, Machine: name, Step: e.Step, Text: l.Text, End: l.Text})
 		default:
-			continue
+			out = append(out, line{Time: at, Machine: name, Step: e.Step, Way: l.Way, Text: l.Text})
 		}
-		add("out", text)
-	}
-	if e.Status != instance.Running {
-		add("", e.Status)
-		out[len(out)-1].End = e.Status
 	}
 	return out
 }
 
-func clip(text string) string {
-	if len(text) > 200 {
-		return text[:200] + "…"
-	}
-	return text
-}
+func clip(text string) string { return client.Clip(text) }
 
 // senderOf gives the address of the run or client that sent an event, as
 // the command line writes it, or nothing for an event from within the run.
@@ -509,10 +437,10 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 		}
 		for k := range e.Asks {
 			a := &e.Asks[k]
-			if a.Name != "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild || a.Kind == instance.AskHold || a.Kind == instance.AskCall) {
+			if a.Name != "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild || a.Kind == instance.AskHold || a.Kind == instance.AskCall || a.Kind == instance.AskClient) {
 				jobs[named(a.Name)] = a
 			}
-			if a.Name != "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild || a.Kind == instance.AskCall) {
+			if a.Name != "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild || a.Kind == instance.AskCall || a.Kind == instance.AskClient) {
 				began[named(a.Name)] = e.Time
 			}
 			switch a.Kind {

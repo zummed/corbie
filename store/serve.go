@@ -429,23 +429,17 @@ func (s *Server) wait(ctx context.Context, p Party, under string, served Store) 
 	if err := checkUnder(under); err != nil {
 		return false, err
 	}
-	var f *directory
-	switch served := served.(type) {
-	case *directory:
-		f = served
-	case leader:
-		f = served.m.dir
-	default:
+	if _, ok := served.(picking); !ok {
 		return false, fmt.Errorf("store: only a directory is served")
 	}
-	written, stop := f.noticeIf(under, func(name string) bool { return p.Allows(ActRead, name) })
+	written, stop := held{served, p}.Notice(under)
 	defer stop()
-	held := time.After(servedWait)
+	waited := time.After(servedWait)
 	for {
 		select {
 		case <-written:
 			return true, nil
-		case <-held:
+		case <-waited:
 			return false, nil
 		case <-s.stopped():
 			return false, nil

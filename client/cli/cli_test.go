@@ -525,14 +525,16 @@ func TestModelServer(t *testing.T) {
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"corbie","arguments":{"args":["test","` + filepath.Join(dir, "double.js") + `","--input","{\"n\":4}"]}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"corbie","arguments":{"args":["init","--store","/tmp/x"]}}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"corbie","arguments":{"args":["test","x.js","--store","/elsewhere"]}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"corbie","arguments":{"args":["test","x.js","--gateway","http://elsewhere.example"]}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"corbie","arguments":{"args":["test","x.js","--gateway=http://elsewhere.example"]}}}`,
 	}, "\n") + "\n"
 	out := m.ok(calls, "mcp", "--allow", "test")
 	// Calls run side by side and are answered as each ends: an answer
 	// begins with the ID of its call, and they are read in that order.
 	answers := strings.Split(strings.TrimSpace(out), "\n")
 	slices.Sort(answers)
-	if len(answers) != 6 {
-		t.Fatalf("six calls were answered %d times:\n%s", len(answers), out)
+	if len(answers) != 8 {
+		t.Fatalf("eight calls were answered %d times:\n%s", len(answers), out)
 	}
 	if !strings.Contains(answers[1], "corbie test") || strings.Contains(answers[1], "corbie init ") || !strings.Contains(answers[1], "stays until the run ends") {
 		t.Fatalf("the tools were described as %s", answers[1])
@@ -546,8 +548,10 @@ func TestModelServer(t *testing.T) {
 	if !strings.Contains(answers[4], "not one this server was started with permission for") || !strings.Contains(answers[4], `"isError":true`) {
 		t.Fatalf("a command not allowed was answered %s", answers[4])
 	}
-	if !strings.Contains(answers[5], "may not name a config or a store") {
-		t.Fatalf("a call naming a store was answered %s", answers[5])
+	for _, answer := range answers[5:] {
+		if !strings.Contains(answer, "may not name a config, a store or a gateway") {
+			t.Fatalf("a call naming a store or a gateway was answered %s", answer)
+		}
 	}
 }
 

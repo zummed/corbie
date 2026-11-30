@@ -6,8 +6,6 @@ package gateway
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -122,6 +120,18 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				who, err := c.Who(ctx)
 				reply(w, who, err)
 			}
+		case route == "trees" && r.Method == http.MethodGet:
+			if takes(w, query, "at") {
+				// A refusal is the caller's mistake: the tree is not its own.
+				tree, err := c.Export(ctx, query.Get("at"), 0, g.interval())
+				if errors.Is(err, client.ErrRefused) {
+					fail(w, http.StatusForbidden, err)
+				} else if err != nil {
+					reply(w, nil, err)
+				} else {
+					reply(w, tree.Wire(), nil)
+				}
+			}
 		case r.Method != http.MethodPost:
 			fail(w, http.StatusNotFound, fmt.Errorf("there is no such route"))
 		case !slices.Contains([]string{"trees", "trees/remove", "secrets", "values", "events"}, route):
@@ -144,12 +154,20 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.start(w, r, c)
 		}
 	case len(parts) == 1 && r.Method == http.MethodGet:
-		if !takes(w, query, "all", "status", "parent", "label", "at", "key", "watch") {
+		if !takes(w, query, "all", "status", "parent", "label", "at", "under", "key", "newest", "watch") {
 			return
 		}
-		filter := client.Filter{Status: query.Get("status"), Parent: query.Get("parent"), Location: query.Get("at"), Key: query.Get("key"), Finished: query.Has("all")}
-		if filter.Status != "" && !slices.Contains(client.Statuses, filter.Status) {
-			fail(w, http.StatusBadRequest, fmt.Errorf("status is %s", strings.Join(client.Statuses, ", ")))
+		filter := client.Filter{Status: query.Get("status"), Parent: query.Get("parent"), Location: query.Get("at"), Under: query.Get("under"), Key: query.Get("key"), Finished: query.Has("all")}
+		if query.Has("newest") {
+			n, err := strconv.Atoi(query.Get("newest"))
+			if err != nil || n < 1 {
+				fail(w, http.StatusBadRequest, fmt.Errorf("newest is a number of runs, 1 or more"))
+				return
+			}
+			filter.Newest = n
+		}
+		if err := filter.Check(); err != nil {
+			fail(w, http.StatusBadRequest, err)
 			return
 		}
 		labels, err := client.ParseLabels(query["label"])
@@ -184,16 +202,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // caller gives the client the token of a request names, or why the request
 // is refused. Every token of the gateway's is compared, each in a way that
 // takes the same time whether the one shown is nearly right or wholly wrong,
-// and whatever its length: what is compared is a digest of each, and two
-// digests are of one length. A token that is none of them is the issuer's
+// and whatever its length. A token that is none of them is the issuer's
 // to name a client by, where the gateway has an issuer.
 func (g *Gateway) caller(r *http.Request) (*client.Client, error) {
 	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	shown := sha256.Sum256([]byte(token))
 	var named *client.Client
 	for held, c := range g.Callers {
-		digest := sha256.Sum256([]byte(held))
-		if subtle.ConstantTimeCompare(shown[:], digest[:]) == 1 && held != "" && bearer {
+		if client.SameToken(token, held) && bearer {
 			named = c
 		}
 	}
@@ -331,10 +346,6 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 		}
 	}
 	var err error
-	if err := store.CheckLocation(s.At); err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("a start names the location the run starts at, as at: %v", err))
-		return
-	}
 	// An input of null is no input.
 	if st.Input, err = client.WithFiles(s.Input, files); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -344,10 +355,6 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 	st.Timeout, st.Life = time.Duration(s.Timeout), time.Duration(s.Life)
 	// The start's own list, which narrows the run and everything below.
 	if len(s.Allow)+len(s.Deny) > 0 {
-		if err := permission.CheckList(slices.Concat(s.Allow, s.Deny)); err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
-		}
 		st.Allow = &permission.Layer{Allow: s.Allow, Deny: s.Deny}
 	}
 	// A wait that cannot be read is refused before anything starts, and so
@@ -436,22 +443,14 @@ func (e ofRun) Unwrap() error { return e.error }
 
 // submit is what the part named submit of a request to submit a tree holds,
 // as JSON: the prefix the tree is recorded at, the directory it came from,
-// which its machines read as run.context, and, for a tree of one file, the
-// file.
+// which its machines read as run.context, for a tree of one file, the file,
+// and whether the submit is forced.
 type submit struct {
 	At        string           `json:"at"`
 	Directory string           `json:"directory,omitzero"`
 	File      string           `json:"file,omitzero"`
+	Force     bool             `json:"force,omitzero"`
 	Life      machine.Duration `json:"life,omitzero"`
-}
-
-// submitted is the answer to a submit: its receipt, and what is wrong with
-// each file that could not be read as a machine, by its location.
-type submitted struct {
-	Taken    bool                `json:"taken"`
-	Refused  string              `json:"refused,omitzero"`
-	Tree     *instance.Submitted `json:"tree,omitzero"`
-	Problems map[string]string   `json:"problems,omitzero"`
 }
 
 // submit records a tree from an upload form. Its parts are:
@@ -487,8 +486,8 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusBadRequest, fmt.Errorf("the part submit cannot be read: %v", err))
 		return
 	}
-	if err := store.CheckLocation(s.At); err != nil || s.At == "/" {
-		fail(w, http.StatusBadRequest, fmt.Errorf("a submit names the prefix the tree is recorded at, as at: / and the names of one or more directories, as /home"))
+	if err := store.CheckPrefix(s.At); err != nil {
+		fail(w, http.StatusBadRequest, fmt.Errorf("a submit names the prefix the tree is recorded at, as at: %w", err))
 		return
 	}
 	if s.File != "" && !local(s.File) {
@@ -544,7 +543,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusBadRequest, errors.New(plain(err)))
 		return
 	}
-	tree.Directory = s.Directory
+	tree.Directory, tree.Force = s.Directory, s.Force
 	message, err := c.Submit(r.Context(), tree, time.Duration(s.Life))
 	if err != nil {
 		reply(w, nil, err)
@@ -555,14 +554,10 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		reply(w, nil, err)
 		return
 	}
-	answer := submitted{Taken: receipt.Taken, Refused: receipt.Refused, Tree: receipt.Tree}
-	for _, m := range tree.Machines {
-		if m.Problem != nil {
-			if answer.Problems == nil {
-				answer.Problems = map[string]string{}
-			}
-			answer.Problems[m.Location] = plain(m.Problem)
-		}
+	// A problem's text names no path of the gateway's own computer.
+	answer := tree.Answer(receipt)
+	for location, problem := range answer.Problems {
+		answer.Problems[location] = plain(errors.New(problem))
 	}
 	reply(w, answer, nil)
 }

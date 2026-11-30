@@ -38,7 +38,10 @@ func (*watcher) Variable(string) (string, bool, error)                { return "
 func (*watcher) ReadBlob(blob.Ref, int64, int64) ([]byte, error)      { return nil, nil }
 func (*watcher) WriteBlob(string, int64, io.Reader) (blob.Ref, error) { return blob.Ref{}, nil }
 func (*watcher) Define(string, map[string]string) (blob.Ref, error)   { return blob.Ref{}, nil }
-func (w *watcher) text() string                                       { return strings.Join(w.pieces, "") }
+func (*watcher) BuildTree(plugin.Tree, map[string][]byte) ([]plugin.TreeProblem, *blob.Ref, error) {
+	return nil, nil, nil
+}
+func (w *watcher) text() string { return strings.Join(w.pieces, "") }
 
 // standIn is a model service built for the tests. It answers each call
 // with the events it is given, one after another, and keeps what it was

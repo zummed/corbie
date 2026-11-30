@@ -17,6 +17,7 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/store"
 )
 
@@ -31,11 +32,16 @@ type Filter struct {
 	Parent string
 	// Location keeps the runs at a location.
 	Location string
+	// Under keeps the runs at a prefix or under it.
+	Under string
 	// Key keeps the runs of a keyed location with this key.
 	Key string
 	// Finished takes in the runs that have ended and are still kept. A
 	// Status of a run that has ended takes them in as well.
 	Finished bool
+	// Newest gives at most this many runs, the newest first: every run, in
+	// the order of their names, where it is 0.
+	Newest int
 }
 
 func (f Filter) finished() bool {
@@ -46,6 +52,15 @@ func (f Filter) finished() bool {
 // run that is listed can be.
 var Statuses = []string{instance.Running, instance.Done, instance.Failed, instance.Cancelled}
 
+// Check says whether a listing can be narrowed as the filter narrows it:
+// its status is one a listed run can have.
+func (f Filter) Check() error {
+	if f.Status != "" && !slices.Contains(Statuses, f.Status) {
+		return fmt.Errorf("status is %s", strings.Join(Statuses, ", "))
+	}
+	return nil
+}
+
 func (f Filter) keeps(r *Run) bool {
 	if f.Status != "" && r.Status != f.Status {
 		return false
@@ -54,6 +69,9 @@ func (f Filter) keeps(r *Run) bool {
 		return false
 	}
 	if f.Location != "" && r.Location != f.Location {
+		return false
+	}
+	if f.Under != "" && !permission.Under(f.Under, r.Location) {
 		return false
 	}
 	if f.Key != "" && r.Key != f.Key {
@@ -71,6 +89,9 @@ func (f Filter) keeps(r *Run) bool {
 // every instance, not only roots. A client sees its own and those whose
 // file's read: lists it; a viewer with access to heads sees everyone's.
 func (c *Client) List(ctx context.Context, filter Filter) ([]*Run, error) {
+	if err := filter.Check(); err != nil {
+		return nil, err
+	}
 	if c.remote != nil {
 		var runs []*Run
 		return runs, c.remote.get(ctx, "/runs?"+filter.query().Encode(), &runs)
@@ -81,6 +102,10 @@ func (c *Client) List(ctx context.Context, filter Filter) ([]*Run, error) {
 		if filter.keeps(run) {
 			runs = append(runs, run)
 		}
+	}
+	if filter.Newest > 0 {
+		slices.SortStableFunc(runs, func(a, b *Run) int { return b.Started.Compare(a.Started) })
+		runs = runs[:min(filter.Newest, len(runs))]
 	}
 	return runs, err
 }
@@ -114,6 +139,9 @@ func (c *Client) heads(ctx context.Context, finished bool, last map[string]headR
 		}
 		var unread []string
 		for _, l := range listed {
+			if c.as != "" && store.InstanceClient(strings.TrimPrefix(l.Name, place+"/")) != c.as {
+				continue // a job reads only the runs of its own client, which a head's name gives
+			}
 			if was, known := last[l.Name]; known && was.mark == l.Mark {
 				read[l.Name] = was
 			} else {
@@ -680,7 +708,7 @@ func shown[T any](place string, entry *T) (*T, error) {
 		return nil, err
 	}
 	data, _ = blob.Shown(data, func(at string, ref blob.Ref) (any, error) {
-		return map[string]any{"$blob": place + "/" + at, "type": ref.Type, "size": float64(ref.Size)}, nil
+		return ref.ShownAt(place + "/" + at), nil
 	})
 	text, err := json.Marshal(data)
 	if err != nil {
@@ -936,7 +964,9 @@ func (c *Client) OutputWithBytes(ctx context.Context, id string, most int64) (an
 			data = base64.StdEncoding.EncodeToString(contents)
 			read[ref] = data
 		}
-		return map[string]any{"$blob": path, "type": ref.Type, "size": float64(ref.Size), "data": data}, nil
+		shown := ref.ShownAt(path)
+		shown["data"] = data
+		return shown, nil
 	})
 }
 

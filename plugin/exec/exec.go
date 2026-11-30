@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io"
 	osexec "os/exec"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/zummed/corbie/plugin"
@@ -25,54 +23,23 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	to := "exec:" + name
-	var secrets []*plugin.Secret
-	reveal := func(v any) (string, error) {
-		if s, ok := v.(*plugin.Secret); ok {
-			secrets = append(secrets, s)
-		}
-		return job.Reveal(v, to)
-	}
-	given, err := opt.List("args")
+	args, err := opt.List("args")
 	if err != nil {
 		return nil, err
-	}
-	args := make([]string, len(given))
-	for i, arg := range given {
-		if arg == nil {
-			return nil, plugin.Errorf(plugin.BadInput, "args item %d is null: an argument is text, a number or a handle to a secret", i+1)
-		}
-		if n, ok := arg.(float64); ok {
-			arg = formatNumber(n)
-		}
-		if args[i], err = reveal(arg); err != nil {
-			return nil, err
-		}
 	}
 	vars, err := opt.Map("env")
 	if err != nil {
 		return nil, err
 	}
-	var env []string
+	var env []plugin.Variable
 	for name, value := range vars.All() {
-		if value == nil {
-			return nil, plugin.Errorf(plugin.BadInput, "env %s is null: a variable is text or a handle to a secret", name)
-		}
-		text, err := reveal(value)
-		if err != nil {
-			return nil, err
-		}
-		env = append(env, name+"="+text)
+		env = append(env, plugin.Variable{Name: name, Value: value})
 	}
+	// A secret is given to the program as its input whole. A blob is given
+	// as it is read, a part at a time.
 	var input io.Reader
-	if s, ok := opt["input"].(*plugin.Secret); ok {
-		text, err := reveal(s)
-		if err != nil {
-			return nil, err
-		}
-		input = strings.NewReader(text)
-	} else if opt.Has("input") {
-		// A blob is given to the program as it is read, a part at a time.
+	secret, _ := opt["input"].(*plugin.Secret)
+	if secret == nil && opt.Has("input") {
 		if input, _, _, err = job.Reading(opt["input"]); err != nil {
 			return nil, err
 		}
@@ -92,7 +59,7 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
-	cmd, err := job.Program(ctx, name, plugin.ProgramOptions{Args: args, Env: env, Dir: dir, Stdin: input, Secrets: secrets})
+	cmd, err := job.Program(ctx, name, plugin.ProgramOptions{Args: args, Env: env, Dir: dir, Stdin: input, Input: secret})
 	if err != nil {
 		return nil, err
 	}
@@ -131,8 +98,6 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	return map[string]any{"status": float64(cmd.ProcessState.ExitCode()), "out": out, "err": errOut.Text()}, nil
 }
 
-func formatNumber(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
-
 const page = `exec: this plugin runs a program on the runner.
 
   exec.run(program, { args, input, env, dir, timeout, as })   gives { status, out, err }
@@ -141,9 +106,9 @@ program is a name on the runner's PATH, or a path. A path with no leading / is
 in the job's scratch directory (` + "`corbie manual scripts`" + `).
 
 Options:
-  args      a list of text, numbers and handles to secrets (` + "`corbie manual secrets`" + `)
+  args      a list of text, numbers, true or false, and handles to secrets (` + "`corbie manual secrets`" + `)
   input     stdin: text, bytes, a blob or a handle
-  env       a map of text and handles; the program gets these variables and PATH, and no others
+  env       a map of text, numbers, true or false, and handles; the program gets these variables and PATH, and no others
   dir       the working directory; default the job's scratch directory
   timeout   seconds, or text such as "30s"; default 1m
   as        the form of out: "text", "bytes", "json" or "blob"; default "text"

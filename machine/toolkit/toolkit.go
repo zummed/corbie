@@ -54,17 +54,8 @@ type state struct {
 // names a machine, whose description it takes, and its arguments are that
 // machine's input without the names the tool fixes.
 type Tool struct {
-	Description string           `json:"description"`
-	Args        map[string]any   `json:"args,omitzero"`
-	Job         *machine.JobSpec `json:"job"`
-	// Machine is the file of the machine the tool names, and Call its
-	// location. Job runs it with the input the tool fixes.
-	Machine string `json:"machine,omitzero"`
-	Call    string `json:"call,omitzero"`
+	machine.ToolSpec
 }
-
-// named says the tool names a machine, by its file or its location.
-func (t *Tool) named() bool { return t.Machine != "" || t.Call != "" }
 
 // What a request asks, as its do: says.
 const (
@@ -153,10 +144,10 @@ func (toolkitType) Fill(p *machine.Parser, f *machine.Fields) any {
 		for _, name := range sortedNames(files) {
 			paths = append(paths, name)
 		}
-		t.Tools = map[string]*Tool{readTool: {Description: "Read one of the toolkit's files.",
+		t.Tools = map[string]*Tool{readTool: {ToolSpec: machine.ToolSpec{Description: "Read one of the toolkit's files.",
 			Args: map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string", "enum": paths}},
 				"required": []any{"path"}, "additionalProperties": false},
-			Job: &machine.JobSpec{Script: readScript, Alone: true, Input: map[string]any{"path": "${args.path}"}}}}
+			Job: &machine.JobSpec{Script: readScript, Alone: true, Input: map[string]any{"path": "${args.path}"}}}}}
 	}
 	tools, order := f.Map("tools")
 	for _, name := range order {
@@ -173,25 +164,7 @@ func (toolkitType) Fill(p *machine.Parser, f *machine.Fields) any {
 		if tf.Has("machine") || tf.Has("call") {
 			tool = fillNamed(p, tf, place)
 		} else {
-			for _, field := range []string{"input", "approve", "meta"} {
-				if tf.Has(field) {
-					p.Problem(place+"."+field, "%s: belongs to a tool with machine: or call:; a tool with job: writes its input, approve and meta in the job", field)
-				}
-			}
-			tf.Value("input")
-			tf.Bool("approve")
-			tf.Value("meta")
-			tool = &Tool{Description: tf.Text("description")}
-			args, _ := tf.Map("args")
-			full, err := shortForm.Full(args)
-			if err != nil {
-				p.Problem(place+".args", "%v", err)
-				full = args
-			}
-			tool.Args = full
-			if job, ok := tf.Value("job"); ok {
-				tool.Job = p.Job(place+".job", job)
-			}
+			tool = &Tool{p.Tool(tf, place, "a tool", shortForm)}
 		}
 		tf.Done()
 		if t.Tools == nil {
@@ -230,19 +203,17 @@ func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
 		return tool
 	}
 	tool.Description = target.Description
-	switch {
-	case target.Type == "toolkit":
+	named := machine.Recorded{Description: target.Description, Lifetime: target.Lifetime, Input: target.Input}
+	var wrong []machine.Wrong
+	if target.Type == "toolkit" {
 		p.Problem(place+at, "%s is a toolkit: a toolkit's tool names a machine that is no toolkit", the)
-	case target.Description == "":
-		p.Problem(place+at, "%s has no description:, which is the tool's", the)
-	}
-	if tool.Call != "" && target.Lifetime != machine.LifetimeTransient {
-		p.Problem(place+at, "%s is %s: a tool calls a transient location only", the, target.Lifetime)
+	} else {
+		wrong = named.Named(at, the, "tool", tool.Call != "")
 	}
 	fixed, _ := tool.Job.Input.(map[string]any)
-	var wrong []machine.Wrong
-	tool.Args, wrong = machine.Recorded{Input: target.Input}.Args(at, the, fixed)
-	for _, w := range wrong {
+	args, more := named.Args(at, the, fixed)
+	tool.Args = args
+	for _, w := range append(wrong, more...) {
 		p.Problem(place+w.At, "%s", w.Text)
 	}
 	return tool
@@ -272,38 +243,11 @@ func (toolkitType) Check(c *machine.Checker, def *machine.Definition) {
 	for _, name := range sortedNames(t.Tools) {
 		tool, place := t.Tools[name], "tools."+name
 		c.Name(place, name)
-		if tool == nil || tool.Job == nil {
+		if tool == nil {
 			c.Problem(place, "a tool needs a job")
 			continue
 		}
-		if tool.named() {
-			// What the machine gives was checked as it was read, and one
-			// that could not be read has its problem.
-			if tool.Args != nil {
-				if _, err := machine.CompileShape(tool.Args); err != nil {
-					c.Problem(place, "%v", err)
-				}
-			}
-			c.Job(place, tool.Job, "input")
-			continue
-		}
-		if tool.Description == "" {
-			c.Problem(place+".description", "a tool says what it is for, for the model to choose by")
-		} else if machine.HasExpr(tool.Description) {
-			c.Problem(place+".description", "a description is plain text, with no expression")
-		}
-		if _, err := machine.CompileShape(tool.Args); err != nil {
-			c.Problem(place+".args", "%v", err)
-		}
-		c.Job(place+".job", tool.Job, "args", "input")
-		// A job that reads an argument the shape does not name would
-		// always find it missing.
-		properties, _ := tool.Args["properties"].(map[string]any)
-		for _, read := range machine.ReadsIn(append([]any{tool.Job.Input}, tool.Job.Addressed()...), "args") {
-			if _, named := properties[read.Name]; !named {
-				c.Problem(place+".job", "it reads \"args.%s\", which the tool's args do not name", read.Name)
-			}
-		}
+		c.Tool(place, &tool.ToolSpec)
 	}
 }
 
@@ -503,7 +447,7 @@ func (t *Toolkit) start(in *machine.StepIn, r *request, input any) (any, *machin
 	if err := machine.Fits(schema, r.Args); err != nil {
 		return nil, nil, fmt.Errorf("the arguments do not fit the tool %q: %v", r.Tool, err)
 	}
-	if tool.named() {
+	if tool.Named() {
 		// A tool that names a machine gives it the arguments as they were
 		// given, with the input the tool fixes over them.
 		job, err := tool.Job.Fill(eval, scope, "tools."+r.Tool, r.Tool)

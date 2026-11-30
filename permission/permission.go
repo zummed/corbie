@@ -33,7 +33,7 @@ type Layer struct {
 	Fix string `json:"fix,omitzero"`
 }
 
-// The eight kinds of permission.
+// The nine kinds of permission.
 const (
 	Read   = "fs.read"
 	Write  = "fs.write"
@@ -43,30 +43,27 @@ const (
 	Secret = "secret"
 	Send   = "send"
 	At     = "at"
+	Runs   = "runs"
 )
 
 // Unencrypted is a destination of a secret and not a kind: a connection to
 // a host, whether it is encrypted or not.
 const Unencrypted = "net.unencrypted"
 
-var kinds = map[string]bool{Read: true, Write: true, Net: true, Exec: true, Env: true, Secret: true, Send: true, At: true}
+var kinds = map[string]bool{Read: true, Write: true, Net: true, Exec: true, Env: true, Secret: true, Send: true, At: true, Runs: true}
 
 // The groups, each standing for every scope of its kinds. "all" allows
-// everything, secrets, send and at included, and means the same in every
-// layer. send and at are in no other group.
+// everything, secrets, send, at and runs included, and means the same in
+// every layer. send, at and runs are in no other group.
 var groups = map[string][]string{
 	"network": {Net}, "disk": {Read, Write}, "exec": {Exec}, "env": {Env},
-	"all": {Read, Write, Net, Exec, Env, Secret, Send, At},
+	"all": {Read, Write, Net, Exec, Env, Secret, Send, At, Runs},
 }
 
 // CheckWritten says what is wrong with an entry as it is written in a list
 // of a definition: a group, or a kind and a scope. The kind is written out;
-// the scope may still hold an expression to be filled in. An at entry is
-// written in a client's ceiling only (see CheckCeiling).
+// the scope may still hold an expression to be filled in.
 func CheckWritten(entry string) error {
-	if kind, _, _ := strings.Cut(entry, ":"); kind == At {
-		return fmt.Errorf("%q: an at entry is written in a client's ceiling only", entry)
-	}
 	return readable(entry)
 }
 
@@ -77,15 +74,16 @@ func readable(entry string) error {
 	}
 	kind, scope, ok := strings.Cut(entry, ":")
 	if !ok || !kinds[kind] {
-		return fmt.Errorf("%q is not a permission: write a kind and a scope, such as net:api.github.com (the kinds are fs.read, fs.write, net, exec, env, secret, send and at; the groups are network, disk, exec, env and all)", entry)
+		return fmt.Errorf("%q is not a permission: write a kind and a scope, such as net:api.github.com (the kinds are fs.read, fs.write, net, exec, env, secret, send, at and runs; the groups are network, disk, exec, env and all)", entry)
 	}
 	if scope == "" {
 		return fmt.Errorf("%q has no scope", entry)
 	}
-	if kind == At && !strings.HasPrefix(scope, "/") {
-		return fmt.Errorf("%q: an at entry is a prefix starting with /, as in at:/home", entry)
+	// A definition may fill an at or a runs entry's prefix from its input.
+	if (kind == At || kind == Runs) && !strings.HasPrefix(scope, "/") && !strings.HasPrefix(scope, "${") {
+		return fmt.Errorf("%q: %s %s entry is a prefix starting with /, as in %s:/home", entry, map[string]string{At: "an", Runs: "a"}[kind], kind, kind)
 	}
-	if kind == Send || kind == At {
+	if kind == Send || kind == At || kind == Runs {
 		// An expression is filled in later, and the parts around it are
 		// checked now.
 		if err := checkLocation(withoutExpressions(scope)); err != nil {
@@ -151,9 +149,33 @@ func secretName(name string, pattern bool) bool {
 }
 
 // CheckList says what is wrong with a list of entries written out in full,
-// as a runner's ceiling or a start's list is.
+// as a start's list is.
 func CheckList(entries []string) error {
 	return checkList(entries, CheckWritten)
+}
+
+// Check says what is wrong with a layer written out in full, as the list a
+// run is started with: its allow entries, then its deny entries.
+func (l *Layer) Check() error {
+	if err := CheckList(l.Allow); err != nil {
+		return fmt.Errorf("allow: %w", err)
+	}
+	if err := CheckList(l.Deny); err != nil {
+		return fmt.Errorf("deny: %w", err)
+	}
+	return nil
+}
+
+// CheckRunnerCeiling says what is wrong with a runner's ceiling: a list
+// written out in full, with no at and no runs entry. The controller carries
+// out a client's act, so a runner's ceiling takes no part.
+func CheckRunnerCeiling(entries []string) error {
+	return checkList(entries, func(entry string) error {
+		if kind, _, _ := strings.Cut(entry, ":"); kind == At || kind == Runs {
+			return fmt.Errorf("%q: %s %s entry is written in a client's ceiling and in a definition, not in a runner's ceiling", entry, map[string]string{At: "an", Runs: "a"}[kind], kind)
+		}
+		return readable(entry)
+	})
 }
 
 // CheckCeiling says what is wrong with a client's ceiling, the one list in
@@ -207,6 +229,30 @@ func checkFull(location string) error {
 	return nil
 }
 
+// ExprEnd finds the brace that closes an expression, in the text after its
+// ${, passing over braces inside it and inside its strings.
+func ExprEnd(src string) (int, error) {
+	depth := 0
+	for i := 0; i < len(src); i++ {
+		switch c := src[i]; c {
+		case '{':
+			depth++
+		case '}':
+			if depth == 0 {
+				return i, nil
+			}
+			depth--
+		case '"', '\'', '`':
+			for i++; i < len(src) && src[i] != c; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+			}
+		}
+	}
+	return 0, errors.New("an expression is opened with ${ and never closed")
+}
+
 // withoutExpressions gives a scope with each ${...} in it put as one
 // letter, so that the parts around an expression can be checked.
 func withoutExpressions(scope string) string {
@@ -217,16 +263,10 @@ func withoutExpressions(scope string) string {
 			return b.String() + scope
 		}
 		b.WriteString(scope[:start] + "x")
-		depth, end := 0, len(scope)
-		for i := start + 1; i < len(scope); i++ {
-			if scope[i] == '{' {
-				depth++
-			} else if scope[i] == '}' {
-				if depth--; depth == 0 {
-					end = i + 1
-					break
-				}
-			}
+		// An expression never closed runs to the end of the scope.
+		end := len(scope)
+		if closes, err := ExprEnd(scope[start+2:]); err == nil {
+			end = start + 2 + closes + 1
 		}
 		scope = scope[end:]
 	}
@@ -260,6 +300,15 @@ func ReadLocation(prefix, written string) (string, error) {
 // location in full matches nothing.
 func MatchLocation(pattern, location string) bool {
 	return checkFull(location) == nil && matchLocation(pattern, location)
+}
+
+// Under says whether a location is at a prefix or under it, as an at: or a
+// runs: entry covers it.
+func Under(prefix, location string) bool {
+	if prefix == "/" {
+		return MatchLocation("/**", location)
+	}
+	return MatchLocation(prefix, location) || MatchLocation(prefix+"/**", location)
 }
 
 // matchLocation matches a pattern of locations against a location, or
@@ -469,7 +518,7 @@ func (s *Set) readsDeny(entry string) bool {
 	if readable(entry) != nil || strings.Contains(entry, "${") {
 		return false
 	}
-	if kind, scope, _ := strings.Cut(entry, ":"); kind == Send || kind == At {
+	if kind, scope, _ := strings.Cut(entry, ":"); kind == Send || kind == At || kind == Runs {
 		_, err := ReadLocation(s.Prefix, scope)
 		return err == nil
 	}
@@ -484,7 +533,12 @@ func (s *Set) matches(entry, kind, value string) bool {
 	entryKind, scope, ok := strings.Cut(entry, ":")
 	if ok && entryKind == At && kind == Send {
 		// Where a client submits trees, its runs send.
-		return MatchLocation(scope, value) || MatchLocation(scope+"/**", value)
+		return Under(scope, value)
+	}
+	if ok && (entryKind == At || entryKind == Runs) && kind == Runs {
+		// Runs are read at a prefix and under it, and where a client
+		// submits a tree, its runs are read.
+		return Under(scope, value)
 	}
 	if !ok || entryKind != kind {
 		return false

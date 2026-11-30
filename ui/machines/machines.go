@@ -20,7 +20,6 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/machine/agent"
 	"github.com/zummed/corbie/secret"
@@ -45,7 +44,7 @@ type Config struct {
 	// no client.
 	Client *client.Client
 	// Latest gives a run's latest step, which the Runs page reads too.
-	Latest   func(ctx context.Context, c *client.Client, run *client.Run) (*instance.Step, error)
+	Latest   func(ctx context.Context, c *client.Client, run *client.Run) (*client.State, error)
 	Interval time.Duration
 	Shell    page.Shell
 }

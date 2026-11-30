@@ -2,7 +2,6 @@ package machines
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
@@ -69,12 +67,8 @@ func (l *poked) poke() {
 }
 
 // latest reads a run's latest step, as the Runs page's steps do.
-func latest(ctx context.Context, c *client.Client, run *client.Run) (*instance.Step, error) {
-	step, err := instance.Latest(ctx, c.Store, c.Controller, c.ID, run.ID, run.Step)
-	if errors.Is(err, identity.ErrNotForUs) {
-		return nil, nil
-	}
-	return step, err
+func latest(ctx context.Context, c *client.Client, run *client.Run) (*client.State, error) {
+	return c.Latest(ctx, run.ID, run.Step)
 }
 
 // A house is a store in memory with a controller and a runner, to which a
@@ -208,7 +202,7 @@ func Test_machines_a_run_differs_from_the_definition_recorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := runs[slices.IndexFunc(runs, func(r *client.Run) bool { return r.Key == "1" })]
-	def := must(latest(ctx, h.l.Client, run)).State.Definition
+	def := must(latest(ctx, h.l.Client, run)).Definition
 	differs := func() []string {
 		t.Helper()
 		got, err := h.pages.Differs(ctx, "/house/room", def)

@@ -317,7 +317,7 @@ cases:
 	})
 	went(t, cases(t, filepath.Join(dir, "door.test.yaml")), map[string][2]string{
 		"sent once still": {client.CaseOK, ""},
-		"sent to no rule": {client.CaseFails, "step 1 (send knock): the run had no rule for the event sent"},
+		"sent to no rule": {client.CaseFails, "; the machine had no rule for it"},
 	})
 	went(t, cases(t, filepath.Join(dir, "ask.test.yaml")), map[string][2]string{
 		"answered after a send": {client.CaseOK, ""},

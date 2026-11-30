@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
-	"slices"
 	"strconv"
 	"time"
 
@@ -82,18 +81,7 @@ func (h *handler) in(ctx context.Context, run *client.Run) ([]string, error) {
 	if err != nil || step == nil {
 		return nil, err
 	}
-	t, ok := machine.TypeOf(step.State.Type)
-	if !ok {
-		return nil, nil
-	}
-	shown := t.Show(step.State.Inner)
-	names := slices.Clone(shown.States)
-	for _, name := range sortedKeys(shown.Stages) {
-		if shown.Stages[name] == instance.Running {
-			names = append(names, name)
-		}
-	}
-	return names, nil
+	return step.In(), nil
 }
 
 // Differs gives how the definition now recorded at a location differs from

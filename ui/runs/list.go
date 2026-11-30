@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/store"
@@ -280,7 +279,7 @@ func tipOf(r *client.Run) string {
 // listOf gives the Runs page from the runs, the latest step of each run in
 // a tree of the UI's client, mine, that the page shows, and what is fixed of
 // each of those runs.
-func listOf(runs []*client.Run, stepOf func(*client.Run) *instance.Step, facts map[string]fixed, n narrowing, at time.Time, mine string) listView {
+func listOf(runs []*client.Run, stepOf func(*client.Run) *client.State, facts map[string]fixed, n narrowing, at time.Time, mine string) listView {
 	v := listView{Narrowing: n,
 		Busy:       section{ID: "busy", Name: "Busy"},
 		Idle:       section{ID: "idle", Name: "Idle"},
@@ -431,7 +430,7 @@ func placesOf(runs []*client.Run, facts map[string]fixed, n narrowing, mine stri
 type lister struct {
 	byID   map[string]*client.Run
 	under  map[string][]*client.Run
-	stepOf func(*client.Run) *instance.Step
+	stepOf func(*client.Run) *client.State
 	from   time.Time
 	at     time.Time
 	// prefix is the location prefix the page is narrowed to, from which
@@ -487,7 +486,7 @@ func (l lister) row(r *client.Run) row {
 // its latest step where it is in a tree of the UI's client.
 func (l lister) waits(r *client.Run) (shown, says string) {
 	step := l.stepOf(r)
-	return shownOf(step), inWords(waitsOf(r, stateOf(step), running(l.under[r.ID]), l.at))
+	return shownOf(step), inWords(waitsOf(r, step, running(l.under[r.ID]), l.at))
 }
 
 // count gives how many runs are under a run.
@@ -501,12 +500,12 @@ func (l lister) count(r *client.Run) int {
 
 // endOf gives what a run ended with, from its last step: its error, or
 // the last event it took, as its record writes it.
-func endOf(step *instance.Step) string {
+func endOf(step *client.State) string {
 	switch {
 	case step == nil:
 		return ""
-	case step.State.Error != nil:
-		return step.State.Error.Error
+	case step.Error != "":
+		return step.Error
 	case len(step.Events) == 0:
 		return ""
 	}
@@ -537,33 +536,15 @@ func all(kids []*client.Run) []*client.Run { return kids }
 
 // shownOf gives the states or running stages a run is in, or the turn an
 // agent is on, from the run's state after its latest step.
-func shownOf(step *instance.Step) string {
+func shownOf(step *client.State) string {
 	if step == nil {
 		return ""
 	}
-	t, ok := machine.TypeOf(step.State.Type)
-	if !ok {
-		return ""
-	}
-	shown := t.Show(step.State.Inner)
-	names := slices.Clone(shown.States)
-	for _, name := range slices.Sorted(maps.Keys(shown.Stages)) {
-		if shown.Stages[name] == instance.Running {
-			names = append(names, name)
-		}
-	}
-	if shown.Turn > 0 {
-		names = append(names, "turn "+strconv.Itoa(shown.Turn))
+	names := step.In()
+	if step.Shown.Turn > 0 {
+		names = append(names, "turn "+strconv.Itoa(step.Shown.Turn))
 	}
 	return strings.Join(names, ", ")
-}
-
-// stateOf gives the state of a step, where there is one.
-func stateOf(step *instance.Step) *instance.State {
-	if step == nil {
-		return nil
-	}
-	return &step.State
 }
 
 // counted is a thing and how many of it there are, where there are more
@@ -640,13 +621,13 @@ type Steps struct {
 
 type stepRead struct {
 	at   int
-	step *instance.Step
+	step *client.State
 }
 
 // Latest gives the latest step of a run in a tree of the client, read
 // again only where the run's head has moved on since it was read; none for
 // another client's run, or one sealed to a key the client no longer has.
-func (s *Steps) Latest(ctx context.Context, c *client.Client, run *client.Run) (*instance.Step, error) {
+func (s *Steps) Latest(ctx context.Context, c *client.Client, run *client.Run) (*client.State, error) {
 	if c == nil || c.ID == nil || !c.ReadsRun(run) {
 		return nil, nil
 	}
@@ -656,10 +637,7 @@ func (s *Steps) Latest(ctx context.Context, c *client.Client, run *client.Run) (
 	if ok && got.at == run.Step {
 		return got.step, nil
 	}
-	step, err := instance.Latest(ctx, c.Store, c.Controller, c.ID, run.ID, run.Step)
-	if errors.Is(err, identity.ErrNotForUs) {
-		step, err = nil, nil
-	}
+	step, err := c.Latest(ctx, run.ID, run.Step)
 	if err != nil {
 		return nil, err
 	}
@@ -729,19 +707,14 @@ func (t *titles) of(ctx context.Context, c *client.Client, runs []*client.Run) (
 // has not been given its title; one sealed to a key the client no longer
 // has shows none.
 func fixedOf(ctx context.Context, c *client.Client, run *client.Run) (f fixed, found bool, err error) {
-	step, err := instance.ReadStep(ctx, c.Store, c.Controller, c.ID, run.ID, run.Step)
-	if err == nil && step == nil {
-		step, err = instance.Current(ctx, c.Store, c.Controller, c.ID, run.ID)
+	st, err := c.StateAt(ctx, run.ID, run.Step)
+	if err == nil && st == nil {
+		st, err = c.Latest(ctx, run.ID, 1)
 	}
-	switch {
-	case errors.Is(err, identity.ErrNotForUs):
-		return f, true, nil
-	case err != nil || step == nil:
+	if err != nil || st == nil {
 		return f, false, err
 	}
-	st := &step.State
-	return fixed{Title: st.Title, Tree: st.Tree, Lifetime: st.Lifetime, Job: st.Above.Job,
-		Called: st.Above.CallJob != "" || st.Above.CallReceipt != nil, Made: st.Above.Made}, true, nil
+	return fixed{Title: st.Title, Tree: st.Tree, Lifetime: st.Lifetime, Job: st.Job, Called: st.Called, Made: st.Made}, true, nil
 }
 
 func plural(n int, what string) string {

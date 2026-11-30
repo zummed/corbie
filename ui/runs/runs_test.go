@@ -57,7 +57,7 @@ func run(id, machine, kind, status string, started, ended time.Duration, more fu
 	return r
 }
 
-func noSteps(*client.Run) *instance.Step { return nil }
+func noSteps(*client.Run) *client.State { return nil }
 
 func lineNames(s section) []string {
 	var out []string
@@ -296,11 +296,11 @@ func Test_runs_line_unfolds_to_the_runs_its_root_started(t *testing.T) {
 		run("a-client/42", "answer", "flow", "done", 25*time.Minute, 24*time.Minute, func(r *client.Run) { r.Parent = "a-client/28" }),
 		run("a-client/43", "support", "agent", "done", 24*time.Minute, 23*time.Minute, func(r *client.Run) { r.Parent = "a-client/42" }),
 	)
-	steps := map[string]*instance.Step{
+	steps := map[string]*client.State{
 		"a-client/28": {Events: []instance.Arrived{{Event: machine.Event{Name: "done", From: "answer"}}}},
-		"a-client/27": {State: instance.State{Error: &machine.Error{Error: "the model refused"}}},
+		"a-client/27": {Error: "the model refused"},
 	}
-	l := listOf(runs, func(r *client.Run) *instance.Step { return steps[r.ID] }, nil, narrowedTo(t, url.Values{}), at, "a-client").Busy.Lines[0]
+	l := listOf(runs, func(r *client.Run) *client.State { return steps[r.ID] }, nil, narrowedTo(t, url.Values{}), at, "a-client").Busy.Lines[0]
 	if len(l.Rows) != 21 || !l.Rows[0].Own || l.Rows[0].Says != "child turn, timer" || l.More != 4 {
 		t.Fatalf("the line unfolds to %d rows, the first %+v, with %d more", len(l.Rows), l.Rows[0], l.More)
 	}
@@ -553,9 +553,9 @@ func Test_runs_own_run_shown_in_full(t *testing.T) {
 	byID := map[string]*client.Run{
 		"a-client/2": {ID: "a-client/2", Machine: "approval", Type: "flow"},
 	}
-	st := &instance.State{Jobs: map[string]*instance.Going{
-		"restart":          {Job: *restart, Held: true},
-		"restart.approval": {Job: *hook, For: "restart"},
+	st := &client.State{Jobs: []client.Job{
+		{Name: restart.Name, Held: true},
+		{Name: hook.Name, Hook: hook.Hook},
 	}}
 	m := marksOf("a-client/1", entries, "failed", st, byID)
 	if m.Children[drawing.HookJob("approval")].ID != "a-client/2" {
@@ -675,7 +675,7 @@ func Test_runs_own_run_shown_in_full(t *testing.T) {
 	if got := strings.Join(said, "; "); got != "started; turn 1 to test-model; turn 1 called add(n: 41); add done; turn 2 to test-model; turn 2 replied It is 42.; done" {
 		t.Errorf("the agent's rows are %q", got)
 	}
-	if got := shownOf(&instance.Step{State: instance.State{Type: "agent", Inner: jsontext.Value(`{"turn": 2}`)}}); got != "turn 2" {
+	if got := shownOf(&client.State{Shown: machine.Shown{Turn: 2}}); got != "turn 2" {
 		t.Errorf("an agent on its second turn is listed as [%s]", got)
 	}
 
@@ -1458,7 +1458,7 @@ func Test_runs_agent_marks_a_toolkits_jobs_as_its_entry(t *testing.T) {
 		{Kind: instance.AskScript, Name: "add#1", Job: &machine.Job{Name: "add", Tool: map[string]any{"name": "add"}}},
 	}}}
 	byID := map[string]*client.Run{"a-client/1": {ID: "a-client/1", Machine: "helper", Type: "agent"}}
-	st := &instance.State{Jobs: map[string]*instance.Going{"net_show": {Job: *call}}}
+	st := &client.State{Jobs: []client.Job{{Name: call.Name}}}
 	m := marksOf("a-client/1", entries, "running", st, byID)
 	if got := strings.Join(m.Steps[0].Asked, " "); got != "net net add" {
 		t.Errorf("the step asked for: %s", got)
@@ -1476,4 +1476,76 @@ func narrowedTo(t *testing.T, q url.Values) narrowing {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// A client that a file's read: lists is shown the run as the command line
+// shows it: its record and what it waits on. One whose key cannot open the
+// run's steps is shown what `corbie run show` gives it, the head alone.
+func Test_runs_a_listed_client_reads_the_run(t *testing.T) {
+	ctx := context.Background()
+	l, err := client.NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, func(string, error) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(l.Close)
+	l.Controller.AnyRunner = true
+	as := func(id *identity.Identity) *client.Client {
+		return client.New(id, l.Controller.ID.Card, l.Memory.As(store.Party{Kind: store.Client, Name: id.Name, Controller: l.Controller.ID.Name}))
+	}
+	trusted, err := identity.New("wall", identity.Client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := identity.WriteTrust(ctx, l.Controller.Store, l.Controller.ID, identity.Trust{Card: trusted.Card}); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := machine.Parse([]byte(strings.Replace(review, "statechart: review\n", "statechart: review\nread: [client:wall]\n", 1)),
+		machine.Given(map[string]string{"write.js": "return 'a draft'"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := l.Run(ctx, draft, client.Start{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wall := as(trusted)
+	waitFor(t, wall, func(r *client.Run) bool { return r.ID == id && len(r.Tickets) == 1 })
+
+	h := New(Config{List: &listed{from: wall}, Lister: wall, Client: wall, Interval: time.Second, Shell: page.Shell{}})
+	parts := partsOf(t, get(t, h, "/run/"+id))
+	if _, ok := parts["steps"]; !ok {
+		t.Errorf("a listed client is shown no steps: %v", slices.Sorted(maps.Keys(parts)))
+	}
+	if summary := partOf[map[string]any](t, parts, "summary"); summary["Cancel"] != nil {
+		t.Errorf("a listed client is offered the tree's client's cancel: %v", summary)
+	}
+	waits := partOf[waitsPart](t, parts, "waits")
+	if !slices.ContainsFunc(waits.Waits, func(w wait) bool { return w.Job != nil || w.Value != "" || strings.HasPrefix(w.Text, "ticket") }) {
+		t.Errorf("a listed client is not shown what the run waits on: %+v", waits.Waits)
+	}
+
+	// The same name with another key: the steps were sealed to the key the
+	// controller trusts.
+	replaced, err := identity.New("wall", identity.Client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := as(replaced)
+	shown, err := stale.Show(ctx, id)
+	if err != nil || shown.Status != "running" || shown.Title != "" || shown.Input != nil {
+		t.Fatalf("run show gives a client whose key opens no step %+v, %v", shown, err)
+	}
+	h = New(Config{List: &listed{from: stale}, Lister: stale, Client: stale, Interval: time.Second, Shell: page.Shell{}})
+	parts = partsOf(t, get(t, h, "/run/"+id))
+	if summary := partOf[map[string]any](t, parts, "summary"); summary["Status"] != shown.Status {
+		t.Errorf("the page of a run whose steps the client cannot open shows %v", summary)
+	}
+	if s, ok := parts["shown"]; ok {
+		t.Errorf("the page shows a record the client cannot open: %s", s)
+	}
+	for _, w := range partOf[waitsPart](t, parts, "waits").Waits {
+		if w.Job != nil || w.Value != "" {
+			t.Errorf("the page shows a job or a ticket's value the client cannot open: %+v", w)
+		}
+	}
 }

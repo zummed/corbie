@@ -281,11 +281,7 @@ func (t *tester) submit(tree *Tree, step *Step) (*instance.Submitted, string) {
 // and otherwise one started at the location with the case's input. A keyed
 // location's run is started by a step's send, and found then.
 func (t *tester) start(done *instance.Submitted) error {
-	for _, row := range done.Locations {
-		if row.Location == t.m.Location && row.Run != "" {
-			t.root = row.Run
-		}
-	}
+	t.root = StartedAt(done, t.m.Location)
 	if t.root != "" || t.m.Draft.Definition.Lifetime == machine.LifetimeKeyed {
 		if t.c.Input != nil {
 			return fmt.Errorf("input: a %s is given no input", t.m.Draft.Definition.Lifetime)
@@ -333,13 +329,13 @@ func receiptAs(receipt *instance.Receipt, step *Step, what string) string {
 	}
 	switch {
 	case refused == "" && !receipt.Taken:
-		return fmt.Sprintf("the %s was refused: %s", what, receipt.Refused)
+		return fmt.Sprintf("the %s was %s", what, receipt.Text())
 	case refused != "" && receipt.Taken:
 		return fmt.Sprintf("the %s was taken, and is to be refused with %q", what, refused)
 	case refused != "" && !strings.Contains(receipt.Refused, refused):
 		return fmt.Sprintf("the %s was refused with %q, which does not hold %q", what, receipt.Refused, refused)
 	case refused == "" && what == "send" && receipt.Acted != nil && !*receipt.Acted:
-		return "the run had no rule for the event sent"
+		return fmt.Sprintf("the %s was %s", what, receipt.Text())
 	}
 	return ""
 }

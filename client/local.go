@@ -14,6 +14,7 @@ import (
 
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
+	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/role"
@@ -243,20 +244,28 @@ func (l *Local) RunTree(ctx context.Context, tree *Tree, at string, start Start)
 	case !receipt.Taken:
 		return "", fmt.Errorf("%w: the submit was refused: %s", ErrStart, receipt.Refused)
 	}
-	for _, done := range receipt.Tree.Locations {
-		if done.Location != at || done.Run == "" {
-			continue
-		}
+	if run := StartedAt(receipt.Tree, at); run != "" {
 		carried := start
 		carried.Life = 0
 		if !reflect.DeepEqual(carried, Start{}) {
-			return "", fmt.Errorf("%w: the submit started the singleton at %s, and a start carries nothing to it", ErrStart, done.Location)
+			return "", fmt.Errorf("%w: the submit started the singleton at %s, and a start carries nothing to it", ErrStart, at)
 		}
 		// The singleton has nothing to read until its start is taken.
-		return done.Run, l.Started(ctx, done.Run, LocalInterval)
+		return run, l.Started(ctx, run, LocalInterval)
 	}
 	start.At = at
 	return l.Start(ctx, start)
+}
+
+// StartedAt gives the run a submit started at a location, a singleton's:
+// none where it started none there.
+func StartedAt(done *instance.Submitted, at string) string {
+	for _, row := range done.Locations {
+		if row.Location == at && row.Run != "" {
+			return row.Run
+		}
+	}
+	return ""
 }
 
 // Close stops the roles and waits for them.

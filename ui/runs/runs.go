@@ -106,7 +106,7 @@ func (h *handler) listOf(ctx context.Context, n narrowing) (listView, error) {
 		mine = h.Client.ID.Name
 	}
 	errs := []error{err}
-	stepOf := func(r *client.Run) *instance.Step {
+	stepOf := func(r *client.Run) *client.State {
 		step, err := h.Steps.Latest(ctx, h.Client, r)
 		errs = append(errs, err)
 		return step
@@ -392,7 +392,7 @@ func (h *handler) differs(ctx context.Context, id string) ([]string, error) {
 	if err != nil || step == nil {
 		return nil, err
 	}
-	return h.Differs(ctx, root.Location, step.State.Definition)
+	return h.Differs(ctx, root.Location, step.Definition)
 }
 
 // cardsOf gives the root of a run, and the cards of the jobs that started

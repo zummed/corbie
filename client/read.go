@@ -137,9 +137,14 @@ func (c *Client) readable(ctx context.Context, id string) error {
 
 // Reads says whether the client reads what is inside a run: one of its own
 // trees', or one whose head lists it among the clients its file's read:
-// names.
+// names, whose steps its key opens. A client whose key was replaced is
+// shown such a run's head alone, as Show gives it.
 func (c *Client) Reads(ctx context.Context, id string) bool {
-	return c.ID != nil && c.readable(ctx, id) == nil
+	if c.ID == nil || c.remote != nil || c.readable(ctx, id) != nil {
+		return false
+	}
+	_, err := instance.Current(ctx, c.Store, c.Controller, c.ID, id)
+	return !errors.Is(err, identity.ErrNotForUs)
 }
 
 // ReadsRun says the same of a run as a listing gave it, and reads nothing.

@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,42 +17,17 @@ func start(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	to := "exec:" + name
-	var secrets []*plugin.Secret
-	reveal := func(v any) (string, error) {
-		if s, ok := v.(*plugin.Secret); ok {
-			secrets = append(secrets, s)
-		}
-		return job.Reveal(v, to)
-	}
-	given, err := opt.List("args")
+	args, err := opt.List("args")
 	if err != nil {
 		return nil, err
-	}
-	args := make([]string, len(given))
-	for i, arg := range given {
-		if arg == nil {
-			return nil, plugin.Errorf(plugin.BadInput, "args item %d is null: an argument is text, a number or a handle to a secret", i+1)
-		}
-		field, err := plugin.TextOf(arg, "the option args: "+strconv.Itoa(i))
-		if err != nil {
-			return nil, err
-		}
-		if args[i], err = reveal(field); err != nil {
-			return nil, err
-		}
 	}
 	vars, err := opt.Map("env")
 	if err != nil {
 		return nil, err
 	}
-	var env []string
+	var env []plugin.Variable
 	for name, value := range vars.All() {
-		text, err := reveal(value)
-		if err != nil {
-			return nil, err
-		}
-		env = append(env, name+"="+text)
+		env = append(env, plugin.Variable{Name: name, Value: value})
 	}
 	dir, err := opt.Text("dir", "")
 	if err != nil {
@@ -68,7 +42,7 @@ func start(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd, err := job.Program(job.Context, name, plugin.ProgramOptions{Args: args, Env: env, Dir: dir, Secrets: secrets})
+	cmd, err := job.Program(job.Context, name, plugin.ProgramOptions{Args: args, Env: env, Dir: dir})
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
-	"net"
 	nethttp "net/http"
 	"net/url"
 	"strings"
@@ -45,20 +44,6 @@ func request(named string) func(*plugin.Job, any, plugin.Options) (any, error) {
 		}
 		return do(job, method, first, opt)
 	}
-}
-
-// connection is the connection a web address is reached over: its host and
-// port, and whether it is encrypted. Over https it always is: nothing
-// falls back to a plain connection.
-func connection(u *url.URL) (address string, encrypted bool) {
-	port := u.Port()
-	if port == "" {
-		port = "443"
-		if u.Scheme == "http" {
-			port = "80"
-		}
-	}
-	return net.JoinHostPort(u.Hostname(), port), u.Scheme == "https"
 }
 
 func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, error) {
@@ -104,28 +89,14 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
 
-	transport := &nethttp.Transport{
-		Proxy: nil, // nothing of the machine's own settings is used
-		// A connection is the outcome of one check, so each request opens
-		// its own and none is kept for another.
-		DisableKeepAlives: true,
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return job.Dial(ctx, address)
-		},
-		ForceAttemptHTTP2: false,
-		// A script that says how the answer may be packed, or asks for a
-		// part of it, is sent that header alone and unpacks the answer
-		// itself.
-		DisableCompression: given("Accept-Encoding") || given("Range"),
-	}
 	trusted, err := job.Trust(opt)
 	if err != nil {
 		return nil, err
 	}
-	transport.TLSClientConfig = trusted
-	client := &nethttp.Client{Transport: transport, CheckRedirect: func(*nethttp.Request, []*nethttp.Request) error {
-		return nethttp.ErrUseLastResponse // each redirect is followed here, one at a time
-	}}
+	// A script that says how the answer may be packed, or asks for a part
+	// of it, is sent that header alone and unpacks the answer itself. Each
+	// redirect is followed here, one at a time.
+	client := job.WebClient(trusted, given("Accept-Encoding") || given("Range"))
 
 	address := first
 	for hop := 0; ; hop++ {
@@ -136,7 +107,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 			return nil, err
 		}
 		query = nil
-		over, encrypted := connection(target)
+		over, encrypted := plugin.Connection(target)
 		reveal := func(v any) (string, error) { return job.RevealOver(v, over, encrypted) }
 		var body []byte
 		var large *plugin.Blob // a body that is a blob is sent as it is read
@@ -312,7 +283,7 @@ func addressOf(job *plugin.Job, address any, query *plugin.Ordered) (*url.URL, e
 		if err != nil || probe.Host == "" {
 			return nil, plugin.Errorf(plugin.BadInput, "the address cannot be read, or holds a secret in its host")
 		}
-		over, encrypted := connection(probe)
+		over, encrypted := plugin.Connection(probe)
 		if text, err = job.RevealOver(handle, over, encrypted); err != nil {
 			return nil, err
 		}
@@ -331,7 +302,7 @@ func addressOf(job *plugin.Job, address any, query *plugin.Ordered) (*url.URL, e
 	}
 	// What the query option names is added after what the address already
 	// asks, which stays as it was written.
-	over, encrypted := connection(u)
+	over, encrypted := plugin.Connection(u)
 	for name, written := range query.All() {
 		field, err := plugin.TextOf(written, "the option query: "+name)
 		if err != nil {

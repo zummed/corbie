@@ -8,7 +8,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -20,19 +19,6 @@ import (
 // own are the headers a request to a server carries that are the
 // plugin's to write and not a script's.
 var own = []string{"Accept", "Content-Type", "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name", "Mcp-Session-Id"}
-
-// connection is the connection a web address is reached over: its host and
-// port, and whether it is encrypted.
-func connection(u *url.URL) (address string, encrypted bool) {
-	port := u.Port()
-	if port == "" {
-		port = "443"
-		if u.Scheme == "http" {
-			port = "80"
-		}
-	}
-	return net.JoinHostPort(u.Hostname(), port), u.Scheme == "https"
-}
 
 // address reads a web address that the script or a server gave.
 func address(text string) (*url.URL, error) {
@@ -63,7 +49,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	over, encrypted := connection(to)
+	over, encrypted := plugin.Connection(to)
 	headers, err := job.Headers(given, over, encrypted, own...)
 	if err != nil {
 		return nil, err
@@ -124,22 +110,7 @@ func (w *web) tell(ctx context.Context, m *message, headers map[string]string) e
 // do sends a request on a connection of its own, and gives the answer's
 // status, headers and body.
 func (w *web) do(req *http.Request) (int, http.Header, io.ReadCloser, error) {
-	job := w.job
-	client := &http.Client{
-		Transport: &http.Transport{
-			Proxy: nil, // nothing of the machine's own settings is used
-			// A connection is the outcome of one check, so each request opens
-			// its own and none is kept for another.
-			DisableKeepAlives: true,
-			TLSClientConfig:   w.trusted,
-			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-				return job.Dial(ctx, address)
-			},
-		},
-		// A redirect would carry the headers to a place they were not
-		// revealed for.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	client := w.job.WebClient(w.trusted, false)
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, nil, err

@@ -94,19 +94,19 @@ func chat(job *plugin.Job, c *llm.Call) (*llm.Reply, error) {
 	}
 	// The program signs in with the key, if the call has one, and
 	// otherwise as the runner's user is signed in.
-	opt := plugin.ProgramOptions{Args: args}
+	given := make([]any, len(args))
+	for i, arg := range args {
+		given[i] = arg
+	}
+	opt := plugin.ProgramOptions{Args: given}
 	if handle, ok := c.Key.(*plugin.Secret); ok {
-		key, err := job.Reveal(handle, "exec:"+Program)
-		if err != nil {
-			return nil, err
-		}
-		opt.Env, opt.Secrets = []string{signIn(key) + "=" + key}, []*plugin.Secret{handle}
+		opt.Env = []plugin.Variable{{Value: handle, NameOf: signIn}}
 	} else {
 		home, _, err := job.Variable(plugin.HomeVariable)
 		if err != nil {
 			return nil, err
 		}
-		opt.Env = []string{plugin.HomeVariable + "=" + home}
+		opt.Env = []plugin.Variable{{Name: plugin.HomeVariable, Value: home}}
 	}
 	// It runs in a fresh directory of its own.
 	dir, err := job.Directory("claude-*")

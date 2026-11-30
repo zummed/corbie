@@ -5,8 +5,6 @@ package websocket
 import (
 	"context"
 	"errors"
-	"net"
-	"net/http"
 	"net/url"
 	"time"
 
@@ -57,20 +55,6 @@ type message struct {
 // are not a script's to set.
 var own = []string{"Upgrade", "Sec-WebSocket-Key", "Sec-WebSocket-Version"}
 
-// connection is the connection an address is reached over: its host and
-// port, and whether it is encrypted. Over wss it always is: nothing falls
-// back to a plain connection.
-func connection(u *url.URL) (address string, encrypted bool) {
-	port := u.Port()
-	if port == "" {
-		port = "443"
-		if u.Scheme == "ws" {
-			port = "80"
-		}
-	}
-	return net.JoinHostPort(u.Hostname(), port), u.Scheme == "wss"
-}
-
 func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	address, err := plugin.Text(first, "the address, starting ws:// or wss://")
 	if err != nil {
@@ -91,7 +75,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	over, encrypted := connection(to)
+	over, encrypted := plugin.Connection(to)
 	header, err := job.Headers(headers, over, encrypted, own...)
 	if err != nil {
 		return nil, err
@@ -100,19 +84,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	client := &http.Client{
-		Transport: &http.Transport{
-			Proxy:             nil, // nothing of the machine's own settings is used
-			DisableKeepAlives: true,
-			TLSClientConfig:   trusted,
-			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-				return job.Dial(ctx, address)
-			},
-		},
-		// A redirect would carry the headers to a place they were not
-		// revealed for.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	client := job.WebClient(trusted, false)
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, to.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
@@ -231,7 +203,7 @@ func (s *socket) send(job *plugin.Job, first any, opt plugin.Options) (any, erro
 	case string:
 		kind, data = websocket.MessageText, []byte(v)
 	case *plugin.Secret:
-		over, encrypted := connection(s.to)
+		over, encrypted := plugin.Connection(s.to)
 		text, err := job.RevealOver(v, over, encrypted)
 		if err != nil {
 			return nil, err

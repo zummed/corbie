@@ -1,8 +1,12 @@
 package plugin
 
 import (
+	"context"
+	"crypto/tls"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -71,4 +75,43 @@ func EscapedAddress(address string) string {
 		}
 	}
 	return out.String()
+}
+
+// Connection is the connection a web address is reached over: its host and
+// port, and whether it is encrypted. Over https and wss it always is:
+// nothing falls back to a plain connection. It is what a secret sent to the
+// address is revealed for.
+func Connection(u *url.URL) (address string, encrypted bool) {
+	encrypted = u.Scheme == "https" || u.Scheme == "wss"
+	port := u.Port()
+	if port == "" {
+		port = "443"
+		if !encrypted {
+			port = "80"
+		}
+	}
+	return net.JoinHostPort(u.Hostname(), port), encrypted
+}
+
+// WebClient gives the web client a plugin sends a request with. It uses
+// nothing of the computer's own settings and no proxy. Each request opens
+// a connection of its own through the job, since a connection is the
+// outcome of one check, and none is kept for another. It follows no
+// redirect: a redirect would carry what was revealed for one address to
+// another, so a plugin that follows one makes a new request. trusted is
+// what Trust gave, or nil. asSent says the answer is given as the server
+// packed it, for a script that said how it may be packed.
+func (j *Job) WebClient(trusted *tls.Config, asSent bool) *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy:              nil,
+			DisableKeepAlives:  true,
+			DisableCompression: asSent,
+			TLSClientConfig:    trusted,
+			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+				return j.Dial(ctx, address)
+			},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }

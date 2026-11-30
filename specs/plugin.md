@@ -24,6 +24,10 @@ A library, written in script, calls plugins: a Graph helper, a paging loop, an A
 
 A plugin that connects is given a way to open connections, not one open connection, because many services hand out further addresses to connect to. Each address is checked like the first, and a secret can be had only for an address it is bound to.
 
+A plugin that makes web requests is given one web client by the Job. The client uses no proxy, opens a connection for each request through the Job, keeps none, and follows no redirect, so a plugin that follows one makes a new request and reveals its secrets again. The Job also says which connection a web address is reached over, its host, its port and whether it is encrypted, and a secret sent to the address is revealed for that connection.
+
+What goes to a started program, its arguments, its variables and a secret as its input, is revealed by the Job as it starts the program. An argument or a variable is text, a number, true or false, or a handle to a secret, and null is refused.
+
 A plugin that wraps someone else's library turns off whatever that library would find by itself, such as the computer's variables, files in the user's home and its own lookups, so that nothing leaves except by the ways above.
 
 ## One shape

@@ -349,13 +349,39 @@ func (j *Job) File(pattern string, contents []byte) (string, error) {
 
 // ProgramOptions are what a started program is given.
 type ProgramOptions struct {
-	Args  []string
-	Env   []string // name=value
-	Dir   string
+	// Args are the program's arguments, each text, a number, true or false,
+	// or a handle to a secret.
+	Args []any
+	// Env are the program's variables.
+	Env []Variable
+	Dir string
+	// Stdin is what the program reads. Input, a handle to a secret, is
+	// given to it in Stdin's place.
 	Stdin io.Reader
-	// Secrets are the secrets that go to the program, in its arguments, its
-	// variables or its input.
-	Secrets []*Secret
+	Input *Secret
+}
+
+// A Variable is one variable a program is started with. Its value is text,
+// a number, true or false, or a handle to a secret. NameOf, where it is
+// set, gives the name from the value as the program is given it.
+type Variable struct {
+	Name   string
+	Value  any
+	NameOf func(value string) string
+}
+
+// forProgram gives a value that goes to a program as the text the program
+// is given: a secret in it is revealed for that program alone. Null is
+// refused, since a script that wrote it meant some value.
+func (j *Job) forProgram(value any, place, destination string) (string, error) {
+	if value == nil {
+		return "", Errorf(BadInput, "%s is null: it is text, a number, true or false, or a handle to a secret", place)
+	}
+	value, err := TextOf(value, place)
+	if err != nil {
+		return "", err
+	}
+	return j.Reveal(value, destination)
 }
 
 // Program starts a program. The program the script named is checked before
@@ -374,21 +400,45 @@ func (j *Job) Program(ctx context.Context, name string, opt ProgramOptions) (*ex
 	if r := j.Perms.Check(permission.Exec, name); r != nil {
 		return nil, r
 	}
-	if r := j.bound(opt.Secrets, permission.Exec+":"+name); r != nil {
-		return nil, r
-	}
 	if !hasPath(name) {
 		if path = j.find(name); path == "" {
 			return nil, Errorf(NotFound, "the program %q was not found", name)
 		}
 	}
-	for _, variable := range opt.Env {
-		if name, _, _ := strings.Cut(variable, "="); !variableName(name) {
-			return nil, Errorf(BadInput, "%q is not a variable's name", name)
+	// What goes to the program is revealed here, for this program, and
+	// nowhere else.
+	to := permission.Exec + ":" + name
+	args := make([]string, len(opt.Args))
+	for i, arg := range opt.Args {
+		if args[i], err = j.forProgram(arg, "args item "+strconv.Itoa(i+1), to); err != nil {
+			return nil, err
 		}
 	}
+	variables := make([]string, len(opt.Env))
+	for i, variable := range opt.Env {
+		value, err := j.forProgram(variable.Value, "env "+variable.Name, to)
+		if err != nil {
+			return nil, err
+		}
+		name := variable.Name
+		if variable.NameOf != nil {
+			name = variable.NameOf(value)
+		}
+		if !variableName(name) {
+			return nil, Errorf(BadInput, "%q is not a variable's name", name)
+		}
+		variables[i] = name + "=" + value
+	}
+	stdin := opt.Stdin
+	if opt.Input != nil {
+		text, err := j.Reveal(opt.Input, to)
+		if err != nil {
+			return nil, err
+		}
+		stdin = strings.NewReader(text)
+	}
 	argv := []string{path}
-	env := append([]string{"PATH=" + j.SearchPath}, opt.Env...)
+	env := append([]string{"PATH=" + j.SearchPath}, variables...)
 	if len(j.Wrapper) > 0 {
 		// The wrapper is the runner's own, and is started with nothing a
 		// script chose: a variable can change what any program loads. The
@@ -399,25 +449,25 @@ func (j *Job) Program(ctx context.Context, name string, opt ProgramOptions) (*ex
 				return nil, Errorf(NotFound, "the runner's exec wrapper %q was not found", j.Wrapper[0])
 			}
 		}
-		if len(opt.Env) > 0 {
+		if len(variables) > 0 {
 			// env takes anything holding = for a variable, and what
 			// follows for the program.
 			if strings.Contains(path, "=") {
 				return nil, Errorf(BadInput, "this runner wraps programs, and behind its wrapper a program whose path holds = cannot be given variables")
 			}
-			argv = append(append([]string{"env"}, opt.Env...), path)
+			argv = append(append([]string{"env"}, variables...), path)
 		}
 		argv = append(append([]string{wrapper}, j.Wrapper[1:]...), argv...)
 		env = []string{"PATH=" + j.SearchPath, "CORBIE_SCRATCH=" + j.Scratch, "CORBIE_ALLOW=" + strings.Join(j.allowed(), "\n")}
 	}
-	argv = append(argv, opt.Args...)
+	argv = append(argv, args...)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = env
 	cmd.Dir = opt.Dir
 	if cmd.Dir == "" {
 		cmd.Dir = j.Scratch
 	}
-	cmd.Stdin = opt.Stdin
+	cmd.Stdin = stdin
 	return cmd, nil
 }
 

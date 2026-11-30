@@ -117,7 +117,7 @@ func (s *starting) job(file string) (client.ScriptJob, error) {
 // before.
 func (s *starting) record(file, at string, takesAt bool) (*client.Tree, error) {
 	if at == "" {
-		at = "/" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(file), ".js"), ".yaml")
+		at = client.PrefixOf(file)
 		if err := store.CheckLocation(at); err != nil || at == "/" {
 			fix := "give the file another name"
 			if takesAt {
@@ -701,32 +701,15 @@ func (e *Env) submit(tree *client.Tree) error {
 		return errRunFailed
 	}
 	done := receipt.Tree
-	for _, id := range done.Cancelled {
-		if _, err := c.Wait(e.ctx, id, interval); err != nil {
-			return err
-		}
-	}
-	for _, row := range done.Locations {
-		if row.Run != "" {
-			if err := c.Started(e.ctx, row.Run, interval); err != nil {
-				return err
-			}
-		}
+	if err := c.Submitted(e.ctx, done, interval); err != nil {
+		return err
 	}
 	// The problems go with the JSON, keyed by location, as the text gives
 	// them under each file.
 	printed := struct {
 		*instance.Submitted
 		Problems map[string]string `json:"problems,omitzero"`
-	}{Submitted: done}
-	for _, m := range tree.Machines {
-		if m.Problem != nil {
-			if printed.Problems == nil {
-				printed.Problems = map[string]string{}
-			}
-			printed.Problems[m.Location] = m.Problem.Error()
-		}
-	}
+	}{Submitted: done, Problems: tree.Problems()}
 	err = e.Print(printed, func() string {
 		var b strings.Builder
 		if done.Before != "" {
@@ -881,10 +864,8 @@ func cmdRemoveTree(e *Env, args []string) error {
 		return errRunFailed
 	}
 	done := receipt.Tree
-	for _, id := range done.Cancelled {
-		if _, err := c.Wait(e.ctx, id, interval); err != nil {
-			return err
-		}
+	if err := c.Submitted(e.ctx, done, interval); err != nil {
+		return err
 	}
 	return e.Print(done, func() string {
 		var b strings.Builder
@@ -1527,17 +1508,14 @@ func (e *Env) cancelAt(location, lifeText string) error {
 	if err != nil {
 		return err
 	}
-	at, key, keyed := strings.Cut(location, "#")
-	runs, err := c.List(e.ctx, client.Filter{Location: at, Key: key, Status: instance.Running})
+	keyed := strings.Contains(location, "#")
+	runs, err := c.RunsAt(e.ctx, location)
 	if err != nil {
 		return err
 	}
 	var lines []string
 	refused := false
 	for _, run := range runs {
-		if run.Parent != "" {
-			continue
-		}
 		message, err := c.Cancel(e.ctx, run.ID, life)
 		if err != nil {
 			return err

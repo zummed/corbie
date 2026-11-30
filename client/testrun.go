@@ -168,7 +168,7 @@ func (t *tester) read(dir string, first bool) (*Tree, *Machine, error) {
 	case t.f.In == "" && first:
 		at := t.f.At
 		if at == "" {
-			at = "/" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(tested), ".js"), ".yaml")
+			at = PrefixOf(tested)
 		}
 		// The test file's directory is the directory the case is run from.
 		var context, rel string

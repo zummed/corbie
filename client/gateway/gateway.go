@@ -567,13 +567,11 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		return
 	}
 	answer := submitted{Taken: receipt.Taken, Refused: receipt.Refused, Tree: receipt.Tree}
-	for _, m := range tree.Machines {
-		if m.Problem != nil {
-			if answer.Problems == nil {
-				answer.Problems = map[string]string{}
-			}
-			answer.Problems[m.Location] = plain(m.Problem)
+	for location, problem := range tree.Problems() {
+		if answer.Problems == nil {
+			answer.Problems = map[string]string{}
 		}
+		answer.Problems[location] = plain(errors.New(problem))
 	}
 	reply(w, answer, nil)
 }

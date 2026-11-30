@@ -298,3 +298,9 @@ func loader(dir string, read map[string][]byte) func(string) ([]byte, error) {
 		return src, err
 	}
 }
+
+// PrefixOf gives the prefix a file submitted alone is at by default: / and
+// the file's name without its extension.
+func PrefixOf(file string) string {
+	return "/" + strings.TrimSuffix(strings.TrimSuffix(filepath.Base(file), ".js"), ".yaml")
+}

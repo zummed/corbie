@@ -42,6 +42,7 @@ Submit a tree
   at          "/house": the prefix the tree is recorded at; required
   directory   "/srv/house": what the tree's machines read as `run.context`
   file        "title.yaml": the tree is this one file, at the prefix
+  force       true: with `directory`, replaces a tree a job or a caller with no `directory` last changed
   life        "10m": how long the submit is valid if no controller reads it, default 5m
 
 - Send every file a machine names: its scripts, the files it includes, and `.corbieignore`.

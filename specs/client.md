@@ -51,6 +51,7 @@ corbie test flow.yaml                   run a definition or a script in this pro
 corbie run submit flow.yaml             record one file as a tree, and start it if it is a singleton
 corbie run submit <dir> --at <prefix>   record a directory as a tree, and start its singletons
 corbie run export <prefix> [<dir>]      write a tree's files into a directory
+corbie run diff <prefix> [<dir>]        compare a tree's files with a directory
 corbie run remove <prefix>              remove a tree, with its runs and the secrets and values set in it
 corbie run start <location>             start a run of a transient location and print its ID
 corbie run ls                           list runs
@@ -396,6 +397,7 @@ corbie run submit <dir> --at <prefix>   replaces the tree's files with the direc
 a job with client: submit               replaces them with the tree a script built (see plugin.md)
 POST /trees, to a gateway               replaces them with the files of the form
 corbie run export <prefix> [<dir>]      writes the tree's files into the directory
+corbie run diff <prefix> [<dir>]        compares the tree's files with the directory, and writes nothing
 ```
 
 ```
@@ -414,7 +416,27 @@ schedules/old.yaml    not in the tree
 - A file left in the directory is in the tree again after the next submit from it.
 - An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
 - A link in the directory is no file of the tree, and neither is anything named `.git` or `.corbie`, at any depth. A tree that holds such a path is not exported.
-- After a submit that names no directory, as a job's or a gateway's caller's, a submit from a directory is refused until an export has written the files there: `the tree /home was submitted from no directory, so /srv/house lacks what that submit changed: run corbie run export /home /srv/house first`.
+- An export records nothing: the controller keeps no note of the directory.
+
+```
+$ corbie run diff /home house
+devices/boiler.yaml   differs
+notes/draft.md        only in the directory
+schedules/old.yaml    only in the tree
+/home is at version 3f9a…
+```
+
+`corbie run diff` reads the tree's files as an export does, compares them with the directory's, and writes nothing. It exits 0 when the two hold the same files, and 1 when they differ.
+
+A job or a gateway's caller submits from no directory, and a directory then lacks what that submit changed. The next submit from a directory is checked against the tree:
+
+1. The controller compares the directory's files with the tree's.
+2. It refuses the submit when a file of the tree is not in the directory, or differs there: `the tree /home was last changed from no directory, and /srv/house lacks 1 of its files and differs in 2: corbie run diff /home /srv/house lists them, and corbie run submit --force replaces the tree`.
+3. `corbie run submit <dir> --force` replaces the tree with the directory's files.
+
+- A directory that holds every file of the tree as the tree has it, as one an export wrote, is submitted with no `--force`.
+- After a submit from a directory is taken, the next is not checked.
+- The check stops a mistake and guards nothing: the tree's client may replace its tree.
 - A tree of one file keeps the files that were read: the file, and what it names.
 
 `corbie run remove <prefix>` removes a tree, and exits when each run it cancelled has ended.
@@ -630,7 +652,7 @@ A submit is an upload form: the prefix, and each file of the directory by its pa
 2. It reads them as `corbie run submit` reads a directory, and sends the submit as the caller's client.
 3. It answers with the receipt, and what is wrong with each file that is no machine, by its location.
 
-`GET /trees?at=<prefix>` gives the tree's files to the tree's client, as `{ version, files }`. Each file is `{ text }`, or `{ base64 }` where its bytes are no UTF-8 text. With `directory=<dir>` the tree names that directory as the one that holds its files, as `corbie run export` has it. `corbie run export` through a gateway asks this route.
+`GET /trees?at=<prefix>` gives the tree's files to the tree's client, as `{ version, files }`. Each file is `{ text }`, or `{ base64 }` where its bytes are no UTF-8 text. `corbie run export` and `corbie run diff` through a gateway ask this route.
 
 ```
 GET  /trees?at=/house                  { "version": "3f9a…", "files": { "rooms/hall.yaml": { "text": "…" } } }

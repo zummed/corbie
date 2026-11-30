@@ -82,3 +82,29 @@ func TestExportWritesATreesFiles(t *testing.T) {
 		}
 	}
 }
+
+// corbie run diff compares a tree's files with a directory and writes
+// nothing: it ends 0 when they hold the same files. corbie run submit
+// --force marks the submit forced, which a tree that no job changed takes
+// as any other.
+func TestDiffComparesATreeWithADirectory(t *testing.T) {
+	m, _ := working(t, "all")
+	dir := files(t, map[string]string{"home/hello.yaml": hello, "home/greet.js": `return "hello, " + input.name`})
+	home := filepath.Join(dir, "home")
+	m.ok("", "run", "submit", home)
+	same := m.ok("", "run", "diff", "/home", home)
+	if !regexp.MustCompile(`^/home is at version [0-9a-f]{64}\n$`).MatchString(same) {
+		t.Fatalf("the diff of the same files printed:\n%s", same)
+	}
+	if err := os.WriteFile(filepath.Join(home, "greet.js"), []byte("return 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if status, out, _ := m.run("", "run", "diff", "/home", home); status != 1 || !strings.HasPrefix(out, "greet.js   differs\n/home is at version ") {
+		t.Fatalf("the diff ended %d: %s", status, out)
+	}
+	if got, _ := os.ReadFile(filepath.Join(home, "greet.js")); string(got) != "return 1" {
+		t.Errorf("the diff changed greet.js to %q", got)
+	}
+	m.ok("", "run", "submit", home, "--force")
+	m.ok("", "run", "diff", "/home", home)
+}

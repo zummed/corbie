@@ -56,12 +56,10 @@ func (e *Exported) check(prefix string) error {
 }
 
 // Export gives the files of the tree at a prefix, which only the tree's
-// client is given. directory is where they are to be written, which the
-// tree then names as the directory that holds its files: none, where it is
-// empty. A refusal is an error.
-func (c *Client) Export(ctx context.Context, prefix, directory string, life, interval time.Duration) (*Exported, error) {
+// client is given. A refusal is an error.
+func (c *Client) Export(ctx context.Context, prefix string, life, interval time.Duration) (*Exported, error) {
 	if c.remote != nil {
-		out, err := c.remote.export(ctx, prefix, directory)
+		out, err := c.remote.export(ctx, prefix)
 		if err != nil {
 			return nil, err
 		}
@@ -70,7 +68,7 @@ func (c *Client) Export(ctx context.Context, prefix, directory string, life, int
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
-	msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: prefix, Directory: directory, Export: true}}
+	msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: prefix, Export: true}}
 	message := c.sender.Next(c.Now())
 	if err := c.send(ctx, message, life, msg); err != nil {
 		return nil, err
@@ -100,15 +98,12 @@ func (c *Client) Export(ctx context.Context, prefix, directory string, life, int
 }
 
 // export asks a gateway for a tree's files.
-func (r *remote) export(ctx context.Context, prefix, directory string) (*Exported, error) {
+func (r *remote) export(ctx context.Context, prefix string) (*Exported, error) {
 	var got struct {
 		Version string                  `json:"version"`
 		Files   map[string]ExportedFile `json:"files"`
 	}
 	query := url.Values{"at": {prefix}}
-	if directory != "" {
-		query.Set("directory", directory)
-	}
 	if err := r.get(ctx, "/trees?"+query.Encode(), &got); err != nil {
 		return nil, err
 	}

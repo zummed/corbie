@@ -210,10 +210,10 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 **R-ctl-157** A tree a job built is refused, at the job's submit, while the tree is not at the version it was built from, and the refusal names both. A client's submit is taken at any version. A client's submits of one tree are taken in the order of their names; no name is compared with a job's submit, which the controller's own clock names.
 *Accept:* `Test_ctl_job_submit_is_checked_again` and `Test_ctl_job_submit_is_not_ordered_by_names`.
 
-**R-ctl-158** After a submit that named no directory, a submit from a directory is refused while the tree keeps files, and the refusal gives the command `corbie run export <prefix> <dir>`. An export that names the directory lets that directory submit, and no other. A tree that keeps no files refuses nothing.
-*Accept:* `Test_ctl_directory_submit_waits_for_an_export`.
+**R-ctl-158** After a submit that named no directory, a submit from a directory is refused when a file the tree keeps is not among the submit's files or differs there, unless the submit is marked forced. The refusal counts the files and gives the commands `corbie run diff <prefix> <dir>` and `corbie run submit --force`. A submit from a directory that is taken ends the check. A tree that keeps no files refuses nothing.
+*Accept:* `Test_ctl_directory_submit_is_checked_against_a_loose_tree`.
 
-**R-ctl-159** An export, which is a submit marked as an export that names no file, is refused as a submit at the prefix is, so it is answered only for the tree's client, within that client's ceiling: the receipt gives the tree's version and each file by its path, copied beside the receipt and sealed to the client. Where it names a directory, the tree's entry names that directory as the one that holds its files. It changes no machine and no run, and is refused where no tree is recorded.
+**R-ctl-159** An export, which is a submit marked as an export that names no file, is refused as a submit at the prefix is, so it is answered only for the tree's client, within that client's ceiling: the receipt gives the tree's version and each file by its path, copied beside the receipt and sealed to the client. It records nothing, changes no machine and no run, and is refused where no tree is recorded.
 *Accept:* `Test_ctl_export_is_only_for_the_trees_client` and `Test_ctl_export_is_refused_as_a_submit_is`.
 
 **C-ctl-112** The controller keeps as a tree's files only blobs among that submit's own uploads, each under a path inside the tree. A file named elsewhere could be another client's upload, and an export would copy it beside the receipt of whoever named it. *Test:* `ctl_submit_keeps_only_files_among_its_uploads`

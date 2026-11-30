@@ -96,11 +96,21 @@ func TestJobExportsBuildsAndSubmitsATree(t *testing.T) {
 	if text, _ := os.ReadFile(filepath.Join(copied, "hall.yaml")); !strings.HasPrefix(string(text), "# The hall's light.\n") {
 		t.Errorf("the export wrote hall.yaml as %q", text)
 	}
-	// The directory lacks the job's change until an export.
-	if status, out, said := m.run("", "run", "submit", home); status == 0 || !strings.Contains(out+said, "corbie run export /home "+home) {
+	// The directory lacks the job's change: its submit is refused, and the
+	// diff lists the files.
+	if status, out, said := m.run("", "run", "submit", home); status == 0 || !strings.Contains(out+said, "lacks 1 of its files and differs in 1") ||
+		!strings.Contains(out+said, "corbie run diff /home "+home) || !strings.Contains(out+said, "corbie run submit --force") {
 		t.Fatalf("the directory's submit ended %d: %s%s", status, out, said)
 	}
+	if status, out, said := m.run("", "run", "diff", "/home", home); status != 1 ||
+		!strings.HasPrefix(out, "hall.js       differs\nstairs.yaml   only in the tree\nnotes.md      only in the directory\n/home is at version "+got.Submitted.Version) ||
+		!strings.Contains(said, "3 files are not the same in the tree /home and in "+home) {
+		t.Fatalf("the diff ended %d: %s%s", status, out, said)
+	}
 	m.ok("", "run", "export", "/home", home)
+	if status, out, _ := m.run("", "run", "diff", "/home", home); status != 1 || !strings.HasPrefix(out, "notes.md   only in the directory\n") {
+		t.Fatalf("after the export the diff ended %d: %s", status, out)
+	}
 	if err := os.Remove(filepath.Join(home, "notes.md")); err != nil {
 		t.Fatal(err)
 	}

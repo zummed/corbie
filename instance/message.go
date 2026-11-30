@@ -121,8 +121,11 @@ type Submit struct {
 	// any, where it is empty.
 	From string `json:"from,omitzero"`
 	// Export marks a message that submits nothing and asks for the tree's
-	// files. Directory is then the directory they are written into.
+	// files.
 	Export bool `json:"export,omitzero"`
+	// Force marks a submit from a directory that replaces a tree last
+	// changed from no directory, whatever the directory lacks of it.
+	Force bool `json:"force,omitzero"`
 	// File is, for a tree of one file, that file's path among the tree's
 	// files: its machine is at the prefix.
 	File string `json:"file,omitzero"`

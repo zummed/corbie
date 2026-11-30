@@ -76,10 +76,7 @@ type treeEntry struct {
 	File string `json:"file,omitzero"`
 	// Loose says a submit that named no directory, as a job's or a gateway
 	// caller's, has changed the tree since a directory last submitted it.
-	// Synced is the directory that then holds the tree's files: the one an
-	// export wrote them into.
-	Loose  bool   `json:"loose,omitzero"`
-	Synced string `json:"synced,omitzero"`
+	Loose bool `json:"loose,omitzero"`
 	// Source is each file of the tree, by its path, kept at the prefix, and
 	// Version the version they make.
 	Source  map[string]instance.SourceFile `json:"source,omitzero"`
@@ -260,7 +257,8 @@ func (p *pass) submit(a *arrival) error {
 // tree a job built is refused when the tree is not at the version it was
 // built from, or was built from a prefix with no tree and there is one now.
 // A submit from a directory is refused when the tree was last submitted
-// from none, so that the directory lacks what that submit changed.
+// from none and the directory lacks a file of the tree or differs in one,
+// unless the submit is forced.
 func stale(msg *instance.Submit, before *treeEntry, built bool) string {
 	version := ""
 	if before != nil {
@@ -274,15 +272,26 @@ func stale(msg *instance.Submit, before *treeEntry, built bool) string {
 		return fmt.Sprintf("the tree %s is at version %s, and the submit was built from a prefix with no tree: export the tree again", msg.Prefix, version)
 	case built:
 		return fmt.Sprintf("the tree %s is at version %s, and the submit was built from version %s: export the tree again", msg.Prefix, version, msg.From)
-	case before != nil && before.Loose && msg.Directory != "" && msg.Directory != before.Synced:
-		return fmt.Sprintf("the tree %s was submitted from no directory, so %s lacks what that submit changed: run corbie run export %s %s first", msg.Prefix, msg.Directory, msg.Prefix, msg.Directory)
+	case before != nil && before.Loose && msg.Directory != "" && !msg.Force:
+		lacks, differs := 0, 0
+		for name, file := range before.Source {
+			switch sent, has := msg.Source[name]; {
+			case !has:
+				lacks++
+			case sent.Hash != file.Hash:
+				differs++
+			}
+		}
+		if lacks+differs > 0 {
+			return fmt.Sprintf("the tree %s was last changed from no directory, and %s lacks %d of its files and differs in %d: corbie run diff %s %s lists them, and corbie run submit --force replaces the tree",
+				msg.Prefix, msg.Directory, lacks, differs, msg.Prefix, msg.Directory)
+		}
 	}
 	return ""
 }
 
 // export answers a client that asks for its tree's files: the receipt
-// names each file, copied beside it, and the tree's entry names the
-// directory they are written into.
+// names each file, copied beside it. It records nothing.
 func (p *pass) export(a *arrival, base string) error {
 	msg := a.msg.Submit
 	done := func(r *instance.Receipt) error {
@@ -304,7 +313,7 @@ func (p *pass) export(a *arrival, base string) error {
 	if len(msg.Files)+len(msg.Problems)+len(msg.Source) > 0 || msg.Remove {
 		return done(&instance.Receipt{Refused: fmt.Sprintf("an export of the tree %s names no file", msg.Prefix)})
 	}
-	entry, mark, err := p.readTree(msg.Prefix)
+	entry, _, err := p.readTree(msg.Prefix)
 	var other otherCase
 	if errors.As(err, &other) {
 		return done(&instance.Receipt{Refused: other.Error()})
@@ -349,19 +358,6 @@ func (p *pass) export(a *arrival, base string) error {
 	given := &instance.Submitted{Version: entry.Version, Files: map[string]blob.Ref{}, File: entry.File}
 	for i, name := range paths {
 		given.Files[name] = files[i]
-	}
-	if msg.Directory != "" && msg.Directory != entry.Synced {
-		entry.Synced = msg.Directory
-		at := store.Tree(p.ctl, msg.Prefix)
-		data, err := p.c.ID.Write(at, p.now, noEnd, entry, p.c.ID.Card)
-		if err != nil {
-			return err
-		}
-		written, err := p.store.Write(p.ctx, at, data, store.OnlyIfUnchanged(mark))
-		if err != nil || !written {
-			p.later()
-			return err
-		}
 	}
 	return done(&instance.Receipt{Taken: true, Tree: given})
 }
@@ -551,9 +547,8 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 		entry.Version = instance.TreeVersion(hashes)
 	}
 	// A submit that names no directory leaves every directory without what
-	// it changed, where the tree keeps files. One from a directory leaves
-	// that directory with the tree's files.
-	entry.Loose, entry.Synced = msg.Directory == "" && entry.Version != "", msg.Directory
+	// it changed, where the tree keeps files.
+	entry.Loose = msg.Directory == "" && entry.Version != ""
 	d := &entry.Changes
 	for _, location := range sortedKeys(msg.Files) {
 		file := msg.Files[location]

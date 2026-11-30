@@ -13,11 +13,14 @@ it, but for .git and .corbie, and the store keeps them as the tree's files.
 Move a file that should not be in the store out of the directory.
 
   corbie run export <prefix> <directory>   writes the tree's files into a directory
+  corbie run diff <prefix> <directory>     compares them with a directory, and writes nothing
   GET /trees?at=<prefix>                   gives them to a gateway's caller, with the tree's version
 
 After a job, or a program through a gateway with no `directory`, has
-submitted a tree, `corbie run submit <directory>` is refused until
-`corbie run export` has written the tree's files into that directory.
+submitted a tree, `corbie run submit <directory>` is refused when the
+directory lacks a file of the tree or differs in one. `corbie run diff`
+lists the files, and `corbie run submit <directory> --force` replaces the
+tree.
 
 A job may be a client's act, which the controller carries out as the client
 that owns the run's tree: `corbie manual definitions`.

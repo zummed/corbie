@@ -121,9 +121,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				reply(w, who, err)
 			}
 		case route == "trees" && r.Method == http.MethodGet:
-			if takes(w, query, "at", "directory") {
+			if takes(w, query, "at") {
 				// A refusal is the caller's mistake: the tree is not its own.
-				tree, err := c.Export(ctx, query.Get("at"), query.Get("directory"), 0, g.interval())
+				tree, err := c.Export(ctx, query.Get("at"), 0, g.interval())
 				if err != nil && strings.HasPrefix(err.Error(), "refused: ") {
 					fail(w, http.StatusForbidden, err)
 				} else if err != nil {
@@ -443,12 +443,13 @@ func (e ofRun) Unwrap() error { return e.error }
 
 // submit is what the part named submit of a request to submit a tree holds,
 // as JSON: the prefix the tree is recorded at, the directory it came from,
-// which its machines read as run.context, and, for a tree of one file, the
-// file.
+// which its machines read as run.context, for a tree of one file, the file,
+// and whether the submit is forced.
 type submit struct {
 	At        string           `json:"at"`
 	Directory string           `json:"directory,omitzero"`
 	File      string           `json:"file,omitzero"`
+	Force     bool             `json:"force,omitzero"`
 	Life      machine.Duration `json:"life,omitzero"`
 }
 
@@ -542,7 +543,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusBadRequest, errors.New(plain(err)))
 		return
 	}
-	tree.Directory = s.Directory
+	tree.Directory, tree.Force = s.Directory, s.Force
 	message, err := c.Submit(r.Context(), tree, time.Duration(s.Life))
 	if err != nil {
 		reply(w, nil, err)

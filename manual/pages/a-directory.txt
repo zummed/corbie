@@ -33,6 +33,7 @@ Reference
 
   corbie run submit <directory> --at <prefix>   records the directory as a tree at the prefix
   corbie run export <prefix> <directory>        writes the tree's files into the directory
+  corbie run diff <prefix> <directory>          compares the tree's files with the directory
   corbie run remove <prefix>                    removes the tree at the prefix
   corbie test <directory>...                    reads every machine, and runs every test file
   corbie test <file> --in <directory>           runs one machine with the tree it is in
@@ -120,7 +121,13 @@ A submit sends every file in the directory and below it, but for .git and .corbi
 - The directory is the current one by default. Only the tree's client is given the files.
 - An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
 - A file left in the directory is in the tree again after the next submit from it.
-- After a job, or a program through a gateway that names no directory, has submitted the tree, a submit from a directory is refused until an export has written the files there.
+
+`corbie run diff <prefix> <directory>` compares the tree's files with the directory's and writes nothing. It prints each file as differs, only in the tree or only in the directory, and exits 1 when the two differ.
+
+A job, or a program through a gateway, changes the tree from no directory. The next submit from a directory is then refused when a file of the tree is not in the directory, or differs there:
+
+1. Run `corbie run diff` to see the files.
+2. Run `corbie run export` to take the tree's files, or `corbie run submit <directory> --force` to replace the tree with the directory's.
 
 `corbie run remove <prefix>` removes a tree:
 

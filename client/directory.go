@@ -20,7 +20,10 @@ type Tree struct {
 	// Directory is the directory's absolute path, every link followed. A
 	// machine reads it as run.context.
 	Directory string
-	Machines  []*Machine
+	// Force marks the submit of a directory that replaces a tree last
+	// changed from no directory, whatever the directory lacks of it.
+	Force    bool
+	Machines []*Machine
 	// Listed is each file and directory .corbieignore lists that the
 	// directory holds, from the directory, a directory ending in /.
 	Listed []string

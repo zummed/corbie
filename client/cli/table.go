@@ -319,6 +319,12 @@ Given a file, it records it as a tree of one file.
 
   --at <prefix>   where the tree is recorded; by default / and the
                   directory's or the file's name, without .yaml or .js
+  --force         replace a tree that a job or a gateway's caller last
+                  changed, whatever the directory lacks of it
+
+After a job or a gateway's caller has changed the tree, a submit from a
+directory is refused when the directory lacks a file of the tree or differs
+in one. corbie run diff lists the files.
 
   corbie run start <location>   start a run of a transient location
   corbie manual a-directory     a tree of machines
@@ -336,9 +342,23 @@ default the current one.
 It overwrites a change made in the directory to a file the tree holds. Only
 the tree's client is given the files.
 
-A submit from a directory is refused after a submit from no directory, as a
-job's or a gateway's caller's is, until an export has written the files there.
+  corbie run diff <prefix>        compare the tree's files with a directory
+  corbie run submit <directory>   record a tree
+  corbie manual a-directory       a tree of machines
+`},
+		{Name: "run diff", Usage: "<prefix> [<directory>]", Summary: "compare a tree's files with a directory", Run: cmdDiff, Help: `
+It compares the files of the tree at the prefix with those of the directory,
+by default the current one, and writes nothing.
 
+  1. It prints each file whose contents are not the same as differs.
+  2. It prints each file the directory lacks as only in the tree, and each
+     file the tree lacks as only in the directory.
+  3. It prints the tree's version.
+
+It exits 0 when the two hold the same files, and 1 when they differ. Only the
+tree's client is given the files.
+
+  corbie run export <prefix>      write the tree's files into a directory
   corbie run submit <directory>   record a tree
   corbie manual a-directory       a tree of machines
 `},

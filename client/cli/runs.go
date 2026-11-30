@@ -513,6 +513,8 @@ func cmdSubmit(e *Env, args []string) error {
 	e.Flags.StringVar(&s.timeout, "timeout", "", "")
 	s.jobFlags(e)
 	e.Flags.StringVar(&at, "at", "", "")
+	force := false
+	e.Flags.BoolVar(&force, "force", false, "")
 	names, err := e.Parse(args)
 	if err != nil {
 		return err
@@ -538,12 +540,14 @@ func cmdSubmit(e *Env, args []string) error {
 		if err != nil {
 			return Mistake("%v", err)
 		}
+		tree.Force = force
 		return e.submit(tree)
 	}
 	tree, err := s.record(name, at, true)
 	if err != nil {
 		return err
 	}
+	tree.Force = force
 	return e.submit(tree)
 }
 
@@ -757,46 +761,107 @@ func (e *Env) atGiven(at string) error {
 	return nil
 }
 
+// treeAndDirectory reads what an export and a diff compare: the files of the
+// tree at the prefix the arguments name, and those of the directory they
+// name, by default the current one. An export makes the directory where
+// there is none.
+func (e *Env) treeAndDirectory(args []string, made bool) (prefix, dir string, tree *client.Exported, held map[string][]byte, err error) {
+	rest, err := e.Parse(args)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	if len(rest) < 1 || len(rest) > 2 {
+		return "", "", nil, nil, Mistake("name the prefix of one tree, as /home, and the directory that holds its files")
+	}
+	if err := store.CheckPrefix(rest[0]); err != nil {
+		return "", "", nil, nil, Mistake("%v", err)
+	}
+	dir = "."
+	if len(rest) == 2 {
+		dir = rest[1]
+	}
+	if made {
+		if err := os.MkdirAll(dir, 0o777); err != nil {
+			return "", "", nil, nil, err
+		}
+	}
+	if dir, err = filepath.Abs(dir); err != nil {
+		return "", "", nil, nil, err
+	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return "", "", nil, nil, err
+	}
+	c, err := e.Client()
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	err = e.waiting(0, func() (err error) {
+		tree, err = c.Export(e.ctx, rest[0], 0, interval)
+		return err
+	})
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	held, err = client.DirectoryFiles(dir)
+	return rest[0], dir, tree, held, err
+}
+
+// cmdDiff compares the files of the tree at a prefix with those of a
+// directory, by default the current one, and writes nothing. It fails when
+// they differ.
+func cmdDiff(e *Env, args []string) error {
+	prefix, dir, tree, held, err := e.treeAndDirectory(args, false)
+	if err != nil {
+		return err
+	}
+	done := struct {
+		Version   string   `json:"version"`
+		Differs   []string `json:"differs,omitzero"`
+		Tree      []string `json:"tree,omitzero"`
+		Directory []string `json:"directory,omitzero"`
+	}{Version: tree.Version}
+	for _, name := range slices.Sorted(maps.Keys(tree.Files)) {
+		switch was, has := held[name]; {
+		case !has:
+			done.Tree = append(done.Tree, name)
+		case !bytes.Equal(was, tree.Files[name]):
+			done.Differs = append(done.Differs, name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(held)) {
+		if _, has := tree.Files[name]; !has {
+			done.Directory = append(done.Directory, name)
+		}
+	}
+	err = e.Print(done, func() string {
+		var b strings.Builder
+		width := 0
+		for _, name := range slices.Concat(done.Differs, done.Tree, done.Directory) {
+			width = max(width, len(name))
+		}
+		for _, name := range done.Differs {
+			fmt.Fprintf(&b, "%-*s   differs\n", width, name)
+		}
+		for _, name := range done.Tree {
+			fmt.Fprintf(&b, "%-*s   only in the tree\n", width, name)
+		}
+		for _, name := range done.Directory {
+			fmt.Fprintf(&b, "%-*s   only in the directory\n", width, name)
+		}
+		fmt.Fprintf(&b, "%s is at version %s\n", prefix, tree.Version)
+		return b.String()
+	})
+	if n := len(done.Differs) + len(done.Tree) + len(done.Directory); err == nil && n > 0 {
+		return fmt.Errorf("%d files are not the same in the tree %s and in %s", n, prefix, dir)
+	}
+	return err
+}
+
 // cmdExport writes the files of the tree at a prefix into a directory, by
 // default the current one. It removes no file: it prints each file of the
 // directory that the tree does not hold.
 func cmdExport(e *Env, args []string) error {
-	rest, err := e.Parse(args)
-	if err != nil {
-		return err
-	}
-	if len(rest) < 1 || len(rest) > 2 {
-		return Mistake("name the prefix of one tree, as /home, and the directory its files are written into")
-	}
-	if err := store.CheckPrefix(rest[0]); err != nil {
-		return Mistake("%v", err)
-	}
-	dir := "."
-	if len(rest) == 2 {
-		dir = rest[1]
-	}
-	if err := os.MkdirAll(dir, 0o777); err != nil {
-		return err
-	}
-	if dir, err = filepath.Abs(dir); err != nil {
-		return err
-	}
-	if dir, err = filepath.EvalSymlinks(dir); err != nil {
-		return err
-	}
-	c, err := e.Client()
-	if err != nil {
-		return err
-	}
-	var tree *client.Exported
-	err = e.waiting(0, func() (err error) {
-		tree, err = c.Export(e.ctx, rest[0], dir, 0, interval)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	held, err := client.DirectoryFiles(dir)
+	prefix, dir, tree, held, err := e.treeAndDirectory(args, true)
 	if err != nil {
 		return err
 	}
@@ -841,7 +906,7 @@ func cmdExport(e *Env, args []string) error {
 		for _, name := range done.Other {
 			fmt.Fprintf(&b, "%-*s   not in the tree\n", width, name)
 		}
-		fmt.Fprintf(&b, "%s is at version %s\n", rest[0], tree.Version)
+		fmt.Fprintf(&b, "%s is at version %s\n", prefix, tree.Version)
 		return b.String()
 	})
 }

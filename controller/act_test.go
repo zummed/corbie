@@ -147,7 +147,7 @@ func Test_ctl_job_exports_and_submits_a_tree(t *testing.T) {
 	if w.has(store.LocationFile("ctl", "/x/m")) {
 		t.Errorf("the location /x/m is still recorded")
 	}
-	if r := w.submitTree(w.client, withFiles(w.tree("/x", "/srv/x", map[string]string{"/x/m": waiting}, nil), map[string]string{"notes": "mine"})); r.Taken || !strings.Contains(r.Refused, "corbie run export /x /srv/x") {
+	if r := w.submitTree(w.client, withFiles(w.tree("/x", "/srv/x", map[string]string{"/x/m": waiting}, nil), map[string]string{"notes": "mine"})); r.Taken || !strings.Contains(r.Refused, "corbie run diff /x /srv/x") {
 		t.Fatalf("the directory's submit gave %+v", r)
 	}
 	if left := w.list(store.Inbox("ctl")); len(left) != 0 {

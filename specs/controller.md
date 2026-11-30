@@ -132,7 +132,8 @@ A submit changes no other tree. Only the tree's client cancels the runs at its l
 The tree's files are every file the directory held, each a blob at the tree's prefix. The tree's version is the SHA-256 of their paths and of the hashes of their contents, and the receipt gives it.
 
 - A file whose contents the tree holds keeps its blob, and a file gone from the directory goes.
-- A submit from a directory is refused after a submit that named no directory, as a job's and a gateway's caller's do, until an export has named that directory: the directory lacks what that submit changed. The refusal gives the command, `corbie run export <prefix> <dir>`.
+- After a submit that named no directory, as a job's and a gateway's caller's do, a submit from a directory is refused when a file of the tree is not among its files, or differs there. The refusal counts those files and gives the commands, `corbie run diff <prefix> <dir>` and `corbie run submit --force`. A submit marked forced is taken.
+- A submit from a directory that is taken ends the check, until the next submit that names none.
 - A tree that keeps no files, as one an application built from definitions, refuses neither.
 
 An export is a submit that names no file and is marked as an export. The controller refuses it as it refuses a submit at the prefix, by steps 1 and 2, so it answers only the tree's client, within that client's ceiling:

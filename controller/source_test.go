@@ -109,37 +109,53 @@ func Test_ctl_submit_keeps_the_trees_files(t *testing.T) {
 }
 
 // After a submit from no directory, as a gateway's caller makes, a submit
-// from a directory is refused until an export has written the tree's files
-// there: the directory lacks what that submit changed.
-func Test_ctl_directory_submit_waits_for_an_export(t *testing.T) {
+// from a directory is refused when the directory lacks a file of the tree or
+// differs in one, unless it is forced. A directory that holds the tree's
+// files as the tree has them is taken, and a taken submit ends the check.
+func Test_ctl_directory_submit_is_checked_against_a_loose_tree(t *testing.T) {
 	w := newWorld(t)
 	machines := map[string]string{"/x/m": waiting}
-	tree := func(dir, text string) *client.Tree {
-		return withFiles(w.tree("/x", dir, machines, nil), map[string]string{"notes": text})
+	tree := func(dir string, files map[string]string) *client.Tree {
+		return withFiles(w.tree("/x", dir, machines, nil), files)
 	}
-	if r := w.submitTree(w.client, tree("/srv/x", "from the directory")); !r.Taken {
+	notes := func(text string) map[string]string { return map[string]string{"notes": text} }
+	if r := w.submitTree(w.client, tree("/srv/x", notes("from the directory"))); !r.Taken {
 		t.Fatalf("the first submit gave %+v", r)
 	}
-	if r := w.submitTree(w.client, tree("", "from a job")); !r.Taken {
+	if r := w.submitTree(w.client, tree("", map[string]string{"notes": "from a job", "added": "by the job"})); !r.Taken {
 		t.Fatalf("the submit from no directory gave %+v", r)
 	}
-	r := w.submitTree(w.client, tree("/srv/x", "from the directory again"))
-	if r.Taken || !strings.Contains(r.Refused, "corbie run export /x /srv/x") {
+	r := w.submitTree(w.client, tree("/srv/x", notes("from the directory again")))
+	if r.Taken || !strings.Contains(r.Refused, "/srv/x lacks 1 of its files and differs in 1") ||
+		!strings.Contains(r.Refused, "corbie run diff /x /srv/x") || !strings.Contains(r.Refused, "corbie run submit --force") {
 		t.Fatalf("the submit from the directory gave %+v", r)
 	}
-	if _, files := w.export(w.client, w.c1, "/x", ""); files["notes"] != "from a job" {
+	if _, files := w.export(w.client, w.c1, "/x", "/srv/x"); files["notes"] != "from a job" || files["added"] != "by the job" {
 		t.Fatalf("the tree holds %v", files)
 	}
-	// An export that names no directory changes nothing; one that names the
-	// directory lets it submit.
-	if r := w.submitTree(w.client, tree("/srv/x", "still refused")); r.Taken {
-		t.Fatalf("after an export to no directory the submit gave %+v", r)
+	// An export records nothing: the same submit is refused after it.
+	if r := w.submitTree(w.client, tree("/srv/x", notes("still refused"))); r.Taken {
+		t.Fatalf("after an export the submit gave %+v", r)
 	}
-	if got, _ := w.export(w.client, w.c1, "/x", "/srv/x"); !got.Taken {
-		t.Fatalf("the export gave %+v", got)
+	// A directory with every file of the tree as the tree has it, and a
+	// file of its own, is taken, and the next submit is not checked.
+	if r := w.submitTree(w.client, tree("/srv/x", map[string]string{"notes": "from a job", "added": "by the job", "more": "mine"})); !r.Taken {
+		t.Fatalf("the directory that holds the tree's files gave %+v", r)
 	}
-	if r := w.submitTree(w.client, tree("/srv/x", "merged")); !r.Taken {
-		t.Fatalf("after the export the submit gave %+v", r)
+	if r := w.submitTree(w.client, tree("/srv/x", notes("merged"))); !r.Taken {
+		t.Fatalf("the next submit from the directory gave %+v", r)
+	}
+	// A forced submit replaces the tree, whatever the directory lacks.
+	if r := w.submitTree(w.client, tree("", map[string]string{"notes": "from a job", "added": "again"})); !r.Taken {
+		t.Fatalf("the second submit from no directory gave %+v", r)
+	}
+	forced := tree("/srv/x", notes("mine"))
+	forced.Force = true
+	if r := w.submitTree(w.client, forced); !r.Taken {
+		t.Fatalf("the forced submit gave %+v", r)
+	}
+	if _, files := w.export(w.client, w.c1, "/x", ""); len(files) != 1 || files["notes"] != "mine" {
+		t.Fatalf("after the forced submit the tree holds %v", files)
 	}
 	// A tree that keeps no files, as one a program built, refuses nothing.
 	if r := w.submitTree(w.client, w.tree("/y", "", map[string]string{"/y/m": waiting}, nil)); !r.Taken {

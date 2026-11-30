@@ -288,7 +288,7 @@ func (c *Client) Submit(ctx context.Context, tree *Tree, life time.Duration) (st
 	if err != nil {
 		return "", err
 	}
-	submit.Directory, submit.File = tree.Directory, tree.File
+	submit.Directory, submit.File, submit.Force = tree.Directory, tree.File, tree.Force
 	return name, c.send(ctx, name, life, &instance.Message{Kind: instance.KindSubmit, Submit: submit})
 }
 

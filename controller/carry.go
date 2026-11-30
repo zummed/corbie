@@ -492,7 +492,7 @@ func (p *pass) job(inst string, step *instance.Step, ask *instance.Ask) (*instan
 	var unset []string
 	for _, name := range secret.Named(asked.Allow) {
 		if r := refusedSecret(job.Layers, asked.Allow, name); r != nil {
-			return nil, none, &machine.Error{Status: machine.StatusDenied, Error: r.Error(), Refused: r.What, Layer: r.Layer, Fix: r.Fix}, nil
+			return nil, none, denied(r), nil
 		}
 		value, found, err := secret.Get(p.ctx, p.store, p.c.ID, location, name)
 		if err != nil && !isAltered(err) {

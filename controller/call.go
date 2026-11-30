@@ -108,13 +108,13 @@ func (b *build) call(job *instance.Going) {
 	}
 	switch {
 	case file == nil:
-		b.fail(job, "nothing is recorded at %s", at)
+		b.fail(job, "%s", nothingAt(at))
 		return
 	case file.Lifetime != machine.LifetimeTransient:
 		b.callRun(job, at, file)
 		return
 	case job.Call.Key != nil:
-		b.fail(job, "%s is not keyed", at)
+		b.fail(job, "%s", notKeyed(at))
 		return
 	}
 	if file.Runs > 0 {
@@ -145,7 +145,7 @@ func (b *build) callRun(job *instance.Going, at string, file *located) {
 		b.fail(job, "%s is keyed: a call to it names a key, with key: beside call:", at)
 		return
 	case keyed && file.Lifetime != machine.LifetimeKeyed:
-		b.fail(job, "%s is not keyed", at)
+		b.fail(job, "%s", notKeyed(at))
 		return
 	}
 	key := keyOf(job.Call)
@@ -330,9 +330,8 @@ func (b *build) callIn(start *arrival, file *located, s *instance.Start) error {
 	if err != nil || client == nil {
 		return err
 	}
-	if r := (&permission.Set{Layers: []permission.Layer{ceilingOf(client)}}).Check(permission.Send, s.Location); r != nil {
-		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: &instance.Receipt{Refused: r.Error(),
-			Denied: &machine.Error{Status: machine.StatusDenied, Error: r.Error(), Refused: r.What, Layer: r.Layer, Fix: r.Fix}}})
+	if r := overCeiling(client, permission.Send, s.Location); r != nil {
+		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: &instance.Receipt{Refused: r.Error(), Denied: denied(r)}})
 		return nil
 	}
 	switch {
@@ -465,7 +464,7 @@ func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded
 		return machine.Recorded{}, err
 	}
 	if file == nil {
-		return machine.Recorded{Refused: fmt.Sprintf("nothing is recorded at %s", at)}, nil
+		return machine.Recorded{Refused: nothingAt(at)}, nil
 	}
 	target, err := b.p.definitionAt(file.Definition)
 	if errors.Is(err, machine.ErrDefinition) {

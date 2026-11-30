@@ -470,7 +470,7 @@ func (p *pass) refusePrefix(sender, prefix string) (string, error) {
 		if !client.Trusted() {
 			return fmt.Sprintf("the client %s is not trusted", sender), nil
 		}
-		if r := (&permission.Set{Layers: []permission.Layer{ceilingOf(client)}}).Check(permission.At, prefix); r != nil && prefix != "/" {
+		if r := overCeiling(client, permission.At, prefix); r != nil && prefix != "/" {
 			return r.Error(), nil
 		}
 	}
@@ -1108,13 +1108,13 @@ func (b *build) located(start *arrival) (*instance.Start, error) {
 	}
 	switch {
 	case file == nil:
-		return no("nothing is recorded at %s: a run starts at the location of a file in a tree", s.Location)
+		return no("%s", nothingAt(s.Location))
 	case start.kind == identity.Client && file.Client != start.sender:
 		return nil, b.callIn(start, file, &s)
 	case store.InstanceClient(b.inst) != file.Client:
 		return no("%s is in a tree of the client %s, and only that client starts a run there", s.Location, file.Client)
 	case sent && s.Key != "" && file.Lifetime != machine.LifetimeKeyed:
-		return no("%s is not keyed", s.Location)
+		return no("%s", notKeyed(s.Location))
 	case sent && s.Key == "" && file.Lifetime != machine.LifetimeTransient:
 		return no("%s is not transient", s.Location)
 	case sent:

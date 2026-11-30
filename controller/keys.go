@@ -228,6 +228,14 @@ func (p *pass) keyFilesAt(at string) ([]string, error) {
 	return store.Names(p.store.List(p.ctx, store.Keys(p.ctl, at)))
 }
 
+// nothingAt is why a send, a call or a start goes to no run at a location
+// with no file.
+func nothingAt(at string) string { return fmt.Sprintf("nothing is recorded at %s", at) }
+
+// notKeyed is why a call or a send that names a key goes to no run at a
+// location that is not keyed.
+func notKeyed(at string) string { return machine.Addressable(at, machine.LifetimeTransient, true) }
+
 // atLimit says why a location starts no further run, where as many runs
 // count against its limits: { runs } as it allows.
 func atLimit(at string, limit, running int) string {
@@ -245,7 +253,7 @@ func (t *target) aim(at string, keyed bool) (to string, starts bool, why string)
 	case t.holder != "":
 		return t.holder, false, ""
 	case t.file == nil:
-		return "", false, fmt.Sprintf("nothing is recorded at %s", at)
+		return "", false, nothingAt(at)
 	}
 	if why := machine.Addressable(at, t.file.Lifetime, keyed); why != "" {
 		return "", false, why
@@ -313,9 +321,6 @@ func (b *build) refusedSend(at string, layers []permission.Layer) (*machine.Erro
 // refused says why a job may not use a permission: a layer of the job, or
 // its tree client's ceiling, does not hold it.
 func (b *build) refused(kind, value string, layers []permission.Layer) (*machine.Error, error) {
-	denied := func(r *permission.Refusal) *machine.Error {
-		return &machine.Error{Status: machine.StatusDenied, Error: r.Error(), Refused: r.What, Layer: r.Layer, Fix: r.Fix}
-	}
 	if r := (&permission.Set{Layers: layers, Prefix: b.st.Tree}).Check(kind, value); r != nil {
 		return denied(r), nil
 	}
@@ -327,10 +332,22 @@ func (b *build) refused(kind, value string, layers []permission.Layer) (*machine
 	if client == nil {
 		return b.p.failf("the client %q is not known to the controller", name), nil
 	}
-	if r := (&permission.Set{Layers: []permission.Layer{ceilingOf(client)}}).Check(kind, value); r != nil {
+	if r := overCeiling(client, kind, value); r != nil {
 		return denied(r), nil
 	}
 	return nil, nil
+}
+
+// denied is a permission's refusal as the error of what was refused.
+func denied(r *permission.Refusal) *machine.Error {
+	return &machine.Error{Status: machine.StatusDenied, Error: r.Error(), Refused: r.What, Layer: r.Layer, Fix: r.Fix}
+}
+
+// overCeiling says why a client's ceiling does not hold a permission, if it
+// does not. It is the one check of a ceiling: for a run's send, call and
+// act, a client's send and call, and a client's submit.
+func overCeiling(client *identity.Trust, kind, value string) *permission.Refusal {
+	return (&permission.Set{Layers: []permission.Layer{ceilingOf(client)}}).Check(kind, value)
 }
 
 // ceilingOf is a client's ceiling as a layer, by name.
@@ -380,10 +397,37 @@ func (b *build) addressAt(addr *machine.Address) (at, why string) {
 		return "", fmt.Sprintf("%s is read from the tree's prefix, and the run is in no tree", addr.At)
 	}
 	at = machine.Resolve(b.st.Tree, addr.At)
+	return at, noLocation(at)
+}
+
+// noLocation says why a send to a location written in full is not
+// delivered: it is no name a store holds.
+func noLocation(at string) string {
 	if err := store.CheckLocation(at); err != nil {
-		return at, err.Error()
+		return err.Error()
 	}
-	return at, ""
+	return ""
+}
+
+// noEvent says why an event is not delivered whatever run it would go to,
+// for a run's send and a client's alike: its name is one Corbie gives a
+// machine itself, or its key is no key.
+func noEvent(to *machine.Address, event string) string {
+	if machine.Reserved(event) {
+		return fmt.Sprintf("no event can be sent under the name %q, which Corbie gives a machine itself", event)
+	}
+	if to.Key != nil && to.Job == "" && to.Run == "" {
+		if err := machine.CheckKey(*to.Key); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
+// startBySend is the start an event carries to a key, or to a run it
+// starts: the run it starts is named where it starts one.
+func startBySend(location, key, run string, seed []byte, depth int) *instance.Start {
+	return &instance.Start{Location: location, Key: key, Run: run, Seed: seed, Above: &instance.Above{Depth: depth}}
 }
 
 // aim asks for a send, its layers passed, to the run it goes to: the run
@@ -401,12 +445,12 @@ func (b *build) aim(ask *instance.Ask, s *machine.Send, at, why string) {
 		ask.Undelivered, ask.Text = true, fmt.Sprintf(format, args...)
 		b.ask(*ask)
 	}
+	if why == "" {
+		why = noEvent(addr, s.Event)
+	}
 	switch {
 	case why != "":
 		undelivered("%s", why)
-		return
-	case machine.Reserved(s.Event):
-		undelivered("no event can be sent under the name %q, which Corbie gives a machine itself", s.Event)
 		return
 	case addr.Job != "":
 		b.answerCall(ask, s)
@@ -424,12 +468,6 @@ func (b *build) aim(ask *instance.Ask, s *machine.Send, at, why string) {
 		return
 	}
 	keyed := addr.Key != nil
-	if keyed {
-		if err := machine.CheckKey(*addr.Key); err != nil {
-			undelivered("%v", err)
-			return
-		}
-	}
 	t, err := b.targetAt(at, ask.Key)
 	if err != nil {
 		b.err = err
@@ -752,8 +790,7 @@ func (p *pass) addressed(inst string, step *instance.Step, ask *instance.Ask) (*
 		}
 		mac := hmac.New(sha256.New, st.Seed)
 		mac.Write([]byte("send\x00" + ask.Message))
-		msg.Start = &instance.Start{Location: ask.Location, Key: key, Run: ask.Run, Seed: mac.Sum(nil),
-			Above: &instance.Above{Depth: st.Above.Depth + 1}}
+		msg.Start = startBySend(ask.Location, key, ask.Run, mac.Sum(nil), st.Above.Depth+1)
 	}
 	name := store.Message(p.ctl, p.ctl, ask.Message)
 	failure, err := p.send(name, noEnd, msg, p.c.ID.Card)
@@ -962,11 +999,11 @@ func (p *pass) route(a *arrival) error {
 		return refuse("a client has no inbox")
 	case !strings.HasPrefix(to.At, "/"):
 		return refuse("%s: a client names a location in full, from /", to.At)
-	case store.CheckLocation(to.At) != nil:
-		return refuse("%v", store.CheckLocation(to.At))
+	case noLocation(to.At) != "":
+		return refuse("%s", noLocation(to.At))
 	}
-	if machine.Reserved(msg.Event.Name) {
-		return refuse("no event can be sent under the name %q, which Corbie gives a machine itself", msg.Event.Name)
+	if why := noEvent(to, msg.Event.Name); why != "" {
+		return refuse("%s", why)
 	}
 	owner := to.Run != "" && store.InstanceClient(to.Run) == a.sender
 	if !owner && to.Run == "" {
@@ -981,7 +1018,7 @@ func (p *pass) route(a *arrival) error {
 		if err != nil || client == nil {
 			return err
 		}
-		if r := (&permission.Set{Layers: []permission.Layer{ceilingOf(client)}}).Check(permission.Send, to.At); r != nil {
+		if r := overCeiling(client, permission.Send, to.At); r != nil {
 			return refuse("%s", r.Error())
 		}
 	}
@@ -990,11 +1027,6 @@ func (p *pass) route(a *arrival) error {
 	if to.Run != "" {
 		out.Instance = to.Run
 	} else {
-		if to.Key != nil {
-			if err := machine.CheckKey(*to.Key); err != nil {
-				return refuse("%v", err)
-			}
-		}
 		t, err := p.aimAt(to.At, keyOf(to), false)
 		if err != nil {
 			return err
@@ -1010,10 +1042,11 @@ func (p *pass) route(a *arrival) error {
 		if to.Key != nil || starts {
 			seed := make([]byte, 32)
 			rand.Read(seed)
-			out.Start = &instance.Start{Location: to.At, Key: keyOf(to), Seed: seed, Above: &instance.Above{}}
+			started := ""
 			if starts {
-				out.Start.Run = run
+				started = run
 			}
+			out.Start = startBySend(to.At, keyOf(to), started, seed, 0)
 		}
 	}
 	full := store.Message(p.ctl, p.ctl, name)

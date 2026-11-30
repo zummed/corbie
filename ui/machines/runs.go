@@ -75,7 +75,7 @@ func sameDay(a, b time.Time) bool {
 // run, or where the UI acts as no client.
 func (h *handler) in(ctx context.Context, run *client.Run) ([]string, error) {
 	c := h.Client
-	if c == nil || c.ID == nil || h.Latest == nil || store.InstanceClient(run.ID) != c.ID.Name {
+	if c == nil || c.ID == nil || h.Latest == nil || !c.ReadsRun(run) {
 		return nil, nil
 	}
 	step, err := h.Latest(ctx, c, run)

@@ -30,7 +30,7 @@ import (
 func runParts(v runView) RunParts {
 	r := v.Run
 	parts := RunParts{
-		Page: PagePart{ID: r.ID, Mine: v.Mine},
+		Page: PagePart{ID: r.ID, Mine: v.Reads},
 		Summary: SummaryPart{ID: r.ID, Machine: r.Machine, Type: r.Type, Status: r.Status, Failure: r.Failure,
 			Title: r.Title, Location: r.Location, Address: v.Address, At: v.At, Defined: v.Defined,
 			Started: v.Started, Ended: v.Ended, Took: v.Took, Cancel: v.Cancel, Why: v.Why, Differs: v.Differs},
@@ -39,7 +39,7 @@ func runParts(v runView) RunParts {
 		Output:   OutputPart{Ended: r.HasEnded(), Refused: r.Refused, Layer: r.Layer, Fix: r.Fix, Error: r.Error, Output: v.Output, Used: v.Used, Files: v.Files},
 		Children: v.Children,
 	}
-	if v.Mine {
+	if v.Reads {
 		parts.Steps = &StepsPart{Ended: r.HasEnded(), Rows: v.Rows, Count: v.Count, Dated: v.Dated, Follows: v.Follows}
 		parts.Shown = v.Shown
 	}
@@ -125,8 +125,10 @@ type runView struct {
 	Name string
 	// Address is the run's full address, and At the page narrowed to its
 	// location.
-	Address, At          string
-	Mine                 bool
+	Address, At string
+	Mine        bool
+	// Reads says whether the UI's client reads what is inside the run.
+	Reads                bool
 	Started, Ended, Took string
 	Path                 []link
 	Waits                []wait
@@ -589,13 +591,32 @@ func (h *handler) mine(id string) bool {
 	return h.Client != nil && store.InstanceClient(id) == h.Client.ID.Name
 }
 
+// reads says whether the UI's client reads what is inside a run, as the
+// command line's does: a run in one of its trees, or one whose file's read:
+// lists it.
+func (h *handler) reads(ctx context.Context, id string) bool {
+	return h.Client != nil && h.Client.Reads(ctx, id)
+}
+
+// reader gives reads for the runs of one request, each asked of the store
+// once.
+func (h *handler) reader(ctx context.Context) func(string) bool {
+	known := map[string]bool{}
+	return func(id string) bool {
+		if _, ok := known[id]; !ok {
+			known[id] = h.reads(ctx, id)
+		}
+		return known[id]
+	}
+}
+
 // runOf reads what a run's page shows: everything for a run in a tree of
 // the UI's client, and what the list says of any other.
 func (h *handler) runOf(ctx context.Context, id string, entries []client.Entry, r *reading) (runView, error) {
 	at := time.Now()
-	v := runView{Mine: h.mine(id)}
+	v := runView{Mine: h.mine(id), Reads: h.reads(ctx, id)}
 	c := h.Lister
-	if v.Mine {
+	if v.Reads {
 		c = h.Client
 	}
 	run, err := c.Show(ctx, id)
@@ -635,7 +656,7 @@ func (h *handler) runOf(ctx context.Context, id string, entries []client.Entry, 
 	case !run.HasEnded() && h.Controller:
 		v.Cancel = &page.Call{Words: []string{"controller", "cancel"}, Args: []string{id}}
 	}
-	if !v.Mine {
+	if !v.Reads {
 		v.Waits = waitsOf(run, nil, running(under[id]), at)
 		return v, nil
 	}
@@ -659,7 +680,7 @@ func (h *handler) runOf(ctx context.Context, id string, entries []client.Entry, 
 	if st != nil && !st.TimeoutAt.IsZero() {
 		v.Timeout = page.When(st.TimeoutAt, at)
 	}
-	v.Rows = rowsOf(id, entries, byID, h.mine, at, run.Started)
+	v.Rows = rowsOf(id, entries, byID, h.reader(ctx), at, run.Started)
 	v.Count, v.Dated = countRows(v.Rows), dated(v.Rows, run.Started)
 	if v.Why, err = h.whyOf(ctx, run, st, v.Rows, byID, under, at); err != nil {
 		return v, err

@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/instance"
@@ -1204,110 +1203,18 @@ func (e *Env) entry(entry client.Entry) {
 	}
 	at := entry.Time.Format("15:04:05")
 	short := entry.ID[strings.LastIndexByte(entry.ID, '-')+1:]
-	if entry.Step == 0 {
-		data, _ := json.Marshal(entry.Data, json.Deterministic(true))
-		text := string(data)
-		if s, ok := entry.Data.(string); ok {
-			text = s
-		}
-		fmt.Fprintf(e.Out, "%s %s  %s %s: %s\n", at, short, entry.Job, entry.Name, text)
-		return
-	}
-	notes := true // whether the entry holds nothing but notes
-	for _, event := range entry.Events {
-		if event.Own && event.Name == instance.KindNote {
-			continue // printed once, as the note below
-		}
-		notes = false
-		line := event.Name
-		switch from := event.Sender; {
-		case from != nil && from.Client != "":
-			line += " from client:" + from.Client
-		case from != nil && from.Key != nil:
-			line += fmt.Sprintf(" from %s#%s %s", from.At, *from.Key, from.Run)
-		case from != nil:
-			line += fmt.Sprintf(" from %s %s", from.At, from.Run)
-		case event.From != "":
-			line += " from " + event.From
-		}
-		if principal := event.Cause.Principal; principal != "" {
-			line += fmt.Sprintf(" for %q", principal)
-		}
-		if failed, _ := event.Data.(map[string]any); failed["refused"] != nil {
-			// A refusal that reaches the run is printed in full with the
-			// run, once: each job it came from says only what was refused.
-			line += fmt.Sprintf(" denied: %v", failed["refused"])
-		} else if event.Data != nil {
-			data, _ := json.Marshal(event.Data, json.Deterministic(true))
-			line += " " + clip(string(data))
-		}
-		fmt.Fprintf(e.Out, "%s %s  step %d  <- %s\n", at, short, entry.Step, line)
-	}
-	for _, ask := range entry.Asks {
-		line := ""
-		notes = notes && ask.Kind == instance.AskNote
-		switch ask.Kind {
-		case instance.AskScript:
-			line = fmt.Sprintf("job %s: a script, on %s", ask.Name, ask.Runner)
-		case instance.AskChild:
-			line = fmt.Sprintf("job %s: a machine, %s", ask.Name, ask.Child)
-		case instance.AskCall:
-			to, run := ask.Location, ask.Run
-			if ask.Key != "" {
-				to += "#" + ask.Key
-			}
-			if run == "" {
-				run = ask.To
-			}
-			line = fmt.Sprintf("job %s: a call to %s, %s", ask.Name, to, run)
-		case instance.AskAnswer:
-			line = fmt.Sprintf("answer the job %s of %s", ask.Answer, ask.To)
-			if ask.Error != nil {
-				line = fmt.Sprintf("fail the job %s of %s: %s", ask.Answer, ask.To, ask.Error.Error)
-			}
-		case instance.AskCancel:
-			line = "cancel " + ask.Name
-		case instance.AskEvent:
-			line = fmt.Sprintf("send %s to %s", ask.Event.Name, client.SentTo(&ask))
-			switch {
-			case ask.Undelivered && ask.Text != "":
-				line += " · undelivered: " + ask.Text
-			case ask.Undelivered:
-				line += " · undelivered: it is not running"
-			case ask.Run != "":
-				line += " · started " + ask.Run
-			case ask.Location != "":
-				line += " · " + ask.To
-			}
-		case instance.AskFail:
-			line = fmt.Sprintf("%s fails: %s", ask.Name, ask.Error.Error)
-			if ask.Error.Refused != "" {
-				line = fmt.Sprintf("%s fails, denied: %s", ask.Name, ask.Error.Refused)
-			}
-		case instance.AskHold:
-			line = fmt.Sprintf("hold %s for its hooks", ask.Name)
-		case instance.AskNote:
-			line = ask.Text
+	for _, line := range entry.Lines() {
+		switch line.Way {
+		case "emit":
+			fmt.Fprintf(e.Out, "%s %s  %s\n", at, short, line.Text)
+		case "in":
+			fmt.Fprintf(e.Out, "%s %s  step %d  <- %s\n", at, short, entry.Step, line.Text)
+		case "out":
+			fmt.Fprintf(e.Out, "%s %s  step %d  -> %s\n", at, short, entry.Step, line.Text)
 		default:
-			continue
+			fmt.Fprintf(e.Out, "%s %s  step %d  %s\n", at, short, entry.Step, line.Text)
 		}
-		fmt.Fprintf(e.Out, "%s %s  step %d  -> %s\n", at, short, entry.Step, line)
 	}
-	// A note that comes after the run has ended does not end it again.
-	if entry.Status != instance.Running && !notes {
-		fmt.Fprintf(e.Out, "%s %s  step %d  %s\n", at, short, entry.Step, entry.Status)
-	}
-}
-
-func clip(text string) string {
-	if len(text) <= 200 {
-		return text
-	}
-	n := 200
-	for n > 0 && !utf8.RuneStart(text[n]) {
-		n--
-	}
-	return text[:n] + "…"
 }
 
 func cmdLs(e *Env, args []string) error {

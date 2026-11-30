@@ -1,13 +1,13 @@
 # Runs
 
-The Runs page lists runs, and a run's page shows one. A run has Corbie's one shape for a run and the words `corbie run show` prints, wherever the UI shows it.
+The Runs page lists runs, and a run's page shows one. A run has Corbie's one shape for a run and the words `corbie run show` prints, wherever the UI shows it. The UI's client reads a run in one of its trees, and a run whose file's `read:` lists it, as `corbie run show` does; of any other run the UI shows what a listing gives.
 
 ## Names
 
 Every run has a location: the location of the file it was started from, or, for a child that `machine:` started, its parent's. A run at a keyed location has a key. The UI names a run by the first of these it has:
 
 ```
-title     the definition's title, read from the record of a run in a tree of the UI's client
+title     the definition's title, read from the record of a run the UI's client reads
 address   its location, with #key at a keyed location: /home/rooms/thermostat#kitchen
 machine   its machine's name, for a child that machine: started
 ```
@@ -39,7 +39,7 @@ ci-client
 - A location is written whole, on as many lines as it needs, since two locations may differ only at their end.
 - A tree of the UI's client is a row of its own, its prefix read from the record of a run there, with its locations written from the prefix under it.
 - A location in another client's tree is written in full under that client, since only a tree's client reads which tree a run is in.
-- A location's lifetime is read from the record of a run there, where its tree is the UI's client's. Elsewhere a location with a keyed run is `keyed`, and any other shows none.
+- A location's lifetime is read from the record of a run there, where the UI's client reads the run. Elsewhere a location with a keyed run is `keyed`, and any other shows none.
 - A singleton shows its run's status. Any other location shows how many of its runs are running.
 - A click on a tree or a location narrows the page to it, as `?at=<prefix>`. The first row, every location, takes the narrowing away.
 
@@ -50,11 +50,11 @@ A root is a running run whose parent is not running. Each root is one line in Bu
 ```
 Busy         a root with a running child, a job on a runner or a ticket, or with status waiting
 Idle         any other root: no running child, no job on a runner and no ticket
-Singletons   a root at a singleton location in a tree of the UI's client, whatever it waits on
+Singletons   a root the UI's client reads, at a singleton location, whatever it waits on
 Ended        a run with no parent that ended in the window, newest first
 ```
 
-A location's lifetime is read only in a tree of the UI's client, so a singleton in another client's tree is in Busy or Idle. The window is 1h, 6h, 24h or 7d, and 6h by default. A line of Busy, Idle or Singletons reads:
+A location's lifetime is read only from a run the UI's client reads, so a singleton it does not read is in Busy or Idle. The window is 1h, 6h, 24h or 7d, and 6h by default. A line of Busy, Idle or Singletons reads:
 
 ```
 running  slack dm: Please restart…#slack:D1:U1:support  conversation › turn [answer]                                       20:29
@@ -98,7 +98,7 @@ held <name>                 a job held for a hook
 child <machine>             a running child
 ```
 
-The names and times come from the latest step of a run in a tree of the UI's client, read once for each step.
+The names and times come from the latest step of a run the UI's client reads, read once for each step.
 
 ### Narrowing
 
@@ -154,7 +154,7 @@ failed (error) at stage wait
 
 Where the UI offers Machines and a submit has changed the definition recorded at the run's location since the run started, as `update: drain` leaves it, a line says `a submit changed the definition since this run started`, and opens to the lines that differ.
 
-The path goes up from the run, by parent, to its root, and down to the deepest running run, by the newest running child at each level. Where a send or a call started the root, the run that sent or called comes first, with `⇢`; its tooltip says which, where the root is in a tree of the UI's client. The run itself is in bold, and the run of the step selected is lit. Holding the pointer over a run shows its title, its address and its ID, as over a name.
+The path goes up from the run, by parent, to its root, and down to the deepest running run, by the newest running child at each level. Where a send or a call started the root, the run that sent or called comes first, with `⇢`; its tooltip says which, where the UI's client reads the root. The run itself is in bold, and the run of the step selected is lit. Holding the pointer over a run shows its title, its address and its ID, as over a name.
 
 On the left are four tabs: Steps, Waiting on, Output and Children. On the right are the drawing and the details of the step selected.
 
@@ -198,7 +198,7 @@ Sends and calls between runs read:
 
 ### Following a request
 
-A send or a call to a run in a tree of the UI's client folds the rows it caused in that run, so one request can be followed from run to run on one page. Its row ends with the run's title, where it has one other than its machine's name, and its status, and its group is folded:
+A send or a call to a run the UI's client reads folds the rows it caused in that run, so one request can be followed from run to run on one page. Its row ends with the run's title, where it has one other than its machine's name, and its status, and its group is folded:
 
 ```
 call    every row of the run the call started
@@ -261,7 +261,7 @@ A row of a send's or a call's group is of a run the page's run did not start, an
 
 ### The machine's location
 
-The location links to the Machines page, opened on the machine of a run in a tree of the UI's client:
+The location links to the Machines page, opened on the machine of a run the UI's client reads:
 
 ```
 a run at its own location   the machine recorded at that location: /home/devices/boiler
@@ -300,7 +300,7 @@ Cancel   cancels the run                                  corbie run cancel <id>
 
 With a client among the UI's parties, Send is on the page of every running statechart. The run's `receive:` decides whether a run in another client's tree takes it, and the receipt says.
 
-On a run in a tree of the UI's client, each ticket's value is filled in. On any other running run, Reply takes a ticket's value typed in, as a client that was handed one answers it. An answer and an event's data are typed as JSON.
+On a run the UI's client reads, each ticket's value is filled in. On any other running run, Reply takes a ticket's value typed in, as a client that was handed one answers it. An answer and an event's data are typed as JSON.
 
 Cancel is on every running run in a tree of the UI's client. With the controller among the UI's parties, it is on every running run's page, and on a run in another client's tree it is `corbie controller cancel <id>`.
 

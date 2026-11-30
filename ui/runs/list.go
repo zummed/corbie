@@ -647,7 +647,7 @@ type stepRead struct {
 // again only where the run's head has moved on since it was read; none for
 // another client's run, or one sealed to a key the client no longer has.
 func (s *Steps) Latest(ctx context.Context, c *client.Client, run *client.Run) (*instance.Step, error) {
-	if c == nil || c.ID == nil || store.InstanceClient(run.ID) != c.ID.Name {
+	if c == nil || c.ID == nil || !c.ReadsRun(run) {
 		return nil, nil
 	}
 	s.mu.Lock()
@@ -700,7 +700,7 @@ func (t *titles) of(ctx context.Context, c *client.Client, runs []*client.Run) (
 	var errs []error
 	var out []*client.Run
 	for _, run := range runs {
-		if c == nil || c.ID == nil || store.InstanceClient(run.ID) != c.ID.Name {
+		if c == nil || c.ID == nil || !c.ReadsRun(run) {
 			out = append(out, run)
 			continue
 		}

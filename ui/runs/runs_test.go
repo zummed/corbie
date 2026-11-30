@@ -793,6 +793,7 @@ func Test_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
 		"send message to /acme/conversation#slack:C1:U1:support · started a-client/4",
 		"send set to /home/devices/boiler · a-client/3",
 		"send message to /acme/conversation#slack:C2:U1:support · undelivered: the limit of 2 runs at /acme/conversation is reached",
+		"job weather: a call to /home/weather, a-client/6",
 		"send ack to client:panel · undelivered: a client has no inbox",
 	}, "\n") {
 		t.Errorf("the record of the sends says\n%s", strings.Join(said, "\n"))
@@ -1386,7 +1387,7 @@ func Test_runs_follow_returns_to_the_newest_row(t *testing.T) {
 		status string
 		follow bool
 	}{{"running", true}, {"done", false}} {
-		parts := runParts(runView{Run: run("a-client/1", "conversation", "statechart", c.status, time.Hour, 0, nil), Mine: true})
+		parts := runParts(runView{Run: run("a-client/1", "conversation", "statechart", c.status, time.Hour, 0, nil), Mine: true, Reads: true})
 		if parts.Steps == nil || parts.Steps.Ended != !c.follow {
 			t.Errorf("a %s run's Steps are sent as %+v", c.status, parts)
 		}

@@ -67,6 +67,8 @@ type Run struct {
 	Timers  int               `json:"timers,omitzero"`
 	Tickets []string          `json:"tickets,omitzero"`
 	Labels  map[string]string `json:"labels,omitzero"`
+	// readers are the clients the run's head lists, as a listing read them.
+	readers []string
 }
 
 // Ended says whether the run has ended.
@@ -98,7 +100,7 @@ var ErrCalled = errors.New("the run is a call into a tree of another client, and
 func runOf(head *instance.Head) *Run {
 	return &Run{ID: head.Name, Machine: head.Machine, Type: head.Type, Status: head.Status, Failure: head.Failure,
 		Step: head.Step, Started: head.Started, Ended: head.Ended, Parent: head.Parent, Jobs: head.Jobs,
-		Location: head.Location, Key: head.Key, Cause: head.Cause, Timers: head.Timers, Tickets: head.Tickets, Labels: head.Labels}
+		Location: head.Location, Key: head.Key, Cause: head.Cause, Timers: head.Timers, Tickets: head.Tickets, Labels: head.Labels, readers: head.Readers}
 }
 
 // mine says whether a run is in one of the client's trees.
@@ -131,6 +133,18 @@ func (c *Client) readable(ctx context.Context, id string) error {
 		return err
 	}
 	return others(id)
+}
+
+// Reads says whether the client reads what is inside a run: one of its own
+// trees', or one whose head lists it among the clients its file's read:
+// names.
+func (c *Client) Reads(ctx context.Context, id string) bool {
+	return c.ID != nil && c.readable(ctx, id) == nil
+}
+
+// ReadsRun says the same of a run as a listing gave it, and reads nothing.
+func (c *Client) ReadsRun(run *Run) bool {
+	return c.reads(run.ID, &instance.Head{Readers: run.readers})
 }
 
 // Show gives one run: where it stands and, once it has ended, how. It is

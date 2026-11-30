@@ -401,6 +401,17 @@ func TestAgentHookReadsWhatTheModelSaidInAToolkitsRun(t *testing.T) {
 	}
 }
 
+// A call of open for a toolkit that is open goes back to the model as an
+// error that says it is open, and how its tools are named.
+func TestAgentOpenOfAnOpenToolkitSaysItIsOpen(t *testing.T) {
+	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "open", opens("net")), says("done"))
+	l := local(t, "all")
+	r := wait(t, l, startHelper(t, l, helper(m.URL, ""), map[string]any{"question": "q"}))
+	if shown := lastShown(m.Calls[2]); r.Status != "done" || !strings.Contains(shown, `the toolkit \"net\" is open already: its tools are offered to you, each under the name net_ and its own`) {
+		t.Errorf("the agent ended %s (%s), and the second open was shown as: %s", r.Status, r.Error, shown)
+	}
+}
+
 // A when: on an entry is a condition on the agent's input, checked once
 // when the run starts. An entry whose when: does not hold is not offered:
 // open does not name its toolkit, and a call of it runs nothing.

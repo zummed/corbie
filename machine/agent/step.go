@@ -886,6 +886,9 @@ func (s *stepper) chosen(args any) (*opening, string) {
 	if _, open := s.st.Opened[list]; !open && list != toolkitsList {
 		return nil, fmt.Sprintf("there is no list named %q: a list is %s, or a toolkit that is open", list, toolkitsList)
 	}
+	if _, open := s.st.Opened[name]; open && list == toolkitsList {
+		return nil, fmt.Sprintf("the toolkit %q is open already: its tools are offered to you, each under the name %s_ and its own", name, name)
+	}
 	return nil, fmt.Sprintf("there is no toolkit named %q to open in the list %q", name, list)
 }
 

@@ -387,7 +387,7 @@ A run that carries a conversation on runs nothing for it at its start. The conve
 - that entry is not marked `approve: true`;
 - a list whose names are a blob names a blob the conversation holds, and a stored list holds the reference of a blob.
 
-A list that is kept is open from the first turn, as the model was shown it: its tools are offered, `open` does not name it, and its instructions are in the conversation and are not given again. A toolkit with `open: true` that is kept is not opened again. Any other list is passed over, and the model opens that toolkit with `open`.
+A list that is kept is open from the first turn, as the model was shown it: its tools are offered, `open` does not name it, and its instructions are in the conversation and are not given again. A call of `open` for a toolkit that is open goes back to the model as an error that says it is open and how its tools are named. A toolkit with `open: true` that is kept is not opened again. Any other list is passed over, and the model opens that toolkit with `open`.
 
 - Every call is the entry's job, which its hooks hold and the toolkit checks at its location. A kept list that misdescribes a tool misleads the model, and the toolkit refuses the call.
 - The run keeps each task whose entry it has, as a toolkit that is offered, and the model resumes it by its name. A task's state is the claim of whoever wrote the conversation.

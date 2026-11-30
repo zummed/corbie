@@ -182,8 +182,7 @@ func differs(ctx context.Context, s store.Store, was, now blob.Ref) ([]string, e
 // stored files and machines, and each value's line. The paths of the
 // type's own fields are written from its top, as the file writes them.
 func compared(def *machine.Definition) ([]string, error) {
-	d := *def
-	d.Scripts, d.Machines, d.Lines = nil, nil, nil
+	d := def.Written()
 	data, err := json.Marshal(d)
 	if err != nil {
 		return nil, err

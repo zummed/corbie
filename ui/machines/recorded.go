@@ -5,8 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"path"
@@ -15,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/store"
@@ -33,36 +32,6 @@ type location struct {
 	At, Name, Lifetime, Hash string
 }
 
-// Of what the controller keeps at a tree's prefix and at a location, the
-// pages read only these fields.
-type (
-	treeEntry struct {
-		Client    string `json:"client"`
-		Directory string `json:"directory"`
-		Files     map[string]struct {
-			Hash     string `json:"hash"`
-			Lifetime string `json:"lifetime"`
-		} `json:"files"`
-	}
-	located struct {
-		Definition blob.Ref `json:"definition"`
-		Hash       string   `json:"hash"`
-	}
-)
-
-// sealed reads a value the controller sealed to itself.
-func sealed(ctx context.Context, s store.Store, ctl *identity.Identity, name string, into any) (bool, error) {
-	data, mark, err := s.Read(ctx, name)
-	if err != nil || mark == store.None {
-		return false, err
-	}
-	var raw jsontext.Value
-	if _, err := identity.Read(data, name, ctl.Card, ctl, &raw); err != nil {
-		return false, err
-	}
-	return true, json.Unmarshal(raw, into)
-}
-
 // trees reads every tree the controller recorded, by prefix.
 func trees(ctx context.Context, s store.Store, ctl *identity.Identity) ([]tree, error) {
 	names, err := store.Names(s.List(ctx, store.Locations(ctl.Name)))
@@ -75,17 +44,16 @@ func trees(ctx context.Context, s store.Store, ctl *identity.Identity) ([]tree, 
 		if !ok || entry != "tree" {
 			continue
 		}
-		var r treeEntry
-		found, err := sealed(ctx, s, ctl, name, &r)
+		r, err := controller.ReadTree(ctx, s, ctl, prefix)
 		if err != nil {
-			return nil, fmt.Errorf("the tree at %s: %w", prefix, err)
+			return nil, err
 		}
-		if !found {
+		if r == nil {
 			continue
 		}
 		t := tree{Prefix: prefix, Client: r.Client, Directory: r.Directory}
-		for _, at := range sortedKeys(r.Files) {
-			t.Locations = append(t.Locations, location{At: at, Name: nameIn(prefix, at), Lifetime: r.Files[at].Lifetime, Hash: r.Files[at].Hash})
+		for _, at := range sortedKeys(r.Locations) {
+			t.Locations = append(t.Locations, location{At: at, Name: nameIn(prefix, at), Lifetime: r.Locations[at].Lifetime, Hash: r.Locations[at].Hash})
 		}
 		out = append(out, t)
 	}
@@ -207,9 +175,8 @@ func (c *indexed) recorded(ctx context.Context, prefix string, at location) (*re
 			return m, nil
 		}
 	}
-	var file located
-	found, err := sealed(ctx, c.store, c.ctl, store.LocationFile(c.ctl.Name, at.At), &file)
-	if err != nil || !found {
+	file, err := controller.ReadRecorded(ctx, c.store, c.ctl, at.At)
+	if err != nil || file == nil {
 		return nil, err
 	}
 	draft, err := load(ctx, c.store, file.Definition)

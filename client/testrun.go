@@ -281,12 +281,18 @@ func (t *tester) submit(tree *Tree, step *Step) (*instance.Submitted, string) {
 // and otherwise one started at the location with the case's input. A keyed
 // location's run is started by a step's send, and found then.
 func (t *tester) start(done *instance.Submitted) error {
-	t.root = StartedAt(done, t.m.Location)
-	if t.root != "" || t.m.Draft.Definition.Lifetime == machine.LifetimeKeyed {
-		if t.c.Input != nil {
-			return fmt.Errorf("input: a %s is given no input", t.m.Draft.Definition.Lifetime)
-		}
+	singleton := StartedAt(done, t.m.Location) != ""
+	keyed := t.m.Draft.Definition.Lifetime == machine.LifetimeKeyed
+	if (singleton || keyed) && t.c.Input != nil {
+		return fmt.Errorf("input: a %s is given no input", t.m.Draft.Definition.Lifetime)
+	}
+	if keyed {
 		return nil
+	}
+	if singleton {
+		var err error
+		t.root, err = t.l.RunAt(t.ctx, done, t.m.Location, Start{})
+		return err
 	}
 	files, closeAll, err := inputFiles(t.dir(), t.c.Files)
 	defer closeAll()
@@ -297,7 +303,7 @@ func (t *tester) start(done *instance.Submitted) error {
 	if err != nil {
 		return err
 	}
-	id, err := t.l.Start(t.ctx, Start{At: t.m.Location, Input: input})
+	id, err := t.l.RunAt(t.ctx, done, t.m.Location, Start{Input: input})
 	if err != nil {
 		return err
 	}

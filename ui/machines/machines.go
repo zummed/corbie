@@ -471,8 +471,7 @@ const commentAt = 45
 // its fields by name, the type's own among them, each value with the file
 // and line it was submitted from.
 func definitionOf(def *machine.Definition) ([]codeLine, error) {
-	d := *def
-	d.Scripts, d.Machines, d.Lines = nil, nil, nil
+	d := def.Written()
 	data, err := json.Marshal(d)
 	if err != nil {
 		return nil, err

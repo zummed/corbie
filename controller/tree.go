@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1032,15 +1033,21 @@ func (p *pass) submitted(a *arrival, base string) error {
 
 // readTree reads the entry of a tree at a prefix: nil where there is none.
 func (p *pass) readTree(prefix string) (*treeEntry, store.Mark, error) {
-	at := store.Tree(p.ctl, prefix)
-	data, mark, err := p.store.Read(p.ctx, at)
+	return readTreeEntry(p.ctx, p.store, p.c.ID, prefix)
+}
+
+// readTreeEntry reads the entry of a tree at a prefix with the controller's
+// key: nil where there is none.
+func readTreeEntry(ctx context.Context, s store.Store, id *identity.Identity, prefix string) (*treeEntry, store.Mark, error) {
+	at := store.Tree(id.Name, prefix)
+	data, mark, err := s.Read(ctx, at)
 	if err != nil || mark == store.None {
 		return nil, mark, err
 	}
 	var entry treeEntry
-	v, err := identity.Read(data, at, p.c.ID.Card, p.c.ID, &entry)
+	v, err := identity.Read(data, at, id.Card, id, &entry)
 	if err != nil && v.At != at && strings.EqualFold(v.At, at) {
-		other, _, _ := store.ParseLocation(p.ctl, v.At)
+		other, _, _ := store.ParseLocation(id.Name, v.At)
 		return nil, mark, otherCase{tree: other, prefix: prefix}
 	}
 	if err != nil {
@@ -1059,13 +1066,19 @@ func (o otherCase) Error() string {
 
 // readLocated reads what is recorded at a location: nil where nothing is.
 func (p *pass) readLocated(location string) (*located, error) {
-	at := store.LocationFile(p.ctl, location)
-	data, mark, err := p.store.Read(p.ctx, at)
+	return readLocatedAt(p.ctx, p.store, p.c.ID, location)
+}
+
+// readLocatedAt reads the file recorded at a location with the controller's
+// key: nil where there is none.
+func readLocatedAt(ctx context.Context, s store.Store, id *identity.Identity, location string) (*located, error) {
+	at := store.LocationFile(id.Name, location)
+	data, mark, err := s.Read(ctx, at)
 	if err != nil || mark == store.None {
 		return nil, err
 	}
 	var file located
-	if _, err := identity.Read(data, at, p.c.ID.Card, p.c.ID, &file); err != nil {
+	if _, err := identity.Read(data, at, id.Card, id, &file); err != nil {
 		return nil, fmt.Errorf("the file at %s: %w", location, err)
 	}
 	return &file, nil

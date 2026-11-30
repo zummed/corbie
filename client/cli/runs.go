@@ -1168,22 +1168,15 @@ func labelsOf(run *client.Run) string {
 func waitingOn(run *client.Run) string {
 	var parts []string
 	if run.Jobs > 0 {
-		parts = append(parts, plural(run.Jobs, "job"))
+		parts = append(parts, client.Counted(run.Jobs, "job"))
 	}
 	if run.Timers > 0 {
-		parts = append(parts, plural(run.Timers, "timer"))
+		parts = append(parts, client.Counted(run.Timers, "timer"))
 	}
 	if len(run.Tickets) > 0 {
 		parts = append(parts, "ticket "+strings.Join(run.Tickets, ", "))
 	}
 	return strings.Join(parts, ", ")
-}
-
-func plural(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
-	}
-	return fmt.Sprintf("%d %ss", n, what)
 }
 
 // entry prints one entry of a record as it is followed: the entries are

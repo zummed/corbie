@@ -404,3 +404,4 @@ Used by:
 - **Runner**: is sent jobs and cancels; returns results and the emits a machine wants.
 - **Flow, Statechart, Agent**: each supplies the step the controller runs, and relies on the controller for attempts, children, timers, tickets, limits and hooks.
 - **Role**: a controller's pass is the unit that area starts and bounds.
+- **UI**: reads a tree's entry and the file recorded at a location, with the controller's key, by the controller's own reader (`ReadTree`, `ReadRecorded`).

@@ -1,6 +1,6 @@
 # Runs
 
-The Runs page lists runs, and a run's page shows one. A run has Corbie's one shape for a run and the words `corbie run show` prints, wherever the UI shows it. The UI's client reads a run in one of its trees, and a run whose file's `read:` lists it, as `corbie run show` does; of any other run the UI shows what a listing gives.
+The Runs page lists runs, and a run's page shows one. A run has Corbie's one shape for a run and the words `corbie run show` prints, wherever the UI shows it. The UI's client reads a run in one of its trees, and a run whose file's `read:` lists it, as `corbie run show` does; of any other run the UI shows what a listing gives. A run whose steps the client's key does not open, as after its key was replaced, is shown as any other run is. The UI reads a step only through the client package, which gives a run's state after a step with every value as it is shown.
 
 ## Names
 

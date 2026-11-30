@@ -142,3 +142,11 @@ func Clip(text string) string {
 	}
 	return text[:n] + "…"
 }
+
+// Counted is a number of things in words: "1 run", "3 runs".
+func Counted(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}

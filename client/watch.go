@@ -708,7 +708,7 @@ func shown[T any](place string, entry *T) (*T, error) {
 		return nil, err
 	}
 	data, _ = blob.Shown(data, func(at string, ref blob.Ref) (any, error) {
-		return map[string]any{"$blob": place + "/" + at, "type": ref.Type, "size": float64(ref.Size)}, nil
+		return ref.ShownAt(place + "/" + at), nil
 	})
 	text, err := json.Marshal(data)
 	if err != nil {
@@ -964,7 +964,9 @@ func (c *Client) OutputWithBytes(ctx context.Context, id string, most int64) (an
 			data = base64.StdEncoding.EncodeToString(contents)
 			read[ref] = data
 		}
-		return map[string]any{"$blob": path, "type": ref.Type, "size": float64(ref.Size), "data": data}, nil
+		shown := ref.ShownAt(path)
+		shown["data"] = data
+		return shown, nil
 	})
 }
 

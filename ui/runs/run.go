@@ -1119,7 +1119,7 @@ func indent(data []byte) string {
 func size(n int64) string {
 	switch {
 	case n < 1<<10:
-		return plural(int(n), "byte")
+		return client.Counted(int(n), "byte")
 	case n < 1<<20:
 		return strconv.FormatFloat(float64(n)/(1<<10), 'f', 1, 64) + " KB"
 	}

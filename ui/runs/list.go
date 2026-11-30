@@ -553,7 +553,7 @@ func counted(n int, what string) string {
 	if n == 1 {
 		return what
 	}
-	return plural(n, what)
+	return client.Counted(n, what)
 }
 
 // cancelOf is the command that cancels a run in a tree of the UI's client.
@@ -715,13 +715,6 @@ func fixedOf(ctx context.Context, c *client.Client, run *client.Run) (f fixed, f
 		return f, false, err
 	}
 	return fixed{Title: st.Title, Tree: st.Tree, Lifetime: st.Lifetime, Job: st.Job, Called: st.Called, Made: st.Made}, true, nil
-}
-
-func plural(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
-	}
-	return fmt.Sprintf("%d %ss", n, what)
 }
 
 func took(d time.Duration) string {

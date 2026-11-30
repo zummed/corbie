@@ -244,7 +244,15 @@ func (l *Local) RunTree(ctx context.Context, tree *Tree, at string, start Start)
 	case !receipt.Taken:
 		return "", fmt.Errorf("%w: the submit was refused: %s", ErrStart, receipt.Refused)
 	}
-	if run := StartedAt(receipt.Tree, at); run != "" {
+	return l.RunAt(ctx, receipt.Tree, at, start)
+}
+
+// RunAt gives the run at a location of a tree a submit recorded: the one
+// the submit started for a singleton, once its start is taken, and
+// otherwise one started there with what start carries. A start that
+// carries anything but its life to a singleton is an error.
+func (l *Local) RunAt(ctx context.Context, done *instance.Submitted, at string, start Start) (string, error) {
+	if run := StartedAt(done, at); run != "" {
 		carried := start
 		carried.Life = 0
 		if !reflect.DeepEqual(carried, Start{}) {

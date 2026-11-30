@@ -39,7 +39,7 @@ func (d *Draft) Hash() string {
 			machines[name] = child.Hash()
 		}
 	}
-	def.Scripts, def.Machines, def.Lines = nil, nil, nil
+	def = def.Written()
 	text, _ := json.Marshal(struct {
 		Definition *Definition       `json:"definition"`
 		Scripts    map[string]string `json:"scripts"`
@@ -135,4 +135,12 @@ func scalar(v any) string {
 		return fmt.Sprint(v)
 	}
 	return strings.TrimSuffix(string(text), "\n")
+}
+
+// Written gives a definition as its file writes it, without what a store or
+// a file's layout gives it: the references to its stored scripts and
+// machines, and the line of each value.
+func (d Definition) Written() Definition {
+	d.Scripts, d.Machines, d.Lines = nil, nil, nil
+	return d
 }

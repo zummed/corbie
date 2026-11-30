@@ -393,6 +393,7 @@ The store holds the tree's files, and a directory is a copy of them.
 
 ```
 corbie run submit <dir> --at <prefix>   replaces the tree's files with the directory's
+a job's trees.submit                    replaces the files the script gives (see plugin.md)
 POST /trees, to a gateway               replaces them with the files of the form
 corbie run export <prefix> [<dir>]      writes the tree's files into the directory
 ```
@@ -413,7 +414,7 @@ schedules/old.yaml    not in the tree
 - A file left in the directory is in the tree again after the next submit from it.
 - An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
 - A link in the directory is no file of the tree.
-- After a submit that names no directory, as a gateway's caller makes, a submit from a directory is refused until an export has written the files there: `the tree /home was last submitted from no directory, so /srv/house lacks what that submit changed: run corbie run export /home /srv/house first`.
+- After a submit that names no directory, as a job's or a gateway's caller's, a submit from a directory is refused until an export has written the files there: `the tree /home was submitted from no directory, so /srv/house lacks what that submit changed: run corbie run export /home /srv/house first`.
 - A tree of one file keeps the files that were read: the file, and what it names.
 
 `corbie run remove <prefix>` removes a tree, and exits when each run it cancelled has ended.

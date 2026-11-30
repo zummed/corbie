@@ -68,6 +68,18 @@ type treeEntry struct {
 	// Owner says that submit is the owner's removal, sent with the
 	// controller's own key.
 	Owner bool `json:"owner,omitzero"`
+	// Inbox is the party whose messages the submit that wrote the entry is
+	// among, where it is not the client: the controller, for a tree a
+	// script submitted.
+	Inbox string `json:"inbox,omitzero"`
+	// File is, for a tree of one file, that file's path.
+	File string `json:"file,omitzero"`
+	// Loose says a submit that named no directory, as a job's or a gateway
+	// caller's, has changed the tree since a directory last submitted it.
+	// Synced is the directory that then holds the tree's files: the one an
+	// export wrote them into.
+	Loose  bool   `json:"loose,omitzero"`
+	Synced string `json:"synced,omitzero"`
 	// Source is each file of the tree, by its path, kept at the prefix, and
 	// Version the version they make.
 	Source  map[string]instance.SourceFile `json:"source,omitzero"`
@@ -79,6 +91,28 @@ type treeEntry struct {
 func (e *treeEntry) names(a *arrival, base string) bool {
 	owner := a.kind == identity.Controller
 	return e.Owner == owner && (owner || e.Client == a.sender) && e.Submit == base
+}
+
+// inbox gives the party whose messages the submit that wrote the entry is
+// among.
+func (e *treeEntry) inbox(ctl string) string {
+	switch {
+	case e.Owner:
+		return ctl
+	case e.Inbox != "":
+		return e.Inbox
+	}
+	return e.Client
+}
+
+// uploads is where a submit's files are: among the uploads the client sent
+// with it, or, for a tree a script submitted, among the blobs of the
+// instance's record.
+func (p *pass) uploads(a *arrival) string {
+	if a.job != "" {
+		return store.Blobs(p.ctl, a.job)
+	}
+	return store.Uploaded(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:])
 }
 
 // A treeFile is what the tree's entry keeps of one of its files.
@@ -188,18 +222,18 @@ func (p *pass) submit(a *arrival) error {
 	if entry != nil && entry.Submit > base {
 		return p.refuseSubmit(a, base, fmt.Sprintf("a later submit of the tree %s was taken before this one", msg.Prefix))
 	}
-	if why := stale(msg, entry); why != "" {
+	why := stale(msg, entry)
+	if a.job != "" {
+		why = staleFor(msg, entry)
+	}
+	if why != "" {
 		return p.refuseSubmit(a, base, why)
 	}
 	if entry != nil {
 		// The submit the entry names is carried out first: worked out
 		// against what it is still to do, this one would leave undone a
 		// restart that one was to make.
-		sender := entry.Client
-		if entry.Owner {
-			sender = p.ctl
-		}
-		waiting, err := p.store.ReadPart(p.ctx, store.Message(p.ctl, sender, entry.Submit), 0, 1)
+		waiting, err := p.store.ReadPart(p.ctx, store.Message(p.ctl, entry.inbox(p.ctl), entry.Submit), 0, 1)
 		if err != nil {
 			return err
 		}
@@ -245,8 +279,22 @@ func stale(msg *instance.Submit, before *treeEntry) string {
 		return fmt.Sprintf("the tree %s has no files, and the submit was made from version %s", msg.Prefix, msg.From)
 	case msg.From != "" && msg.From != version:
 		return fmt.Sprintf("the tree %s is at version %s, and the submit was made from version %s: read the tree's files again", msg.Prefix, version, msg.From)
-	case before != nil && before.Version != "" && before.Directory == "" && msg.Directory != "":
-		return fmt.Sprintf("the tree %s was last submitted from no directory, so %s lacks what that submit changed: run corbie run export %s %s first", msg.Prefix, msg.Directory, msg.Prefix, msg.Directory)
+	case before != nil && before.Loose && msg.Directory != "" && msg.Directory != before.Synced:
+		return fmt.Sprintf("the tree %s was submitted from no directory, so %s lacks what that submit changed: run corbie run export %s %s first", msg.Prefix, msg.Directory, msg.Prefix, msg.Directory)
+	}
+	return ""
+}
+
+// staleFor says why a tree a script submitted is refused for what the tree
+// holds: the job was sent the tree at one version, or sent that there was
+// none, and the tree is no longer so.
+func staleFor(msg *instance.Submit, before *treeEntry) string {
+	version := ""
+	if before != nil {
+		version = before.Version
+	}
+	if msg.From != version {
+		return fmt.Sprintf("the tree %s was submitted again after the job was sent its files, so nothing is recorded: run the job again", msg.Prefix)
 	}
 	return ""
 }
@@ -283,7 +331,7 @@ func (p *pass) export(a *arrival, base string) error {
 		return done(&instance.Receipt{Refused: fmt.Sprintf("the tree %s belongs to the client %s", msg.Prefix, entry.Client)})
 	}
 	// A submit still being carried out is done first: the entry is its.
-	waiting, err := p.store.ReadPart(p.ctx, store.Message(p.ctl, entry.Client, entry.Submit), 0, 1)
+	waiting, err := p.store.ReadPart(p.ctx, store.Message(p.ctl, entry.inbox(p.ctl), entry.Submit), 0, 1)
 	if err != nil {
 		return err
 	}
@@ -305,8 +353,8 @@ func (p *pass) export(a *arrival, base string) error {
 	for i, name := range paths {
 		given.Files[name] = files[i]
 	}
-	if msg.Directory != "" && msg.Directory != entry.Directory {
-		entry.Directory = msg.Directory
+	if msg.Directory != "" && msg.Directory != entry.Synced {
+		entry.Synced = msg.Directory
 		at := store.Tree(p.ctl, msg.Prefix)
 		data, err := p.c.ID.Write(at, p.now, noEnd, entry, p.c.ID.Card)
 		if err != nil {
@@ -367,7 +415,7 @@ func (p *pass) checkTree(a *arrival, msg *instance.Submit) (string, error) {
 			}
 		}
 	}
-	uploads := store.Uploaded(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:])
+	uploads := p.uploads(a)
 	for _, name := range sortedKeys(msg.Source) {
 		if !fs.ValidPath(name) || name == "." || strings.Contains(name, `\`) {
 			return fmt.Sprintf("%q is not the path of a file in the tree %s", name, msg.Prefix), nil
@@ -461,7 +509,10 @@ func (p *pass) refusePrefix(sender, prefix string) (string, error) {
 // plan works out what a submit does, from the tree's entry before it.
 func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, error) {
 	msg := a.msg.Submit
-	entry := &treeEntry{Client: a.sender, Directory: msg.Directory, Files: map[string]treeFile{}, Submit: base, Message: submitHash(msg)}
+	entry := &treeEntry{Client: a.sender, Directory: msg.Directory, Files: map[string]treeFile{}, Submit: base, Message: submitHash(msg), File: msg.File}
+	if a.job != "" {
+		entry.Inbox = p.ctl
+	}
 	if a.kind == identity.Controller {
 		// The owner's removal cancels the runs of the tree's client.
 		entry.Owner, entry.Client = true, ""
@@ -494,6 +545,10 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 	if len(hashes) > 0 {
 		entry.Version = instance.TreeVersion(hashes)
 	}
+	// A submit that names no directory leaves every directory without what
+	// it changed, where the tree keeps files. One from a directory leaves
+	// that directory with the tree's files.
+	entry.Loose, entry.Synced = msg.Directory == "" && entry.Version != "", msg.Directory
 	d := &entry.Changes
 	for _, location := range sortedKeys(msg.Files) {
 		file := msg.Files[location]
@@ -1006,9 +1061,12 @@ func (p *pass) refuseSubmit(a *arrival, base, why string) error {
 }
 
 // submitted deletes what a submit leaves: its uploads, and then the message.
+// The files of a tree a script submitted are its record's, and stay.
 func (p *pass) submitted(a *arrival, base string) error {
-	if err := p.deleteAll(store.Uploaded(p.ctl, a.sender, base), func(string) bool { return true }); err != nil {
-		return err
+	if a.job == "" {
+		if err := p.deleteAll(store.Uploaded(p.ctl, a.sender, base), func(string) bool { return true }); err != nil {
+			return err
+		}
 	}
 	_, err := p.store.Delete(p.ctx, a.name, store.Overwrite)
 	p.later()

@@ -365,6 +365,15 @@ type Sender struct {
 	last time.Time
 }
 
+// JobSubmit names the message that carries a tree a script submitted: the
+// time the job's result was taken, as a client's message is named, so that
+// the submits of one tree sort in the order they were made, and then the
+// step that took the result.
+func JobSubmit(at time.Time, instance string, step, index int) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d", instance, step, index)))
+	return at.UTC().Truncate(time.Microsecond).Format(stampMicro) + "-job" + hex.EncodeToString(sum[:8])
+}
+
 // Next gives the name of the next message.
 func (s *Sender) Next(now time.Time) string {
 	s.mu.Lock()

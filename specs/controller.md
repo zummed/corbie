@@ -132,16 +132,29 @@ The tree's files are every file the directory held, each a blob at the tree's pr
 
 - A file whose contents the tree holds keeps its blob, and a file gone from the directory goes.
 - A submit may name the version it was made from. It is refused when the tree is at another, and the refusal names both.
-- A submit from a directory is refused when the tree's last submit named no directory, as a gateway's caller's does: the directory lacks what that submit changed. The refusal gives the command, `corbie run export <prefix> <dir>`.
+- A submit from a directory is refused after a submit that named no directory, as a job's and a gateway's caller's do, until an export has named that directory: the directory lacks what that submit changed. The refusal gives the command, `corbie run export <prefix> <dir>`.
 - A tree that keeps no files, as one an application built from definitions, refuses neither.
 
 An export is a submit that names no file and is marked as an export. The controller answers only the tree's client:
 
 1. It copies each of the tree's files beside the receipt.
-2. Where the export names a directory, the tree's entry names it as the directory that holds the tree's files.
+2. Where the export names a directory, the tree's entry names it as the directory that holds the tree's files, and a submit from it is taken.
 3. The receipt gives the tree's version and each file by its path, sealed to the client.
 
 An export waits for a submit of the tree still being carried out, and changes no machine and no run.
+
+A job that names a tree in `trees:` is sent the tree's files when the job is sent:
+
+1. The controller checks that every layer of the job, its tree's client's ceiling included, holds `at:` for the prefix, and that the client that owns the run's tree may submit there. Otherwise the job is not sent, and ends `denied`.
+2. It copies the tree's files into the instance's record, and sends the job their names with the tree's version.
+
+A tree a script submitted comes with the job's result:
+
+1. The controller checks that the job names the tree, that every file is among the blobs of the instance's record, that the client may still submit there, and that the tree is at the version the job was sent. Otherwise the job fails, `denied` or `error`, and nothing is recorded.
+2. The step that takes the result asks for the tree to be recorded, and the job ends `done`.
+3. The controller records the tree in its next pass, by the steps of a client's submit, as one from the client that owns the instance's tree that named no directory.
+
+The submit takes what a client's does and no more: the directory, and whether it is a removal or an export, are not the job's to say. A tree of one file stays one.
 
 A removal of a tree is a submit that names no file and is marked as a removal. The controller checks it by steps 1 and 2, refuses one that names a file, and then does this:
 

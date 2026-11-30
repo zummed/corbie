@@ -4,8 +4,8 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 
 ## Writing one
 
-**R-perm-01** A permission is written `kind:scope`, and the kinds are `fs.read`, `fs.write`, `net`, `exec`, `env`, `secret`, `send` and `at` and no others. An entry of any other kind is refused where it is written, and so is an `at:` entry anywhere but a client's ceiling.
-*Accept:* a definition with `allow: [ssh:build.example]` fails its check, and the report names the entry; setting a ceiling to the same entry is refused by the command. `at:/home` fails the check in a definition's `allow:`, `deny:` and `approve:`, and is refused in a start's list and a runner's ceiling; a client's ceiling takes it.
+**R-perm-01** A permission is written `kind:scope`, and the kinds are `fs.read`, `fs.write`, `net`, `exec`, `env`, `secret`, `send` and `at` and no others. An entry of any other kind is refused where it is written, and so is an `at:` entry in a runner's ceiling.
+*Accept:* a definition with `allow: [ssh:build.example]` fails its check, and the report names the entry; setting a ceiling to the same entry is refused by the command. `at:/home` passes in a definition's lists, in a start's list and in a client's ceiling, and is refused in a runner's ceiling; `at:home` is refused everywhere (`TestWhereLocationsAreWritten`, `TestOnlyAClientsCeilingTakesAt`).
 
 **R-perm-02** Each kind allows what the overview's table says and takes the scope it gives: `fs.read` reading files at a path, `fs.write` writing files at a path, `net` connecting to a host, with a port if it matters and every port if none, `exec` starting a program by its name or its path, `env` reading a variable of the runner's by name, `send` sending to or calling a location, `at` submitting a tree at a prefix and setting secrets and values at or under it (R-sec-64).
 *Accept:* a job allowed only `fs.read:/srv/reports/**` reads `/srv/reports/q3.csv`, is refused `/srv/other/a`, and is refused writing `/srv/reports/q3.csv`. One allowed only `fs.write:/srv/out/**` writes `/srv/out/a.md` and is refused reading it. One allowed only `net:api.github.com:443` connects to that host on port 443 and is refused port 8443 and `example.com`; one allowed `net:api.github.com` connects on ports 22, 443 and 8443. One allowed only `exec:git` starts `git` and is refused `curl`; one allowed only `exec:/opt/tools/deploy` starts that file and is refused `/opt/tools/other`. One allowed only `env:HOME` reads `HOME` and is refused `PATH`. A run allowed only `send:/work/services/lookup` calls that location and is refused a send to `/work/services/other`. A client whose ceiling holds `at:/home` submits a tree at `/home` and is refused one at `/work`.
@@ -103,6 +103,9 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 
 **R-perm-65** A tree belongs to the client that first submitted it: only that client submits there and cancels the runs at its locations, it and the clients a file's `read:` lists read them, and a client submits trees only at prefixes its ceiling's `at:` entries match.
 *Accept:* the work client, with `at:/work` in its ceiling, submits a tree at `/work`. The shop client's submit at `/work` is refused, naming the work client, and its cancel of a run at `/work/services/lookup` is refused. The work client's submit at `/shop` is refused, naming its ceiling and the line `at:/shop`.
+
+**R-perm-71** A job is sent a tree's files, and its submit of the tree is recorded, only where the job names the tree in `trees:` and every layer of the job holds `at:` for the prefix: its definition's lists, the lists the run was started under and its tree client's ceiling. The runner's ceiling takes no part. The tree is the client's own or is not there yet, and a job that is refused is not sent and ends `denied`, naming the layer and the line that allows it.
+*Accept:* `Test_ctl_job_is_sent_only_a_tree_it_may_submit` and `TestJobNeedsToNameATreeAndBeAllowedIt`.
 
 ## Sending and calling
 

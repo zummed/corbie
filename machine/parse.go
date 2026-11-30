@@ -421,6 +421,7 @@ func (p *Parser) Job(place string, written any) *JobSpec {
 	s.Restart = p.restart(f.at("restart"), f.Fields("restart"))
 	s.Memory = f.Size("memory")
 	s.Tags = f.Strings("tags")
+	s.Trees = f.Strings("trees")
 	s.Meta, _ = f.Value("meta")
 	if _, isList := f.m["approve"].([]any); isList {
 		f.take("approve", KindFlag)

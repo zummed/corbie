@@ -81,7 +81,7 @@ func cmdUp(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	limit, err := ceiling(ceilingText, nil, nil, permission.Layer{}, permission.CheckList)
+	limit, err := ceiling(ceilingText, nil, nil, permission.Layer{}, permission.CheckRunnerCeiling)
 	if err != nil {
 		return err
 	}

@@ -41,7 +41,7 @@ version                                  the layout's version
       tried                              how many times a step has been taken in a process of its own
   wakes/<time>/<instance>/<name>         when an instance is next due attention
   locations/<location>/+/
-      tree                               at a tree's prefix: the client that owns the tree, its version, each of its files by its path, and the directory that last submitted or exported it
+      tree                               at a tree's prefix: the client that owns the tree, its version, each of its files by its path, and the directory that last submitted it or holds its files
       source/<name>                      at a tree's prefix: the tree's files, each a blob
       file                               the file recorded at the location, written out
       blobs/<name>                       the scripts and machines that file names

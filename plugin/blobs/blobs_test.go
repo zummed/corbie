@@ -28,6 +28,11 @@ func (*kept) Emit(string, any) error                               { return nil 
 func (*kept) Variable(string) (string, bool, error)                { return "", false, nil }
 func (*kept) WriteBlob(string, int64, io.Reader) (blob.Ref, error) { return blob.Ref{}, nil }
 func (*kept) Define(string, map[string]string) (blob.Ref, error)   { return blob.Ref{}, nil }
+func (*kept) Tree(string) (string, []string, error)                { return "", nil, nil }
+func (*kept) TreeFile(string, string) ([]byte, error)              { return nil, nil }
+func (*kept) ChangeTree(string, map[string][]byte, bool) ([]string, error) {
+	return nil, nil
+}
 
 func newJob(channel plugin.Channel) *plugin.Job {
 	return &plugin.Job{Context: context.Background(), Channel: channel,

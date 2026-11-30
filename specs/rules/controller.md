@@ -210,13 +210,18 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 **R-ctl-157** A submit that names the version it was made from is refused while the tree is at another version, and the refusal names both. One that names none is taken at any version.
 *Accept:* `Test_ctl_submit_from_another_version_is_refused`.
 
-**R-ctl-158** A submit from a directory is refused while the tree keeps files and its last submit named no directory, and the refusal gives the command `corbie run export <prefix> <dir>`. An export that names the directory lets it submit. A tree that keeps no files refuses nothing.
+**R-ctl-158** After a submit that named no directory, a submit from a directory is refused while the tree keeps files, and the refusal gives the command `corbie run export <prefix> <dir>`. An export that names the directory lets that directory submit, and no other. A tree that keeps no files refuses nothing.
 *Accept:* `Test_ctl_directory_submit_waits_for_an_export`.
 
-**R-ctl-159** An export, which is a submit marked as an export that names no file, is answered only for the tree's client: the receipt gives the tree's version and each file by its path, copied beside the receipt and sealed to the client. Where it names a directory, the tree's entry names that directory. It changes no machine and no run, and is refused where no tree is recorded.
+**R-ctl-159** An export, which is a submit marked as an export that names no file, is answered only for the tree's client: the receipt gives the tree's version and each file by its path, copied beside the receipt and sealed to the client. Where it names a directory, the tree's entry names that directory as the one that holds its files. It changes no machine and no run, and is refused where no tree is recorded.
 *Accept:* `Test_ctl_export_is_only_for_the_trees_client`.
 
 **C-ctl-112** The controller keeps as a tree's files only blobs among that submit's own uploads, each under a path inside the tree. A file named elsewhere could be another client's upload, and an export would copy it beside the receipt of whoever named it. *Test:* `ctl_submit_keeps_only_files_among_its_uploads`
+
+**R-ctl-160** A job that names a tree is sent the tree's version and each of its files, copied into the record of its instance. A tree a script submits with its result is recorded in the controller's next pass, by the steps of a client's submit, as one from the client that owns the instance's tree that named no directory. A tree of one file stays one.
+*Accept:* `Test_ctl_job_is_sent_a_tree_and_its_submit_is_recorded` and `TestJobReadsAndSubmitsATree`.
+
+**C-ctl-113** Nothing a job's process says of a tree is taken on trust: the job names the tree once, every file and definition is among the blobs of the instance's record, the client may submit at the prefix, and the tree is at the version the job was sent; the directory, a removal and an export are not the job's to say. Otherwise the job fails and nothing is recorded. A runner writes any result it likes, and a file named elsewhere could be another client's. *Test:* `ctl_job_submit_is_checked_again`
 
 **C-ctl-101** A set or a remove where the client may not set is refused before the controller reads what is set there, and a list gives nothing set where the client may not set. A remove refused as not set would tell a client which names are set in another client's tree. *Test:* `ctl_setting_refused_learns_nothing`
 

@@ -10,7 +10,7 @@ through these eight kinds, and Corbie checks each use.
   env:HOME                   read an environment variable of the runner
   secret:TOKEN@net:host      send a secret to one place
   send:thermostats/*         send to or call a location; no leading / means under the tree's prefix
-  at:/home                   submit a tree at a prefix, and send within it; in a client's ceiling only
+  at:/home                   submit a tree at a prefix, read its files, and send within it
 
   *     any characters in one part of a path or location, between two /, of a host, between two dots, or of a name
   **    any number of parts of a path or location

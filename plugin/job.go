@@ -63,6 +63,15 @@ type Channel interface {
 	ReadBlob(ref blob.Ref, from, length int64) ([]byte, error)
 	WriteBlob(typ string, size int64, contents io.Reader) (blob.Ref, error)
 	Define(source string, files map[string]string) (blob.Ref, error)
+	// Tree gives the version of a tree the job names and the path of each
+	// of its files, and TreeFile one of the files.
+	Tree(prefix string) (version string, paths []string, err error)
+	TreeFile(prefix, path string) ([]byte, error)
+	// ChangeTree reads the tree with files written over its own, a nil file
+	// removed, and gives what is wrong with each file that is no machine.
+	// With submit, a tree with nothing wrong is submitted when the job ends
+	// done.
+	ChangeTree(prefix string, files map[string][]byte, submit bool) (problems []string, err error)
 }
 
 // OnEnd has something done when the job ends, however it ends.

@@ -233,6 +233,7 @@ of its own whose result is the job's output.
   files: [./lib.js]            script only: files the script loads with require("./lib.js")
   memory: 256MB                script only: the most memory it may use, in B, KB, MB or GB; 64 is 64 bytes
   tags: [gpu]                  script only: the job goes to a runner that has every tag
+  trees: [/home]               script only: the trees whose files the script reads and may submit (`corbie manual trees`)
 
   job: ./fetch.js                                         short for job: { script: ./fetch.js }
   job: { machine: "${stages.make.output.definition}" }    exactly one expression in place of a path

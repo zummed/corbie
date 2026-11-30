@@ -34,7 +34,7 @@ The detailed rules behind the [Plugins overview](../plugin.md). Requirements are
 *Accept:* a stand-in plugin asks for `HOME` in a job allowed `env:HOME` and gets the runner's value. Asked for `PATH`, it is refused.
 
 **R-plug-12** The job's own channel is its result, what it emits, its blobs and the machines it defines; it is checked against nothing, every job has it, and nothing leaves a job except by these ways.
-*Accept:* in a job no layer allows anything, the `blobs` and `machines` plugins work, and `emit` and the script's return value reach the record and the result. The public package gives a plugin a way to connect, a path, a program, a variable and the job's own channel, and no other means of reaching outside the job.
+*Accept:* in a job no layer allows anything, the `blobs` and `machines` plugins work, and `emit` and the script's return value reach the record and the result. The public package gives a plugin a way to connect, a path, a program, a variable, the trees the job names and the job's own channel, and no other means of reaching outside the job.
 
 **R-plug-14** A plugin that wraps someone else's library turns off whatever that library would find by itself: the computer's variables, files in the user's home, and its own lookups.
 *Accept:* the runner has proxy variables set, and its user's home holds settings, known hosts and keys for the programs the wrapped libraries imitate. Requests through `http`, `websocket` and `llm` go straight to their hosts. `ssh` signs in with nothing but what the script gave and trusts no host the script did not name. Each name a script gives reaches Corbie's check as it was written.
@@ -44,6 +44,11 @@ The detailed rules behind the [Plugins overview](../plugin.md). Requirements are
 **C-plug-04** A connection opened for one destination is never used for a request to another, and none is kept from one job to the next. A connection is the outcome of one check and may be signed in. Used again, it carries a request past the check that request should have had. *Test:* `plug_connection_not_reused_across_destinations`
 
 **C-plug-05** A name is handed to Corbie unresolved. No library a plugin wraps looks a name up first. A lookup the library makes never passes the check, and it tells the outside the name. *Test:* `plug_wrapped_library_makes_no_lookup`
+
+**R-plug-62** The plugin `trees` gives a script the files of a tree its job names: `list` the tree's version and the paths, `read` one file, `check` what is wrong with each file that is no machine once the script's files are in the tree, and `submit` the tree with those files, which goes with the job's result. A file given as null is removed. `submit` records nothing when a file is no machine, and a job submits a tree once. A tree the job does not name, a path outside the tree and a file to remove that the tree lacks are `bad_input`.
+*Accept:* `TestJobReadsAndSubmitsATree`, `TestJobNeedsToNameATreeAndBeAllowedIt`, and the example of the page `trees`.
+
+**C-plug-35** A tree a script changes is read, filled out and checked in the job's process, under the job's time and memory limits, and the runner reads no definition. What reading a tree costs then falls on that job alone. *Test:* `TestJobReadsAndSubmitsATree`
 
 ## One shape
 

@@ -136,6 +136,9 @@ type Job struct {
 	Restart *Restart `json:"restart,omitzero"`
 	Memory  int64    `json:"memory,omitzero"`
 	Tags    []string `json:"tags,omitzero"`
+	// Trees are the prefixes of the trees whose files the script is sent,
+	// and which it may submit.
+	Trees   []string `json:"trees,omitzero"`
 	Approve bool     `json:"approve,omitzero"`
 	// Meta is data the job's hooks read, and nothing else does.
 	Meta any `json:"meta,omitzero"`

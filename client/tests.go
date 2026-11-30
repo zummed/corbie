@@ -18,7 +18,7 @@ import (
 
 // IsTest says whether a file is a test file, by its name: one that ends in
 // .test.yaml. A test file is no machine, and has no location.
-func IsTest(file string) bool { return strings.HasSuffix(file, ".test.yaml") }
+func IsTest(file string) bool { return machine.IsTestFile(file) }
 
 // A TestFile is a file of cases, each a run of one machine or script and how
 // it should end. Its paths are from the test file's directory.

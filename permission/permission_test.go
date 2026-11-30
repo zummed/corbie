@@ -111,22 +111,27 @@ func TestLocationScopes(t *testing.T) {
 }
 
 func TestWhereLocationsAreWritten(t *testing.T) {
-	// In a definition: send relative or in full, and never at.
-	for _, entry := range []string{"send:thermostats/*", "send:/work/**", "send:${input.to}", "send:.work/*"} {
+	// In a definition: send relative or in full, and at in full, for a job
+	// that names a tree.
+	for _, entry := range []string{"send:thermostats/*", "send:/work/**", "send:${input.to}", "send:.work/*", "at:/home", "at:/**"} {
 		if err := CheckWritten(entry); err != nil {
 			t.Errorf("%s in a definition: %v", entry, err)
 		}
 	}
-	for _, entry := range []string{"at:/home", "at:/**", "at:home"} {
+	for _, entry := range []string{"at:home"} {
 		if CheckWritten(entry) == nil {
 			t.Errorf("%s passed in a definition", entry)
 		}
 	}
-	// In a start's list or a runner's ceiling: send in full, and never at.
-	if err := CheckList([]string{"send:/work/**", "network"}); err != nil {
+	// In a runner's ceiling: never at.
+	if CheckRunnerCeiling([]string{"at:/home"}) == nil || CheckRunnerCeiling([]string{"network", "send:/work/**"}) != nil {
+		t.Error("a runner's ceiling takes at:/home, or refuses what it takes")
+	}
+	// In a start's list: send and at, in full.
+	if err := CheckList([]string{"send:/work/**", "network", "at:/home"}); err != nil {
 		t.Errorf("a full send entry in a list: %v", err)
 	}
-	for _, entry := range []string{"send:thermostats/*", "at:/home"} {
+	for _, entry := range []string{"send:thermostats/*", "at:home"} {
 		if CheckList([]string{entry}) == nil {
 			t.Errorf("%s passed in a start's list", entry)
 		}

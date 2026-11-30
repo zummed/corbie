@@ -226,6 +226,11 @@ func (*kept) Emit(string, any) error                               { return nil 
 func (*kept) Variable(string) (string, bool, error)                { return "", false, nil }
 func (*kept) WriteBlob(string, int64, io.Reader) (blob.Ref, error) { return blob.Ref{}, nil }
 func (*kept) Define(string, map[string]string) (blob.Ref, error)   { return blob.Ref{}, nil }
+func (*kept) Tree(string) (string, []string, error)                { return "", nil, nil }
+func (*kept) TreeFile(string, string) ([]byte, error)              { return nil, nil }
+func (*kept) ChangeTree(string, map[string][]byte, bool) ([]string, error) {
+	return nil, nil
+}
 
 func Test_blob_item_read_on_demand(t *testing.T) {
 	// An archive of ten files of four megabytes each, none of which packs

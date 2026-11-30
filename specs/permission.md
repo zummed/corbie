@@ -17,7 +17,7 @@ There are eight kinds.
 | `env` | reading a variable of the runner's | a name |
 | `secret` | sending a secret somewhere, and what that destination needs | a secret's name and a destination |
 | `send` | sending to or calling a location | a location |
-| `at` | submitting a tree, sending within it and setting secrets and values at or under it, in a client's ceiling only | a prefix, starting with `/` |
+| `at` | submitting a tree at the prefix or under it, and reading its files; in a client's ceiling, also sending within it and setting secrets and values there | a prefix, starting with `/` |
 
 A scope is one of four things, matched the same way wherever it appears: a path, a host, a name, or a location. Any of them may use `*` for a part. A host with no port means every port, a host of `*` means every host, and a host written as an address, `10.0.0.*`, matches no name. An IPv4 address is written with its four parts, and `net:10.*` is refused where it is written. A path is checked where it really points, after links are followed. A link that is removed or moved is checked itself, so a path with no `*` names both the link and where it points.
 
@@ -97,6 +97,23 @@ shop$ corbie client card | ssh ctl corbie controller enrol - --ceiling "at:/shop
 - The shop client can call `/work/services/lookup`, and cannot submit at `/work` or cancel the runs there.
 - A run of `/work/services/lookup` has the work client's ceiling and the secrets set at its location, whoever called it.
 
+## A job that submits a tree
+
+A job is sent a tree's files, and submits the tree, only when the job names the tree in `trees:` and every layer of the job holds `at:` for its prefix (see [Plugins](plugin.md#trees)).
+
+```
+the job in /builder/change      trees: [/house], allow: [at:/house]
+the client's ceiling            [at:/builder, at:/house, network]
+
+the job may                     read the files of /house, and submit /house
+```
+
+- The job submits as the client that owns the tree of its run. A tree another client owns is refused when the job is sent.
+- The runner's ceiling takes no part, and holds no `at:`: the controller sends the files and records the tree.
+- No group holds `at`, so a job has it only where its definition writes `at:` or `all`. A start's list that narrows a run holds `at:` for a tree the run submits.
+- A machine made while running is allowed nothing by default, so a model does not give itself `at:`.
+- `approve: [at:/house]` marks each job that declares it, as it marks a job that declares any other permission.
+
 ## Sending and calling
 
 A send or a call is checked on both sides:
@@ -168,7 +185,7 @@ receive: [client:wall]
 
 ## Checking
 
-The check is made at the moment a script acts, and it is made in one place. A plugin never checks a permission and never opens anything by itself. It asks Corbie for a way to connect, a path, a program or a variable, and Corbie checks every layer, notes what was used, and hands over the thing or refuses (see Plugins).
+The check is made at the moment a script acts, and it is made in one place. A plugin never checks a permission and never opens anything by itself. It asks Corbie for a way to connect, a path, a program or a variable, and Corbie checks every layer, notes what was used, and hands over the thing or refuses (see Plugins). A tree is the one thing the controller checks: when it sends a job the tree's files, and again when it takes the tree the job submitted.
 
 A connection is checked by the name asked for and again by the address it resolves to, and only a checked address is connected to. Where a service hands out further addresses, each is checked the same way.
 
@@ -203,6 +220,7 @@ A machine a job made runs only when a job starts it, which takes `machine: ${…
 A script cannot reach outside itself except through the kinds above, and those are checked. Beyond that, these are true and Corbie says so.
 
 - A program a job starts does its own reading, writing and connecting, as the runner's user. The permissions govern the start and nothing after. A runner's owner can put a box around started programs (see Runner); Corbie does not build one.
+- A job allowed `at:/house` writes every machine of `/house`, with each `allow:` there. It does all that the client's ceiling allows, with the secrets and values set at `/house` or under it, and its expressions run in the controller's own process, as an owner's do. A ceiling of `all` gives such a job everything.
 - A model through `corbie mcp` runs every command of Corbie's, as the user who started `corbie mcp`. `--allow` gives it only the commands named.
 - A model allowed `test` runs each script it writes as that user. Under `corbie test` the ceilings allow everything, so the only limit is the `allow:` lists the model wrote.
 - A permission to connect to a host governs the connection and nothing sent over it. A job allowed an MCP server can call any of its tools; what a call can do is set by the credentials the server is given.

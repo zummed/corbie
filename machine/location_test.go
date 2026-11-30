@@ -331,7 +331,7 @@ func Test_mach_a_job_calls(t *testing.T) {
 		t.Errorf("the keyed call was filled as %+v (%v)", job, err)
 	}
 	got := problems(t, "probe: p\nwork:\n  a: { call: x, tags: [gpu] }\n  b: { call: \"x/../y\" }\n  c: { script: ./c.js, key: k }\n  d: { call: { at: services/weather } }\n", map[string]string{"c.js": ""})
-	for _, want := range []string{"work.a: memory, tags and files belong to a script; a call has none", `work.b.call: "x/../y"`, "work.c.key: key: is the key of the run a call: goes to, and belongs with call:", "work.d.call: a call is written as its location: call: services/weather"} {
+	for _, want := range []string{"work.a: memory, tags, files and trees belong to a script; a call has none", `work.b.call: "x/../y"`, "work.c.key: key: is the key of the run a call: goes to, and belongs with call:", "work.d.call: a call is written as its location: call: services/weather"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the mistake %q is not said in:\n%s", want, got)
 		}

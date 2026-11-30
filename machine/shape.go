@@ -202,6 +202,7 @@ var JobShape = &Shape{Name: "job", What: "a job", Fields: []Field{
 	{Name: "restart", Kind: KindFields, Description: "what happens when the job ends", Of: restartShape},
 	{Name: "memory", Kind: KindSize, Description: "the most memory the job may use"},
 	{Name: "tags", Kind: KindList, Description: "chooses runners: one that has every tag"},
+	{Name: "trees", Kind: KindList, Description: "the prefixes of the trees whose files the script reads and which it may submit, with the plugin trees; each is written out or filled from the input, and needs at: for it"},
 	{Name: "approve", Kind: KindFlag, Description: "the job needs approval: it starts only after a hook before it"},
 	{Name: "meta", Kind: KindValue, Description: "data of any kind, which hooks read as job.meta and nothing else reads"},
 }}

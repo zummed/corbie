@@ -123,12 +123,25 @@ type Submit struct {
 	// Export marks a message that submits nothing and asks for the tree's
 	// files. Directory is then the directory they are written into.
 	Export bool `json:"export,omitzero"`
+	// File is, for a tree of one file, that file's path among the tree's
+	// files: its machine is at the prefix.
+	File string `json:"file,omitzero"`
 }
 
 // A SourceFile is one file of a tree: its contents, and their SHA-256.
 type SourceFile struct {
 	File blob.Ref `json:"file"`
 	Hash string   `json:"hash"`
+}
+
+// A TreeIndex is what a job is sent of a tree it names: the tree's version
+// and each of its files, copied into the instance's record. A prefix that
+// holds no tree has neither.
+type TreeIndex struct {
+	Version string                `json:"version,omitzero"`
+	Files   map[string]SourceFile `json:"files,omitzero"`
+	// File is, for a tree of one file, that file's path.
+	File string `json:"file,omitzero"`
 }
 
 // TreeVersion is the version of a tree: the SHA-256 of its files' paths and
@@ -197,6 +210,9 @@ type Result struct {
 	Used []string `json:"used,omitzero"`
 	// Final says a failure is not to be tried again.
 	Final bool `json:"final,omitzero"`
+	// Trees are the trees a script submitted, each with its files among the
+	// blobs of the instance's record.
+	Trees []*Submit `json:"trees,omitzero"`
 }
 
 // An EmitNote tells the controller of a value a job sent up that the
@@ -240,6 +256,9 @@ type Job struct {
 	Memory  int64            `json:"memory,omitzero"`
 	// Due is when the job's result is due.
 	Due time.Time `json:"due"`
+	// Trees are the trees the job names, by their prefixes: each a blob in
+	// the instance's record that holds a TreeIndex.
+	Trees map[string]blob.Ref `json:"trees,omitzero"`
 	// Wants names the emitted values the machine wants to hear about.
 	Wants []string `json:"wants,omitzero"`
 	// Readers are the cards of the clients what the job adds to the record

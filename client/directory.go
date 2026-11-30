@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/secret"
@@ -44,12 +43,7 @@ type Tree struct {
 }
 
 // A Machine is one *.yaml file of a tree.
-type Machine struct {
-	Path     string // from the directory, such as devices/boiler.yaml
-	Location string // such as /home/devices/boiler
-	Draft    *machine.Draft
-	Problem  error // what stopped the file being read; Draft is nil
-}
+type Machine = machine.TreeFile
 
 // ReadTree reads every *.yaml in dir and below it as a machine, but for .git,
 // each test file and what the .corbieignore at the top of dir lists. A
@@ -124,28 +118,7 @@ func ReadTree(dir, at string) (*Tree, error) {
 	if err := readAll(full, t.Files); err != nil {
 		return nil, err
 	}
-	// A location's name is one the store holds, and a location has nothing
-	// below it: a file that breaks either is a problem, reported with the
-	// rest, and both files of a pair are.
-	placed := map[string]*Machine{}
-	for _, m := range t.Machines {
-		if err := store.CheckLocation(m.Location); err != nil {
-			m.Draft, m.Problem = nil, err
-			continue
-		}
-		placed[m.Location] = m
-	}
-	for _, m := range t.Machines {
-		if placed[m.Location] != m {
-			continue
-		}
-		for above := path.Dir(m.Location); above != at && above != "/"; above = path.Dir(above) {
-			if a := placed[above]; a != nil {
-				a.Draft, a.Problem = nil, fmt.Errorf("it is beside a directory of the same name, which holds the machine at %s: a location has nothing below it", m.Location)
-				m.Draft, m.Problem = nil, fmt.Errorf("it is below the location of %s: a location has nothing below it", a.Path)
-			}
-		}
-	}
+	machine.Place(at, t.Machines)
 	return t, nil
 }
 
@@ -212,11 +185,11 @@ func ReadFile(dir, rel, at string, job ScriptJob) (*Tree, error) {
 
 // ignoreFile is the file at the top of a tree's directory that lists what
 // in it is no machine.
-const ignoreFile = ".corbieignore"
+const ignoreFile = machine.IgnoreFile
 
 // ConfigName is the name of the config directory corbie up makes in the
 // directory it submits. Nothing in it is a machine.
-const ConfigName = ".corbie"
+const ConfigName = machine.ConfigDir
 
 // readIgnore reads the paths the .corbieignore at the top of a directory
 // lists, each from the directory: one a line, and a directory for everything
@@ -230,34 +203,14 @@ func readIgnore(dir string) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	listed := map[string]bool{}
-	for i, line := range strings.Split(string(src), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if path.IsAbs(line) || strings.HasPrefix(line, "!") || path.Clean(line) == "." || slices.Contains(strings.Split(line, "/"), "..") ||
-			strings.ContainsFunc(line, func(r rune) bool { return strings.ContainsRune(`\*?[`, r) || unicode.IsControl(r) }) {
-			return nil, fmt.Errorf("%s line %d: %q: a line is a path inside the directory, not the directory itself, with no .., no / or ! at its start, no \\, *, ? or [ and no control character", ignoreFile, i+1, line)
-		}
-		listed[path.Clean(line)] = true
-	}
-	return listed, nil
+	return machine.ParseIgnore(src)
 }
 
 // located says whether a file of a tree's directory, by its path from it,
 // is a machine at a location: a *.yaml file outside .git, no test file, that
 // .corbieignore does not list, itself or by a directory above it.
 func located(listed map[string]bool, file string) bool {
-	if !strings.HasSuffix(file, ".yaml") || IsTest(file) {
-		return false
-	}
-	for at := path.Clean(file); at != "."; at = path.Dir(at) {
-		if listed[at] || path.Base(at) == ".git" || path.Base(at) == ConfigName {
-			return false
-		}
-	}
-	return true
+	return machine.Located(listed, file)
 }
 
 // ContextOf gives the context of a file run from dir, and the file's path
@@ -359,19 +312,8 @@ func loader(dir string, read map[string][]byte) func(string) ([]byte, error) {
 // definitions name, in order.
 func secretsOf(d *machine.Draft) []string {
 	all := map[string]bool{}
-	var add func(d *machine.Draft)
-	add = func(d *machine.Draft) {
-		allow := slices.Clone(d.Definition.Allow)
-		for _, job := range machine.Jobs(d.Definition) {
-			allow = append(allow, job.Job.Allow...)
-		}
-		for _, name := range secret.Named(allow) {
-			all[name] = true
-		}
-		for _, child := range d.Children {
-			add(child)
-		}
+	for _, name := range secret.Named(d.Allows()) {
+		all[name] = true
 	}
-	add(d)
 	return slices.Sorted(maps.Keys(all))
 }

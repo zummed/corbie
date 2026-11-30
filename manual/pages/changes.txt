@@ -16,9 +16,14 @@ Move a file that should not be in the store out of the directory.
   GET /trees?at=<prefix>                   gives them to a gateway's caller, with the tree's version
   POST /trees, from: <version>             is taken only while the tree is at that version
 
-After a program has submitted a tree through a gateway with no `directory`,
-`corbie run submit <directory>` is refused until `corbie run export` has
-written the tree's files into that directory.
+After a job, or a program through a gateway with no `directory`, has
+submitted a tree, `corbie run submit <directory>` is refused until
+`corbie run export` has written the tree's files into that directory.
+
+A job names trees in `trees:`, and with `at:` for each in its `allow:` its
+script reads their files and submits them: `corbie manual trees`. `at:` is
+written in a definition and in a start's list, where it was refused, and is
+still refused in a runner's ceiling.
 
 Change a script that depends on the order a plugin writes a map's keys in. A
 map a script gives a call keeps the order its keys were written in, where it

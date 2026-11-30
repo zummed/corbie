@@ -366,6 +366,7 @@ const (
 	AskHold    = "hold"    // a job is held for the hooks before it
 	AskNote    = "note"    // something to be seen in the record
 	AskTell    = "tell"    // a note for the record of the run that started this one
+	AskSubmit  = "submit"  // record a tree a script submitted
 )
 
 // An Ask is one thing a step asked for.
@@ -414,6 +415,8 @@ type Ask struct {
 	Error   *machine.Error `json:"error,omitzero"`
 	Output  any            `json:"output,omitzero"`
 	Text    string         `json:"text,omitzero"`
+	// Tree is a tree a script submitted.
+	Tree *Submit `json:"tree,omitzero"`
 }
 
 // A Receipt is the controller's answer to one message of a client's: that

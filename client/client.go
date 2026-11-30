@@ -269,7 +269,7 @@ func (c *Client) Submit(ctx context.Context, tree *Tree, life time.Duration) (st
 		return "", err
 	}
 	name := c.sender.Next(c.Now())
-	submit := &instance.Submit{Prefix: tree.Prefix, Directory: tree.Directory, Files: map[string]instance.SubmitFile{}, From: tree.From}
+	submit := &instance.Submit{Prefix: tree.Prefix, Directory: tree.Directory, Files: map[string]instance.SubmitFile{}, From: tree.From, File: tree.File}
 	var good []*Machine
 	for _, m := range tree.Machines {
 		switch {

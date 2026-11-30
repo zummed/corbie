@@ -61,12 +61,8 @@ var groups = map[string][]string{
 
 // CheckWritten says what is wrong with an entry as it is written in a list
 // of a definition: a group, or a kind and a scope. The kind is written out;
-// the scope may still hold an expression to be filled in. An at entry is
-// written in a client's ceiling only (see CheckCeiling).
+// the scope may still hold an expression to be filled in.
 func CheckWritten(entry string) error {
-	if kind, _, _ := strings.Cut(entry, ":"); kind == At {
-		return fmt.Errorf("%q: an at entry is written in a client's ceiling only", entry)
-	}
 	return readable(entry)
 }
 
@@ -82,7 +78,8 @@ func readable(entry string) error {
 	if scope == "" {
 		return fmt.Errorf("%q has no scope", entry)
 	}
-	if kind == At && !strings.HasPrefix(scope, "/") {
+	// A definition may fill an at entry's prefix from its input.
+	if kind == At && !strings.HasPrefix(scope, "/") && !strings.HasPrefix(scope, "${") {
 		return fmt.Errorf("%q: an at entry is a prefix starting with /, as in at:/home", entry)
 	}
 	if kind == Send || kind == At {
@@ -151,9 +148,21 @@ func secretName(name string, pattern bool) bool {
 }
 
 // CheckList says what is wrong with a list of entries written out in full,
-// as a runner's ceiling or a start's list is.
+// as a start's list is.
 func CheckList(entries []string) error {
 	return checkList(entries, CheckWritten)
+}
+
+// CheckRunnerCeiling says what is wrong with a runner's ceiling: a list
+// written out in full, with no at entry. The controller sends a job a
+// tree's files and records the tree, so a runner's ceiling takes no part.
+func CheckRunnerCeiling(entries []string) error {
+	return checkList(entries, func(entry string) error {
+		if kind, _, _ := strings.Cut(entry, ":"); kind == At {
+			return fmt.Errorf("%q: an at entry is written in a client's ceiling and in a definition, not in a runner's ceiling", entry)
+		}
+		return readable(entry)
+	})
 }
 
 // CheckCeiling says what is wrong with a client's ceiling, the one list in

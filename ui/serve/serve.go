@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -236,8 +237,8 @@ func start(ctx context.Context, e *cli.Env, o options) (*ui, error) {
 	return u, nil
 }
 
-// commandOf runs a call in this process, as corbie mcp runs one:
-// with --json, and with the config and the store the UI was given. A value
+// commandOf runs a call in this process, on the command line corbie mcp
+// gives one: with --json, and with the config and the store the UI was given. A value
 // from a page that begins with "-" is refused, since the command line would
 // read it as a flag.
 func commandOf(ctx context.Context, o options, c page.Call) page.Answer {
@@ -246,12 +247,9 @@ func commandOf(ctx context.Context, o options, c page.Call) page.Answer {
 			return page.Answer{Status: 2, Said: fmt.Sprintf("%q begins with \"-\", which the command line reads as a flag", a)}
 		}
 	}
-	args := append(append(append(append([]string{}, c.Words...), c.Args...), c.Flags...), "--json")
-	if o.config != "" {
-		args = append(args, "--config", o.config)
-	}
-	if o.store != "" {
-		args = append(args, "--store", o.store)
+	args, err := cli.CallLine(slices.Concat(c.Words, c.Args, c.Flags), o.config, o.store)
+	if err != nil {
+		return page.Answer{Status: 2, Said: err.Error()}
 	}
 	var out, said bytes.Buffer
 	status := cli.Run(ctx, args, strings.NewReader(c.Stdin), &out, &said)

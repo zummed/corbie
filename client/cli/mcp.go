@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -229,7 +230,7 @@ func (e *Env) call(ctx context.Context, t table, name string, arguments map[stri
 				return fmt.Sprintf("the command %q is not one this server was started with permission for", whole), true
 			}
 			if namesConfigOrStore(args) {
-				return "a call may not name a config, a store or a gateway: the server's own are used", true
+				return errNamesConfig.Error(), true
 			}
 			var out, errOut bytes.Buffer
 			status := runProgram(ctx, g.path, args[1:], e.programEnv(), strings.NewReader(""), &out, &errOut)
@@ -255,20 +256,21 @@ func (e *Env) call(ctx context.Context, t table, name string, arguments map[stri
 				}
 			}
 		}
-		if namesConfigOrStore(rest) {
-			return "a call may not name a config, a store or a gateway: the server's own are used", true
-		}
 		// A config or a store the server's line named is given to the
 		// command; one the environment names reaches it as it is.
-		full := []string{"--json"}
+		config, at := "", ""
 		if e.Given("config") {
-			full = append(full, "--config", e.config)
+			config = e.config
 		}
 		if e.Given("store") {
-			full = append(full, "--store", e.store)
+			at = e.store
+		}
+		full, err := CallLine(rest, config, at)
+		if err != nil {
+			return err.Error(), true
 		}
 		var out, errOut bytes.Buffer
-		status := t.do(ctx, cmd, append(full, rest...), strings.NewReader(""), &out, &errOut)
+		status := t.do(ctx, cmd, full, strings.NewReader(""), &out, &errOut)
 		return ran(status, out, errOut)
 	}
 	return fmt.Sprintf("there is no tool named %q", name), true
@@ -279,6 +281,27 @@ func (e *Env) call(ctx context.Context, t table, name string, arguments map[stri
 // and no program's.
 func may(allow []string, name string) bool {
 	return len(allow) == 0 || slices.Contains(allow, name)
+}
+
+// errNamesConfig refuses a call that names a config, a store or a gateway.
+var errNamesConfig = errors.New("a call may not name a config, a store or a gateway: the server's own are used")
+
+// CallLine gives the command line of a call made for a caller that is no
+// terminal, as corbie mcp and the UI make one: the words of the call, with
+// --json and the config and the store the server was given. A call that
+// names a config, a store or a gateway itself is refused.
+func CallLine(words []string, config, store string) ([]string, error) {
+	if namesConfigOrStore(words) {
+		return nil, errNamesConfig
+	}
+	line := []string{"--json"}
+	if config != "" {
+		line = append(line, "--config", config)
+	}
+	if store != "" {
+		line = append(line, "--store", store)
+	}
+	return append(line, words...), nil
 }
 
 // namesConfigOrStore says whether a command line names a config, a store

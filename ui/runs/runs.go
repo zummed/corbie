@@ -554,10 +554,8 @@ func refusal(a page.Answer) string {
 func receipt(a page.Answer) string {
 	var got struct {
 		ID      string `json:"id"`
-		Taken   bool   `json:"taken"`
+		Taken   *bool  `json:"taken"`
 		Refused string `json:"refused"`
-		Acted   *bool  `json:"acted"`
-		Run     string `json:"run"`
 	}
 	var each []string
 	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &each) == nil {
@@ -566,17 +564,14 @@ func receipt(a page.Answer) string {
 	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &got) != nil {
 		return strings.TrimSpace(a.Said + "\n" + a.Out)
 	}
+	var taken instance.Receipt
 	switch {
-	case got.Refused != "":
+	case got.Taken == nil && got.Refused != "":
 		return "refused: " + got.Refused
 	case got.ID != "":
 		return "started " + got.ID
-	case got.Acted != nil && !*got.Acted:
-		return "taken; the machine has no rule for the event"
-	case got.Taken && got.Run != "":
-		return "taken by " + got.Run
-	case got.Taken:
-		return "taken"
+	case got.Taken != nil && json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &taken) == nil:
+		return taken.Text()
 	}
 	return strings.TrimSpace(a.Said)
 }

@@ -462,6 +462,24 @@ type Receipt struct {
 	Answers string `json:"answers,omitzero"`
 }
 
+// Text says a receipt in words: refused with the reason, or taken, with the
+// run that took an event and whether its machine acted on it.
+func (r *Receipt) Text() string {
+	by := ""
+	if r.Run != "" {
+		by = " by " + r.Run
+	}
+	switch {
+	case !r.Taken:
+		return "refused: " + r.Refused
+	case r.Acted != nil && !*r.Acted:
+		return "taken" + by + "; the machine had no rule for it"
+	case r.Acted != nil:
+		return "taken" + by + "; the machine acted on it"
+	}
+	return "taken" + by
+}
+
 // Listed is one secret or value a list gives: its name, the location it is
 // set at, and a plain value's value.
 type Listed struct {

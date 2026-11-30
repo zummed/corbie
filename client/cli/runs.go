@@ -1483,21 +1483,7 @@ func (e *Env) answered(args []string, usage string, takes func(n int) bool, send
 	if err != nil {
 		return err
 	}
-	if err := e.Print(receipt, func() string {
-		by := ""
-		if receipt.Run != "" {
-			by = " by " + receipt.Run
-		}
-		switch {
-		case !receipt.Taken:
-			return "refused: " + receipt.Refused + "\n"
-		case receipt.Acted != nil && !*receipt.Acted:
-			return "taken" + by + "; the machine had no rule for it\n"
-		case receipt.Acted != nil:
-			return "taken" + by + "; the machine acted on it\n"
-		}
-		return "taken" + by + "\n"
-	}); err != nil {
+	if err := e.Print(receipt, func() string { return receipt.Text() + "\n" }); err != nil {
 		return err
 	}
 	if !receipt.Taken {

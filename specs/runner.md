@@ -35,16 +35,6 @@ A result, and an emitted value the machine acts on, each go to the controller as
 
 The runner reads no definition, so what reading one costs falls on that job alone. A job's process can store anything as a definition, as a script can with `blobs.make`, so the check that counts is the controller's, when a job starts the machine (see Machines).
 
-## A tree a script submits
-
-1. The job arrives with the files of each tree it names in `trees:`, as blobs in the instance's record.
-2. A script calls `trees.submit`.
-3. The job's process puts the script's files over the tree's, and fills out and checks every machine, under the job's time and memory limits.
-4. It sends each file and each stored definition to the runner as a blob the job makes, and the runner writes each one into the instance's record.
-5. The job's result names the tree's prefix, the version the job was sent and those blobs.
-
-The runner reads no definition and records no tree. The controller records the tree when it takes the result (see [Controller](controller.md)).
-
 ## Cancelling
 
 The controller cancels a job by leaving a cancel for it in the runner's inbox. The copy of the runner that is running the job looks for one every few seconds, stops the job and everything it started, and sends a result saying it was cancelled. A copy that is not running that job leaves the cancel where it is, and it goes when it is no longer good. A cancel stops only a job of the instance it names.

@@ -462,6 +462,11 @@ type Submitted struct {
 	Missing   []string   `json:"missing,omitzero"`
 	Untrusted []string   `json:"untrusted,omitzero"`
 	Removed   []string   `json:"removed,omitzero"`
+	// Version is the tree's version once the submit is done, or as an export
+	// found it, and Files what an export gives: each file of the tree by its
+	// path, beside the receipt.
+	Version string              `json:"version,omitzero"`
+	Files   map[string]blob.Ref `json:"files,omitzero"`
 }
 
 // Recorded is what a submit did at one location: started, restarted,

@@ -127,6 +127,12 @@ func LocationBlobs(ctl, location string) string { return LocationDir(ctl, locati
 func LocationBlob(ctl, location, name string) string {
 	return LocationBlobs(ctl, location) + "/" + name
 }
+
+// Source is where a tree's files are kept, at its prefix, and SourceBlob the
+// name of one of them.
+func Source(ctl, prefix string) string           { return LocationDir(ctl, prefix) + "/source" }
+func SourceBlob(ctl, prefix, name string) string { return Source(ctl, prefix) + "/" + name }
+
 func Keys(ctl, location string) string   { return LocationDir(ctl, location) + "/keys" }
 func Secrets(ctl, at string) string      { return LocationDir(ctl, at) + "/secrets" }
 func Secret(ctl, at, name string) string { return Secrets(ctl, at) + "/" + name }

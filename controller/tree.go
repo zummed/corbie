@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -27,8 +28,10 @@ import (
 //     message and what it does. The same submit taken again after a stop
 //     is checked again, reads what it does from there, and is carried out
 //     however late it is.
-//  2. Each file that reads is copied to its location, then the entry of the
-//     location is written, then the blobs it no longer names go.
+//  2. Each file of the directory the tree does not hold is copied to the
+//     tree's prefix, and those the tree no longer names go. Each machine
+//     that reads is copied to its location, then the entry of the location
+//     is written, then the blobs it no longer names go.
 //  3. The runs to be cancelled are sent a cancel, and each singleton to be
 //     started is sent its start and then its key's file is written.
 //  4. The locations whose files have gone are removed.
@@ -40,6 +43,10 @@ import (
 // the receipt is written the tree's entry is deleted. Its receipt is sealed
 // to the controller as well, so a removal taken again after its receipt was
 // written reads that it was taken and deletes the entry.
+//
+// An export is a submit with no file, marked as one. It copies the tree's
+// files beside its receipt, and changes only the directory the tree's entry
+// names.
 //
 // The owner's removal is one the controller's own key sent. It removes any
 // client's tree, is refused nothing a client's ceiling or a tree's client
@@ -61,6 +68,10 @@ type treeEntry struct {
 	// Owner says that submit is the owner's removal, sent with the
 	// controller's own key.
 	Owner bool `json:"owner,omitzero"`
+	// Source is each file of the tree, by its path, kept at the prefix, and
+	// Version the version they make.
+	Source  map[string]instance.SourceFile `json:"source,omitzero"`
+	Version string                         `json:"version,omitzero"`
 }
 
 // names says whether the entry was written for a submit: the one under a
@@ -125,6 +136,9 @@ func (p *pass) submit(a *arrival) error {
 	if err != nil {
 		return err
 	}
+	if msg.Export && !answered {
+		return p.export(a, base)
+	}
 	if answered {
 		if msg.Remove {
 			if err := p.forget(a, base); err != nil {
@@ -174,6 +188,9 @@ func (p *pass) submit(a *arrival) error {
 	if entry != nil && entry.Submit > base {
 		return p.refuseSubmit(a, base, fmt.Sprintf("a later submit of the tree %s was taken before this one", msg.Prefix))
 	}
+	if why := stale(msg, entry); why != "" {
+		return p.refuseSubmit(a, base, why)
+	}
 	if entry != nil {
 		// The submit the entry names is carried out first: worked out
 		// against what it is still to do, this one would leave undone a
@@ -211,6 +228,97 @@ func (p *pass) submit(a *arrival) error {
 		return err
 	}
 	return p.carryTree(a, base, fresh)
+}
+
+// stale says why a submit is refused for what the tree holds, if it is: the
+// tree is not at the version the submit names, or the submit is from a
+// directory and the tree was last submitted from none, so that the
+// directory lacks what that submit changed.
+func stale(msg *instance.Submit, before *treeEntry) string {
+	version := ""
+	if before != nil {
+		version = before.Version
+	}
+	switch {
+	case msg.Remove:
+	case msg.From != "" && msg.From != version && version == "":
+		return fmt.Sprintf("the tree %s has no files, and the submit was made from version %s", msg.Prefix, msg.From)
+	case msg.From != "" && msg.From != version:
+		return fmt.Sprintf("the tree %s is at version %s, and the submit was made from version %s: read the tree's files again", msg.Prefix, version, msg.From)
+	case before != nil && before.Version != "" && before.Directory == "" && msg.Directory != "":
+		return fmt.Sprintf("the tree %s was last submitted from no directory, so %s lacks what that submit changed: run corbie run export %s %s first", msg.Prefix, msg.Directory, msg.Prefix, msg.Directory)
+	}
+	return ""
+}
+
+// export answers a client that asks for its tree's files: the receipt
+// names each file, copied beside it, and the tree's entry names the
+// directory they are written into.
+func (p *pass) export(a *arrival, base string) error {
+	msg := a.msg.Submit
+	done := func(r *instance.Receipt) error {
+		if err := p.writeReceipt(a.sender, a.name, r); err != nil {
+			return err
+		}
+		return p.submitted(a, base)
+	}
+	if err := store.CheckLocation(msg.Prefix); err != nil {
+		return done(&instance.Receipt{Refused: err.Error()})
+	}
+	if len(msg.Files)+len(msg.Problems)+len(msg.Source) > 0 || msg.Remove {
+		return done(&instance.Receipt{Refused: fmt.Sprintf("an export of the tree %s names no file", msg.Prefix)})
+	}
+	entry, mark, err := p.readTree(msg.Prefix)
+	var other otherCase
+	if errors.As(err, &other) {
+		return done(&instance.Receipt{Refused: other.Error()})
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case entry == nil:
+		return done(&instance.Receipt{Refused: fmt.Sprintf("no tree is recorded at %s", msg.Prefix)})
+	case entry.Client != a.sender:
+		return done(&instance.Receipt{Refused: fmt.Sprintf("the tree %s belongs to the client %s", msg.Prefix, entry.Client)})
+	}
+	// A submit still being carried out is done first: the entry is its.
+	waiting, err := p.store.ReadPart(p.ctx, store.Message(p.ctl, entry.Client, entry.Submit), 0, 1)
+	if err != nil {
+		return err
+	}
+	if waiting != nil {
+		p.due(p.now.Add(time.Second))
+		return nil
+	}
+	beside := store.ReceiptBlobs(p.ctl, a.sender, base)
+	paths := sortedKeys(entry.Source)
+	files := make([]blob.Ref, len(paths))
+	err = p.each(len(paths), func(i int) (err error) {
+		files[i], err = blob.Copy(p.ctx, p.store, entry.Source[paths[i]].File, p.ctl, beside)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	given := &instance.Submitted{Version: entry.Version, Files: map[string]blob.Ref{}}
+	for i, name := range paths {
+		given.Files[name] = files[i]
+	}
+	if msg.Directory != "" && msg.Directory != entry.Directory {
+		entry.Directory = msg.Directory
+		at := store.Tree(p.ctl, msg.Prefix)
+		data, err := p.c.ID.Write(at, p.now, noEnd, entry, p.c.ID.Card)
+		if err != nil {
+			return err
+		}
+		written, err := p.store.Write(p.ctx, at, data, store.OnlyIfUnchanged(mark))
+		if err != nil || !written {
+			p.later()
+			return err
+		}
+	}
+	return done(&instance.Receipt{Taken: true, Tree: given})
 }
 
 // submitHash is the SHA-256 of what a submit's message says.
@@ -260,6 +368,17 @@ func (p *pass) checkTree(a *arrival, msg *instance.Submit) (string, error) {
 		}
 	}
 	uploads := store.Uploaded(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:])
+	for _, name := range sortedKeys(msg.Source) {
+		if !fs.ValidPath(name) || name == "." || strings.Contains(name, `\`) {
+			return fmt.Sprintf("%q is not the path of a file in the tree %s", name, msg.Prefix), nil
+		}
+		if path.Dir(msg.Source[name].File.At) != uploads {
+			return fmt.Sprintf("the file %s is not among the submit's uploads", name), nil
+		}
+	}
+	if msg.Remove && len(msg.Source) > 0 {
+		return fmt.Sprintf("a removal of the tree %s names no file", msg.Prefix), nil
+	}
 	for _, location := range sortedKeys(msg.Files) {
 		def := msg.Files[location].Definition
 		if path.Dir(def.At) != uploads {
@@ -356,6 +475,24 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 		if before.Directory != msg.Directory && !msg.Remove {
 			entry.Changes.Before = before.Directory
 		}
+	}
+	// A file whose contents the tree holds already keeps its blob. Any other
+	// is copied from the uploads under its own name.
+	hashes := map[string]string{}
+	for name, file := range msg.Source {
+		hashes[name] = file.Hash
+		if before != nil && before.Source[name].Hash == file.Hash {
+			file = before.Source[name]
+		} else {
+			file.File.At = store.SourceBlob(p.ctl, msg.Prefix, path.Base(file.File.At))
+		}
+		if entry.Source == nil {
+			entry.Source = map[string]instance.SourceFile{}
+		}
+		entry.Source[name] = file
+	}
+	if len(hashes) > 0 {
+		entry.Version = instance.TreeVersion(hashes)
 	}
 	d := &entry.Changes
 	for _, location := range sortedKeys(msg.Files) {
@@ -519,6 +656,9 @@ func (p *pass) holds(location string) (bool, error) {
 // carryTree does what a submit's entry says it does.
 func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 	msg, d := a.msg.Submit, &entry.Changes
+	if err := p.keepSource(msg, entry); err != nil {
+		return err
+	}
 	err := p.each(len(d.Copy), func(i int) error {
 		return p.record(msg.Prefix, entry.Client, d.Copy[i], msg.Files[d.Copy[i]], entry.Files[d.Copy[i]])
 	})
@@ -559,7 +699,7 @@ func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 	if err != nil {
 		return err
 	}
-	receipt := &instance.Receipt{Taken: true, Tree: &instance.Submitted{Locations: d.Done, Cancelled: cancelled, Before: d.Before, Missing: d.Missing, Untrusted: d.Untrusted}}
+	receipt := &instance.Receipt{Taken: true, Tree: &instance.Submitted{Locations: d.Done, Cancelled: cancelled, Before: d.Before, Missing: d.Missing, Untrusted: d.Untrusted, Version: entry.Version}}
 	for _, name := range d.Unset {
 		what, at, _ := settingAt(p.ctl, name)
 		receipt.Tree.Removed = append(receipt.Tree.Removed, what+" at "+at)
@@ -583,6 +723,34 @@ func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 		return err
 	}
 	return p.submitted(a, base)
+}
+
+// keepSource copies each file of a submit that the tree does not hold to the
+// tree's prefix, and removes the files the tree no longer names. A file
+// copied before is there already: its upload may have gone.
+func (p *pass) keepSource(msg *instance.Submit, entry *treeEntry) error {
+	dir := store.Source(p.ctl, msg.Prefix)
+	keep := map[string]bool{}
+	var fresh []string
+	for _, name := range sortedKeys(entry.Source) {
+		at := entry.Source[name].File.At
+		keep[at] = true
+		if given, ok := msg.Source[name]; ok && path.Base(given.File.At) == path.Base(at) {
+			fresh = append(fresh, name)
+		}
+	}
+	err := p.each(len(fresh), func(i int) error {
+		there, err := p.store.ReadPart(p.ctx, entry.Source[fresh[i]].File.At, 0, 1)
+		if err != nil || there != nil {
+			return err
+		}
+		_, err = blob.Copy(p.ctx, p.store, msg.Source[fresh[i]].File, p.ctl, dir)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return p.deleteAll(dir, func(name string) bool { return !keep[name] })
 }
 
 // forget deletes the entry of a tree once the receipt of its removal says

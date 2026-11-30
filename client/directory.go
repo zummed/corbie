@@ -31,10 +31,14 @@ type Tree struct {
 	// Tests is each test file of the directory, from the directory. A test
 	// file is no machine.
 	Tests []string
-	// Files is every file of the directory that was read, by its path from
-	// the directory: the machines, the scripts and the files they name, the
-	// files they include, and .corbieignore. A gateway is sent these.
+	// Files is every file of the directory, by its path from the directory,
+	// but for .git and the config directory: the store keeps them as the
+	// tree's files, and a gateway is sent them. A tree of one file holds the
+	// files that were read.
 	Files map[string][]byte
+	// From is the version the tree in the store must be at for a submit to
+	// be taken: any, where it is empty.
+	From string
 	// File is, for a tree of one file, that file's path from the directory.
 	File string
 }
@@ -117,6 +121,9 @@ func ReadTree(dir, at string) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := readAll(full, t.Files); err != nil {
+		return nil, err
+	}
 	// A location's name is one the store holds, and a location has nothing
 	// below it: a file that breaks either is a problem, reported with the
 	// rest, and both files of a pair are.
@@ -140,6 +147,35 @@ func ReadTree(dir, at string) (*Tree, error) {
 		}
 	}
 	return t, nil
+}
+
+// DirectoryFiles reads every file in dir and below it, by its path from dir,
+// but for .git and the config directory: what a submit of the directory
+// sends as the tree's files.
+func DirectoryFiles(dir string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	return files, readAll(dir, files)
+}
+
+// readAll reads every file in dir and below it into files, by its path from
+// dir, but for .git and the config directory. A link is no file.
+func readAll(dir string, files map[string][]byte) error {
+	return filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == ".git" || d.Name() == ConfigName) {
+			return filepath.SkipDir
+		}
+		rel, err := filepath.Rel(dir, name)
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		if rel = filepath.ToSlash(rel); files[rel] == nil {
+			files[rel], err = os.ReadFile(name)
+		}
+		return err
+	})
 }
 
 // ReadFile reads the file at rel in the context dir as a tree of its own,

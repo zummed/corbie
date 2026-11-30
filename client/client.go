@@ -7,11 +7,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -265,7 +269,7 @@ func (c *Client) Submit(ctx context.Context, tree *Tree, life time.Duration) (st
 		return "", err
 	}
 	name := c.sender.Next(c.Now())
-	submit := &instance.Submit{Prefix: tree.Prefix, Directory: tree.Directory, Files: map[string]instance.SubmitFile{}}
+	submit := &instance.Submit{Prefix: tree.Prefix, Directory: tree.Directory, Files: map[string]instance.SubmitFile{}, From: tree.From}
 	var good []*Machine
 	for _, m := range tree.Machines {
 		switch {
@@ -291,6 +295,26 @@ func (c *Client) Submit(ctx context.Context, tree *Tree, life time.Duration) (st
 	for i, m := range good {
 		submit.Files[m.Location] = instance.SubmitFile{Definition: refs[i], Hash: m.Draft.Hash(),
 			Secrets: secretsOf(m.Draft), Values: m.Draft.Values()}
+	}
+	// Every file of the directory goes with the submit: the store keeps
+	// them as the tree's files.
+	paths := slices.Sorted(maps.Keys(tree.Files))
+	source := make([]instance.SourceFile, len(paths))
+	err = store.Each(ctx, store.SideBySide, len(paths), func(i int) (err error) {
+		contents := tree.Files[paths[i]]
+		sum := sha256.Sum256(contents)
+		source[i].Hash = hex.EncodeToString(sum[:])
+		source[i].File, err = blob.Write(ctx, s, store.Upload(c.ctl(), c.ID.Name, name, blob.NewName()), blob.TypeOf(paths[i]), blob.NewKey(), bytes.NewReader(contents))
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(paths) > 0 {
+		submit.Source = map[string]instance.SourceFile{}
+	}
+	for i, name := range paths {
+		submit.Source[name] = source[i]
 	}
 	return name, c.send(ctx, name, life, &instance.Message{Kind: instance.KindSubmit, Submit: submit})
 }

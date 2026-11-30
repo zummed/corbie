@@ -118,7 +118,7 @@ $ corbie run submit house --at /home
 1. The controller refuses a prefix that the client's ceiling's `at:` entries do not match.
 2. It refuses a prefix inside or above another tree, and a tree another client owns, naming that tree or its owner.
 3. It refuses a file whose location would be below another's, such as `boiler/x.yaml` beside `boiler.yaml`.
-4. It records each file, written out with its includes, at its location, and acts on what changed (see A changed or removed file). It keeps every file of the directory at the tree's prefix, with the tree's version, the SHA-256 of the files' paths and contents.
+4. It keeps every file of the directory at the tree's prefix, and records each machine, written out with its includes, at its location. It acts on what changed (see A changed or removed file).
 5. The receipt names the directory that last submitted there, the values and secrets the files use that are not set at their locations or above, and the clients the files' `read:` lists that the controller does not trust.
 
 The controller writes the tree's entry before anything else, naming the submit and the SHA-256 of what its message says. Nothing of a submit is recorded unless steps 1 to 3 pass at that moment, and a submit is carried on only where it is the one the tree's entry was written for:
@@ -128,18 +128,20 @@ The controller writes the tree's entry before anything else, naming the submit a
 
 A submit changes no other tree. Only the tree's client cancels the runs at its locations, and it and the clients a file's `read:` lists read them. Another client starts a run there only with a call or a send (see Sending and calling).
 
-A job's submit is recorded by the same steps, when the controller takes the job's result:
+The tree's files are every file the directory held, each a blob at the tree's prefix. The tree's version is the SHA-256 of their paths and of the hashes of their contents, and the receipt gives it.
 
-1. The controller checks that the job names the prefix in `trees:` and that every layer of the job, its tree's client's ceiling included, holds `at:` for it. Otherwise the job ends `denied`.
-2. It checks that the tree's version is the one the job was sent. Otherwise the job ends `error`, naming both versions.
-3. It records the tree by steps 2 to 4 above, as a submit from the client that owns the tree of the job's run.
-4. It removes the directory's name from the tree's entry, and writes the submit's rows into the job's step in the record.
+- A file whose contents the tree holds keeps its blob, and a file gone from the directory goes.
+- A submit may name the version it was made from. It is refused when the tree is at another, and the refusal names both.
+- A submit from a directory is refused when the tree's last submit named no directory, as a gateway's caller's does: the directory lacks what that submit changed. The refusal gives the command, `corbie run export <prefix> <dir>`.
+- A tree that keeps no files, as one an application built from definitions, refuses neither.
 
-The controller sends such a job the tree's files when it sends the job: it checks `at:` as in step 1, and copies the files into the instance's record. A job that fails the check is not sent, and ends `denied`.
+An export is a submit that names no file and is marked as an export. The controller answers only the tree's client:
 
-A submit from a directory is refused while the tree's entry names no directory, since a job submitted the tree after a directory last held its files. The refusal names the job's location and the command, `corbie run export <prefix> <dir>`.
+1. It copies each of the tree's files beside the receipt.
+2. Where the export names a directory, the tree's entry names it as the directory that holds the tree's files.
+3. The receipt gives the tree's version and each file by its path, sealed to the client.
 
-An export is a client's message that names a prefix. The controller answers only the tree's client, as it takes a submit only from it: the receipt holds the tree's version and its files, sealed to the client, and the tree's entry names the directory the export gave.
+An export waits for a submit of the tree still being carried out, and changes no machine and no run.
 
 A removal of a tree is a submit that names no file and is marked as a removal. The controller checks it by steps 1 and 2, refuses one that names a file, and then does this:
 

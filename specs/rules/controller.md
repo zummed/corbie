@@ -204,6 +204,20 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-ctl-100** A client's set, remove or list of secrets or values is answered by a receipt written before it is carried out, sealed to the client and to the controller; taken again, the message is answered by that receipt, and a taken set or remove is carried out again, as C-ctl-102 allows. Carried out first, a remove taken again after a stop would be refused as not set, and two copies taking it at once could answer it both ways. *Test:* `ctl_setting_taken_again_gives_the_same_answer`
 
+**R-ctl-156** A submit keeps every file of the directory at the tree's prefix, each a blob, and the tree's version is the SHA-256 of their paths and of the hashes of their contents; the receipt gives it. A file whose contents the tree holds keeps its blob, a file gone from the directory goes, and a removal of the tree leaves none.
+*Accept:* `Test_ctl_submit_keeps_the_trees_files`. A submit stopped after any write leaves the files one never stopped leaves (`Test_ctl_submit_stopped_after_every_write`).
+
+**R-ctl-157** A submit that names the version it was made from is refused while the tree is at another version, and the refusal names both. One that names none is taken at any version.
+*Accept:* `Test_ctl_submit_from_another_version_is_refused`.
+
+**R-ctl-158** A submit from a directory is refused while the tree keeps files and its last submit named no directory, and the refusal gives the command `corbie run export <prefix> <dir>`. An export that names the directory lets it submit. A tree that keeps no files refuses nothing.
+*Accept:* `Test_ctl_directory_submit_waits_for_an_export`.
+
+**R-ctl-159** An export, which is a submit marked as an export that names no file, is answered only for the tree's client: the receipt gives the tree's version and each file by its path, copied beside the receipt and sealed to the client. Where it names a directory, the tree's entry names that directory. It changes no machine and no run, and is refused where no tree is recorded.
+*Accept:* `Test_ctl_export_is_only_for_the_trees_client`.
+
+**C-ctl-112** The controller keeps as a tree's files only blobs among that submit's own uploads, each under a path inside the tree. A file named elsewhere could be another client's upload, and an export would copy it beside the receipt of whoever named it. *Test:* `ctl_submit_keeps_only_files_among_its_uploads`
+
 **C-ctl-101** A set or a remove where the client may not set is refused before the controller reads what is set there, and a list gives nothing set where the client may not set. A remove refused as not set would tell a client which names are set in another client's tree. *Test:* `ctl_setting_refused_learns_nothing`
 
 **C-ctl-102** The controller carries out a set or a remove only where the client may set there at that moment, and only the one the receipt answered: the receipt holds the SHA-256 of the setting it answers (kind, act, location, name and value), and a message under that name with another setting is deleted, carried out not at all. A client chooses its messages' names and can send a message again under the name of one already deleted, and a receipt alone would let it carry out anything, at `/` included. *Test:* `ctl_setting_carried_out_only_as_answered_and_allowed`

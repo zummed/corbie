@@ -8,6 +8,18 @@ refused.
 After 0.46.0
 ------------
 
+`corbie run submit <directory>` sends every file in the directory and below
+it, but for .git and .corbie, and the store keeps them as the tree's files.
+Move a file that should not be in the store out of the directory.
+
+  corbie run export <prefix> <directory>   writes the tree's files into a directory
+  GET /trees?at=<prefix>                   gives them to a gateway's caller, with the tree's version
+  POST /trees, from: <version>             is taken only while the tree is at that version
+
+After a program has submitted a tree through a gateway with no `directory`,
+`corbie run submit <directory>` is refused until `corbie run export` has
+written the tree's files into that directory.
+
 Change a script that depends on the order a plugin writes a map's keys in. A
 map a script gives a call keeps the order its keys were written in, where it
 arrived sorted by name. These write a map in the script's order:

@@ -310,7 +310,7 @@ A machine contains jobs, which do its work. A job is a script, a machine, or a s
 | `call: services/weather` | the machine at that location, as a run of its own whose result is the job's output, or the run there that answers the call (see Sending and calling) |
 | `send: { to, event, data }` | nothing: the job delivers the event to a run and returns nothing |
 
-A script or a machine has an input, the permissions it may use, a limit on time, and optionally a restart policy. A script also has a limit on memory and tags that choose which runners may take it. It may name trees in `trees:`, whose files it then reads and which it may submit (see [Plugins](plugin.md#trees)).
+A script or a machine has an input, the permissions it may use, a limit on time, and optionally a restart policy. A script also has a limit on memory and tags that choose which runners may take it.
 
 A program using Corbie as a library can list a definition's jobs, each with its place, such as `stages.a.job`.
 

@@ -8,7 +8,7 @@ The client is a public Go package in the Corbie repository. An application writt
 
 It does two kinds of thing.
 
-It **sends**: submit a tree, export a tree, remove a tree, start a run of a location, cancel runs, send an event, answer a ticket, set, remove and list its secrets and values. To submit a tree it reads every file, writes each machine out with its includes resolved and its short forms filled out, checks the whole and reports everything wrong at once, and uploads the definitions and every file of the directory side by side, a bounded number at a time. A start names a location and may carry input, labels, a list that narrows what the run may do, and a timeout. Any value in the input may be a file, and the start is sent once every file is in the store.
+It **sends**: submit a tree, export a tree, remove a tree, start a run of a location, cancel runs, send an event, answer a ticket, set, remove and list its secrets and values. To submit a tree it reads every file, writes each machine out with its includes resolved and its short forms filled out, checks the whole and reports everything wrong at once, and uploads the definitions, the files they name and every file of the directory side by side, a bounded number at a time. A start names a location and may carry input, labels, a list that narrows what the run may do, and a timeout. Any value in the input may be a file, and the start is sent once every file is in the store.
 
 A label is `name=value`, or `name` alone with the empty value. A name is 1 to 256 characters, with no whitespace and no `=`, and a start gives each name once. The package reads labels written as text, for the command line, the gateway and `corbie ui`, and refuses a name given twice, naming it.
 
@@ -50,7 +50,7 @@ corbie test flow.yaml                   run a definition or a script in this pro
 
 corbie run submit flow.yaml             record one file as a tree, and start it if it is a singleton
 corbie run submit <dir> --at <prefix>   record a directory as a tree, and start its singletons
-corbie run export <prefix> <dir>        write a tree's files into a directory
+corbie run export <prefix> [<dir>]      write a tree's files into a directory
 corbie run remove <prefix>              remove a tree, with its runs and the secrets and values set in it
 corbie run start <location>             start a run of a transient location and print its ID
 corbie run ls                           list runs
@@ -393,25 +393,28 @@ The store holds the tree's files, and a directory is a copy of them.
 
 ```
 corbie run submit <dir> --at <prefix>   replaces the tree's files with the directory's
-a job's trees.submit                    replaces the files the job gives (see plugin.md)
-corbie run export <prefix> <dir>        writes the tree's files into the directory
+POST /trees, to a gateway               replaces them with the files of the form
+corbie run export <prefix> [<dir>]      writes the tree's files into the directory
 ```
 
 ```
 $ corbie run export /home house
-house/devices/boiler.yaml   written
-house/schedules/old.yaml    not in the tree
+devices/boiler.yaml   written
+schedules/old.yaml    not in the tree
 /home is at version 3f9a…
 ```
 
-1. The client asks the controller for the tree. Only the tree's client is answered.
+1. The client asks the controller for the tree's files. Only the tree's client is given them.
 2. It writes each file that differs from the tree's into the directory, and prints it as `written`.
-3. It prints `not in the tree` for each other file in the directory, but for `.git` and `.corbie`, and removes none.
+3. It prints each other file of the directory, but for `.git` and `.corbie`, as `not in the tree`, and removes none.
+4. It prints the tree's version, the SHA-256 of its files' paths and contents.
 
+- `<dir>` is the current directory by default, and is made where there is none.
 - A file left in the directory is in the tree again after the next submit from it.
 - An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
-- After a job has submitted the tree, a submit from a directory is refused until an export: `/home: /builder/publish submitted it; run corbie run export /home <dir> first`.
-- `<dir>` defaults to the current directory.
+- A link in the directory is no file of the tree.
+- After a submit that names no directory, as a gateway's caller makes, a submit from a directory is refused until an export has written the files there: `the tree /home was last submitted from no directory, so /srv/house lacks what that submit changed: run corbie run export /home /srv/house first`.
+- A tree of one file keeps the files that were read: the file, and what it names.
 
 `corbie run remove <prefix>` removes a tree, and exits when each run it cancelled has ended.
 
@@ -618,13 +621,20 @@ Each item of `record:` is of the runs of one machine:
 
 ## The gateway
 
-The gateway offers the package over HTTP for applications not written in Go. Its routes do everything a client does: submit a tree, remove a tree, start a run of a location with an input, list, show and cancel runs, read a run's record, one step of it, its definition, its tickets and its files, send events and answers to a run, send an event to a location or to a key at one, and set, remove and list secrets and values. One route says which client and principal the caller's token names. A listing and a record are each given as they stand, and with `?watch` as a stream that follows them. A stream the gateway closes ends with a message: `end` with the run when the run has ended, or `error` with the failure when the gateway could not read the store. A start is JSON, or an upload form when its input has files, which come out by their path in a result.
+The gateway offers the package over HTTP for applications not written in Go. Its routes do everything a client does: submit a tree, read a tree's files, remove a tree, start a run of a location with an input, list, show and cancel runs, read a run's record, one step of it, its definition, its tickets and its files, send events and answers to a run, send an event to a location or to a key at one, and set, remove and list secrets and values. One route says which client and principal the caller's token names. A listing and a record are each given as they stand, and with `?watch` as a stream that follows them. A stream the gateway closes ends with a message: `end` with the run when the run has ended, or `error` with the failure when the gateway could not read the store. A start is JSON, or an upload form when its input has files, which come out by their path in a result.
 
 A submit is an upload form: the prefix, and each file of the directory by its path from the directory.
 
 1. The gateway writes the files into a directory of its own computer.
 2. It reads them as `corbie run submit` reads a directory, and sends the submit as the caller's client.
 3. It answers with the receipt, and what is wrong with each file that is no machine, by its location.
+
+The part `submit` may give `from`, a version of the tree: the submit is taken only while the tree is at that version. `GET /trees?at=<prefix>` gives the tree's files to the tree's client, as `{ version, files }`. Each file is `{ text }`, or `{ base64 }` where its bytes are no UTF-8 text. With `directory=<dir>` the tree names that directory as the one that holds its files, as `corbie run export` has it. So a program reads a tree, changes a file and submits the tree from the version it read:
+
+```
+GET  /trees?at=/house                  { "version": "3f9a…", "files": { "rooms/hall.yaml": { "text": "…" } } }
+POST /trees   submit={"at": "/house", "from": "3f9a…"}, file:rooms/hall.yaml=…, and every other file
+```
 4. The directory is gone when it answers.
 
 A start is the caller's client starting a transient location, as `corbie run start <location>` does. The location's file lists `client:<that client>` in `receive:`, or that client owns the tree. A start in a tree another client owns is a call, and the run is shown from the call's result. A route names a run by its ID. A listing narrowed with `?at=<location>`, and `&key=<key>` at a keyed location, gives the IDs of the runs there.

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -767,6 +768,92 @@ func (e *Env) submit(tree *client.Tree) error {
 		return fmt.Errorf("%d of %d files have problems, and their locations keep what was recorded before", len(printed.Problems), len(tree.Machines))
 	}
 	return err
+}
+
+// cmdExport writes the files of the tree at a prefix into a directory, by
+// default the current one. It removes no file: it prints each file of the
+// directory that the tree does not hold.
+func cmdExport(e *Env, args []string) error {
+	rest, err := e.Parse(args)
+	if err != nil {
+		return err
+	}
+	if len(rest) < 1 || len(rest) > 2 || store.CheckLocation(rest[0]) != nil || rest[0] == "/" {
+		return Mistake("name the prefix of one tree, as /home, and the directory its files are written into")
+	}
+	dir := "."
+	if len(rest) == 2 {
+		dir = rest[1]
+	}
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		return err
+	}
+	if dir, err = filepath.Abs(dir); err != nil {
+		return err
+	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return err
+	}
+	c, err := e.Client()
+	if err != nil {
+		return err
+	}
+	var tree *client.Exported
+	err = e.waiting(0, func() (err error) {
+		tree, err = c.Export(e.ctx, rest[0], dir, 0, interval)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	held, err := client.DirectoryFiles(dir)
+	if err != nil {
+		return err
+	}
+	// A file is written inside the directory and nowhere else.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	done := struct {
+		Version string   `json:"version"`
+		Written []string `json:"written,omitzero"`
+		Other   []string `json:"other,omitzero"`
+	}{Version: tree.Version}
+	for _, name := range slices.Sorted(maps.Keys(tree.Files)) {
+		if was, has := held[name]; has && bytes.Equal(was, tree.Files[name]) {
+			continue
+		}
+		file := filepath.FromSlash(name)
+		if err := root.MkdirAll(filepath.Dir(file), 0o777); err != nil {
+			return err
+		}
+		if err := root.WriteFile(file, tree.Files[name], 0o666); err != nil {
+			return err
+		}
+		done.Written = append(done.Written, name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(held)) {
+		if _, has := tree.Files[name]; !has {
+			done.Other = append(done.Other, name)
+		}
+	}
+	return e.Print(done, func() string {
+		var b strings.Builder
+		width := 0
+		for _, name := range slices.Concat(done.Written, done.Other) {
+			width = max(width, len(name))
+		}
+		for _, name := range done.Written {
+			fmt.Fprintf(&b, "%-*s   written\n", width, name)
+		}
+		for _, name := range done.Other {
+			fmt.Fprintf(&b, "%-*s   not in the tree\n", width, name)
+		}
+		fmt.Fprintf(&b, "%s is at version %s\n", rest[0], tree.Version)
+		return b.String()
+	})
 }
 
 // cmdRemoveTree removes the tree at a prefix, and stays until each run the

@@ -29,8 +29,8 @@ version                                  the layout's version
   inbox/<sender>/<message>               messages to the controller
   receipts/<sender>/<message>/           what became of each message a client sent
       receipt                            taken or refused
-      result                             for a call, the run's status and its output or error; for an export, the tree's version and its files' paths
-      blobs/<name>                       the blobs a call's output names, and the files of an export
+      result                             for a call, the run's status and its output or error
+      blobs/<name>                       the blobs a call's output names, and the files an export gives
   running/<client>/<instance>            heads of instances that are running
   finished/<client>/<instance>           heads of instances that have ended
   records/<client>/<instance>/
@@ -41,8 +41,8 @@ version                                  the layout's version
       tried                              how many times a step has been taken in a process of its own
   wakes/<time>/<instance>/<name>         when an instance is next due attention
   locations/<location>/+/
-      tree                               at a tree's prefix: the client that owns the tree, its version, and the directory that last submitted or exported it
-      source/<path>                      at a tree's prefix: each file of the tree, as it was submitted
+      tree                               at a tree's prefix: the client that owns the tree, its version, each of its files by its path, and the directory that last submitted or exported it
+      source/<name>                      at a tree's prefix: the tree's files, each a blob
       file                               the file recorded at the location, written out
       blobs/<name>                       the scripts and machines that file names
       keys/<hash>                        which run a key names, by the SHA-256 of the key; a singleton's is the empty key, a counted transient run's its own ID
@@ -70,7 +70,6 @@ write these values, and each file's scripts and machines under `blobs/`:
 
 ```
 <controller>/locations/home/+/tree
-<controller>/locations/home/+/source/devices/boiler.yaml
 <controller>/locations/home/devices/boiler/+/file
 <controller>/locations/home/devices/boiler/+/secrets/BOILER_PASSWORD
 <controller>/locations/+/secrets/ANTHROPIC_KEY

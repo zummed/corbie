@@ -323,6 +323,25 @@ Given a file, it records it as a tree of one file.
   corbie run start <location>   start a run of a transient location
   corbie manual a-directory     a tree of machines
 ` + scripts},
+		{Name: "run export", Usage: "<prefix> [<directory>]", Summary: "write a tree's files into a directory", Run: cmdExport, Help: `
+The store holds the files of each tree, and a directory is a copy of them. The
+command writes the files of the tree at the prefix into the directory, by
+default the current one.
+
+  1. It writes each file that differs from the tree's, and prints it as written.
+  2. It prints each other file of the directory as not in the tree, and removes
+     none. A file left there is in the tree again after the next submit.
+  3. It prints the tree's version.
+
+It overwrites a change made in the directory to a file the tree holds. Only
+the tree's client is given the files.
+
+A submit from a directory is refused after a submit from no directory, as a
+gateway's caller makes, until an export has written the files there.
+
+  corbie run submit <directory>   record a tree
+  corbie manual a-directory       a tree of machines
+`},
 		{Name: "run remove", Usage: "<prefix>", Summary: "remove a tree of this client's, with its runs, secrets and values", Run: cmdRemoveTree, Help: `
 It removes the tree recorded at the prefix. The controller does this:
 

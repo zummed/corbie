@@ -726,7 +726,6 @@ computer.
    .packs/<name>/.
 3. It writes each file of the pack's starter/ directory at the same path in
    the project, where no file is there and it has written none before.
-4. It adds .packs/ to the project's .corbieignore when it lacks it.
 
 It changes no other file, and no file of yours. It names each starting file
 that is there and is not as the pack starts it.

@@ -19,6 +19,8 @@ type.
   Move it out of that directory to keep its location.
 - `corbie run submit --json` and a gateway's answer give these files as
   `no_type`.
+- `corbie add` writes no `.corbieignore`. `.packs/` starts with `.`, so
+  none of its files has a location.
 
 A job that runs one of Corbie's commands writes `command:` where it wrote
 `client:`, which is refused: `command: export`, `command: submit`,

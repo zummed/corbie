@@ -78,8 +78,8 @@ func Test_pack_add_writes_the_pack_and_its_starting_files(t *testing.T) {
 	if want := []string{"ops/notes/chat/post.yaml", "ops/notes/ops.yaml"}; !slices.Equal(rep.Started, want) || len(rep.Differ) != 0 {
 		t.Fatalf("started %v, differ %v", rep.Started, rep.Differ)
 	}
-	if got := read(t, filepath.Join(project, ".corbieignore")); got != ".packs/\n" {
-		t.Fatalf(".corbieignore is %q", got)
+	if _, err := os.Stat(filepath.Join(project, ".corbieignore")); err == nil {
+		t.Fatal("a .corbieignore is written")
 	}
 	if len(rep.Packs) != 2 || rep.Packs[1].Needed != "notes" {
 		t.Fatalf("the packs written are %+v", rep.Packs)
@@ -94,7 +94,7 @@ func Test_pack_add_again_rewrites_the_pack_and_no_file_of_the_project(t *testing
 		"ops/notes/ops.yaml":          "statechart: mine\n",
 		".packs/notes/chat/post.yaml": "changed\n",
 		".packs/notes/stale.yaml":     "stale\n",
-		".corbieignore":               "people.yaml\n.packs/\n",
+		".corbieignore":               "people.yaml",
 	})
 	rep := add(t, project, filepath.Join(from, "notes"), words)
 	if read(t, filepath.Join(project, "ops/notes/ops.yaml")) != "statechart: mine\n" {
@@ -109,7 +109,7 @@ func Test_pack_add_again_rewrites_the_pack_and_no_file_of_the_project(t *testing
 	if _, err := os.Stat(filepath.Join(project, ".packs/notes/stale.yaml")); err == nil {
 		t.Fatal("a file the pack no longer holds is left")
 	}
-	if got := read(t, filepath.Join(project, ".corbieignore")); got != "people.yaml\n.packs/\n" {
+	if got := read(t, filepath.Join(project, ".corbieignore")); got != "people.yaml" {
 		t.Fatalf(".corbieignore is %q", got)
 	}
 	// A starting file a person removed is not written again, and one the

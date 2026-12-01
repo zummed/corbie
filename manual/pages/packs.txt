@@ -4,8 +4,8 @@ How it works
 ------------
 
 1. A pack is a directory of machines in a git repository, or on this computer.
-2. `corbie add <pack>` writes its files to `.packs/<pack>/` in your project, and
-   lists `.packs/` in `.corbieignore`, so none of them has a location.
+2. `corbie add <pack>` writes its files to `.packs/<pack>/` in your project.
+   `.packs/` starts with `.`, so none of them has a location.
 3. It writes the pack's starting files, those under its `starter/`, into your
    project. A starting file places a machine of the pack with `include:`.
 4. Run it again to take the pack's newer files. It changes no file of yours.

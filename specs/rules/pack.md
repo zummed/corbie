@@ -10,8 +10,8 @@ The detailed rules behind the [Packs overview](../pack.md).
 **R-pack-02** `corbie add` writes each file under the pack's `starter/` at the same path in the project where no file is there and it has written none before, with each word given as `--set WORD=<name>` written as the name in the file's path and text. It leaves a file that is there as it is, and names it when it is not as the pack starts it. A pack that another needs gets no starting files.
 *Accept:* `notes/starter/TEAM/notes/TEAM.yaml` holds `statechart: TEAM`. `corbie add <source>/notes --set TEAM=ops` writes `ops/notes/ops.yaml` holding `statechart: ops`. With that file changed, the command run again leaves it and names it. With that file removed, the command run again does not write it.
 
-**R-pack-03** `corbie add` changes no file of the project outside `.packs/`, but for the starting files it writes and the line `.packs/` it adds to a `.corbieignore` that lacks it.
-*Accept:* a project's `.corbieignore` holds `people.yaml`. After `corbie add` it holds that line and `.packs/`, and after a second `corbie add` it is the same.
+**R-pack-03** `corbie add` changes no file of the project outside `.packs/`, but for the starting files it writes.
+*Accept:* `corbie add` writes no `.corbieignore`. A project's `.corbieignore` holds `people.yaml`, and after `corbie add` it is the same.
 
 **R-pack-04** A starting directory named in capitals is a word the pack takes: `corbie add` without `--set` for it is refused, naming the word. A word set that no starting file of the pack holds is refused, and so is a name that is not letters, digits, `_` and `-` starting with a letter, so no starting file is written outside the project.
 *Accept:* `corbie add <source>/notes` is refused with `the pack notes takes TEAM: add --set TEAM=<name>`, and `--set OTHER=x` with it is refused naming `OTHER`. `--set TEAM=../up` is refused, and nothing is written.

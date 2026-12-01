@@ -105,6 +105,22 @@ A page of the manual:
 - Match what is there: the same words the specs use for the same things.
 - Until version 1, nothing is kept backwards compatible: a schema or a file's shape is changed in place, with no migration and no reading of older files. A store made by an older Corbie is made again.
 
+## Agent skills
+
+The engineering skills of github.com/mattpocock/skills are in `.claude/skills/`.
+
+### Issue tracker
+
+Issues live in this repository's GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and one `docs/adr/` at the root. See `docs/agents/domain.md`.
+
 ## Commits
 
 - The message starts with the area, and names the rule when one applies: `store: listing reads to the end (C-store-02)`.

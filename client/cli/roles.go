@@ -128,6 +128,7 @@ type setting struct {
 	jobs              int
 	wrapper           string
 	listen, tokenFile string
+	serve             string   // gateway --serve: the location every request is a page of
 	clients           []string // each --client, in the order written
 	oidc              oidc
 	listened          bool // --listen was written, if empty
@@ -153,6 +154,7 @@ func roleFlags(role string, set *setting, every *string) *flag.FlagSet {
 	case "gateway":
 		flags.StringVar(&set.listen, "listen", "127.0.0.1:8371", "")
 		flags.StringVar(&set.tokenFile, "token-file", "", "")
+		flags.StringVar(&set.serve, "serve", "", "")
 		flags.Func("client", "", func(dir string) error {
 			set.clients = append(set.clients, dir)
 			return nil
@@ -405,7 +407,7 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 			}, stores)})
 		case "gateway":
 			e.listen, e.tokenFile, e.clients = set.listen, set.tokenFile, set.clients
-			e.oidc = set.oidc
+			e.oidc, e.site = set.oidc, set.serve
 			gateway, err := e.gateway()
 			if err != nil {
 				return err

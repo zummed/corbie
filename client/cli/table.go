@@ -148,6 +148,11 @@ corbie <name> ….
                                    names and the principal it was given to; by
                                    default it makes a token for each client
                                    and prints it
+  gateway --serve <location>       answers every request as a page of the
+                                   location: the request is the input of a
+                                   run there and the run's output the
+                                   response; it reads no token and has no
+                                   other route
   gateway --oidc-issuer <address>  an OIDC issuer whose tokens the gateway
                                    takes too
   gateway --oidc-audience <text>   who the issuer's tokens must be for; given

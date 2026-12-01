@@ -113,6 +113,75 @@ The run is answered by its status, its output or error and the files the
 output names, under the `id` the start gave. Its record is the other client's
 and is not shown.
 
+Serve pages
+-----------
+
+A gateway started with `--serve <location>` answers every request as a page
+of that location. Use it for a website, or for a webhook that sends no token.
+
+1. The gateway starts a run at the location, with the request as its input.
+2. The machine there calls the machine of the page the path names.
+3. The gateway sends the run's output as the response.
+
+The request is the input, and the output is the response:
+
+  input.method    "GET"
+  input.path      "/blog/42"
+  input.query     { "page": "2" }: each name with its first value
+  input.headers   { "accept": "text/html" }: each name in lower case
+  input.body      the body: a text, or a blob where it is no UTF-8 text
+
+  status    200 by default
+  headers   { "location": "/" }; a list of texts sends a header once for each
+  body      a text, sent as HTML; a blob, sent with its type; any other
+            value, sent as JSON
+
+These are the files of a directory `site`.
+
+  # router.yaml
+  flow: router
+  allow: [send:pages/*]
+  stages:
+    page:
+      job:
+        call: "${input.path.startsWith('/blog/') ? 'pages/blog' : 'pages/home'}"
+        input: "${input}"
+  output: ${stages.page.output}
+
+  # pages/blog.yaml
+  flow: blog
+  stages:
+    page: { job: { script: ./blog.js, input: "${input}" } }
+  output: ${stages.page.output}
+
+  // pages/blog.js
+  return { body: "<h1>Post " + input.path.slice(6) + "</h1>" }
+
+`pages/home.yaml` is written as `pages/blog.yaml` is, and its script returns
+`{ status: 404, body: "no page " + input.path }` for a path it has no page for.
+
+  corbie run submit site --at /site
+    /site/pages/blog   transient   recorded
+    /site/pages/home   transient   recorded
+    /site/router       transient   recorded
+
+  corbie start gateway --serve /site/router --listen 127.0.0.1:8080
+    gateway serves the location /site/router as the client laptop-client, reading no token, listening on http://127.0.0.1:8080
+
+  curl http://127.0.0.1:8080/blog/42
+    <h1>Post 42</h1>
+
+- The gateway has no other route and reads no token. Whoever can connect to
+  it starts a run at the location, and nothing limits how many.
+- A request's headers, its cookies among them, are in the run's record.
+- A run that failed is answered 500 with no text. `corbie run ls --status
+  failed` lists it.
+- A body of more than 16 MiB is answered 413.
+- A static file is a page whose script returns the file as a blob. A
+  `cache-control` header in the output keeps a browser from asking again.
+- The routes above and the pages of a location are two `corbie start`
+  commands, each with its own `--listen`.
+
 Other requests
 --------------
 

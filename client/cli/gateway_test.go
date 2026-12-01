@@ -375,3 +375,45 @@ func Test_client_gateway_oidc_flags(t *testing.T) {
 		t.Errorf("--oidc-issuer after the runner ended %d and said %s", status, said)
 	}
 }
+
+// corbie start gateway --serve answers every request as a page of the
+// location, with no token, says so when it starts, and takes one client and
+// no tokens.
+func Test_client_gateway_serve_flag(t *testing.T) {
+	m, _ := working(t, "all")
+	other := m.second("other", "network")
+	dir := files(t, map[string]string{"page.yaml": `statechart: page
+initial: shown
+states:
+  shown: { end: done, output: { body: "hello ${input.path}" } }
+`, "tokens": "the-token-of-sixteen\n"})
+	at := m.recorded(filepath.Join(dir, "page.yaml"))
+	listening := regexp.MustCompile(`listening on (http://\S+)`)
+	_, saying := m.staying("start", "gateway", "--serve", at, "--listen", "127.0.0.1:0")
+	until(t, "the gateway", func() bool { return listening.MatchString(saying.String()) })
+	if said := saying.String(); !strings.Contains(said, "gateway serves the location /page as the client box-client, reading no token, listening on http://") || strings.Contains(said, "gateway token") {
+		t.Fatalf("the gateway said %s", said)
+	}
+	url := listening.FindStringSubmatch(saying.String())[1]
+	for _, path := range []string{"/", "/runs", "/client"} {
+		resp, err := (&http.Client{Timeout: 20 * time.Second}).Get(url + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || string(body) != "hello "+path {
+			t.Errorf("%s was answered %d %q", path, resp.StatusCode, body)
+		}
+	}
+	for want, flags := range map[string][]string{
+		"--client is written 2 times":       {"--client", m.config, "--client", other.config},
+		"reads no token":                    {"--token-file", filepath.Join(dir, "tokens")},
+		"gateway --serve names a location:": {"--serve", "page"},
+	} {
+		args := append([]string{"start", "gateway", "--listen", "127.0.0.1:0", "--serve", at}, flags...)
+		if status, _, said := m.runFor(10*time.Second, "", args...); status == 0 || !strings.Contains(said, want) || strings.Contains(said, "listening") {
+			t.Errorf("%v ended %d and said %s", flags, status, said)
+		}
+	}
+}

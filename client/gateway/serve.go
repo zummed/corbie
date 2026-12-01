@@ -105,8 +105,14 @@ func (s *Site) request(r *http.Request) (map[string]any, int, error) {
 	if int64(len(body)) > most {
 		return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("the request's body is more than %d bytes", most)
 	}
+	// A start reads a mapping of $blob and run as a blob of another run of
+	// the client's, and the query is the one mapping of the input whose
+	// names the caller chooses.
 	query := map[string]any{}
 	for name, values := range r.URL.Query() {
+		if name == "$blob" {
+			return nil, http.StatusBadRequest, errors.New("the request's query has the name $blob, which no page takes")
+		}
 		query[name] = values[0]
 	}
 	// Go keeps the host apart from the other headers.

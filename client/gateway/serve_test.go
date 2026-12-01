@@ -151,3 +151,29 @@ func Test_client_gateway_serve_refuses(t *testing.T) {
 		t.Fatalf("a location with no file was answered %d", resp.StatusCode)
 	}
 }
+
+// A query cannot name a blob of another run. A start reads a mapping of
+// $blob and run as a blob to carry over, so a request whose query has the
+// name $blob is refused, and starts no run and copies no blob.
+func Test_client_gateway_serve_query_names_no_blob(t *testing.T) {
+	ask, c := site(t, 0)
+	// An earlier run, whose input holds a blob at input/body.
+	ask("POST", "/seen", "\xff\xfe\x00", nil)
+	before, err := c.client.List(t.Context(), client.Filter{Finished: true})
+	if err != nil || len(before) != 1 {
+		t.Fatalf("after one request there are %d runs: %v", len(before), err)
+	}
+	for _, query := range []string{"$blob=input/body&run=" + before[0].ID, "%24blob=input/body&run=" + before[0].ID + "&type=x", "$blob=x"} {
+		if resp, body := ask("GET", "/seen?"+query, "", nil); resp.StatusCode != 400 || !strings.Contains(body, "$blob") {
+			t.Errorf("the query %s was answered %d %q", query, resp.StatusCode, body)
+		}
+	}
+	after, err := c.client.List(t.Context(), client.Filter{Finished: true})
+	if err != nil || len(after) != 1 {
+		t.Fatalf("after the refused requests there are %d runs: %v", len(after), err)
+	}
+	// A query that names a run alone is two texts.
+	if _, body := ask("GET", "/seen?run="+before[0].ID+"&blob=input/body", "", nil); !strings.Contains(body, `"blob":"input/body"`) {
+		t.Errorf("a query with run and blob was read as: %s", body)
+	}
+}

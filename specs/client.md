@@ -784,6 +784,7 @@ The output is the response:
 - A run that did not end `done` is answered 500 with no text: its error is in its record. A refused start is answered 503, and a start no controller read 504.
 - An output that is no such mapping is answered 500, with what is wrong with it.
 - A body of more than 16 MiB is answered 413, and starts no run.
+- A query with the name `$blob` is answered 400, and starts no run: a start reads a mapping of `$blob` and `run` as a blob of another run of the client's.
 - A request waits for as long as the run takes. A caller that leaves does not stop the run.
 - No answer permits a page of another origin to read it. The machine is given a browser's `OPTIONS` request as any other, and its `headers` permit what it chooses.
 - The gateway says when it starts which location it serves, as which client, and that it reads no token. A program started beside it is given no `CORBIE_GATEWAY`.

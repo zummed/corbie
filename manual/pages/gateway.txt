@@ -209,6 +209,7 @@ When a request is answered with no page:
   provides `https`.
 - A request's headers, its cookies among them, are in the run's record.
 - A body of more than 16 MiB is answered 413.
+- A query with the name `$blob` is answered 400.
 - A static file is a page whose script returns the file as a blob. A
   `cache-control` header in the output keeps a browser from asking again.
 

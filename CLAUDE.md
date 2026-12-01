@@ -7,6 +7,7 @@ It is one Go module, one package per area of the design, and the binary in `cmd/
 ## Where to start
 
 - `specs/README.md`: the whole system in a page, with one drawing, and the map of areas.
+- `GLOSSARY.md`: the one meaning of each word, in the specs, the code, the manual and what is printed.
 - `specs/<area>.md`: the overview of an area, in prose. These are the authority, and what the author reads.
 - `specs/rules/<area>.md`: the requirements (`R-…`) and constraints (`C-…`) behind an overview. Code is built and tested against these.
 - `specs/ui/`: the UI's overviews and rules, laid out the same way. Its code is `ui/<area>`.
@@ -51,21 +52,10 @@ Words:
 - Name the real thing: the field (`allow:`, `job:`), the command, the status (`denied`), the path.
 - No metaphor and no soft verbs. Not "decides", "reaches", "touches", "meets", "holds on to", "is owed", "stands", "says so". Not "unless it says": write "by default".
 - One word for one thing, the same in the specs, the code, the manual and what is printed. A word with two meanings is a fault, and so is a second word for the same thing. A word is changed everywhere or not at all.
-- These words are settled:
-  - **machine**: a YAML definition of type flow, statechart, agent, decision or toolkit. Never a computer.
-  - **job**: the `job:` block of a stage, a state or a tool, and the `before:` or `after:` of a hook. A job is a script, a machine, a send, or a client's act. A machine is named by its file (`machine:`) or by its location (`call:`), a send delivers an event and returns nothing, and a client's act (`client:`) is one the controller carries out as the client of the run's tree. A runner executes a script; a machine named by its file runs as a child run, and one named by its location as a run of its own whose result is the job's output.
-  - **hook**: a job a definition names under `hooks:`, which runs before or after other jobs.
-  - **run**: one execution of a machine, which a client starts, lists and shows.
-  - **tree**: a directory a client submitted at a prefix. It belongs to that client.
-  - **location**: where a machine lives: its file's path under its tree's prefix, without `.yaml`.
-  - **listed file**: a file the `.corbieignore` at the top of the directory lists. It has no location; a machine may still include it. Every other `.yaml` file is a machine.
-  - **toolkit**: a machine of type toolkit. It holds tools, and answers a request to open it or to call one of them.
-  - **entry**: an item of an agent's `tools:`, or of the list a toolkit gives when it is opened.
-  - **description**: the `description:` of a machine or a tool: what it is for.
-  - **address**: a location, with `#key` at a keyed location, as the command line writes it.
-  - **directory**, never "folder". **computer**, never "machine".
-  - **controller**, **runner**, **client**: the three kinds of process. **store**: the directory or bucket they share.
-- The manual does not use words that only the code needs: pass, wake, mark, head, receipt, party. It says what happens instead.
+- Each word's one meaning is in `GLOSSARY.md`, loaded here. A word is added there when it is settled, before it is used.
+- The manual does not use the words `GLOSSARY.md` lists under "Words only the code uses". It says what happens instead.
+
+@GLOSSARY.md
 
 Sentences:
 

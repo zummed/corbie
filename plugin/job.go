@@ -69,7 +69,7 @@ type Channel interface {
 	BuildTree(tree Tree, files map[string][]byte) (problems []TreeProblem, built *blob.Ref, err error)
 }
 
-// A Tree is a tree's files as a job with client: export gives them: its
+// A Tree is a tree's files as a job with command: export gives them: its
 // prefix, its version, each file by its path and, for a tree of one file,
 // that file's path.
 type Tree struct {

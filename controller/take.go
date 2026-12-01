@@ -912,7 +912,7 @@ func (b *build) message(what string) string {
 // apply turns what a machine asked for into what the controller will do.
 func (b *build) apply(requests []machine.Request) error {
 	if b.st.Above.Made && slices.ContainsFunc(requests, addresses) {
-		b.end(instance.Failed, nil, b.p.failf("a machine made while running sends only to its parent and its children, calls nothing and does no act of a client"))
+		b.end(instance.Failed, nil, b.p.failf("a machine made while running sends only to its parent and its children, calls nothing and runs no command"))
 		return nil
 	}
 	if err := b.readAddresses(requests); err != nil {
@@ -1075,7 +1075,7 @@ func (b *build) admit(job *instance.Going, home *jobHome) *machine.Error {
 		job.Allow = append(slices.Clone(home.allow), job.Allow...)
 		job.Deny = append(slices.Clone(home.def.Deny), job.Deny...)
 	}
-	// A send, a call and a client's act are checked against every layer of
+	// A send, a call and a command are checked against every layer of
 	// the run and the job's own lists, while the step is worked out.
 	var failure *machine.Error
 	var err error
@@ -1089,8 +1089,8 @@ func (b *build) admit(job *instance.Going, home *jobHome) *machine.Error {
 			call.At = at
 			job.Call = &call
 		}
-	case job.IsClient():
-		failure, err = b.actFor(job, home.def.Name)
+	case job.IsCommand():
+		failure, err = b.commandFor(job, home.def.Name)
 	default:
 		if job.Found, err = found(&job.Job, home.def, home.beside); err != nil {
 			failure, err = b.p.failf("%v", err), nil
@@ -1196,8 +1196,8 @@ func (b *build) launch(job *instance.Going) {
 		b.call(job)
 		return
 	}
-	if job.IsClient() {
-		b.act(job)
+	if job.IsCommand() {
+		b.command(job)
 		return
 	}
 	if job.IsSend() {

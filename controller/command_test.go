@@ -21,7 +21,7 @@ const exporter = `
 	flow: exporter
 	input: { at: string }
 	stages:
-	  read: { job: { client: export, input: { at: "${input.at}" }, allow: ["at:${input.at}"] } }
+	  read: { job: { command: export, input: { at: "${input.at}" }, allow: ["at:${input.at}"] } }
 	output: ${stages.read.output}
 `
 
@@ -31,7 +31,7 @@ const submitter = `
 	flow: submitter
 	input: { tree: blob }
 	stages:
-	  submit: { job: { client: submit, input: { at: /x, tree: "${input.tree}" }, allow: [at:/x] } }
+	  submit: { job: { command: submit, input: { at: /x, tree: "${input.tree}" }, allow: [at:/x] } }
 	output: ${stages.submit.output}
 `
 
@@ -151,7 +151,7 @@ func Test_ctl_job_exports_and_submits_a_tree(t *testing.T) {
 		t.Fatalf("the directory's submit gave %+v", r)
 	}
 	if left := w.list(store.Inbox("ctl")); len(left) != 0 {
-		t.Errorf("the acts left %v", left)
+		t.Errorf("the commands left %v", left)
 	}
 }
 
@@ -214,11 +214,11 @@ func Test_ctl_job_submit_is_checked_again(t *testing.T) {
 	}
 }
 
-// A job does a client's act only where every layer holds the permission it
+// A job runs a command only where every layer holds the permission it
 // needs: the job's own list, a start's list and the client's ceiling. It
 // acts as the client that owns its run's tree, so a tree and a run of
 // another client are refused it.
-func Test_ctl_act_needs_every_layer(t *testing.T) {
+func Test_ctl_command_needs_every_layer(t *testing.T) {
 	w := newWorld(t)
 	w.xTree()
 	c2id := w.party("c2", identity.Client)
@@ -232,13 +232,13 @@ func Test_ctl_act_needs_every_layer(t *testing.T) {
 		flow: shower
 		input: { run: string }
 		stages:
-		  show: { job: { client: show, input: { run: "${input.run}" }, allow: ["runs:/x"] } }
+		  show: { job: { command: show, input: { run: "${input.run}" }, allow: ["runs:/x"] } }
 		output: ${stages.show.output}
 	`
 	lister := `
 		flow: lister
 		stages:
-		  ls: { job: { client: ls, input: { at: /x }, allow: ["runs:/x"] } }
+		  ls: { job: { command: ls, input: { at: /x }, allow: ["runs:/x"] } }
 		output: ${stages.ls.output}
 	`
 	own := ""
@@ -270,7 +270,7 @@ func Test_ctl_act_needs_every_layer(t *testing.T) {
 			t.Errorf("%s: the run ended %s: %s", name, status, text)
 		}
 	}
-	// A ceiling that lacks the tree's prefix refuses the act.
+	// A ceiling that lacks the tree's prefix refuses the command.
 	narrow := w.clientOf(narrowID)
 	if status, text := w.failed(start(narrow, exporter, client.Start{Input: map[string]any{"at": "/x"}})); status != "denied" || !strings.Contains(text, "the ceiling of the client") {
 		t.Errorf("under a narrow ceiling the run ended %s: %s", status, text)
@@ -298,11 +298,11 @@ func Test_ctl_act_needs_every_layer(t *testing.T) {
 	}
 }
 
-// actStory has a job export the tree /x and a job submit it changed, and
+// commandStory has a job export the tree /x and a job submit it changed, and
 // stops the controller after a number of writes; a controller that has
 // never run before carries on. It gives how the runs ended and what the
 // tree holds, and whether the stop happened.
-func actStory(t *testing.T, stopAfter int64) (string, bool) {
+func commandStory(t *testing.T, stopAfter int64) (string, bool) {
 	w := newWorld(t)
 	w.xTree()
 	before, _ := w.export(w.client, w.c1, "/x", "")
@@ -338,14 +338,14 @@ func actStory(t *testing.T, stopAfter int64) (string, bool) {
 // A controller stopped after any single write of a job's export and a
 // job's submit leaves what a controller never stopped leaves: both jobs
 // done, each with its result, and the tree recorded once.
-func Test_ctl_acts_stopped_after_every_write(t *testing.T) {
-	want, _ := actStory(t, 1<<40)
+func Test_ctl_commands_stopped_after_every_write(t *testing.T) {
+	want, _ := commandStory(t, 1<<40)
 	if !strings.Contains(want, "export: done with 2 files and a version: true") || !strings.Contains(want, "submit: done at the version after: true") ||
 		!strings.Contains(want, "files: map[m.yaml:kept notes:two]") || !strings.Contains(want, "waiting: []") {
-		t.Fatalf("the acts never stopped left:\n%s", want)
+		t.Fatalf("the commands never stopped left:\n%s", want)
 	}
 	for n := int64(0); ; n++ {
-		got, stopped := actStory(t, n)
+		got, stopped := commandStory(t, n)
 		if !stopped {
 			if n < 10 {
 				t.Fatalf("the workload made only %d writes", n)
@@ -353,14 +353,14 @@ func Test_ctl_acts_stopped_after_every_write(t *testing.T) {
 			return
 		}
 		if got != want {
-			t.Fatalf("stopped after %d writes, the acts left:\n%s\nnever stopped:\n%s", n, got, want)
+			t.Fatalf("stopped after %d writes, the commands left:\n%s\nnever stopped:\n%s", n, got, want)
 		}
 	}
 }
 
-// A machine made while running does no act of a client: one whose job
+// A machine made while running runs no command: one whose job
 // names one fails, and no tree is read.
-func Test_ctl_made_machine_does_no_act(t *testing.T) {
+func Test_ctl_made_machine_runs_no_command(t *testing.T) {
 	const job = `
 		flow: maker
 		stages:
@@ -376,11 +376,11 @@ func Test_ctl_made_machine_does_no_act(t *testing.T) {
 	w.made(r1, run, `
 		flow: made
 		stages:
-		  read: { job: { client: export, input: { at: /x }, allow: [at:/x] } }
+		  read: { job: { command: export, input: { at: /x }, allow: [at:/x] } }
 	`)
 	w.settle()
 	st := w.latest(w.child(run)).State
-	if st.Status != instance.Failed || !strings.Contains(st.Error.Error, "does no act of a client") {
+	if st.Status != instance.Failed || !strings.Contains(st.Error.Error, "runs no command") {
 		t.Fatalf("the machine is %s: %+v", st.Status, st.Error)
 	}
 }
@@ -468,13 +468,13 @@ func Test_ctl_job_reads_only_runs_in_its_clients_trees(t *testing.T) {
 	shower := fmt.Sprintf(`
 		flow: shower
 		stages:
-		  show: { job: { client: show, input: { run: %q }, allow: ["runs:%s"] } }
+		  show: { job: { command: show, input: { run: %q }, allow: ["runs:%s"] } }
 		output: ${stages.show.output}
 	`, run, prefix)
 	lister := fmt.Sprintf(`
 		flow: lister
 		stages:
-		  ls: { job: { client: ls, input: { at: %s }, allow: ["runs:%s"] } }
+		  ls: { job: { command: ls, input: { at: %s }, allow: ["runs:%s"] } }
 		output: ${stages.ls.output}
 	`, prefix, prefix)
 	showAt, _ := w.place(w.client, shower, nil)
@@ -561,14 +561,14 @@ const mover = `
 	        states:
 	          said: { end: done, output: { ok: true, input: { at: /y } } }
 	stages:
-	  read: { job: { client: export, input: { at: /x }, allow: [at:/x] } }
+	  read: { job: { command: export, input: { at: /x }, allow: [at:/x] } }
 	output: ${stages.read.output}
 `
 
-// The input a hook gives a client's act is checked as the job's own was: a
+// The input a hook gives a command is checked as the job's own was: a
 // hook that names another tree than the job's lists allow has the job
 // denied, and nothing of that tree is given.
-func Test_ctl_hook_cannot_move_a_clients_act(t *testing.T) {
+func Test_ctl_hook_cannot_move_a_command(t *testing.T) {
 	w := newWorld(t)
 	w.xTree()
 	if r := w.submitTree(w.client, w.tree("/y", "/srv/y", map[string]string{"/y/m": waiting}, nil)); !r.Taken {

@@ -210,10 +210,10 @@ send that needs its result.
 Jobs
 ----
 
-A machine contains jobs. A job is a script, a machine, a send, or a client's
-act. A machine is named by its file (`machine:`) or by its location (`call:`),
-a send delivers an event and returns nothing, and a client's act (`client:`)
-is one the controller carries out. A runner executes a script; a machine named
+A machine contains jobs. A job is a script, a machine, a send, or a command. A
+machine is named by its file (`machine:`) or by its location (`call:`), a send
+delivers an event and returns nothing, and a command (`command:`) is one of
+Corbie's commands, which the controller carries out. A runner executes a script; a machine named
 by its file runs as a child run, and one named by its location as a run of its
 own whose result is the job's output.
 
@@ -222,8 +222,8 @@ own whose result is the job's output.
   send: { to, event, data }    an event sent to a run by its address
   call: services/weather      a location whose run the job calls and waits for, as below
   key: "${input.user}"         with call: of a keyed location, the key of the run it calls
-  client: export               an act of the client that owns the run's tree, as below
-  input: { url: "${item}" }    the input of the script, the child run, the called run or the act
+  command: export              a command, run as the client that owns the run's tree, as below
+  input: { url: "${item}" }    the input of the script, the child run, the called run or the command
   allow: [net:example.com]     for a script, what the job may do, with the definition's `allow:`;
                                for a machine, a limit on everything the child run does
   deny: [fs.write:/etc/**]     what the job may not do
@@ -393,17 +393,17 @@ records, tickets and files, and those of the runs below them.
 - A run keeps the list it started with.
 - A client the controller does not trust reads nothing. The submit prints its name.
 
-A client's act
---------------
+A command
+---------
 
-A job with `client:` does what the command of that name does, as the client
+A job with `command:` does what the command of that name does, as the client
 that owns the tree of the job's run. The controller carries it out, and no
 script runs.
 
-  client: export   input: { at: /home }            needs at:/home     gives { at, version, files }
-  client: submit   input: { at: /home, tree }      needs at:/home     gives { version, missing, untrusted }
-  client: ls       input: { at: /home, limit }     needs runs:/home   gives { runs }, the newest first, 100 by default and 1000 at most
-  client: show     input: { run: <id>, record }    needs runs: for the run's location   gives the run
+  command: export   input: { at: /home }            needs at:/home     gives { at, version, files }
+  command: submit   input: { at: /home, tree }      needs at:/home     gives { version, missing, untrusted }
+  command: ls       input: { at: /home, limit }     needs runs:/home   gives { runs }, the newest first, 100 by default and 1000 at most
+  command: show     input: { run: <id>, record }    needs runs: for the run's location   gives the run
 
 - `files` holds each file of the tree as a blob, by its path.
 - `tree` is what `trees.build` gave a script: `corbie manual trees`.
@@ -482,7 +482,7 @@ it, and `job`. After a job they read `output`, the job's output.
   job.allow      the permissions the job declares
   job.approve    true when the job needs approval
   job.meta       the job's `meta:`
-  job.script, job.machine, job.call, job.send or job.client    what the job runs
+  job.script, job.machine, job.call, job.send or job.command   what the job runs
   job.key        the key of a call of a keyed location
   job.tool       for an agent's tool call: { name, args, said }, with `toolkit`
                  for a toolkit's tool; for a toolkit's job: { toolkit, name, args }
@@ -536,7 +536,7 @@ outside. It names no hook and no address.
   starts. The hooks above it that were not made while running run for its
   jobs, and its jobs give them no `meta`.
 - A machine made while running sends only to its parent and its children. A
-  send to an address, a call or a client's act fails it.
+  send to an address, a call or a command fails it.
 - A machine made while running writes the names of its jobs and tools. Write a
   hook for its jobs with `when: "${job.approve}"`, and not with a name.
 - The entries a toolkit's job gives are words from outside too. Corbie keeps

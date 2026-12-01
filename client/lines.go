@@ -97,8 +97,8 @@ func asked(ask *instance.Ask) string {
 			run = ask.To
 		}
 		return fmt.Sprintf("job %s: a call to %s, %s", ask.Name, to, run)
-	case instance.AskClient:
-		return fmt.Sprintf("job %s: a client's act, %s", ask.Name, ask.Job.Client)
+	case instance.AskCommand:
+		return fmt.Sprintf("job %s: a command, %s", ask.Name, ask.Job.Command)
 	case instance.AskAnswer:
 		if ask.Error != nil {
 			return fmt.Sprintf("fail the job %s of %s: %s", ask.Answer, ask.To, ask.Error.Error)

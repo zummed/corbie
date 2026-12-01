@@ -15,7 +15,7 @@ import (
 	"github.com/zummed/corbie/store"
 )
 
-// The controller shows runs to a job that does a client's act by the code
+// The controller shows runs to a job that runs a command by the code
 // that shows them to a client: a Client with the controller's key, which
 // reads as the client that owns the tree of the job's run.
 func init() {

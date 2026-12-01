@@ -56,8 +56,8 @@ func (b *build) seen(job *instance.Going) map[string]any {
 		what["tool"] = job.Tool
 	}
 	switch {
-	case job.IsClient():
-		what["client"] = job.Client
+	case job.IsCommand():
+		what["command"] = job.Command
 	case job.IsMachine():
 		what["machine"] = job.Machine
 	case job.IsCall():
@@ -289,13 +289,13 @@ func (b *build) hookEnded(hook *instance.Going, outcome machine.Event, a *arriva
 	b.hookSaid(job, ref, failure, replace, has && yes, a)
 }
 
-// actAgain checks a client's act whose input a hook gave, as admit checked
-// the job's own. It gives the failure of an act that cannot be done.
-func (b *build) actAgain(job *instance.Going) *machine.Error {
+// commandAgain checks a command whose input a hook gave, as admit checked
+// the job's own. It gives the failure of a command that cannot be done.
+func (b *build) commandAgain(job *instance.Going) *machine.Error {
 	if err := b.load(false); err != nil {
 		return &machine.Error{Error: err.Error()}
 	}
-	refused, err := b.actFor(job, b.def.Name)
+	refused, err := b.commandFor(job, b.def.Name)
 	if err != nil {
 		b.err = err
 	}
@@ -321,11 +321,11 @@ func (b *build) hookSaid(job *instance.Going, ref instance.HookRef, failure *mac
 				job.Changed, job.Given = true, job.Input
 			}
 			job.Input = replace
-			// A client's act names its tree or its run in its input, so the
-			// input a hook gave is checked as the job's own was. No hook is a client's
-			// act, so the job is written in the run's own definition.
-			if job.IsClient() {
-				refused := b.actAgain(job)
+			// A command names its tree or its run in its input, so the input
+			// a hook gave is checked as the job's own was. No hook is a
+			// command, so the job is written in the run's own definition.
+			if job.IsCommand() {
+				refused := b.commandAgain(job)
 				if b.err != nil {
 					return
 				}

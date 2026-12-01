@@ -23,11 +23,11 @@ import (
 	"github.com/zummed/corbie/store"
 )
 
-// A job that does a client's act
+// A job that runs a command
 //
 //  1. While the step is worked out, the controller checks that every layer
 //     of the job, its tree's client's ceiling included, holds the permission
-//     the act needs: at: for an export and a submit, runs: for ls and show.
+//     the command needs: at: for an export and a submit, runs: for ls and show.
 //  2. The carry-out writes the message that client would send into the
 //     controller's own inbox, named by the run, the step and the job.
 //  3. The message is taken as that client's is, with every check.
@@ -60,32 +60,32 @@ const (
 // largest record a job is given.
 const maxBuilt = 4 << 20
 
-// actInput gives a text of the input of a client's act.
-func actInput(job *machine.Job, name string) string {
+// commandInput gives a text of the input of a command.
+func commandInput(job *machine.Job, name string) string {
 	input, _ := job.Input.(map[string]any)
 	text, _ := input[name].(string)
 	return text
 }
 
-// actFor checks a client's act before anything is asked for: its input, and
+// commandFor checks a command before anything is asked for: its input, and
 // the permission it needs against the job's own lists, the lists the run
 // was started under and its tree client's ceiling. It gives the failure of
-// an act that cannot be done.
-func (b *build) actFor(job *instance.Going, in string) (*machine.Error, error) {
-	kind, value := permission.At, actInput(&job.Job, "at")
+// a command that cannot be done.
+func (b *build) commandFor(job *instance.Going, in string) (*machine.Error, error) {
+	kind, value := permission.At, commandInput(&job.Job, "at")
 	client := store.InstanceClient(b.inst)
-	switch job.Client {
-	case machine.ActExport, machine.ActSubmit:
+	switch job.Command {
+	case machine.CommandExport, machine.CommandSubmit:
 		if why := noPrefix(value); why != "" {
 			return b.p.failf("input.at: %s", why), nil
 		}
-		if job.Client == machine.ActSubmit {
+		if job.Command == machine.CommandSubmit {
 			input, _ := job.Input.(map[string]any)
 			if _, ok := blob.AsRef(input["tree"]); !ok {
 				return b.p.failf("input.tree: a submit takes the tree that trees.build gave"), nil
 			}
 		}
-	case machine.ActLs:
+	case machine.CommandLs:
 		kind = permission.Runs
 		if err := store.CheckLocation(value); err != nil && value != "/" {
 			return b.p.failf("input.at: %q is not a prefix: it is / and the names of directories, as /home", value), nil
@@ -96,9 +96,9 @@ func (b *build) actFor(job *instance.Going, in string) (*machine.Error, error) {
 				return b.p.failf("input.limit: a whole number from 1 to %d", MostRuns), nil
 			}
 		}
-	case machine.ActShow:
+	case machine.CommandShow:
 		kind = permission.Runs
-		id := actInput(&job.Job, "run")
+		id := commandInput(&job.Job, "run")
 		if err := store.CheckInstance(id); err != nil {
 			return b.p.failf("input.run: %v", err), nil
 		}
@@ -116,7 +116,7 @@ func (b *build) actFor(job *instance.Going, in string) (*machine.Error, error) {
 		}
 		value = head.Location
 	default:
-		return b.p.failf("%q is no act of a client: the acts are %s", job.Client, strings.Join(machine.ClientActs, ", ")), nil
+		return b.p.failf("%q is no command: the commands are %s", job.Command, strings.Join(machine.Commands, ", ")), nil
 	}
 	refused, err := b.refused(kind, value, layersOf(b.st, &job.Job, in))
 	if err != nil || refused != nil {
@@ -135,27 +135,27 @@ func (b *build) actFor(job *instance.Going, in string) (*machine.Error, error) {
 	return nil, nil
 }
 
-// act asks for a client's act to be carried out. The job waits for its
+// command asks for a command to be carried out. The job waits for its
 // result until its timeout.
-func (b *build) act(job *instance.Going) {
+func (b *build) command(job *instance.Going) {
 	b.used(job.Needs)
 	job.Answer = true
 	job.Due = b.sendTime().Add(time.Duration(timeout(job)))
 	job.Wake = b.wakeFor(wakeAnswer, job.Full())
 	b.index++
-	b.ask(instance.Ask{Kind: instance.AskClient, Name: job.Full(), Job: &job.Job, At: job.Due, Message: store.JobSubmit(b.p.now, b.inst, b.step.Number, b.index)})
+	b.ask(instance.Ask{Kind: instance.AskCommand, Name: job.Full(), Job: &job.Job, At: job.Due, Message: store.JobSubmit(b.p.now, b.inst, b.step.Number, b.index)})
 	b.ask(instance.Ask{Kind: instance.AskWake, At: job.Due, What: job.Wake})
 }
 
-// carryAct carries out a client's act: the message the client that owns the
+// carryCommand carries out a command: the message the client that owns the
 // instance's tree would send, written into the controller's own inbox, or,
 // for ls and show, the job's result.
-func (p *pass) carryAct(inst string, step *instance.Step, ask *instance.Ask) error {
+func (p *pass) carryCommand(inst string, step *instance.Step, ask *instance.Ask) error {
 	var tree *instance.Submit
-	switch ask.Job.Client {
-	case machine.ActExport:
-		tree = &instance.Submit{Prefix: actInput(ask.Job, "at"), Export: true}
-	case machine.ActSubmit:
+	switch ask.Job.Command {
+	case machine.CommandExport:
+		tree = &instance.Submit{Prefix: commandInput(ask.Job, "at"), Export: true}
+	case machine.CommandSubmit:
 		built, failure, err := p.built(inst, ask.Job)
 		if err != nil {
 			return err
@@ -169,7 +169,7 @@ func (p *pass) carryAct(inst string, step *instance.Step, ask *instance.Ask) err
 		if err != nil {
 			return err
 		}
-		return p.actResult(inst, ask.Name, ask.Message, output, failure)
+		return p.commandResult(inst, ask.Name, ask.Message, output, failure)
 	}
 	tree.Job = ask.Name
 	msg := &instance.Message{Kind: instance.KindSubmit, From: inst, Cause: asked(inst, step), Submit: tree}
@@ -189,7 +189,7 @@ func (p *pass) carryAct(inst string, step *instance.Step, ask *instance.Ask) err
 // plain one, from no directory. The files it names are checked as a
 // client's uploads are, when the message is taken.
 func (p *pass) built(inst string, job *machine.Job) (*instance.Submit, *machine.Error, error) {
-	at := actInput(job, "at")
+	at := commandInput(job, "at")
 	denied := func(format string, args ...any) (*instance.Submit, *machine.Error, error) {
 		return nil, &machine.Error{Status: machine.StatusDenied, Error: fmt.Sprintf(format, args...)}, nil
 	}
@@ -234,19 +234,19 @@ func (p *pass) read(inst string, step *instance.Step, ask *instance.Ask) (any, *
 	}
 	as := store.InstanceClient(inst)
 	input, _ := job.Input.(map[string]any)
-	if job.Client == machine.ActLs {
+	if job.Command == machine.CommandLs {
 		limit := DefaultRuns
 		if n, ok := input["limit"].(float64); ok {
 			limit = int(n)
 		}
-		runs, err := ListRuns(p.ctx, p.store, p.c.ID, as, actInput(job, "at"), limit)
+		runs, err := ListRuns(p.ctx, p.store, p.c.ID, as, commandInput(job, "at"), limit)
 		if err != nil {
 			return nil, nil, err
 		}
 		return map[string]any{"runs": runs}, nil, nil
 	}
 	record, _ := input["record"].(bool)
-	run, entries, refused, err := ShowRun(p.ctx, p.store, p.c.ID, as, actInput(job, "run"), record, maxBuilt)
+	run, entries, refused, err := ShowRun(p.ctx, p.store, p.c.ID, as, commandInput(job, "run"), record, maxBuilt)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -284,10 +284,10 @@ func plainValue(v any) (any, error) {
 	return plain, json.Unmarshal(data, &plain)
 }
 
-// actResult writes the result of a client's act for its job: the output,
-// or why the act was refused. A result too large to be a message fails the
+// commandResult writes the result of a command for its job: the output, or
+// why the command was refused. A result too large to be a message fails the
 // job, with the reason.
-func (p *pass) actResult(inst, job, message string, output any, failure *machine.Error) error {
+func (p *pass) commandResult(inst, job, message string, output any, failure *machine.Error) error {
 	if failure != nil {
 		return p.failJob(inst, job, message+".result", failure)
 	}
@@ -301,7 +301,7 @@ func (p *pass) actResult(inst, job, message string, output any, failure *machine
 	if err != nil || large == nil {
 		return err
 	}
-	large.Error = "the result of the client's act could not be given to the job: " + large.Error
+	large.Error = "the result of the command could not be given to the job: " + large.Error
 	return p.failJob(inst, job, message+".failed", large)
 }
 
@@ -412,7 +412,7 @@ func (p *pass) answerSubmit(a *arrival, r *instance.Receipt) error {
 		default:
 			output = map[string]any{"version": r.Tree.Version, "missing": slices.Concat([]string{}, r.Tree.Missing), "untrusted": slices.Concat([]string{}, r.Tree.Untrusted)}
 		}
-		if err := p.actResult(a.job, a.msg.Submit.Job, base, output, failure); err != nil {
+		if err := p.commandResult(a.job, a.msg.Submit.Job, base, output, failure); err != nil {
 			return err
 		}
 	}

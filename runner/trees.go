@@ -77,10 +77,7 @@ func (c *channel) BuildTree(tree plugin.Tree, files map[string][]byte) ([]plugin
 		}
 		return read[name], nil
 	}
-	machines, err := machine.ReadTree(tree.At, tree.File, slices.Collect(maps.Keys(held)), load)
-	if err != nil {
-		return nil, nil, plugin.Errorf(plugin.BadInput, "%v", err)
-	}
+	machines, _ := machine.ReadTree(tree.At, tree.File, slices.Collect(maps.Keys(held)), load)
 	var problems []plugin.TreeProblem
 	for _, m := range machines {
 		if m.Problem != nil {
@@ -98,6 +95,7 @@ func (c *channel) BuildTree(tree plugin.Tree, files map[string][]byte) ([]plugin
 	all, kept := map[string][]byte{}, map[string]blob.Ref{}
 	for name := range held {
 		if all[name] = files[name]; all[name] == nil {
+			var err error
 			if all[name], err = load(name); err != nil {
 				return nil, nil, err
 			}

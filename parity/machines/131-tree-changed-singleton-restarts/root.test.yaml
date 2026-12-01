@@ -6,7 +6,7 @@ at: /case
 cases:
   tree changed singleton restarts:
     steps:
-      - {submit: changed, machine: asker, ticket: go}
+      - {submit: .changed, machine: asker, ticket: go}
       - reply: go
         value: {}
         machine: asker

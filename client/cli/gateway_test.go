@@ -152,7 +152,6 @@ func Test_client_commands_through_a_gateway(t *testing.T) {
 		"house/devices/boiler.yaml": "statechart: boiler\nlifetime: singleton\ninitial: idle\nstates:\n  idle:\n    ticket: knock\n    on: { poke: idle, knock: idle, stop: off }\n  off: { end: done }\n",
 		"house/greet.yaml":          "include: shared/base.yaml\nflow: greet\nstages:\n  say: { job: { script: ./greet.js, input: { name: \"${input.name}\" } } }\noutput: { text: \"${stages.say.output.text}\", report: \"${stages.say.output.report}\", colour: \"${values.COLOUR}\" }\n",
 		"house/greet.js":            `log("greeting"); return { text: "hello " + input.name, report: blobs.make("the report") }`,
-		"house/.corbieignore":       "shared\n",
 		"house/shared/base.yaml":    "input: { name: any }\n",
 		"house/bad.yaml":            "flow: bad\nstages: 3\n",
 		"double.js":                 `return input.n * require("./two.js").two`,
@@ -183,7 +182,7 @@ func Test_client_commands_through_a_gateway(t *testing.T) {
 	status, out, said := via("run", "submit", filepath.Join(dir, "house"))
 	started := regexp.MustCompile(`/house/devices/boiler   singleton   started (editor/\S+)`).FindStringSubmatch(out)
 	if status != 1 || started == nil || !strings.Contains(out, "/house/greet            transient   recorded") ||
-		!strings.Contains(out, "bad.yaml\n    line 2: stages:") || !strings.Contains(out, "not set at its location or above: value COLOUR") || !strings.Contains(said, "1 of 3 files have problems") {
+		!strings.Contains(out, "bad.yaml\n    line 2: stages:") || !strings.Contains(out, "no type: shared/base.yaml\n") || !strings.Contains(out, "not set at its location or above: value COLOUR") || !strings.Contains(said, "1 of 3 files have problems") {
 		t.Fatalf("the submit ended %d, printed:\n%sand said:\n%s", status, out, said)
 	}
 	boiler := started[1]

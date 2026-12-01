@@ -90,7 +90,7 @@ func (ex example) where() string {
 	return fmt.Sprintf("the page %q, the example at line %d", ex.page, ex.line)
 }
 
-var names = regexp.MustCompile(`^(?:#|//) ([\w./-]+\.(?:yaml|js)|[\w./-]*\.corbieignore)(?::.*)?$`)
+var names = regexp.MustCompile(`^(?:#|//) ([\w./-]+\.(?:yaml|js))(?::.*)?$`)
 
 // examplesOf reads the examples of a page.
 func examplesOf(page manual.Page) []example {

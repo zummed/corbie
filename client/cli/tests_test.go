@@ -142,9 +142,9 @@ shop/refund.test.yaml
 		t.Errorf("corbie test <dir> ended %d and printed:\n%s%s\nwant:\n%s", status, out, said, want)
 	}
 	// A machine with a problem fails the command, and the cases still run.
-	os.WriteFile(filepath.Join(dir, "shop", "broken.yaml"), []byte("stages: 3\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "shop", "broken.yaml"), []byte("flow: broken\nstages: 3\n"), 0o644)
 	status, out, said = m.run("", "test", "shop")
-	if status != 1 || !strings.Contains(out, "shop/broken.yaml\n    it gives no type") || !strings.HasSuffix(out, "2 of 2 cases ok\n") ||
+	if status != 1 || !strings.Contains(out, "shop/broken.yaml\n    line 2: stages:") || !strings.HasSuffix(out, "2 of 2 cases ok\n") ||
 		!strings.Contains(said, "1 of 2 files have problems") {
 		t.Errorf("corbie test <dir> with a broken machine ended %d and printed:\n%s%s", status, out, said)
 	}

@@ -75,6 +75,6 @@ Reference
 ---------
 
   corbie up --help              every flag
-  corbie manual a-directory     a directory as a tree, and .corbieignore
+  corbie manual a-directory     a directory as a tree, and which files are machines
   corbie manual packs           ready-made machines for a project
   corbie manual one-computer    a Corbie for the whole computer, kept running as a service

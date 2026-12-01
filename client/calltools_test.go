@@ -15,7 +15,6 @@ import (
 // two of them fixing the project, and a toolkit at a location.
 func orders(address string) map[string]string {
 	return map[string]string{
-		".corbieignore": "toolkits/\n",
 		"agents/support.yaml": strings.ReplaceAll(`
 			agent: support
 			input: { question: any, team: string }
@@ -242,7 +241,9 @@ func TestAgentCallToolIsRefused(t *testing.T) {
 		files            map[string]string
 	}{
 		{"no machine", "{ call: nowhere }", "tools.t.call: there is no machine at nowhere: the tree has no file nowhere.yaml", nil},
-		{"a listed file", "{ call: toolkits/orders }", "tools.t.call: there is no machine at toolkits/orders: .corbieignore lists toolkits/orders.yaml", nil},
+		{"a file with no type", "{ call: toolkits/orders }", "tools.t.call: there is no machine at toolkits/orders: toolkits/orders.yaml names no type", nil},
+		{"a file under a dot directory", "{ call: .packs/read }", "tools.t.call: there is no machine at .packs/read: .packs/read.yaml is under a directory whose name starts with .",
+			map[string]string{".packs/read.yaml": "flow: read\ndescription: Read.\nstages: { s: { job: gitlab/files/given.js } }\n"}},
 		{"no description", "{ call: plain }", "tools.t.call: the machine at plain has no description:",
 			map[string]string{"plain.yaml": "flow: plain\nstages: { s: { job: gitlab/files/given.js } }\n"}},
 		{"a fixed name not in the input", "{ call: gitlab/files/read, input: { branch: main } }", `tools.t.input.branch: the machine at gitlab/files/read takes no input named "branch"`, nil},

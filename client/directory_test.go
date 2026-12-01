@@ -26,15 +26,14 @@ const keptMachine = `
 `
 
 // A tree's singleton is started by the submit, a transient file is recorded,
-// and a file .corbieignore lists has no location.
+// and a file with no type has no location.
 func TestTreeStartsItsSingletons(t *testing.T) {
 	l := local(t, "all")
 	dir := house(t, map[string]string{
-		"on/kept.yaml":  keptMachine,
-		"plain.yaml":    "flow: plain\nstages:\n  s: { job: { script: ./one.js } }\noutput: ${stages.s.output}\n",
-		"one.js":        "return 1",
-		"listed.yaml":   "allow: [env:HOME]\n",
-		".corbieignore": "listed.yaml\n",
+		"on/kept.yaml": keptMachine,
+		"plain.yaml":   "flow: plain\nstages:\n  s: { job: { script: ./one.js } }\noutput: ${stages.s.output}\n",
+		"one.js":       "return 1",
+		"base.yaml":    "allow: [env:HOME]\n",
 	})
 	done := submitTree(t, l, dir, "/house")
 	want := []instance.Recorded{
@@ -106,14 +105,14 @@ func TestRemovedFileCancelsItsRuns(t *testing.T) {
 	if _, err := l.Start(ctx, client.Start{At: "/a/kept"}); err != nil {
 		t.Fatal(err)
 	}
-	// A file listed in .corbieignore after a submit is gone from the tree,
-	// as a removed file is.
-	listed := house(t, map[string]string{"kept.yaml": keptMachine})
-	second := submitTree(t, l, listed, "/b").Locations[0].Run
-	write(t, listed, ".corbieignore", "kept.yaml\n")
-	done = submitTree(t, l, listed, "/b")
+	// A file whose type is removed after a submit is no machine, as a
+	// removed file is.
+	typed := house(t, map[string]string{"kept.yaml": keptMachine})
+	second := submitTree(t, l, typed, "/b").Locations[0].Run
+	write(t, typed, "kept.yaml", strings.Replace(dedent(keptMachine), "statechart: kept\n", "", 1))
+	done = submitTree(t, l, typed, "/b")
 	if got := show(t, l, second).Status; got != "cancelled" || len(done.Locations) != 1 || done.Locations[0] != (instance.Recorded{Location: "/b/kept", Lifetime: "singleton", What: "removed"}) {
-		t.Fatalf("the listed file's run is %s, and the submit did %+v", got, done.Locations)
+		t.Fatalf("the run of the file with no type is %s, and the submit did %+v", got, done.Locations)
 	}
 }
 
@@ -254,14 +253,6 @@ func TestTreeLocationsAreLeaves(t *testing.T) {
 	if want := []string{"/leaf/boiler problem", "/leaf/boiler/x problem", "/leaf/good started"}; !slices.Equal(what, want) {
 		t.Fatalf("the submit did %v", what)
 	}
-	tree, err := client.ReadTree(house(t, map[string]string{".work/review.yaml": keptMachine}), "/project")
-	if err != nil || tree.Machines[0].Location != "/project/.work/review" {
-		t.Fatalf("a file under a dot directory: %+v, %v", tree, err)
-	}
-	tree, err = client.ReadTree(house(t, map[string]string{".work/review.yaml": keptMachine, ".corbieignore": ".work/\n", "good.yaml": keptMachine}), "/project")
-	if err != nil || len(tree.Machines) != 1 || tree.Machines[0].Location != "/project/good" {
-		t.Fatalf("a listed dot directory: %+v, %v", tree, err)
-	}
 }
 
 // A file that is not YAML is reported with the same words whether it is read
@@ -327,12 +318,14 @@ func TestLinkedContextReads(t *testing.T) {
 	}
 }
 
-// Every *.yaml is a machine, and one that is not is a problem, however little
-// it holds, until .corbieignore lists it. The problem gives the line to add.
-// A file read alone has no .corbieignore, and its problem gives no line.
-func TestEveryYAMLIsAMachine(t *testing.T) {
+// A *.yaml file is a machine when it names its type, in itself or in a file
+// it includes. Every other one has no location and no problem, and is given
+// as a file with no type. A file read alone must name its type.
+func TestAFileWithATypeIsAMachine(t *testing.T) {
 	data := map[string]string{"notes.yaml": "# for later\n", "empty.yaml": "", "list.yaml": "- a\n", "people.yaml": "people: {}\n",
-		"toolkits/orders/toolkit.yaml": "description: The orders app.\n"}
+		"toolkits/orders/toolkit.yaml": "description: The orders app.\n", "docker-compose.yaml": "services: {}\n",
+		"shared/flow.yaml": "flow: placed\nstages:\n  s: { job: { script: ./s.js } }\n", "shared/s.js": "return 1",
+		"placed.yaml": "include: shared/flow.yaml\n", "two.yaml": "flow: a\nstatechart: b\n"}
 	dir := house(t, data)
 	tree, err := client.ReadTree(dir, "/x")
 	if err != nil {
@@ -340,55 +333,47 @@ func TestEveryYAMLIsAMachine(t *testing.T) {
 	}
 	got := map[string]string{}
 	for _, m := range tree.Machines {
-		got[m.Path] = m.Problem.Error()
+		got[m.Path] = ""
+		if m.Problem != nil {
+			got[m.Path] = m.Problem.Error()
+		}
 	}
-	listIt := func(file string) string { return "; if it is no machine, add the line " + file + " to .corbieignore" }
-	noType := "it gives no type: a machine writes one of agent:, decision:, flow:, statechart:, toolkit: with its name, or takes it from a file it includes"
-	want := map[string]string{
-		"notes.yaml":                   "the definition is empty" + listIt("notes.yaml"),
-		"empty.yaml":                   "the definition is empty" + listIt("empty.yaml"),
-		"list.yaml":                    "a definition is a mapping" + listIt("list.yaml"),
-		"people.yaml":                  noType + listIt("people.yaml"),
-		"toolkits/orders/toolkit.yaml": noType + listIt("toolkits/orders/toolkit.yaml"),
-	}
+	want := map[string]string{"placed.yaml": "", "shared/flow.yaml": "", "two.yaml": "it gives more than one type, flow: a at line 1, statechart: b at line 2: a machine has one"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("read %q", got)
 	}
+	if want := []string{"docker-compose.yaml", "empty.yaml", "list.yaml", "notes.yaml", "people.yaml", "toolkits/orders/toolkit.yaml"}; !slices.Equal(tree.NoType, want) {
+		t.Fatalf("no type: %v", tree.NoType)
+	}
+	noType := "it gives no type: a machine writes one of agent:, decision:, flow:, statechart:, toolkit: with its name, or takes it from a file it includes"
 	alone, err := client.ReadFile(dir, "toolkits/orders/toolkit.yaml", "/x", client.ScriptJob{})
 	if err != nil || alone.Machines[0].Problem.Error() != noType {
 		t.Fatalf("read alone %+v, %v", alone, err)
 	}
-	data[".corbieignore"] = "# not machines\n\nnotes.yaml\n./empty.yaml\nlist.yaml\npeople.yaml\ntoolkits/orders/toolkit.yaml\n"
-	if tree, err = client.ReadTree(house(t, data), "/x"); err != nil || len(tree.Machines) != 0 {
-		t.Fatalf("read %+v, %v", tree, err)
-	}
-	if want := []string{"empty.yaml", "list.yaml", "notes.yaml", "people.yaml", "toolkits/orders/toolkit.yaml"}; !slices.Equal(tree.Listed, want) {
-		t.Fatalf("listed %v", tree.Listed)
-	}
 }
 
-// A listed directory is not read, whatever it holds, and a listed file has
-// no location. A machine still reads them: by include:, as a child, and as a
-// job's files:. A send to a listed path is to no location.
-func TestListedFileHasNoLocation(t *testing.T) {
+// A file with no type has no location, and no file under a directory whose
+// name starts with a dot has one, whatever it holds. A machine still reads
+// them: by include:, as a child, and as a job's files:. A send to such a path
+// is to no location.
+func TestFileWithNoTypeHasNoLocation(t *testing.T) {
 	dir := house(t, map[string]string{
-		".corbieignore":      "shared/\nchild.yaml\nrules.yaml\nnothing/here\n",
-		"shared/base.yaml":   "stages:\n  s: { job: { script: ./s.js, files: [rules.yaml] } }\n",
-		"shared/s.js":        `return require("../rules.yaml").who`,
-		"shared/broken.yaml": "flow: [\n",
-		"child.yaml":         "flow: child\nstages:\n  a: { job: ./a.js }\noutput: ${stages.a.output}\n",
-		"a.js":               "return 'child'",
-		"rules.yaml":         "who: alice\n",
+		"shared/base.yaml":    "stages:\n  s: { job: { script: ./s.js, files: [rules.yaml] } }\n",
+		"shared/s.js":         `return require("../rules.yaml").who`,
+		".drafts/broken.yaml": "flow: [\n",
+		".parts/child.yaml":   "flow: child\nstages:\n  a: { job: ./a.js }\noutput: ${stages.a.output}\n",
+		".parts/a.js":         "return 'child'",
+		"rules.yaml":          "who: alice\n",
 		"top.yaml": `
 			flow: top
 			include: shared/base.yaml
 			stages:
-			  kid: { job: { machine: child.yaml } }
+			  kid: { job: { machine: .parts/child.yaml } }
 			output: ["${stages.s.output}", "${stages.kid.output}"]
 		`,
-		"teller.yaml": "flow: teller\nallow: [send:child]\nstages:\n  tell: { job: { send: { to: { at: child }, event: go } } }\n",
+		"teller.yaml": "flow: teller\nallow: [send:rules]\nstages:\n  tell: { job: { send: { to: { at: rules }, event: go } } }\n",
 	})
-	tree, err := client.ReadTree(dir, "/listed")
+	tree, err := client.ReadTree(dir, "/untyped")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,25 +384,25 @@ func TestListedFileHasNoLocation(t *testing.T) {
 		}
 		at = append(at, m.Location)
 	}
-	if !slices.Equal(at, []string{"/listed/teller", "/listed/top"}) {
+	if !slices.Equal(at, []string{"/untyped/teller", "/untyped/top"}) {
 		t.Fatalf("the locations are %v", at)
 	}
-	if want := []string{"child.yaml", "rules.yaml", "shared/"}; !slices.Equal(tree.Listed, want) {
-		t.Fatalf("listed %v", tree.Listed)
+	if want := []string{"rules.yaml", "shared/base.yaml"}; !slices.Equal(tree.NoType, want) {
+		t.Fatalf("no type: %v", tree.NoType)
 	}
-	if _, empty := tree.Unsent(); !reflect.DeepEqual(empty, map[string][]string{"/listed/child": {"teller.yaml stages.tell.job.send.to"}}) {
-		t.Fatalf("a send to a listed file: %v", empty)
+	if _, empty := tree.Unsent(); !reflect.DeepEqual(empty, map[string][]string{"/untyped/rules": {"teller.yaml stages.tell.job.send.to"}}) {
+		t.Fatalf("a send to a file with no type: %v", empty)
 	}
 	l := local(t, "all")
-	submitTree(t, l, dir, "/listed")
-	child, err := l.Start(ctx, client.Start{At: "/listed/child"})
+	submitTree(t, l, dir, "/untyped")
+	child, err := l.Start(ctx, client.Start{At: "/untyped/.parts/child"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, child); r.Status != "failed" || !strings.Contains(r.Error, "nothing is recorded at /listed/child") {
-		t.Fatalf("a start of a listed file ended %s: %s", r.Status, r.Error)
+	if r := wait(t, l, child); r.Status != "failed" || !strings.Contains(r.Error, "nothing is recorded at /untyped/.parts/child") {
+		t.Fatalf("a start of a file under a dot directory ended %s: %s", r.Status, r.Error)
 	}
-	id, err := l.Start(ctx, client.Start{At: "/listed/top"})
+	id, err := l.Start(ctx, client.Start{At: "/untyped/top"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,36 +411,12 @@ func TestListedFileHasNoLocation(t *testing.T) {
 	}
 }
 
-// A line of .corbieignore that is no path in the directory fails the read,
-// naming the line.
-func TestBadIgnoreLineFailsTheRead(t *testing.T) {
-	for line, want := range map[string]string{
-		"../up":     `.corbieignore line 2: "../up": a line is a path inside the directory`,
-		"/top":      `.corbieignore line 2: "/top"`,
-		`a\\b`:      `.corbieignore line 2: "a\\\\b"`,
-		"a/../../b": `.corbieignore line 2: "a/../../b"`,
-		"a\x01b":    `.corbieignore line 2`,
-		".":         `.corbieignore line 2: ".": a line is a path inside the directory, not the directory itself`,
-		"./":        `.corbieignore line 2: "./"`,
-		"*.yaml":    `.corbieignore line 2: "*.yaml": a line is a path inside the directory, not the directory itself, with no .., no / or ! at its start, no \, *, ? or [`,
-		"a?.yaml":   `.corbieignore line 2: "a?.yaml"`,
-		"[ab].yaml": `.corbieignore line 2: "[ab].yaml"`,
-		"!keep":     `.corbieignore line 2: "!keep"`,
-	} {
-		_, err := client.ReadTree(house(t, map[string]string{".corbieignore": "ok/\n" + line + "\n"}), "/x")
-		if err == nil || !strings.HasPrefix(err.Error(), want) {
-			t.Errorf("%q: %v", line, err)
-		}
-	}
-}
-
-// A file of one line places the machine a listed file holds: the location is
-// the placed file's, and the type, the name and the rest are the listed
-// file's. Two placements are two locations. Read alone from the top of the
-// tree, a placed file runs.
+// A file of one line places the machine a file under a dot directory holds:
+// the location is the placed file's, and the type, the name and the rest are
+// the included file's. Two placements are two locations. Read alone from the
+// top of the tree, a placed file runs.
 func TestOneLinePlacement(t *testing.T) {
 	dir := house(t, map[string]string{
-		".corbieignore":               ".packs/\n",
 		".packs/slack/chat/post.yaml": "flow: post\nreceive: [bot]\nstages:\n  s: { job: { script: ./post.js, input: \"${input}\" } }\noutput: ${stages.s.output}\n",
 		".packs/slack/chat/post.js":   "return 'posted ' + input.text",
 		"bot/chat/post.yaml":          "include: .packs/slack/chat/post.yaml\n",
@@ -465,7 +426,7 @@ func TestOneLinePlacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(tree.Listed, []string{".packs/"}) || len(tree.Machines) != 2 {
+	if len(tree.NoType) != 0 || len(tree.Machines) != 2 {
 		t.Fatalf("read %+v", tree)
 	}
 	for i, want := range []struct{ at, receive string }{{"/x/bot/chat/post", "bot"}, {"/x/ops/chat/post", "ops"}} {
@@ -524,7 +485,6 @@ func TestPathsReadFromTheContext(t *testing.T) {
 		"house/deep/include-up.yaml": "flow: includeup\ninclude: ../lib/base.yaml\n",
 		"house/.git/old.yaml":        "flow: old\nnot a field: 1\n",
 		"house/data.yaml":            "people: {}\n",
-		"house/.corbieignore":        "lib/\ndata.yaml\n",
 	})
 	if err := os.WriteFile(filepath.Join(dir, "house/top.yaml"), []byte("flow: top\nstages:\n  s: { job: { script: "+filepath.Join(dir, "outside.js")+" } }\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -545,11 +505,10 @@ func TestPathsReadFromTheContext(t *testing.T) {
 }
 
 // A file loaded with require is found from the file that loads it, whichever way
-// the job names it, and a file .corbieignore lists is read so.
+// the job names it, and a file with no type is read so.
 func TestRequireFindsWhatAJobNames(t *testing.T) {
 	l := local(t)
 	dir := house(t, map[string]string{
-		".corbieignore":   "rules.yaml\n",
 		"rules.yaml":      "who: alice\n",
 		"blocks/who.yaml": "flow: who\nstages:\n  s: { job: { script: ./who.js, files: [rules.yaml, ./near.js] } }\noutput: ${stages.s.output}\n",
 		"blocks/who.js":   `return [require("../rules.yaml").who, require("./near.js").value]`,

@@ -11,7 +11,7 @@ import (
 
 // A submit prints changed for a changed keyed or transient file, restarted
 // and the new run for a changed singleton, recorded for an unchanged file,
-// and each run it cancelled.
+// each *.yaml file with no type, and each run it cancelled.
 func TestSubmitPrintsWhatChanged(t *testing.T) {
 	m, _ := working(t, "all")
 	steady := "statechart: steady\nlifetime: singleton\ninitial: waiting\nstates:\n  waiting: {}\n"
@@ -21,13 +21,13 @@ func TestSubmitPrintsWhatChanged(t *testing.T) {
 	if first == nil {
 		t.Fatal("the first submit started no singleton")
 	}
-	for name, text := range map[string]string{"steady.yaml": steady + "title: changed\n", "waits.yaml": waits + "title: changed\n"} {
+	for name, text := range map[string]string{"steady.yaml": steady + "title: changed\n", "waits.yaml": waits + "title: changed\n", "base.yaml": "title: shared\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	out := m.ok("", "run", "submit", dir, "--at", "/d")
-	want := regexp.MustCompile(`^/d/same     transient   recorded\n/d/steady   singleton   restarted box-client/\S+\n/d/waits    transient   changed\ncancelled: ` + regexp.QuoteMeta(first[1]) + "\n$")
+	want := regexp.MustCompile(`^/d/same     transient   recorded\n/d/steady   singleton   restarted box-client/\S+\n/d/waits    transient   changed\nno type: base.yaml\ncancelled: ` + regexp.QuoteMeta(first[1]) + "\n$")
 	if !want.MatchString(out) || strings.Contains(out, "restarted "+first[1]) {
 		t.Fatalf("the second submit printed:\n%s", out)
 	}

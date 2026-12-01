@@ -84,6 +84,7 @@ func Test_client_submit_problems_in_json(t *testing.T) {
 	os.Mkdir(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "a.yaml"), []byte("flow: a\nlifetime: singleton\nlimits: { runs: 2 }\nstages:\n  s: { job: { script: ./x.js } }\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "x.js"), []byte("return 1"), 0o644)
+	os.WriteFile(filepath.Join(dir, "base.yaml"), []byte("title: shared\n"), 0o644)
 	status, out, said := m.run("", "run", "submit", dir, "--json")
 	if status != 1 || !strings.Contains(said, "1 of 1 files have problems") {
 		t.Fatalf("a submit with --json of a bad file ended %d: %s%s", status, out, said)
@@ -94,12 +95,16 @@ func Test_client_submit_problems_in_json(t *testing.T) {
 			Locations []map[string]any
 		}
 		Problems map[string]string
+		NoType   []string `json:"no_type"`
 	}
 	if err := json.Unmarshal([]byte(out), &printed); err != nil {
 		t.Fatalf("the submit printed %s", out)
 	}
 	if !printed.Taken || !strings.Contains(printed.Problems["/bad/a"], "limits.runs") {
 		t.Fatalf("the JSON gives the problems %v", printed.Problems)
+	}
+	if len(printed.NoType) != 1 || printed.NoType[0] != "base.yaml" {
+		t.Fatalf("the JSON gives the files with no type %v", printed.NoType)
 	}
 }
 

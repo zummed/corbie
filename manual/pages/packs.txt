@@ -92,5 +92,5 @@ Reference
 - `.packs/<pack>/.pack` records where the pack came from, its commit and its words.
 
   corbie manual a-project      `corbie up` runs the project
-  corbie manual a-directory    what `.corbieignore` lists, and a machine's location
+  corbie manual a-directory    which files are machines, and a machine's location
   corbie manual definitions    `include:`

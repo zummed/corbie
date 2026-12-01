@@ -7,6 +7,6 @@ at: /case
 cases:
   tree changed file drains:
     steps:
-      - {submit: changed, machine: waiting, status: running}
+      - {submit: .changed, machine: waiting, status: running}
       - {send: go, machine: waiting, status: running}
     expect: {output: old}

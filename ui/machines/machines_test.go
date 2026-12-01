@@ -115,10 +115,10 @@ func recordedAt(t *testing.T, at string, files map[string]string) *lab {
 }
 
 // reviewing is a directory with a statechart that runs a flow, and a file
-// .corbieignore lists.
+// with no type.
 var reviewing = map[string]string{
 	"review.yaml": review, "writer.yaml": writer, "write.js": "return 1", "lib.js": "module.exports = 1",
-	"notes.yaml": "a: list of things\n", ".corbieignore": "notes.yaml\n",
+	"notes.yaml": "a: list of things\n",
 }
 
 func do(h http.Handler, method, target string, form url.Values) *httptest.ResponseRecorder {
@@ -132,28 +132,27 @@ func do(h http.Handler, method, target string, form url.Values) *httptest.Respon
 }
 
 // project writes a directory laid out as a project of ready-made machines
-// is: a machine to keep running, machines in a directory whose name begins
-// with a dot, and an agent with tools from a file of its own, with the
-// files that are no machine listed in .corbieignore.
+// is: a machine to keep running, machines in a directory of their own, and
+// an agent with tools from a file of its own, with files that name no type.
 func project(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, text := range map[string]string{
-		"router.yaml": "# the router of the bot\nflow: router\nstages:\n  listen: { job: { machine: ./.kit/listen.yaml } }\n",
-		"later.yaml":  "flow: later\nstages:\n  post: { job: { machine: ./.kit/post.yaml } }\n",
-		".kit/listen.yaml": `statechart: listen
+		"router.yaml": "# the router of the bot\nflow: router\nstages:\n  listen: { job: { machine: ./kit/listen.yaml } }\n",
+		"later.yaml":  "flow: later\nstages:\n  post: { job: { machine: ./kit/post.yaml } }\n",
+		"kit/listen.yaml": `statechart: listen
 initial: hearing
 states:
   hearing:
     job: ./hear.js
     on:
-      message: { send: { to: { at: .kit/conversation, key: "a" }, event: said } }
+      message: { send: { to: { at: kit/conversation, key: "a" }, event: said } }
       done: talking
   talking:
     job: { machine: ./conversation.yaml }
     on: { done: hearing }
 `,
-		".kit/conversation.yaml": `# one conversation
+		"kit/conversation.yaml": `# one conversation
 statechart: conversation
 initial: answering
 states:
@@ -167,13 +166,12 @@ states:
     on: { done: over }
   over: { end: done }
 `,
-		".kit/unused.yaml":      "flow: unused\nstages:\n  a: { job: ./hear.js }\n",
-		".kit/post.yaml":        "flow: post\nstages:\n  a: { job: ./hear.js }\n",
-		".kit/hear.js":          "return 1",
-		"support.yaml":          "agent: support\nmodel: { name: claude-sonnet-5-5, secret: KEY }\nprompt: hello\nhooks: { approval: { before: { machine: .kit/post.yaml }, when: \"${job.approve}\" } }\ntools: { include: ./toolkits/toolkit.yaml }\n",
-		"toolkits/toolkit.yaml": "# the tools that send messages,\n# which more than one agent has\ntell: { description: tells, job: { machine: .kit/post.yaml, approve: true } }\n",
+		"kit/unused.yaml":       "flow: unused\nstages:\n  a: { job: ./hear.js }\n",
+		"kit/post.yaml":         "flow: post\nstages:\n  a: { job: ./hear.js }\n",
+		"kit/hear.js":           "return 1",
+		"support.yaml":          "agent: support\nmodel: { name: claude-sonnet-5-5, secret: KEY }\nprompt: hello\nhooks: { approval: { before: { machine: kit/post.yaml }, when: \"${job.approve}\" } }\ntools: { include: ./toolkits/toolkit.yaml }\n",
+		"toolkits/toolkit.yaml": "# the tools that send messages,\n# which more than one agent has\ntell: { description: tells, job: { machine: kit/post.yaml, approve: true } }\n",
 		"people/scopes.yaml":    "people: []\n",
-		".corbieignore":         "toolkits/\npeople/scopes.yaml\nshared/\n",
 	} {
 		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
 		os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
@@ -204,7 +202,7 @@ func listOf(ix *index) []string {
 func Test_machines_list_shows_what_each_item_is(t *testing.T) {
 	dir := project(t)
 	write(t, dir, map[string]string{
-		"grouse/b.yaml":      "flow: b\ndescription: Counts grouse.\nlifetime: singleton\nstages:\n  a: { job: { machine: .kit/post.yaml } }\n",
+		"grouse/b.yaml":      "flow: b\ndescription: Counts grouse.\nlifetime: singleton\nstages:\n  a: { job: { machine: kit/post.yaml } }\n",
 		"bad.yaml":           "flow: bad\nstages: {}\ncolour: blue\n",
 		"keyed.yaml":         "statechart: keyed\nlifetime: keyed\ninclude: ./shared/states.yaml\n",
 		"shared/states.yaml": "initial: a\nstates:\n  a: { on: { go: b } }\n  b: { end: done }\n",
@@ -225,12 +223,13 @@ func Test_machines_list_shows_what_each_item_is(t *testing.T) {
 	b.taken(t, tree)
 	real, _ := filepath.EvalSymlinks(dir)
 	got := listOf(b.index(t))
-	// A file with a problem is not recorded, and a listed file has no
+	// A file with a problem is not recorded, and a file with no type has no
 	// location.
 	want := []string{
 		"/bot client " + real,
-		".kit/conversation statechart: conversation transient", ".kit/listen statechart: listen transient", ".kit/post flow: post transient", ".kit/unused flow: unused transient",
-		"grouse/b flow: b singleton", "keyed statechart: keyed keyed", "later flow: later transient", "router flow: router transient", "support agent: support transient",
+		"grouse/b flow: b singleton", "keyed statechart: keyed keyed",
+		"kit/conversation statechart: conversation transient", "kit/listen statechart: listen transient", "kit/post flow: post transient", "kit/unused flow: unused transient",
+		"later flow: later transient", "router flow: router transient", "support agent: support transient",
 		"/report client " + alone,
 		"report flow: report transient",
 	}
@@ -247,7 +246,7 @@ func Test_machines_list_shows_what_each_item_is(t *testing.T) {
 	if p.View.Open != "/bot/grouse/b" || p.View.First != "flow: b" || p.View.Kind != "flow" {
 		t.Errorf("the page has %q chosen, as %q", p.View.Open, p.View.First)
 	}
-	if first := pageOf(t, b.pages, "/machines").View.Open; first != "/bot/.kit/conversation" {
+	if first := pageOf(t, b.pages, "/machines").View.Open; first != "/bot/grouse/b" {
 		t.Errorf("with none chosen, the page shows %q", first)
 	}
 	if w := do(b.pages, "GET", "/machines?at=/bot/bad", nil); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "no machine is recorded at /bot/bad") {
@@ -294,15 +293,15 @@ func Test_machines_drawing_unfolds_as_the_address_says(t *testing.T) {
 	b := newLab(t)
 	b.submit(t, dir, "/bot")
 	h := b.pages
-	listen := pageOf(t, h, "/machines?at=/bot/.kit/listen").View
-	if listen.View != "drawing" || card(listen.Drawing, "hearing") == nil || card(listen.Drawing, ".kit/conversation#a") == nil {
+	listen := pageOf(t, h, "/machines?at=/bot/kit/listen").View
+	if listen.View != "drawing" || card(listen.Drawing, "hearing") == nil || card(listen.Drawing, "kit/conversation#a") == nil {
 		t.Fatalf("the machine is not drawn: %+v", listen.Drawing)
 	}
-	if c := card(listen.Drawing, ".kit/conversation#a"); c.Href != "" {
+	if c := card(listen.Drawing, "kit/conversation#a"); c.Href != "" {
 		t.Errorf("a send, which starts no child, unfolds: %+v", c)
 	}
 	talking := card(listen.Drawing, "talking")
-	if talking == nil || talking.Href != "/machines?at=%2Fbot%2F.kit%2Flisten&open=talking" {
+	if talking == nil || talking.Href != "/machines?at=%2Fbot%2Fkit%2Flisten&open=talking" {
 		t.Fatalf("a job that names a machine has no link: %+v", talking)
 	}
 	unfolded := pageOf(t, h, talking.Href).View
@@ -349,13 +348,11 @@ func Test_machines_secrets_and_values_used_are_listed(t *testing.T) {
 		"shared.yaml":  "allow: [net:z, secret:C@net:z]\n",
 		"inc.yaml":     "flow: inc\nallow: [{ include: ./shared.yaml#allow }]\nstages:\n  a: { job: { script: ./write.js, allow: [secret:C@net:z] } }\n",
 		// A child machine's secrets are its parent's too.
-		"outer.yaml":    "flow: outer\nstages:\n  a: { job: { machine: ./shipper.yaml } }\n",
-		".corbieignore": "shared.yaml\n",
+		"outer.yaml": "flow: outer\nstages:\n  a: { job: { machine: ./shipper.yaml } }\n",
 	}
 	for name, text := range reviewing {
 		files[name] = text
 	}
-	files[".corbieignore"] = "shared.yaml\nnotes.yaml\n"
 	b := recordedAt(t, "/dock", files)
 	ctx, s, ctl := context.Background(), b.l.Controller.Store, b.l.Controller.ID
 	for _, set := range []error{
@@ -450,10 +447,9 @@ func Test_machines_a_machine_shows_its_location(t *testing.T) {
 
 func Test_machines_definition_shows_where_each_value_is_from(t *testing.T) {
 	b := recordedAt(t, "/kin", map[string]string{
-		"family.yaml":   "agent: family\ninclude: ./base.yaml\nmodel: { effort: high }\nallow:\n  - { include: ./base.yaml#allow }\n  - send:devices/*\ntools:\n  look: { description: looks, job: ./look.js }\n",
-		"base.yaml":     "model: { name: claude-sonnet-5-5, secret: ANTHROPIC_KEY }\nprompt: |\n  ${input.said}\n  Be brief.\nallow: [\"fs.read:${input.dir}/**\"]\n",
-		"look.js":       "return 1",
-		".corbieignore": "base.yaml\n",
+		"family.yaml": "agent: family\ninclude: ./base.yaml\nmodel: { effort: high }\nallow:\n  - { include: ./base.yaml#allow }\n  - send:devices/*\ntools:\n  look: { description: looks, job: ./look.js }\n",
+		"base.yaml":   "model: { name: claude-sonnet-5-5, secret: ANTHROPIC_KEY }\nprompt: |\n  ${input.said}\n  Be brief.\nallow: [\"fs.read:${input.dir}/**\"]\n",
+		"look.js":     "return 1",
 	})
 	v := pageOf(t, b.pages, "/machines?at=/kin/family&view=definition").View
 	if v.View != "definition" || v.Drawing != nil {

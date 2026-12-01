@@ -715,15 +715,13 @@ func TestTestReadsADirectory(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "on", "shared"), 0o755)
 	os.WriteFile(filepath.Join(dir, "on", "shared", "base.yaml"), []byte("allow: [env:HOME]\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "on", "notes.yaml"), []byte("- later\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "on", ".corbieignore"), []byte("shared/\nnotes.yaml\n"), 0o644)
-	if out := m.ok("", "test", "on"); out != "on/hello.yaml  ok\non/notes.yaml  listed\non/shared/     listed\n" {
-		t.Fatalf("corbie test on, with paths listed, printed %q", out)
-	}
-	os.Remove(filepath.Join(dir, "on", ".corbieignore"))
-	if status, out, _ := m.run("", "test", "on"); status != 1 || !strings.Contains(out, "on/shared/base.yaml\n    it gives no type") {
-		t.Fatalf("with nothing listed, corbie test on ended %d and printed %q", status, out)
+	os.MkdirAll(filepath.Join(dir, "on", ".drafts"), 0o755)
+	os.WriteFile(filepath.Join(dir, "on", ".drafts", "broken.yaml"), []byte("flow: [\n"), 0o644)
+	if out := m.ok("", "test", "on"); out != "on/hello.yaml  ok\nno type: on/notes.yaml\nno type: on/shared/base.yaml\n" {
+		t.Fatalf("corbie test on, with files with no type, printed %q", out)
 	}
 	os.RemoveAll(filepath.Join(dir, "on", "shared"))
+	os.RemoveAll(filepath.Join(dir, "on", ".drafts"))
 	os.Remove(filepath.Join(dir, "on", "notes.yaml"))
 	if entries, _ := os.ReadDir(m.config); len(entries) != 0 {
 		t.Fatal("corbie test on a directory left a config behind")
@@ -751,7 +749,7 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 		"answer.yaml":   "flow: answer\ninput: { n: number }\nstages:\n  a: { job: { script: ./double.js, input: { n: \"${input.n}\" } } }\noutput: ${stages.a.output}\n",
 		"double.js":     "return input.n * 2",
 		"notes.yaml":    "- later\n",
-		".corbieignore": "notes.yaml\n",
+		".parts/x.yaml": "flow: x\nstages:\n  a: { job: ./double.js }\n",
 	})
 	ask := filepath.Join(dir, "ask.yaml")
 	if out := m.ok("", "test", ask, "--in", dir, "--json"); !strings.Contains(out, `"status":"done","output":4`) || !strings.Contains(out, `"location":"/`+filepath.Base(dir)+`/ask"`) {
@@ -762,7 +760,8 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 	}
 	for _, c := range []struct{ file, in, said string }{
 		{filepath.Join(dir, "double.js"), dir, "a script file runs alone"},
-		{filepath.Join(dir, "notes.yaml"), dir, ".corbieignore lists it"},
+		{filepath.Join(dir, "notes.yaml"), dir, "it names no type"},
+		{filepath.Join(dir, ".parts", "x.yaml"), dir, "it is under a directory whose name starts with ."},
 		{ask, t.TempDir(), "is not in"},
 		{dir, dir, "a directory or a test file takes no flag of a start"},
 	} {
@@ -771,10 +770,10 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 		}
 	}
 	// A file of the tree with a problem is printed, and nothing runs.
-	if err := os.WriteFile(filepath.Join(dir, "helper.yaml"), []byte("description: shared\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "helper.yaml"), []byte("flow: helper\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if status, out, said := m.run("", "test", ask, "--in", dir); status != 1 || out != "" || !strings.Contains(said, "helper.yaml\n    it gives no type") || !strings.Contains(said, "1 of 3 files have problems, and nothing is started") {
+	if status, out, said := m.run("", "test", ask, "--in", dir); status != 1 || out != "" || !strings.Contains(said, "helper.yaml\n    line 1: stages: a flow needs at least one stage") || !strings.Contains(said, "1 of 3 files have problems, and nothing is started") {
 		t.Errorf("corbie test ask.yaml --in a tree with a problem ended %d: %s%s", status, out, said)
 	}
 }

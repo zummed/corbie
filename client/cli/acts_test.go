@@ -119,8 +119,10 @@ func TestJobExportsBuildsAndSubmitsATree(t *testing.T) {
 	}
 
 	// A file that is no machine comes back as a problem, and nothing is
-	// submitted.
-	input, _ = json.Marshal(map[string]any{"at": "/home", "files": map[string]any{"hall.yaml": "flow: hall\nstages: 3\n", "attic.yaml": "flow: attic\nstages: 3\n"}})
+	// submitted. A file with no type and one under a directory whose name
+	// starts with . are read as a submit of a directory reads them.
+	input, _ = json.Marshal(map[string]any{"at": "/home", "files": map[string]any{"hall.yaml": "flow: hall\nstages: 3\n", "attic.yaml": "flow: attic\nstages: 3\n",
+		"people.yaml": "people: []\n", ".drafts/cellar.yaml": "flow: [\n"}})
 	out = m.ok("", "run", "start", "/builder/change", "--input", string(input), "--wait", "--json")
 	var broken struct {
 		Status string

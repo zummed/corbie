@@ -4,7 +4,7 @@
 // A case is a directory of parity/machines, with root.yaml and a test file
 // root.test.yaml of one case, which corbie manual tests describes. One that
 // is written a second way has a directory for that way inside it, which
-// holds the same files and is listed in the case's .corbieignore.
+// holds the same files and whose name starts with a dot.
 package parity_test
 
 import (

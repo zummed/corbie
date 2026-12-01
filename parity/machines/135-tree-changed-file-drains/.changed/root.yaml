@@ -1,4 +1,4 @@
-# changed/root.yaml: root.yaml changed, to end with the word new.
+# .changed/root.yaml: root.yaml changed, to end with the word new.
 statechart: waiting
 initial: waiting
 states:

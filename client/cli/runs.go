@@ -467,8 +467,10 @@ func recordIn(e *Env, file, dir string) (*client.Tree, *client.Machine, error) {
 	switch {
 	case !inside:
 		return nil, nil, Mistake("%s is not in %s", file, dir)
+	case i < 0 && slices.Contains(tree.NoType, filepath.ToSlash(rel)):
+		return nil, nil, Mistake("%s is no machine of the tree in %s: it names no type", file, dir)
 	case i < 0:
-		return nil, nil, Mistake("%s is no machine of the tree in %s: .corbieignore lists it", file, dir)
+		return nil, nil, Mistake("%s is no machine of the tree in %s: it is under a directory whose name starts with .", file, dir)
 	}
 	if err := reportProblems(e, tree); err != nil {
 		return nil, nil, err
@@ -727,6 +729,9 @@ func (e *Env) submit(tree *client.Tree) error {
 			}
 			fmt.Fprintf(&b, "%-*s   %-9s   %s\n", width, row.Location, row.Lifetime, what)
 		}
+		for _, name := range tree.NoType {
+			fmt.Fprintf(&b, "no type: %s\n", name)
+		}
 		for _, id := range done.Cancelled {
 			fmt.Fprintf(&b, "cancelled: %s\n", id)
 		}
@@ -981,7 +986,7 @@ func contextOf(file string) (context, rel string, err error) {
 // test file of the directories and each test file named. It fails if a
 // machine has a problem or a case fails.
 func (e *Env) checkMachines(names []string) error {
-	var paths, problems, listed, tests []string
+	var paths, problems, noType, tests []string
 	nothing := map[string][]string{}
 	for _, dir := range names {
 		if client.IsTest(dir) {
@@ -1007,12 +1012,8 @@ func (e *Env) checkMachines(names []string) error {
 			paths = append(paths, filepath.ToSlash(filepath.Join(dir, m.Path)))
 			problems = append(problems, strings.Join(lines, "\n"))
 		}
-		for _, name := range tree.Listed {
-			full := filepath.ToSlash(filepath.Join(dir, name))
-			if strings.HasSuffix(name, "/") {
-				full += "/"
-			}
-			listed = append(listed, full)
+		for _, name := range tree.NoType {
+			noType = append(noType, filepath.ToSlash(filepath.Join(dir, name)))
 		}
 		for _, name := range tree.Tests {
 			tests = append(tests, filepath.ToSlash(filepath.Join(dir, name)))
@@ -1021,14 +1022,11 @@ func (e *Env) checkMachines(names []string) error {
 	bad := 0
 	report := struct {
 		Files   map[string]string   `json:"files"`
-		Listed  []string            `json:"listed,omitzero"`
+		NoType  []string            `json:"no_type,omitzero"`
 		Nothing map[string][]string `json:"nothing_at,omitzero"`
 		Tests   []tested            `json:"tests,omitzero"`
-	}{map[string]string{}, listed, nothing, e.runTests(tests)}
+	}{map[string]string{}, noType, nothing, e.runTests(tests)}
 	width := 0
-	for _, path := range listed {
-		width = max(width, len(shown(path)))
-	}
 	for i, path := range paths {
 		width = max(width, len(shown(path)))
 		report.Files[path] = "ok"
@@ -1049,8 +1047,8 @@ func (e *Env) checkMachines(names []string) error {
 				fmt.Fprintf(&b, "    %s\n", line)
 			}
 		}
-		for _, path := range listed {
-			fmt.Fprintf(&b, "%-*s  listed\n", width, shown(path))
+		for _, path := range noType {
+			fmt.Fprintf(&b, "no type: %s\n", shown(path))
 		}
 		for _, at := range slices.Sorted(maps.Keys(nothing)) {
 			fmt.Fprintf(&b, "nothing in the tree is at %s, named by %s\n", at, strings.Join(nothing[at], ", "))

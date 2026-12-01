@@ -18,7 +18,7 @@ func TestExportWritesATreesFiles(t *testing.T) {
 		"home/hello.yaml":     hello,
 		"home/greet.js":       `return "hello, " + input.name`,
 		"home/notes/README":   "what the house is for\n",
-		"home/.corbieignore":  "notes/\n",
+		"home/.packs/a.yaml":  "notes: []\n",
 		"home/.git/HEAD":      "ref: refs/heads/main\n",
 		"home/.corbie/config": "private\n",
 	})
@@ -27,11 +27,11 @@ func TestExportWritesATreesFiles(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "copy")
 	printed := m.ok("", "run", "export", "/home", out)
-	want := regexp.MustCompile(`^\.corbieignore   written\ngreet\.js        written\nhello\.yaml      written\nnotes/README    written\n/home is at version [0-9a-f]{64}\n$`)
+	want := regexp.MustCompile(`^\.packs/a\.yaml   written\ngreet\.js        written\nhello\.yaml      written\nnotes/README    written\n/home is at version [0-9a-f]{64}\n$`)
 	if !want.MatchString(printed) {
 		t.Fatalf("the export printed:\n%s", printed)
 	}
-	for name, contents := range map[string]string{"hello.yaml": hello, "greet.js": `return "hello, " + input.name`, "notes/README": "what the house is for\n", ".corbieignore": "notes/\n"} {
+	for name, contents := range map[string]string{"hello.yaml": hello, "greet.js": `return "hello, " + input.name`, "notes/README": "what the house is for\n", ".packs/a.yaml": "notes: []\n"} {
 		if got, err := os.ReadFile(filepath.Join(out, name)); err != nil || string(got) != contents {
 			t.Errorf("the export wrote %s as %q: %v", name, got, err)
 		}

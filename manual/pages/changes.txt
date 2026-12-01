@@ -5,6 +5,21 @@ Each section lists what changed after one release, the newest first.
 compatible before version 1: a file or a command written the old way is
 refused.
 
+After 0.49.0
+------------
+
+A `*.yaml` file in a tree is a machine when it names its type, in itself or
+in a file it includes, and no directory above it has a name starting with
+`.`. Corbie reads no `.corbieignore`: delete it, and give each machine its
+type.
+
+- A file with no type, such as a base file or a data table, has no location.
+  `corbie run submit` and `corbie test` print it as `no type: <path>`.
+- A machine under a directory whose name starts with `.` has no location.
+  Move it out of that directory to keep its location.
+- `corbie run submit --json` and a gateway's answer give these files as
+  `no_type`.
+
 After 0.47.0
 ------------
 

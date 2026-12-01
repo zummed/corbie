@@ -295,9 +295,10 @@ A job with `restart:` runs again when it ends. With none it runs once.
 Locations
 ---------
 
-Each *.yaml in a submitted directory has a location: its path under the prefix
-it was submitted at, without `.yaml`. A file that `.corbieignore` lists has
-none, as `corbie manual a-directory` shows.
+Each *.yaml in a submitted directory that names its type has a location: its
+path under the prefix it was submitted at, without `.yaml`. A file with no type,
+or under a directory whose name starts with `.`, has none, as
+`corbie manual a-directory` shows.
 
   lifetime: singleton    one run, started by the submit
   lifetime: keyed        one run for each key a send names; statecharts only

@@ -179,7 +179,8 @@ arguments `path` and `ref`. A call `{ path: a.txt }` starts a run of
 - An entry written `call:` has `send:` for the location, and nothing else is
   written for it.
 - The machine has a `description:`. One at a location is transient, and a
-  file `.corbieignore` lists is no machine.
+  file with no type or under a directory whose name starts with `.` is no
+  machine.
 - A machine that is an agent is shown to the model as its reply.
 - An entry written `call:` is refused in a machine made while running. One in
   the same tree is refused in a file read alone.

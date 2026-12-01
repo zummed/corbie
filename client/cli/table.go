@@ -299,8 +299,8 @@ each value with its file and line, and runs nothing. With --in as well, it
 reads the definition at its location in that directory's tree.
 
 Given directories, it reads every machine in them as corbie run submit does,
-prints each one ok or its problems and each path .corbieignore lists, and
-starts nothing. Each directory is a tree: a send or a call to one of its
+prints each one ok or its problems and each *.yaml with no type, and starts
+nothing. Each directory is a tree: a send or a call to one of its
 locations is checked against the file there and the sender's own allow: and
 deny:, and a location with no machine is printed, which fails nothing.
 
@@ -311,14 +311,15 @@ as the case expects. It fails when a machine has a problem or a case fails.
   corbie manual tests   the fields of a test file
 ` + scripts},
 		{Name: "run submit", Usage: "<directory or file> [--at <prefix>]", Summary: "record a directory or a file as a tree", Run: cmdSubmit, Help: `
-Given a directory, it records it as a tree. Each *.yaml in it and below it, but
-for .git, a test file *.test.yaml and what the directory's .corbieignore lists,
-is a machine at a location: its path under the prefix, without .yaml. It starts each singleton with no running run,
-and cancels the runs at a location whose file has gone. A changed file's
-running runs do as its update: says. A file with a problem is reported, and its
+Given a directory, it records it as a tree. Each *.yaml in it and below it
+that names its type, but for a test file *.test.yaml and those under a
+directory whose name starts with ., is a machine at a location: its path under
+the prefix, without .yaml. It starts each singleton with no running run, and
+cancels the runs at a location whose file has gone. A changed file's running
+runs do as its update: says. A file with a problem is reported, and its
 location keeps what was recorded before. It prints what it did at each
-location, each run it cancelled, and the secrets and values the files use
-that are not set.
+location, each *.yaml with no type, each run it cancelled, and the secrets and
+values the files use that are not set.
 
 Given a file, it records it as a tree of one file.
 

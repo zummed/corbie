@@ -750,6 +750,46 @@ A page in a browser calls the gateway from any origin:
 - A page shows its token in `Authorization`, as every caller does. The gateway reads no cookie, so a page without a token is refused.
 - A page reads a stream with `fetch`. A browser's `EventSource` sends no `Authorization`, and is refused.
 
+A gateway started with `--serve <location>` answers every request as a page of that location, and has no other route:
+
+1. The gateway starts a run at the location, with the request as its input.
+2. It waits until the run has ended.
+3. It sends the run's output as the response.
+
+```
+corbie start gateway --serve /site/router --listen 127.0.0.1:8080
+```
+
+The input is the request:
+
+```
+  method    "GET"
+  path      "/blog/42"
+  query     { "page": "2" }: each name with its first value
+  headers   { "accept": "text/html" }: each name in lower case, several values joined with ", ", and those of `cookie` with "; "
+  body      the body: a text where it is UTF-8 text, a blob of type `application/octet-stream` where it is not, absent where there is none
+```
+
+The output is the response:
+
+```
+  status    200 by default; 200 to 599
+  headers   { "location": "/" }: each a text, or a list of texts for a header sent once for each
+  body      a text or a blob, sent as its bytes; any other value is sent as JSON
+```
+
+- With no `content-type` in `headers`, a text is `text/html; charset=utf-8`, a blob has its own type, and JSON is `application/json`.
+- The machine chooses the page by `path`: its job calls the location of each page with `job: { call: … }`, and that run's result is its output.
+- The gateway reads no token on a request. It starts each run as its one client, as `corbie run start <location>` does. `--serve` with no location, with `--client` written twice, with `--token-file` or with an OIDC issuer is a mistake.
+- A run that did not end `done` is answered 500 with no text: its error is in its record. A refused start is answered 503, and a start no controller read 504, after 15 minutes.
+- An output that is no such mapping is answered 500, with what is wrong with it and none of its headers.
+- A body of more than 16 MiB is answered 413, and starts no run.
+- A query with the name `$blob` is answered 400, and starts no run: a start reads a mapping of `$blob` and `run` as a blob of another run of the client's.
+- A request waits for as long as the run takes. A caller that leaves does not stop the run.
+- No answer permits a page of another origin to read it. The machine is given a browser's `OPTIONS` request as any other, and its `headers` permit what it chooses.
+- The gateway says when it starts which location it serves, as which client, and that it reads no token. A program started beside it is given no `CORBIE_GATEWAY`.
+- `corbie start` runs one gateway. The routes of a client and the pages of a location are two processes, each with its own `--listen`.
+
 Whoever has a token is the client it names. Nothing in a request raises that client's ceiling, names another client or names a principal. The gateway's computer holds the key of every client it acts as.
 
 It keeps nothing itself, so it runs as a process that listens, or on a serverless host as a function of its own:

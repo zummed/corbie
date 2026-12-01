@@ -111,6 +111,11 @@ type Env struct {
 	// the OIDC issuer whose tokens it takes, if its address is given.
 	clients []string
 	oidc    oidc
+	// site is the location a gateway started with --serve answers every
+	// request as a page of.
+	site string
+	// serves says that --serve was written, if empty.
+	serves bool
 
 	// gatewayAt and gatewayToken are the address and the first token of
 	// the gateway this process runs, for the programs started beside it.

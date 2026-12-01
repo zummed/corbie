@@ -60,6 +60,9 @@ func (e *Env) gateway() (func(), error) {
 	for _, c := range clients {
 		names = append(names, c.ID.Name)
 	}
+	if e.serves {
+		return e.pages(clients)
+	}
 	var callers map[string]*client.Client
 	first := ""
 	if e.tokenFile != "" {
@@ -126,26 +129,12 @@ func (e *Env) gateway() (func(), error) {
 			}
 		}
 	}
-	handler := &gateway.Gateway{Callers: callers, Issuer: issuer}
-	// On a serverless host the host calls the function once for each
-	// request, and nothing listens. Elsewhere the gateway listens.
-	where, stop := "answering the requests to this function's URL", func() {}
-	if role.Serverless() {
-		e.answers = handler
-	} else {
-		listener, err := net.Listen("tcp", e.listen)
-		if err != nil {
-			return nil, err
-		}
-		server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-		go server.Serve(listener)
-		e.gatewayAt, e.gatewayToken = "http://"+listener.Addr().String(), first
-		where = "listening on http://" + listener.Addr().String()
-		stop = func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			server.Shutdown(ctx)
-		}
+	at, where, stop, err := e.answer(&gateway.Gateway{Callers: callers, Issuer: issuer})
+	if err != nil {
+		return nil, err
+	}
+	if at != "" {
+		e.gatewayAt, e.gatewayToken = at, first
 	}
 	if issuer != nil {
 		e.Say("gateway takes the tokens of the OIDC issuer %s for the audience %s", issuer.Address, issuer.Audience)
@@ -156,6 +145,49 @@ func (e *Env) gateway() (func(), error) {
 	} else {
 		e.Say("gateway for the clients %s, %s", strings.Join(names, ", "), where)
 	}
+	return stop, nil
+}
+
+// answer has a handler answer the gateway's requests. It gives the address
+// it listens at, the words for where it answers, and what stops it. On a
+// serverless host the host calls the function once for each request, and
+// nothing listens: there is no address.
+func (e *Env) answer(handler http.Handler) (at, where string, stop func(), err error) {
+	if role.Serverless() {
+		e.answers = handler
+		return "", "answering the requests to this function's URL", func() {}, nil
+	}
+	listener, err := net.Listen("tcp", e.listen)
+	if err != nil {
+		return "", "", nil, err
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	go server.Serve(listener)
+	at = "http://" + listener.Addr().String()
+	return at, "listening on " + at, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		server.Shutdown(ctx)
+	}, nil
+}
+
+// pages starts a gateway that answers every request as a page of one
+// location: it starts a run there as its one client, and reads no token.
+func (e *Env) pages(clients []*client.Client) (func(), error) {
+	switch {
+	case len(clients) > 1:
+		return nil, Mistake("gateway --serve starts each run as one client, and --client is written %d times", len(clients))
+	case e.tokenFile != "" || e.oidc.issuer != "" || e.oidc.audience != "":
+		return nil, Mistake("gateway --serve reads no token, and takes no --token-file and no OIDC issuer")
+	}
+	if err := store.CheckLocation(e.site); err != nil {
+		return nil, Mistake("gateway --serve names a location: %v", err)
+	}
+	_, where, stop, err := e.answer(&gateway.Site{Client: clients[0], At: e.site})
+	if err != nil {
+		return nil, err
+	}
+	e.Say("gateway serves the location %s as the client %s, reading no token, %s", e.site, clients[0].ID.Name, where)
 	return stop, nil
 }
 

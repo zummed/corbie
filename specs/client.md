@@ -766,8 +766,8 @@ The input is the request:
   method    "GET"
   path      "/blog/42"
   query     { "page": "2" }: each name with its first value
-  headers   { "accept": "text/html" }: each name in lower case, several values joined with ", "
-  body      the body: a text where it is UTF-8 text, a blob where it is not, absent where there is none
+  headers   { "accept": "text/html" }: each name in lower case, several values joined with ", ", and those of `cookie` with "; "
+  body      the body: a text where it is UTF-8 text, a blob of type `application/octet-stream` where it is not, absent where there is none
 ```
 
 The output is the response:
@@ -780,9 +780,9 @@ The output is the response:
 
 - With no `content-type` in `headers`, a text is `text/html; charset=utf-8`, a blob has its own type, and JSON is `application/json`.
 - The machine chooses the page by `path`: its job calls the location of each page with `job: { call: … }`, and that run's result is its output.
-- The gateway reads no token on a request. It starts each run as its one client, as `corbie run start <location>` does. `--serve` with `--client` written twice, with `--token-file` or with an OIDC issuer is a mistake.
-- A run that did not end `done` is answered 500 with no text: its error is in its record. A refused start is answered 503, and a start no controller read 504.
-- An output that is no such mapping is answered 500, with what is wrong with it.
+- The gateway reads no token on a request. It starts each run as its one client, as `corbie run start <location>` does. `--serve` with no location, with `--client` written twice, with `--token-file` or with an OIDC issuer is a mistake.
+- A run that did not end `done` is answered 500 with no text: its error is in its record. A refused start is answered 503, and a start no controller read 504, after 15 minutes.
+- An output that is no such mapping is answered 500, with what is wrong with it and none of its headers.
 - A body of more than 16 MiB is answered 413, and starts no run.
 - A query with the name `$blob` is answered 400, and starts no run: a start reads a mapping of `$blob` and `run` as a blob of another run of the client's.
 - A request waits for as long as the run takes. A caller that leaves does not stop the run.

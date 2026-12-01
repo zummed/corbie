@@ -120,6 +120,10 @@ func (s *Site) request(r *http.Request) (map[string]any, int, error) {
 	for name, values := range r.Header {
 		headers[strings.ToLower(name)] = strings.Join(values, ", ")
 	}
+	// The values of Cookie alone are joined as one Cookie header is written.
+	if cookies := r.Header.Values("Cookie"); len(cookies) > 0 {
+		headers["cookie"] = strings.Join(cookies, "; ")
+	}
 	input := map[string]any{"method": r.Method, "path": r.URL.Path, "query": query, "headers": headers}
 	switch {
 	case len(body) == 0:
@@ -155,6 +159,9 @@ func (s *Site) respond(w http.ResponseWriter, r *http.Request, id string, output
 		said(w, http.StatusInternalServerError, fmt.Sprintf("the output's status is %d, and a response's is 200 to 599", p.Status))
 		return
 	}
+	// Everything is checked and read before a header of the output is
+	// set: an answer that says what is wrong has none of them.
+	headers := http.Header{}
 	for _, name := range slices.Sorted(maps.Keys(p.Headers)) {
 		values, err := headerValues(p.Headers[name])
 		if err != nil {
@@ -162,7 +169,7 @@ func (s *Site) respond(w http.ResponseWriter, r *http.Request, id string, output
 			return
 		}
 		for _, value := range values {
-			w.Header().Add(name, value)
+			headers.Add(name, value)
 		}
 	}
 	// A blob of the output is shown as its path, which a value a script
@@ -172,41 +179,35 @@ func (s *Site) respond(w http.ResponseWriter, r *http.Request, id string, output
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	kind := func(of string) {
-		if w.Header().Get("Content-Type") == "" {
-			w.Header().Set("Content-Type", of)
-		}
-	}
+	var contents io.Reader = strings.NewReader("")
+	kind := ""
 	file, blob := files["body"]
 	text, plain := p.Body.(string)
 	switch {
 	case p.Body == nil:
-		w.WriteHeader(p.Status)
 	case blob:
-		contents, _, err := s.Client.Fetch(r.Context(), id, "body")
-		if err != nil {
-			w.Header().Del("Content-Type")
+		if contents, _, err = s.Client.Fetch(r.Context(), id, "body"); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		kind(file.Type)
-		w.Header().Set("Content-Length", fmt.Sprint(file.Size))
-		w.WriteHeader(p.Status)
-		io.Copy(w, contents)
+		kind = file.Type
+		headers.Set("Content-Length", fmt.Sprint(file.Size))
 	case plain:
-		kind("text/html; charset=utf-8")
-		w.WriteHeader(p.Status)
-		io.WriteString(w, text)
+		contents, kind = strings.NewReader(text), "text/html; charset=utf-8"
 	default:
 		data, err := json.Marshal(p.Body, json.Deterministic(true))
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		kind("application/json")
-		w.WriteHeader(p.Status)
-		w.Write(append(data, '\n'))
+		contents, kind = bytes.NewReader(append(data, '\n')), "application/json"
 	}
+	if headers.Get("Content-Type") == "" && kind != "" {
+		headers.Set("Content-Type", kind)
+	}
+	maps.Copy(w.Header(), headers)
+	w.WriteHeader(p.Status)
+	io.Copy(w, contents)
 }
 
 // headerValues gives a header's values: a text, or each text of a list.

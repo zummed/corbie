@@ -32,7 +32,7 @@ var pagesFiles = map[string]string{"./page.js": `
 	case "/list":   return [1]
 	case "/extra":  return { body: "x", code: 200 }
 	case "/status": return { status: 99 }
-	case "/header": return { headers: { a: 1 } }
+	case "/header": return { headers: { "content-length": "3", "set-cookie": "s=1", a: 1 } }
 	}
 	return { status: 404, body: "no page " + input.path }`}
 
@@ -53,8 +53,11 @@ func site(t *testing.T, most int64) (ask func(method, path, body string, headers
 		if err != nil {
 			t.Fatal(err)
 		}
+		// A value with a NUL in it is a header written once for each part.
 		for name, value := range headers {
-			req.Header.Set(name, value)
+			for _, part := range strings.Split(value, "\x00") {
+				req.Header.Add(name, part)
+			}
 		}
 		resp, err := browser.Do(req)
 		if err != nil {
@@ -64,6 +67,12 @@ func site(t *testing.T, most int64) (ask func(method, path, body string, headers
 		data, _ := io.ReadAll(resp.Body)
 		return resp, string(data)
 	}, c
+}
+
+// askTwice sends a request with two Cookie headers and two of another name.
+func askTwice(t *testing.T, ask func(method, path, body string, headers map[string]string) (*http.Response, string), path string) (*http.Response, string) {
+	t.Helper()
+	return ask("GET", path, "", map[string]string{"Cookie": "a=1\x00b=2", "X-Many": "1\x002"})
 }
 
 // A gateway that serves a location answers every request as a page of it:
@@ -93,6 +102,10 @@ func Test_client_gateway_serves_a_location(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("the input has no %s: %s", want, body)
 		}
+	}
+	// Two Cookie headers are one text, joined as one header is written.
+	if _, body = askTwice(t, ask, "/seen"); !strings.Contains(body, `"cookie":"a=1; b=2"`) || !strings.Contains(body, `"x-many":"1, 2"`) {
+		t.Errorf("two Cookie headers were read as: %s", body)
 	}
 	// A body that is no text is a blob, which the script reads.
 	if _, body = ask("POST", "/seen", "\xff\xfe\x00", nil); !strings.Contains(body, `"body":3`) {
@@ -126,6 +139,10 @@ func Test_client_gateway_serves_a_location(t *testing.T) {
 		if resp, body = ask("GET", path, "", nil); resp.StatusCode != 500 || !strings.Contains(body, want) {
 			t.Errorf("%s was answered %d %q, not 500 with %q", path, resp.StatusCode, body, want)
 		}
+	}
+	// That answer has none of the output's headers.
+	if resp, body = ask("GET", "/header", "", nil); resp.Header.Get("Set-Cookie") != "" || !strings.HasSuffix(body, "a list of texts\n") {
+		t.Errorf("an output with a faulty header was answered %q with the cookie %q", body, resp.Header.Get("Set-Cookie"))
 	}
 }
 

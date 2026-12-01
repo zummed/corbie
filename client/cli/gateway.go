@@ -60,7 +60,7 @@ func (e *Env) gateway() (func(), error) {
 	for _, c := range clients {
 		names = append(names, c.ID.Name)
 	}
-	if e.site != "" {
+	if e.serves {
 		return e.pages(clients)
 	}
 	var callers map[string]*client.Client
@@ -129,12 +129,12 @@ func (e *Env) gateway() (func(), error) {
 			}
 		}
 	}
-	where, stop, err := e.answer(&gateway.Gateway{Callers: callers, Issuer: issuer})
+	at, where, stop, err := e.answer(&gateway.Gateway{Callers: callers, Issuer: issuer})
 	if err != nil {
 		return nil, err
 	}
-	if !role.Serverless() {
-		e.gatewayAt, e.gatewayToken = strings.TrimPrefix(where, "listening on "), first
+	if at != "" {
+		e.gatewayAt, e.gatewayToken = at, first
 	}
 	if issuer != nil {
 		e.Say("gateway takes the tokens of the OIDC issuer %s for the audience %s", issuer.Address, issuer.Audience)
@@ -148,21 +148,23 @@ func (e *Env) gateway() (func(), error) {
 	return stop, nil
 }
 
-// answer has a handler answer the gateway's requests, and gives where it
-// does and what stops it. On a serverless host the host calls the function
-// once for each request, and nothing listens. Elsewhere the gateway listens.
-func (e *Env) answer(handler http.Handler) (where string, stop func(), err error) {
+// answer has a handler answer the gateway's requests. It gives the address
+// it listens at, the words for where it answers, and what stops it. On a
+// serverless host the host calls the function once for each request, and
+// nothing listens: there is no address.
+func (e *Env) answer(handler http.Handler) (at, where string, stop func(), err error) {
 	if role.Serverless() {
 		e.answers = handler
-		return "answering the requests to this function's URL", func() {}, nil
+		return "", "answering the requests to this function's URL", func() {}, nil
 	}
 	listener, err := net.Listen("tcp", e.listen)
 	if err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go server.Serve(listener)
-	return "listening on http://" + listener.Addr().String(), func() {
+	at = "http://" + listener.Addr().String()
+	return at, "listening on " + at, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		server.Shutdown(ctx)
@@ -181,7 +183,7 @@ func (e *Env) pages(clients []*client.Client) (func(), error) {
 	if err := store.CheckLocation(e.site); err != nil {
 		return nil, Mistake("gateway --serve names a location: %v", err)
 	}
-	where, stop, err := e.answer(&gateway.Site{Client: clients[0], At: e.site})
+	_, where, stop, err := e.answer(&gateway.Site{Client: clients[0], At: e.site})
 	if err != nil {
 		return nil, err
 	}

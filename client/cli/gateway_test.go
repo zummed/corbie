@@ -410,6 +410,7 @@ states:
 		"--client is written 2 times":       {"--client", m.config, "--client", other.config},
 		"reads no token":                    {"--token-file", filepath.Join(dir, "tokens")},
 		"gateway --serve names a location:": {"--serve", "page"},
+		"gateway --serve names a location":  {"--serve", ""},
 	} {
 		args := append([]string{"start", "gateway", "--listen", "127.0.0.1:0", "--serve", at}, flags...)
 		if status, _, said := m.runFor(10*time.Second, "", args...); status == 0 || !strings.Contains(said, want) || strings.Contains(said, "listening") {

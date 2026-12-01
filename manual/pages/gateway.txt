@@ -136,7 +136,21 @@ The request is the input, and the output is the response:
   body      a text, sent as HTML; a blob, sent with its type; any other
             value, sent as JSON
 
-These are the files of a directory `site`.
+Set up a site
+-------------
+
+A site needs three things:
+
+  a controller and a runner, running   `corbie init --ceiling all`, then `corbie start`
+  the site's tree, submitted           `corbie run submit site --at /site`
+  the gateway, in a second process     `corbie start gateway --serve /site/router`
+
+`corbie manual a-real-run` shows the first. The gateway is the client that
+submitted the tree, so no file needs a `receive:` and nothing more is
+enrolled. `corbie start` runs one gateway, so a gateway for the routes
+above is a third process, with its own `--listen`.
+
+These are the files of the directory `site`.
 
   # router.yaml
   flow: router
@@ -160,27 +174,66 @@ These are the files of a directory `site`.
 `pages/home.yaml` is written as `pages/blog.yaml` is, and its script returns
 `{ status: 404, body: "no page " + input.path }` for a path it has no page for.
 
+1. Start the controller and the runner, and leave them running.
+
+  corbie start
+
+2. Submit the tree.
+
   corbie run submit site --at /site
     /site/pages/blog   transient   recorded
     /site/pages/home   transient   recorded
     /site/router       transient   recorded
 
+3. Start the gateway, in another terminal.
+
   corbie start gateway --serve /site/router --listen 127.0.0.1:8080
     gateway serves the location /site/router as the client laptop-client, reading no token, listening on http://127.0.0.1:8080
+
+4. Ask for a page.
 
   curl http://127.0.0.1:8080/blog/42
     <h1>Post 42</h1>
 
+When a request is answered with no page:
+
+  503   no file is recorded at the location, or its `receive:` refuses the gateway's client
+  504   no controller took the start within 5 minutes: none is running
+  500   the run failed; `corbie run ls --status failed` lists it
+
 - The gateway has no other route and reads no token. Whoever can connect to
   it starts a run at the location, and nothing limits how many.
+- By default the gateway listens at `127.0.0.1:8371`, which only this
+  computer connects to. `--listen 0.0.0.0:8080` takes other computers'
+  connections. The gateway listens on `http`, so a server in front of it
+  provides `https`.
 - A request's headers, its cookies among them, are in the run's record.
-- A run that failed is answered 500 with no text. `corbie run ls --status
-  failed` lists it.
 - A body of more than 16 MiB is answered 413.
 - A static file is a page whose script returns the file as a blob. A
   `cache-control` header in the output keeps a browser from asking again.
-- The routes above and the pages of a location are two `corbie start`
-  commands, each with its own `--listen`.
+
+A client for the pages alone
+----------------------------
+
+Optional. A gateway that anyone connects to then holds the key of a client
+that can start runs at the one location and do nothing else.
+
+1. Make the client `web` in a config of its own, with a ceiling of that one
+   location.
+
+  corbie client card --name web --config ~/web | corbie controller enrol - --ceiling 'send:/site/router' | corbie client trust - --config ~/web
+
+2. List it in `router.yaml`, and submit the tree again.
+
+  receive: [client:web]
+
+3. Start the gateway as that client.
+
+  corbie start gateway --client ~/web --serve /site/router --listen 127.0.0.1:8080
+    gateway serves the location /site/router as the client web, reading no token, listening on http://127.0.0.1:8080
+
+The run's record is the tree's client's, and `corbie run ls` of that client
+lists it.
 
 Other requests
 --------------

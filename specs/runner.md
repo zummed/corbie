@@ -37,7 +37,7 @@ The runner reads no definition, so what reading one costs falls on that job alon
 
 ## A tree a script builds
 
-1. A script calls `trees.build` with the files a job with `client: export` gave, and its changes.
+1. A script calls `trees.build` with the files a job with `command: export` gave, and its changes.
 2. The job's process reads each of those files from the instance's record, puts the changes over them, and fills out and checks every machine, under the job's time and memory limits.
 3. It sends each changed file, each stored definition and the tree written out to the runner as blobs the job makes, and the runner writes each one into the instance's record.
 

@@ -13,7 +13,7 @@ notes/starter/TEAM/notes/TEAM.yaml         a starting file, written to ops/notes
 notes/starter/TEAM/notes/chat/post.yaml    a starting file of one line: include: .packs/notes/chat/post.yaml
 ```
 
-- Every file of a pack outside `starter/` is written under `.packs/<pack>/`. `.corbieignore` lists `.packs/`, so none of them has a location.
+- Every file of a pack outside `starter/` is written under `.packs/<pack>/`. `.packs/` starts with `.`, so none of them has a location.
 - A starting file is a file of the project. It places a machine of the pack at a location with `include:`, or holds what a person changes.
 - A pack holds no file that Corbie reads as configuration.
 - Each `.txt` file under the pack's `pages/` is a page of the manual. Run in the project, `corbie manual` and the model server's manual tool list it in a group named for the pack (see manual.md).
@@ -44,7 +44,6 @@ corbie add github.com/owner/repository/notes@v0.4.0 --set TEAM=ops
 2. It removes `.packs/notes/` and writes the pack's files there.
 3. It does the same for each pack beside `notes` in the repository that a `.yaml` or `.js` file of `notes` names, as `.packs/shared/`.
 4. It writes each starting file at its path in the project, where no file is there and it has written none before.
-5. It adds `.packs/` to the project's `.corbieignore` when it lacks it.
 
 `corbie add` changes no other file. It prints each pack with its commit, each starting file it wrote, and each starting file that is there and is not as the pack starts it.
 

@@ -101,7 +101,7 @@ A server that has the Skills extension, `io.modelcontextprotocol/skills`, gives 
 
 ## Trees
 
-A script changes a tree's files and builds the tree with the plugin `trees`. The script needs no permission: a job with `client: export` gave it the files, and a job with `client: submit` submits what it built (see [Machines](machine.md#a-clients-act)).
+A script changes a tree's files and builds the tree with the plugin `trees`. The script needs no permission: a job with `command: export` gave it the files, and a job with `command: submit` submits what it built (see [Machines](machine.md#a-command)).
 
 ```yaml
 # builder/change.yaml                   location /builder/change
@@ -109,14 +109,14 @@ flow: change
 input: { path: string, text: string }
 stages:
   read:
-    job: { client: export, input: { at: /house }, allow: [at:/house] }
+    job: { command: export, input: { at: /house }, allow: [at:/house] }
   build:
     job:
       script: ./build.js
       input: { tree: "${stages.read.output}", path: "${input.path}", text: "${input.text}" }
   submit:
     when: ${stages.build.output.problems.length == 0}
-    job: { client: submit, input: { at: /house, tree: "${stages.build.output.tree}" }, allow: [at:/house] }
+    job: { command: submit, input: { at: /house, tree: "${stages.build.output.tree}" }, allow: [at:/house] }
 ```
 
 ```js
@@ -126,7 +126,7 @@ return trees.build(input.tree, { files: { [input.path]: input.text } })
 
 `trees.build(tree, { files })` gives `{ problems, tree }`:
 
-1. `tree` is the output of a job with `client: export`. `files` maps a path to a file's text, or to null for a file to remove.
+1. `tree` is the output of a job with `command: export`. `files` maps a path to a file's text, or to null for a file to remove.
 2. The plugin puts `files` over the tree's files and reads them in the job's process, as a client's submit reads a directory, under the job's time and memory limits.
 3. `problems` gives what is wrong with each file that is no machine: its path and the text.
 4. With no problem, `tree` is a blob that holds the tree written out, its prefix and the version it was built from.

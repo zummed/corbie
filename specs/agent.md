@@ -115,7 +115,7 @@ call: /netops/tools/show    a location in full, in any tree, read by the control
 
 A file, or a location in the same tree, is read when the definition is. These are refused then:
 
-- a location with no machine, or a file `.corbieignore` lists;
+- a location with no machine, or a file with no type or under a directory whose name starts with `.`;
 - a machine with no `description:`, or at a location, one that is not `transient`;
 - a fixed name the machine's input does not give, or `request`, which a toolkit is given by the agent;
 - `open: true` on an entry whose machine is no toolkit;
@@ -174,12 +174,9 @@ A hook runs once for each call. A call no hook holds runs at once, and the next 
 
 ## Shared definitions
 
-Agents share a model, tools and text with `include:`, as any machine does (see [Machines](machine.md#definitions)). A base file gives no type, so `.corbieignore` lists its directory: it has no location and runs nothing.
+Agents share a model, tools and text with `include:`, as any machine does (see [Machines](machine.md#definitions)). A base file gives no type, so it has no location and runs nothing.
 
 ```yaml
-# .corbieignore
-agents/shared/
-
 # agents/shared/base.yaml
 input: { dir: string, said: string }
 model: { name: claude-sonnet-5-5, secret: ANTHROPIC_KEY }

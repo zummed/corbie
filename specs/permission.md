@@ -98,12 +98,12 @@ shop$ corbie client card | ssh ctl corbie controller enrol - --ceiling "at:/shop
 - The shop client can call `/work/services/lookup`, and cannot submit at `/work` or cancel the runs there.
 - A run of `/work/services/lookup` has the work client's ceiling and the secrets set at its location, whoever called it.
 
-## A job that does a client's act
+## A job that runs a command
 
-A job with `client:` does an act of the client that owns its run's tree, where every layer of the job holds the permission the act needs (see [Machines](machine.md#a-clients-act)).
+A job with `command:` runs a command as the client that owns its run's tree, where every layer of the job holds the permission the command needs (see [Machines](machine.md#a-command)).
 
 ```
-the job in /builder/change      client: submit, input: { at: /house }, allow: [at:/house]
+the job in /builder/change      command: submit, input: { at: /house }, allow: [at:/house]
 the client's ceiling            [at:/builder, at:/house, network]
 
 the job may                     submit /house
@@ -207,7 +207,7 @@ A definition may list in `approve:` permissions a job may use only after a yes. 
 
 A called run takes only its own file's hooks: one that marks a job and has no `before` hook of its own is refused as it starts. A call and a `job: { send: … }` are jobs, so the caller's `approve: [send:…]` marks them. Each declares only `send:` to the location it names, so `approve: [send:a]` marks a call to `a` and not one to `b` in the same machine. A statechart's send action is no job, and is never held.
 
-Approval only ever holds. An approved job gets exactly what its layers already allowed, and no hook gives a job what a layer refuses: the input a hook gives a client's act is checked as the job's own is. A job never stops halfway to wait for a person.
+Approval only ever holds. An approved job gets exactly what its layers already allowed, and no hook gives a job what a layer refuses: the input a hook gives a command is checked as the job's own is. A job never stops halfway to wait for a person.
 
 ## What a job used
 

@@ -69,7 +69,7 @@ A bug in what the process runs gives a made definition that process, so its answ
 - Which hooks run for a made machine's jobs is under Words from outside (see Machines). Nothing a made machine wrote of a hook is kept, so a process that skips the check of its `hooks:` gains nothing, and its jobs give hooks no `meta`.
 - Every hook is an owner's words, and the controller fills it in from the input of the machine that declares it and from the job, in its own process. No process fills in a hook, and an answer cannot name one.
 - A name in an answer goes into names in the store, so it is one a definition could hold, of at most 100 characters. Any other fails the machine.
-- The controller knows which machines are made while running from its own record, and fails one whose answer sends to an address, calls or does a client's act.
+- The controller knows which machines are made while running from its own record, and fails one whose answer sends to an address, calls or runs a command.
 
 An answer is data of at most 4 MiB, nested at most 1000 deep, of at most 1024 sends, and with the state it adds to at most 4 MiB. Past any of these the machine fails, since a step is read on every later pass. The controller compiles and evaluates none of it, and no step an answer leads to can end the controller or stop its passes.
 
@@ -113,7 +113,7 @@ $ corbie run submit house --at /home
 | `house/devices/boiler.yaml` | `/home/devices/boiler` |
 | `house/rooms/room.yaml` | `/home/rooms/room` |
 | `house/tools/lookup.yaml` | `/home/tools/lookup` |
-| `house/shared/base.yaml` | none: `.corbieignore` lists `shared/` |
+| `house/shared/base.yaml` | none: it names no type |
 
 1. The controller refuses a prefix that the client's ceiling's `at:` entries do not match.
 2. It refuses a prefix inside or above another tree, and a tree another client owns, naming that tree or its owner.
@@ -144,7 +144,7 @@ An export is a submit that names no file and is marked as an export. The control
 
 An export waits for a submit of the tree still being carried out, and changes no machine and no run.
 
-A job with `client:` is carried out by the controller, as the client that owns the tree of the job's run (see [Machines](machine.md#a-clients-act)):
+A job with `command:` is carried out by the controller, as the client that owns the tree of the job's run (see [Machines](machine.md#a-command)):
 
 1. While the run's step is worked out, the controller checks that every layer of the job, its tree's client's ceiling included, holds the permission the act needs. Otherwise the job ends `denied`.
 2. When it carries out the step, it writes the message that client would send into its own inbox, named by the run, the step and the job.

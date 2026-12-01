@@ -314,12 +314,9 @@ Beside the run it started, `corbie test` prints each other run of its store that
 
 ## A tree
 
-`corbie run submit <dir> --at <prefix>` records a directory as a tree. Each `*.yaml` in it is a machine at a location: its path under the prefix, without `.yaml`. A file the directory's `.corbieignore` lists has no location. `--at` defaults to `/` and the directory's own name, and `.` uses the directory's real name.
+`corbie run submit <dir> --at <prefix>` records a directory as a tree. Each `*.yaml` in it that names its type, in itself or in a file it includes, is a machine at a location: its path under the prefix, without `.yaml`. `--at` defaults to `/` and the directory's own name, and `.` uses the directory's real name.
 
 ```yaml
-# house/.corbieignore
-shared/
-
 # house/devices/boiler.yaml
 statechart: boiler
 lifetime: singleton
@@ -331,7 +328,7 @@ states:
     job: { include: shared/boiler-job.yaml }
     on: { done: idle, failed: idle }
 
-# house/shared/boiler-job.yaml            listed: no location
+# house/shared/boiler-job.yaml            no type: no location
 script: ./boiler.js
 input: { target: "${event.data.target}" }
 allow: ["secret:BOILER_PASSWORD@net:boiler.lan:443"]
@@ -355,7 +352,7 @@ $ corbie run start /home/schedules/away --wait
 
 A submit does this, and exits when each run it cancelled has ended and each start has been taken. The controller's start of a singleton is good until it is taken, so the submit waits for it with no limit:
 
-1. It reads every `*.yaml` in the directory and below it, but for `.git`, `.corbie`, test files and what `.corbieignore` lists, and writes out and checks each machine.
+1. It reads every `*.yaml` in the directory and below it, but for directories whose names start with `.` and test files, and writes out and checks each machine.
 2. It records every file at its location in the store, and removes the locations whose files have gone, cancelling every run there. It sends every file in the directory and below it, but for `.git` and `.corbie`, and the store keeps them as the tree's files.
 3. For a changed file, the runs already running at its location do as its `update:` says.
 4. It starts each singleton with no running run, and nothing else.
@@ -374,17 +371,14 @@ It prints a row for each location, with its lifetime and what it did there:
 
 After the rows it prints `cancelled: <id>` for each run it cancelled, as `corbie run remove` does.
 
-`.corbieignore`, at the top of the directory, lists what in it is no machine. Only the one at the top is read.
+A `*.yaml` file is a machine when it names its type, in itself or in a file it includes, and no directory above it in the tree has a name starting with `.`.
 
-- Each line is a path from the directory. A directory, with or without `/` at its end, lists everything below it.
-- A line starting with `#` and an empty line are passed over.
-- A line that names the directory itself, such as `.`, or has a `..` segment, a `/` at its start, a `\` or a control character fails the submit, naming the line. A line naming nothing in the directory is no fault.
-- There are no patterns, so a line holding `*`, `?` or `[`, or starting with `!`, fails the submit too.
-- A listed file has no location: nothing runs there, and a send or a call to its path is to no location. A machine still includes it, runs it with `machine:` and reads it with `files:`.
-- A file listed after a submit is gone from the tree, so the next submit removes its location and cancels its runs.
-- A `*.yaml` that is no machine, such as `.github/workflows/test.yaml` or `docker-compose.yaml`, is a file with a problem until it is listed. Its problem gives the line to add.
+- A file with no type, such as `shared/base.yaml` or `docker-compose.yaml`, has no location: nothing runs there, and a send or a call to its path is to no location. A machine still includes it and reads it with `files:`.
+- A file under a directory whose name starts with `.`, such as `.packs/` or `.github/`, has no location whatever it holds. A machine still includes it, runs it with `machine:` and reads it with `files:`.
+- The submit prints each `*.yaml` it read with no type, as `no type: shared/base.yaml`, after the rows.
+- A file whose type is removed after a submit is no machine, so the next submit removes its location and cancels its runs.
 - A file whose name ends in `.test.yaml` is a test file (see Test files). It has no location, and a submit sends nothing of it.
-- A file given alone, to `corbie run submit <file>` or `corbie test <file>`, is a tree of its own, and no list applies.
+- A file given alone, to `corbie run submit <file>` or `corbie test <file>`, is a tree of its own, and must name its type.
 
 A tree belongs to the client that first submitted it. Every run keeps the definition it started with, and a submit changes no other tree.
 
@@ -394,7 +388,7 @@ The store holds the tree's files, and a directory is a copy of them.
 
 ```
 corbie run submit <dir> --at <prefix>   replaces the tree's files with the directory's
-a job with client: submit               replaces them with the tree a script built (see plugin.md)
+a job with command: submit              replaces them with the tree a script built (see plugin.md)
 POST /trees, to a gateway               replaces them with the files of the form
 corbie run export <prefix> [<dir>]      writes the tree's files into the directory
 corbie run diff <prefix> [<dir>]        compares the tree's files with the directory, and writes nothing
@@ -526,7 +520,7 @@ refund.test.yaml
 3. It takes each step once the run can take it.
 4. It checks the run against `expect:` once the run has ended.
 
-`corbie test <dir>` prints each machine ok or its problems, then runs each test file in the directory and below it, but for those `.corbieignore` lists. It prints a line for each case, then how many of the cases run were ok, and fails when a machine has a problem, a test file is written wrong or a case fails. A test file written wrong prints a line for each thing wrong with it, and none of its cases run. A field of the wrong kind is printed by its line and its place: `line 4: cases.approved.clock: takes one value, and a mapping is written`. A case that fails prints what is not as it expects, each line naming the field, the value and the value wanted:
+`corbie test <dir>` prints each machine ok or its problems, then runs each test file in the directory and below it, but for those under a directory whose name starts with `.`. It prints a line for each case, then how many of the cases run were ok, and fails when a machine has a problem, a test file is written wrong or a case fails. A test file written wrong prints a line for each thing wrong with it, and none of its cases run. A field of the wrong kind is printed by its line and its place: `line 4: cases.approved.clock: takes one value, and a mapping is written`. A case that fails prints what is not as it expects, each line naming the field, the value and the value wanted:
 
 ```
 $ corbie test refund.test.yaml
@@ -824,7 +818,7 @@ corbie run submit house --gateway https://corbie.example.com
 - `corbie run …`, `corbie client show`, `corbie client secret …` and `corbie client value …` take `--gateway`. Any other command refuses it.
 - The command uses no config and no store, and holds no key.
 - A command prints the same through a gateway as with the client's own config.
-- A submit sends each file the directory's machines read: the machines, their scripts, the files they include and `.corbieignore`.
+- A submit sends each file the directory's machines read: the machines, their scripts and the files they include.
 - A file given to a start is at a place whose names are not empty and hold no `.`, `[` or `]`.
 - The gateway names the run a start starts.
 

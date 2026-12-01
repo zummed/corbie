@@ -86,7 +86,7 @@ allow: ["fs.read:${input.dir}/**"]
 
 The client writes the definition out before it sends it:
 
-1. It reads each file the definition names. A file holds any fields. One may give the type, which the definition takes, and a definition that writes a type too writes the same one. `base.yaml` gives none, so in a tree it is listed in `.corbieignore` (see Locations).
+1. It reads each file the definition names. A file holds any fields. One may give the type, which the definition takes, and a definition that writes a type too writes the same one. `base.yaml` gives none, so in a tree it is no machine (see Locations).
 2. In a mapping, it merges in the included fields at every depth. `family.yaml`'s `model:` gets `name` and `secret` from `base.yaml`, and keeps its own `effort`.
 3. In a list or a text, it replaces an item `{ include: <file> }` with that file's list or text, and `{ include: <file>#<path> }` with the value at that path.
 4. It sends the result, which holds no `include:` and keeps each value's file and line.
@@ -122,7 +122,7 @@ An instance never changes its definition. A machine that wants to change how it 
 
 ## Locations
 
-A client submits a directory at a prefix, and the directory becomes a tree (see client.md). Each `*.yaml` in it is a machine with a location: its path under the prefix, without `.yaml`. A file the tree's `.corbieignore` lists has none: nothing runs there and nothing can be sent to it. A machine still includes it, runs it as a child and reads it with `files:`. A test file, whose name ends in `.test.yaml`, has none either: it is no machine, and `corbie test` runs its cases (see client.md).
+A client submits a directory at a prefix, and the directory becomes a tree (see client.md). Each `*.yaml` in it that names its type, in itself or in a file it includes, is a machine with a location: its path under the prefix, without `.yaml`. A file with no type, and every file under a directory whose name starts with `.`, has none: nothing runs there and nothing can be sent to it. A machine still includes it and reads it with `files:`, and runs one that has a type as a child. A test file, whose name ends in `.test.yaml`, has none either: it is no machine, and `corbie test` runs its cases (see client.md).
 
 `lifetime:` says how runs start at a location:
 
@@ -139,7 +139,7 @@ $ corbie run submit house --at /home
 /home/services/weather   transient   recorded
 ```
 
-The submit starts the boiler's run. The thermostat starts a run for each room a send names, and the weather service one for each call or send. `house/.corbieignore` lists `shared/`, so `house/shared/base.yaml` has no location and is not printed.
+The submit starts the boiler's run. The thermostat starts a run for each room a send names, and the weather service one for each call or send. `house/shared/base.yaml` names no type, so it has no location and is printed as `no type`.
 
 Every run has a location, and its authority comes from it: its file's `allow:` and `hooks:`, its tree client's ceiling, and the secrets and values set at its location or above (see permission.md and secret.md).
 
@@ -149,13 +149,10 @@ Every run has a location, and its authority comes from it: its file's `allow:` a
 - `read: [client:wall]` lists the clients, beside the tree's, that read the runs at the location (see permission.md).
 - `lifetime:`, `update:`, `receive:`, `read:` and `limits: { runs: }` belong to a file at a location, and are refused in a machine written in place or made while running.
 
-A file of one line places a machine that a listed file holds at its own location:
+A file of one line places a machine that a file under a `.` directory holds at its own location:
 
 ```yaml
-# project/.corbieignore
-.packs/
-
-# project/.packs/slack/chat/post.yaml        listed: no location
+# project/.packs/slack/chat/post.yaml        under .packs/: no location
 flow: post
 input: { in: string, text: string }
 receive: [bot/bot]
@@ -301,7 +298,7 @@ A `default` that `properties` and `items` do not lead to from the top, such as o
 
 ## Jobs
 
-A machine contains jobs, which do its work. A job is a script, a machine, a send, or a client's act. A machine is named by its file (`machine:`) or by its location (`call:`), a send delivers an event and returns nothing, and a client's act is one the controller carries out as the client of the run's tree.
+A machine contains jobs, which do its work. A job is a script, a machine, a send, or a command. A machine is named by its file (`machine:`) or by its location (`call:`), a send delivers an event and returns nothing, and a command is one of Corbie's commands, which the controller carries out as the client of the run's tree.
 
 | Job | What runs |
 |---|---|
@@ -309,7 +306,7 @@ A machine contains jobs, which do its work. A job is a script, a machine, a send
 | `machine: ./child.yaml` | the machine of that file, as a child run |
 | `call: services/weather` | the machine at that location, as a run of its own whose result is the job's output, or the run there that answers the call (see Sending and calling) |
 | `send: { to, event, data }` | nothing: the job delivers the event to a run and returns nothing |
-| `client: submit` | no script: the controller does the act of that name, as the client of the run's tree (see A client's act) |
+| `command: submit` | no script: the controller runs the command of that name, as the client of the run's tree (see A command) |
 
 A script or a machine has an input, the permissions it may use, a limit on time, and optionally a restart policy. A script also has a limit on memory and tags that choose which runners may take it.
 
@@ -474,18 +471,18 @@ A run started by a send or a call:
 
 For what a machine made while running may address, see [Words from outside](#words-from-outside).
 
-## A client's act
+## A command
 
-A job with `client:` names an act of a client, by the name the command line has for it. The controller carries it out as the client that owns the tree of the job's run, by the code that takes that client's own message, and the job's output is what the client would be given.
+A job with `command:` names one of Corbie's commands, by the name the command line has for it. The controller carries it out as the client that owns the tree of the job's run, by the code that takes that client's own message, and the job's output is what the client would be given.
 
 ```yaml
 job:
-  client: submit
+  command: submit
   input: { at: /house, tree: "${stages.build.output.tree}" }
   allow: [at:/house]
 ```
 
-| `client:` | `input:` | Needs | Output |
+| `command:` | `input:` | Needs | Output |
 |---|---|---|---|
 | `export` | `at`, a tree's prefix | `at:<prefix>` | `{ at, version, files }`, each file a blob by its path |
 | `submit` | `at`, and `tree`, which `trees.build` gave | `at:<prefix>` | `{ version, missing, untrusted }`, as a submit's receipt gives them |
@@ -493,7 +490,7 @@ job:
 | `show` | `run`, a run's ID, and optionally `record` | `runs:<prefix>` at or above the run's location | the run as `corbie run show --json` gives it; where `record` is true, with `record`, a blob that holds the entries of its record |
 
 - The job has an input, the permissions it may use and a limit on time. No runner takes part, and no script runs.
-- The act is all the job names: `input:` is filled as any job's is, and `client:` is written out.
+- The command is all the job names: `input:` is filled as any job's is, and `command:` is written out.
 - A refusal the client would be given fails the job, with the controller's words as its error.
 - `ls` and `show` give the runs in the trees that client owns. A run in another client's tree is refused, also where its file's `read:` lists the client.
 - `show` gives a run that has started at a location. A run waiting to start, a refused start and a client's call into another client's tree are refused.

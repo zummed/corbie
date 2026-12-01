@@ -29,14 +29,14 @@ When something goes wrong, the layer that notices passes the error up untouched,
 
 ## Trees and locations
 
-A client submits a directory of machine files at a prefix, and the directory becomes a **tree**. Each `*.yaml` file is a machine with a **location**: its path under the prefix, without `.yaml`. A file the directory's `.corbieignore` lists has no location, and machines include it.
+A client submits a directory of machine files at a prefix, and the directory becomes a **tree**. Each `*.yaml` file that names its type, in itself or in a file it includes, is a machine with a **location**: its path under the prefix, without `.yaml`. A file with no type has no location, and machines include it. Corbie reads no machine under a directory whose name starts with `.`.
 
 ```
 corbie run submit house --at /home
 
 house/devices/boiler.yaml        /home/devices/boiler
 house/thermostats/kitchen.yaml   /home/thermostats/kitchen
-house/shared/base.yaml           listed in .corbieignore: no location
+house/shared/base.yaml           no type: no location
 ```
 
 - A tree belongs to the client that first submitted it. Only that client submits there and cancels the runs at its locations. It and the clients a file's `read:` lists read the runs there.

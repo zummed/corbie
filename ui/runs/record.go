@@ -437,10 +437,10 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 		}
 		for k := range e.Asks {
 			a := &e.Asks[k]
-			if a.Name != "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild || a.Kind == instance.AskHold || a.Kind == instance.AskCall || a.Kind == instance.AskClient) {
+			if a.Name != "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild || a.Kind == instance.AskHold || a.Kind == instance.AskCall || a.Kind == instance.AskCommand) {
 				jobs[named(a.Name)] = a
 			}
-			if a.Name != "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild || a.Kind == instance.AskCall || a.Kind == instance.AskClient) {
+			if a.Name != "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild || a.Kind == instance.AskCall || a.Kind == instance.AskCommand) {
 				began[named(a.Name)] = e.Time
 			}
 			switch a.Kind {

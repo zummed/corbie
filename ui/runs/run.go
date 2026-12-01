@@ -975,8 +975,8 @@ func waitsOf(run *client.Run, st *client.State, kids []*client.Run, at time.Time
 				waits = append(waits, wait{Text: "held " + jobOf(j.Name), Job: goingOf(j, at)})
 			case j.Call != "":
 				waits = append(waits, wait{Text: "call " + j.Call, Job: goingOf(j, at)})
-			case j.Act != "":
-				waits = append(waits, wait{Text: "client's act " + j.Act, Job: goingOf(j, at)})
+			case j.Command != "":
+				waits = append(waits, wait{Text: "command " + j.Command, Job: goingOf(j, at)})
 			case j.Runner != "" || !j.Again.IsZero():
 				waits = append(waits, wait{Text: "job " + jobOf(j.Name), Job: goingOf(j, at)})
 			}
@@ -1038,7 +1038,7 @@ func marksOf(id string, entries []client.Entry, status string, st *client.State,
 			}
 		}
 		for _, a := range e.Asks {
-			if a.Kind != instance.AskScript && a.Kind != instance.AskChild && a.Kind != instance.AskCall && a.Kind != instance.AskClient {
+			if a.Kind != instance.AskScript && a.Kind != instance.AskChild && a.Kind != instance.AskCall && a.Kind != instance.AskCommand {
 				continue
 			}
 			name := jobOf(a.Name)

@@ -136,9 +136,9 @@ type Job struct {
 	Restart *Restart `json:"restart,omitzero"`
 	Memory  int64    `json:"memory,omitzero"`
 	Tags    []string `json:"tags,omitzero"`
-	// Client is an act of a client, which the controller carries out as the
-	// client of the run's tree.
-	Client  string `json:"client,omitzero"`
+	// Command is one of Corbie's commands, which the controller carries out
+	// as the client of the run's tree.
+	Command string `json:"command,omitzero"`
 	Approve bool   `json:"approve,omitzero"`
 	// Meta is data the job's hooks read, and nothing else does.
 	Meta any `json:"meta,omitzero"`
@@ -173,8 +173,8 @@ func (r *Job) IsMachine() bool { return r.Machine != "" || isDefinition(r.Stored
 func (r *Job) IsSend() bool { return r.Send != nil }
 func (r *Job) IsCall() bool { return r.Call != nil }
 
-// IsClient says whether the job is a client's act.
-func (r *Job) IsClient() bool { return r.Client != "" }
+// IsCommand says whether the job is a command.
+func (r *Job) IsCommand() bool { return r.Command != "" }
 
 // An Address names a run: the run of a singleton location, the run for a key
 // at a keyed location, or one run by its ID. As the sender of an event it may

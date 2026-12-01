@@ -5,6 +5,13 @@ Each section lists what changed after one release, the newest first.
 compatible before version 1: a file or a command written the old way is
 refused.
 
+After 0.49.0
+------------
+
+A job that runs one of Corbie's commands writes `command:` where it wrote
+`client:`, which is refused: `command: export`, `command: submit`,
+`command: ls` or `command: show`. A hook reads it as `job.command`.
+
 After 0.47.0
 ------------
 

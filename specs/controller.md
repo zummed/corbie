@@ -146,12 +146,12 @@ An export waits for a submit of the tree still being carried out, and changes no
 
 A job with `command:` is carried out by the controller, as the client that owns the tree of the job's run (see [Machines](machine.md#a-command)):
 
-1. While the run's step is worked out, the controller checks that every layer of the job, its tree's client's ceiling included, holds the permission the act needs. Otherwise the job ends `denied`.
+1. While the run's step is worked out, the controller checks that every layer of the job, its tree's client's ceiling included, holds the permission the command needs. Otherwise the job ends `denied`.
 2. When it carries out the step, it writes the message that client would send into its own inbox, named by the run, the step and the job.
 3. It takes the message by the steps it takes a client's by, with every check of those steps.
 4. Where it writes a client its receipt, it first writes the job's result: the receipt's content as the output, or the refusal as the error. The receipt is written beside it, in that client's receipts, and marks the message as answered.
 
-| Act | The message | What differs from a client's |
+| Command | The message | What differs from a client's |
 |---|---|---|
 | `export` | a submit marked as an export, naming no directory | each file is copied into the run's record, and the output names it there |
 | `submit` | the submit the job's process built | its files are blobs of the run's record, it names no directory, and it is refused when the tree is not at the version it was built from |

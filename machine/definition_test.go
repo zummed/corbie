@@ -194,7 +194,7 @@ func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
 	if got := problems(t, "probe: p\nValue: 1\n", nil); !strings.Contains(got, `"Value" is not a field that belongs here: a probe takes probe, description, input, keep, limits, allow, deny, approve, hooks, title, meta, lifetime, update, receive, read, work, value`) {
 		t.Fatalf("a name in the wrong case: %s", got)
 	}
-	if got := problems(t, "probe: p\nwork:\n  a: { script: ./a.js, retries: 3 }\n", map[string]string{"a.js": ""}); !strings.Contains(got, `"retries" is not a field that belongs here: a job takes script, files, machine, send, call, key, client, input, allow, deny, timeout, restart, memory, tags, approve`) {
+	if got := problems(t, "probe: p\nwork:\n  a: { script: ./a.js, retries: 3 }\n", map[string]string{"a.js": ""}); !strings.Contains(got, `"retries" is not a field that belongs here: a job takes script, files, machine, send, call, key, command, input, allow, deny, timeout, restart, memory, tags, approve`) {
 		t.Fatalf("an unknown field of a job: %s", got)
 	}
 	// A value written where a mapping should be is refused the same way.
@@ -203,9 +203,9 @@ func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
 	want := []string{
 		"work.a.call: a call is written as its location: call: services/weather",
 		"work.b.send: this should be a mapping of fields, and is text: an event a job sends takes to, event, data",
-		"work.c: this should be a mapping of fields, and is a number: a job takes script, files, machine, send, call, key, client, input, allow, deny, timeout, restart, memory, tags, approve, meta",
+		"work.c: this should be a mapping of fields, and is a number: a job takes script, files, machine, send, call, key, command, input, allow, deny, timeout, restart, memory, tags, approve, meta",
 		"work.d.restart: this should be a mapping of fields, and is a number: a job's restart policy takes after, limit, delay",
-		"work.d: a job writes one of script:, machine:, call:, send: and client:, and this one writes none",
+		"work.d: a job writes one of script:, machine:, call:, send: and command:, and this one writes none",
 	}
 	if lines := strings.Split(got, "\n"); len(lines) != len(want) {
 		t.Fatalf("a value that is no mapping gave:\n%s", got)

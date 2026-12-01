@@ -496,7 +496,7 @@ job:
 - `show` gives a run that has started at a location. A run waiting to start, a refused start and a client's call into another client's tree are refused.
 - `ls` gives at most 100 runs by default.
 - A record is at most 4 MiB. `show` with `record` fails for a larger one, with the reason.
-- The act is carried out while the job waits. A job that timed out, or was cancelled with its run, before the controller took its submit records nothing.
+- The command is carried out while the job waits. A job that timed out, or was cancelled with its run, before the controller took its submit records nothing.
 - A machine made while running has no such job: one that asks for it fails.
 
 A flow reads a tree, changes it in a script and submits it in three stages (see [Plugins](plugin.md#trees)).

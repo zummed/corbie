@@ -39,9 +39,9 @@ import (
 //     with that run, nor that run with the job.
 
 // addresses says a request sends to a run by its address, calls a location
-// or does a client's act: what a machine made while running may not ask for.
+// or runs a command: what a machine made while running may not ask for.
 func addresses(r machine.Request) bool {
-	return sendsTo(r) || r.Job != nil && (r.Job.IsCall() || r.Job.IsSend() || r.Job.IsClient())
+	return sendsTo(r) || r.Job != nil && (r.Job.IsCall() || r.Job.IsSend() || r.Job.IsCommand())
 }
 
 // isCall says a start is of a run a call starts: a call job's, or a

@@ -14,7 +14,7 @@ const changer = `flow: change
 input: { at: string, files: map }
 stages:
   read:
-    job: { client: export, input: { at: "${input.at}" }, allow: ["at:${input.at}"] }
+    job: { command: export, input: { at: "${input.at}" }, allow: ["at:${input.at}"] }
   build:
     job:
       script: ./build.js
@@ -22,7 +22,7 @@ stages:
   submit:
     when: ${stages.build.output.problems.length == 0}
     job:
-      client: submit
+      command: submit
       input: { at: "${input.at}", tree: "${stages.build.output.tree}" }
       allow: ["at:${input.at}"]
 output:
@@ -160,14 +160,14 @@ func TestJobListsAndShowsRuns(t *testing.T) {
 	dir := files(t, map[string]string{
 		"home/hall.yaml":  "flow: hall\nstages:\n  say: { job: { script: ./hall.js } }\noutput: ${stages.say.output}\n",
 		"home/hall.js":    `log("lit"); return "the hall is dark"`,
-		"watch/many.yaml": "flow: many\ninput: { limit: number }\nstages:\n  ls: { job: { client: ls, input: { at: /home, limit: \"${input.limit}\" }, allow: [runs:/home] } }\n",
-		"watch/ls.yaml":   "flow: ls\nstages:\n  ls: { job: { client: ls, input: { at: /home, limit: 5 }, allow: [runs:/home] } }\noutput: ${stages.ls.output}\n",
-		"watch/show.yaml": "flow: show\ninput: { run: string }\nstages:\n  show: { job: { client: show, input: { run: \"${input.run}\", record: true }, allow: [runs:/home] } }\n  read: { job: { script: ./read.js, input: { record: \"${stages.show.output.record}\" } } }\noutput: { run: \"${stages.show.output}\", record: \"${stages.read.output}\" }\n",
+		"watch/many.yaml": "flow: many\ninput: { limit: number }\nstages:\n  ls: { job: { command: ls, input: { at: /home, limit: \"${input.limit}\" }, allow: [runs:/home] } }\n",
+		"watch/ls.yaml":   "flow: ls\nstages:\n  ls: { job: { command: ls, input: { at: /home, limit: 5 }, allow: [runs:/home] } }\noutput: ${stages.ls.output}\n",
+		"watch/show.yaml": "flow: show\ninput: { run: string }\nstages:\n  show: { job: { command: show, input: { run: \"${input.run}\", record: true }, allow: [runs:/home] } }\n  read: { job: { script: ./read.js, input: { record: \"${stages.show.output.record}\" } } }\noutput: { run: \"${stages.show.output}\", record: \"${stages.read.output}\" }\n",
 		"watch/read.js":   `return blobs.read(input.record, { as: "json" }).map(e => e.step ? "step" : e.name)`,
-		"watch/at.yaml":   "flow: at\nstages:\n  ls: { job: { client: ls, input: { at: /home }, allow: [at:/home] } }\noutput: ${stages.ls.output.runs.length}\n",
+		"watch/at.yaml":   "flow: at\nstages:\n  ls: { job: { command: ls, input: { at: /home }, allow: [at:/home] } }\noutput: ${stages.ls.output.runs.length}\n",
 		"big/loud.yaml":   "flow: loud\nstages:\n  say: { job: { script: ./loud.js } }\n",
 		"big/loud.js":     `for (let i = 0; i < 5; i++) emit("note", "a".repeat(1 << 20))`,
-		"watch/big.yaml":  "flow: big\ninput: { run: string }\nstages:\n  show: { job: { client: show, input: { run: \"${input.run}\", record: true }, allow: [runs:/big] } }\n",
+		"watch/big.yaml":  "flow: big\ninput: { run: string }\nstages:\n  show: { job: { command: show, input: { run: \"${input.run}\", record: true }, allow: [runs:/big] } }\n",
 	})
 	m.ok("", "run", "submit", filepath.Join(dir, "home"))
 	m.ok("", "run", "submit", filepath.Join(dir, "watch"))
@@ -251,13 +251,13 @@ func TestJobListsAndShowsRuns(t *testing.T) {
 			t.Errorf("the limit %s ended %d: %s%s", limit, status, out, said)
 		}
 	}
-	// The record says the act was asked for.
+	// The record says the command was asked for.
 	var lister struct{ ID string }
 	if err := json.Unmarshal([]byte(m.ok("", "run", "start", "/watch/many", "--input", `{"limit": 2}`, "--wait", "--json")), &lister); err != nil || lister.ID == "" {
 		t.Fatalf("the run that lists: %v", err)
 	}
-	if out := m.ok("", "run", "show", lister.ID, "--record"); !strings.Contains(out, "-> job ls: a client's act, ls") {
-		t.Errorf("the record lacks the act:\n%s", out)
+	if out := m.ok("", "run", "show", lister.ID, "--record"); !strings.Contains(out, "-> job ls: a command, ls") {
+		t.Errorf("the record lacks the command:\n%s", out)
 	}
 	// An at: entry is a runs: entry for its prefix.
 	if out := m.ok("", "run", "start", "/watch/at", "--wait"); !strings.Contains(out, "output: 2") {
@@ -265,10 +265,11 @@ func TestJobListsAndShowsRuns(t *testing.T) {
 	}
 }
 
-// A client's act is written out and takes what a job of the controller's
-// takes. A submit of a tree built from a version the tree has left is
-// refused with the reason, and the flow reads the tree again.
-func TestJobsActIsWrittenOutAndRefusedWhenStale(t *testing.T) {
+// A command is written out and takes what a job of the controller's
+// takes, and a job that writes client: is told a job takes command:. A
+// submit of a tree built from a version the tree has left is refused with
+// the reason, and the flow reads the tree again.
+func TestJobsCommandIsWrittenOutAndRefusedWhenStale(t *testing.T) {
 	m, _ := working(t, "all")
 	job := func(rest string) string { return "flow: f\nstages:\n  s:\n    job:\n" + rest }
 	dir := files(t, map[string]string{
@@ -276,33 +277,36 @@ func TestJobsActIsWrittenOutAndRefusedWhenStale(t *testing.T) {
 		"home/hall.js":      `return "dark"`,
 		"b/change.yaml":     changer,
 		"b/build.js":        changerBuild,
-		"b/unknown.yaml":    job("      client: remove\n      input: { at: /home }\n"),
-		"b/expression.yaml": job("      client: \"${input.act}\"\n"),
-		"b/memory.yaml":     job("      client: ls\n      input: { at: /home }\n      memory: 64MB\n"),
-		"b/two.yaml":        job("      client: ls\n      call: change\n"),
-		"b/hook.yaml":       "flow: f\nhooks:\n  h: { before: { client: ls, input: { at: /home } } }\nstages:\n  s: { job: { call: change } }\n",
-		"b/relative.yaml":   job("      client: export\n      input: { at: home }\n      allow: [at:/home]\n"),
+		"b/unknown.yaml":    job("      command: remove\n      input: { at: /home }\n"),
+		"b/expression.yaml": job("      command: \"${input.command}\"\n"),
+		"b/memory.yaml":     job("      command: ls\n      input: { at: /home }\n      memory: 64MB\n"),
+		"b/two.yaml":        job("      command: ls\n      call: change\n"),
+		"b/hook.yaml":       "flow: f\nhooks:\n  h: { before: { command: ls, input: { at: /home } } }\nstages:\n  s: { job: { call: change } }\n",
+		"b/client.yaml":     job("      client: ls\n      input: { at: /home }\n"),
+		"b/relative.yaml":   job("      command: export\n      input: { at: home }\n      allow: [at:/home]\n"),
 		"b/rooted.yaml": `flow: rooted
 stages:
-  read: { job: { client: export, input: { at: /home }, allow: [at:/home] } }
+  read: { job: { command: export, input: { at: /home }, allow: [at:/home] } }
   build: { job: { script: ./rooted.js, input: { tree: "${stages.read.output}" }, timeout: 20s } }
 `,
 		"b/rooted.js": `input.tree.files["/a.yaml"] = input.tree.files["hall.yaml"]; return trees.build(input.tree, { files: {} })`,
 		"b/stale.yaml": `flow: stale
 stages:
-  read: { job: { client: export, input: { at: /home }, allow: [at:/home] } }
+  read: { job: { command: export, input: { at: /home }, allow: [at:/home] } }
   build: { job: { script: ./build.js, input: { tree: "${stages.read.output}", files: { "one.md": "one" } } } }
   other: { follows: [build], job: { call: change, input: { at: /home, files: { "two.md": "two" } }, allow: ["send:/b/change"] } }
   submit:
     follows: [other]
-    job: { client: submit, input: { at: /home, tree: "${stages.build.output.tree}" }, allow: [at:/home] }
+    job: { command: submit, input: { at: /home, tree: "${stages.build.output.tree}" }, allow: [at:/home] }
 `,
 	})
 	m.ok("", "run", "submit", filepath.Join(dir, "home"))
 	status, out, said := m.run("", "run", "submit", filepath.Join(dir, "b"))
-	for _, want := range []string{`"remove": a client's act is written out, and is one of export, submit, ls, show`, `a client's act is written out`,
-		"a client's act takes input, timeout, approve, meta, allow and deny: it has no restart, memory, tags or files",
-		"a job writes one of script:, machine:, call:, send: and client:", "a hook is a script, a machine, a call or a send, and no client's act"} {
+	for _, want := range []string{`"remove": a command is written out, and is one of export, submit, ls, show`, `a command is written out`,
+		"a command takes input, timeout, approve, meta, allow and deny: it has no restart, memory, tags or files",
+		"a job writes one of script:, machine:, call:, send: and command:", "a hook is a script, a machine, a call or a send, and no command",
+		`"client" is not a field that belongs here: a job takes script, files, machine, send, call, key, command,`,
+		"a job writes one of script:, machine:, call:, send: and command:, and this one writes none"} {
 		if status == 0 || !strings.Contains(out+said, want) {
 			t.Errorf("the submit ended %d and lacks %q:\n%s%s", status, want, out, said)
 		}

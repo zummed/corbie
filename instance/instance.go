@@ -65,7 +65,7 @@ func (h *Head) HasEnded() bool { return h.Status != Running }
 // of the client's trees, or its head lists the client among those its
 // file's read: names. listed says whether the head's list counts: it does
 // for a client, which opens only what was sealed to it, and not for a job
-// that does a client's act, which the controller reads for with its own key.
+// that runs a command, which the controller reads for with its own key.
 func Reads(run string, head *Head, client string, listed bool) bool {
 	return store.InstanceClient(run) == client || listed && head != nil && slices.Contains(head.Readers, client)
 }
@@ -308,8 +308,8 @@ type Going struct {
 	// Answer says a call job waits for the answer of a keyed run or a
 	// singleton, from whichever run took the call.
 	Answer bool `json:"answer,omitzero"`
-	// Needs is the permission a client's act needs, worked out when the job
-	// is asked for.
+	// Needs is the permission a command needs, worked out when the job is
+	// asked for.
 	Needs string `json:"needs,omitzero"`
 	// Due is when a job's result is due.
 	Due time.Time `json:"due,omitzero"`
@@ -383,7 +383,7 @@ const (
 	AskHold    = "hold"    // a job is held for the hooks before it
 	AskNote    = "note"    // something to be seen in the record
 	AskTell    = "tell"    // a note for the record of the run that started this one
-	AskClient  = "client"  // do a client's act for a job
+	AskCommand = "command" // carry out a command for a job
 )
 
 // An Ask is one thing a step asked for.

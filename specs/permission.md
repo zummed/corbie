@@ -117,8 +117,8 @@ the job may                     submit /house
 - The job acts as the client that owns the tree of its run. A tree another client owns is refused, and so is a run in another client's tree, also one whose file's `read:` lists that client.
 - An `at:` entry is a `runs:` entry for its prefix, so a job allowed to submit a tree reads its runs.
 - A job allowed `runs:` and no `at:` reads runs and changes nothing.
-- The runner's ceiling takes no part, and holds neither kind: the controller carries the act out.
-- No group holds `at` or `runs`, so a job has one only where its definition writes it or `all`. A start's list that narrows a run holds the entry for an act the run does.
+- The runner's ceiling takes no part, and holds neither kind: the controller carries the command out.
+- No group holds `at` or `runs`, so a job has one only where its definition writes it or `all`. A start's list that narrows a run holds the entry for a command the run runs.
 - A machine made while running has no such job, so a model does not give itself either.
 - `approve: [at:/house]` marks each job that declares it, as it marks a job that declares any other permission.
 

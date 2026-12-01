@@ -259,8 +259,8 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 	case instance.AskTell:
 		return p.tell(ask.To, inst, ask.Message, ask.Text, asked(inst, step))
 
-	case instance.AskClient:
-		return p.carryAct(inst, step, ask)
+	case instance.AskCommand:
+		return p.carryCommand(inst, step, ask)
 
 	case instance.AskEvent:
 		if ask.Job != nil {
@@ -447,7 +447,7 @@ func ownLayer(job *machine.Job, in string) permission.Layer {
 // layersOf gives every layer of a job but its tree client's ceiling, each
 // by name: the job's own lists in the definition named in, then those above
 // it. They are the layers a runner is sent, and those a send, a call and a
-// client's act are checked against.
+// command are checked against.
 func layersOf(st *instance.State, job *machine.Job, in string) []permission.Layer {
 	return append([]permission.Layer{ownLayer(job, in)}, layersAbove(st, job)...)
 }

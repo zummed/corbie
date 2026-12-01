@@ -378,7 +378,7 @@ type Sender struct {
 	last time.Time
 }
 
-// JobSubmit names the message that carries a client's act a job asked for:
+// JobSubmit names the message that carries a command a job asked for:
 // the time the step was taken, as a client's message is named, so that the
 // submits of one tree sort in the order they were made, and then the step
 // that asked.

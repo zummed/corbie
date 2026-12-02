@@ -92,8 +92,8 @@ func Test_ctl_cancel_reaches_child_not_yet_started(t *testing.T) {
 	w.settle()
 	var child string
 	for _, at := range w.list(store.Finished("ctl")) {
-		if inst := store.RunOf("ctl", at); inst != id {
-			child = inst
+		if other := store.RunOf("ctl", at); other != id {
+			child = other
 		}
 	}
 	if child == "" || w.head(child).Status != run.Cancelled || w.head(id).Status != run.Cancelled {

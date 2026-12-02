@@ -56,11 +56,11 @@ func (a *arrival) fresh() bool {
 
 // starts says an arrival starts a run: a start, or an event sent to a
 // key that names the run it starts.
-func (a *arrival) starts(inst string) bool {
+func (a *arrival) starts(id string) bool {
 	if a.wake || a.msg.Start == nil {
 		return false
 	}
-	return a.msg.Kind == run.KindStart || a.isSend() && a.msg.Start.Run == inst
+	return a.msg.Kind == run.KindStart || a.isSend() && a.msg.Start.Run == id
 }
 
 // senderOf names the sender of a message the controller wrote for a run:
@@ -324,7 +324,7 @@ func (b *build) refused(kind, value string, layers []permission.Layer) (*machine
 	if r := (&permission.Set{Layers: layers, Prefix: b.st.Tree}).Check(kind, value); r != nil {
 		return denied(r), nil
 	}
-	name := store.RunClient(b.inst)
+	name := store.RunClient(b.id)
 	client, err := b.p.trusted(name)
 	if err != nil {
 		return nil, err
@@ -525,13 +525,13 @@ func (b *build) counted(at string) {
 // ownStart says a message is the one that started the run, here again
 // from a carry-out done again. Another that would have started it, had it
 // sorted first, is an event like any other.
-func ownStart(st *run.State, inst string, a *arrival) bool {
-	return a.starts(inst) && a.msg.Cause != nil && *a.msg.Cause == st.Above.Cause
+func ownStart(st *run.State, id string, a *arrival) bool {
+	return a.starts(id) && a.msg.Cause != nil && *a.msg.Cause == st.Above.Cause
 }
 
 // sent takes an event sent to the run by its address.
 func (b *build) sent(a *arrival) {
-	if ownStart(b.st, b.inst, a) || !b.hear(a) {
+	if ownStart(b.st, b.id, a) || !b.hear(a) {
 		b.drop(a)
 		return
 	}
@@ -557,12 +557,12 @@ func (b *build) sent(a *arrival) {
 func (b *build) refuses(msg *run.Message, def *machine.Definition) string {
 	name, call := msg.Event.Name, isCallEvent(msg)
 	switch {
-	case msg.To.At != b.st.Location && !(msg.To.At == "" && msg.Sender != nil && msg.Sender.Client == store.RunClient(b.inst)):
+	case msg.To.At != b.st.Location && !(msg.To.At == "" && msg.Sender != nil && msg.Sender.Client == store.RunClient(b.id)):
 		// The tree's client names a run of its own by its ID alone.
-		return fmt.Sprintf("the run %s is not at %s", b.inst, msg.To.At)
-	case !machine.Receives(def) && (call || !(msg.Start != nil && msg.Start.Run == b.inst)):
+		return fmt.Sprintf("the run %s is not at %s", b.id, msg.To.At)
+	case !machine.Receives(def) && (call || !(msg.Start != nil && msg.Start.Run == b.id)):
 		// A send that starts a run of a flow or an agent is its start.
-		return fmt.Sprintf("the run %s is a %s, which takes no sent event", b.inst, def.Type)
+		return fmt.Sprintf("the run %s is a %s, which takes no sent event", b.id, def.Type)
 	case machine.Reserved(name) && !call || machine.Owns(def, name):
 		return fmt.Sprintf("%q is the name of an event the run gives itself", name)
 	case !b.receives(def, msg.Sender, name):
@@ -580,7 +580,7 @@ func isCallEvent(msg *run.Message) bool {
 // receives says whether a definition's receive: lists a sender for an
 // event. The tree's own client is always listed.
 func (b *build) receives(def *machine.Definition, sender *machine.Address, event string) bool {
-	if sender != nil && sender.Client != "" && sender.Client == store.RunClient(b.inst) {
+	if sender != nil && sender.Client != "" && sender.Client == store.RunClient(b.id) {
 		return true
 	}
 	return machine.ReceivesFrom(def, b.st.Tree, sender, event)
@@ -629,7 +629,7 @@ func noteName(message string) string {
 // claim takes a key's file, named at, for a run. It gives the run that has
 // the key where that is another. A file whose run has ended, or never
 // began, is replaced. The file is sealed to the controller alone.
-func (p *pass) claim(inst, at, key, start string) (string, error) {
+func (p *pass) claim(id, at, key, start string) (string, error) {
 	for {
 		file, mark, err := run.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, at, key)
 		if err != nil && !isAltered(err) {
@@ -640,7 +640,7 @@ func (p *pass) claim(inst, at, key, start string) (string, error) {
 			how = store.OnlyIfUnchanged(mark)
 		}
 		if file != nil {
-			if file.Run == inst {
+			if file.Run == id {
 				return "", nil
 			}
 			live, _, err := p.live(file)
@@ -651,7 +651,7 @@ func (p *pass) claim(inst, at, key, start string) (string, error) {
 				return file.Run, nil
 			}
 		}
-		data, err := p.c.ID.Write(at, p.now, noEnd, run.KeyFile{Key: key, Run: inst, Start: start}, p.c.ID.Card)
+		data, err := p.c.ID.Write(at, p.now, noEnd, run.KeyFile{Key: key, Run: id, Start: start}, p.c.ID.Card)
 		if err != nil {
 			return "", err
 		}
@@ -720,9 +720,9 @@ func startsAtKey(msg *run.Message) (*run.Start, bool) {
 }
 
 // free deletes a key's file, named at, where it still names the run.
-func (p *pass) free(inst, at, key string) error {
+func (p *pass) free(id, at, key string) error {
 	file, mark, err := run.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, at, key)
-	if err != nil && !isAltered(err) || mark == store.None || file != nil && file.Run != inst {
+	if err != nil && !isAltered(err) || mark == store.None || file != nil && file.Run != id {
 		return err
 	}
 	_, err = p.store.Delete(p.ctx, at, store.OnlyIfUnchanged(mark))
@@ -731,26 +731,26 @@ func (p *pass) free(inst, at, key string) error {
 
 // toAddress carries out a send action to a run by its address. An event
 // that cannot be written is noted in the sender's record.
-func (p *pass) toAddress(inst string, step *run.Step, ask *run.Ask) error {
-	msg, failure, err := p.addressed(inst, step, ask)
+func (p *pass) toAddress(id string, step *run.Step, ask *run.Ask) error {
+	msg, failure, err := p.addressed(id, step, ask)
 	if err != nil || failure == nil {
 		return err
 	}
-	return p.tell(inst, inst, ask.Message+".note", notDelivered(msg, failure.Error), asked(inst, step))
+	return p.tell(id, id, ask.Message+".note", notDelivered(msg, failure.Error), asked(id, step))
 }
 
 // sendJob carries out a send job: its event, and then its result, done with
 // no output. An event that cannot be written fails the job.
-func (p *pass) sendJob(inst string, step *run.Step, ask *run.Ask) error {
-	_, failure, err := p.addressed(inst, step, ask)
+func (p *pass) sendJob(id string, step *run.Step, ask *run.Ask) error {
+	_, failure, err := p.addressed(id, step, ask)
 	if err != nil {
 		return err
 	}
 	if failure != nil {
 		failure.Error = fmt.Sprintf("the event %s could not be sent: %s", ask.Event.Name, failure.Error)
-		return p.failJob(inst, ask.Name, ask.Message+".failed", failure)
+		return p.failJob(id, ask.Name, ask.Message+".failed", failure)
 	}
-	msg := &run.Message{Kind: run.KindResult, Run: inst, From: inst,
+	msg := &run.Message{Kind: run.KindResult, Run: id, From: id,
 		Result: &run.Result{Job: ask.Name, Status: run.Done, Final: true}}
 	_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".done"), noEnd, msg, p.c.ID.Card)
 	return err
@@ -763,7 +763,7 @@ func (p *pass) sendJob(inst string, step *run.Step, ask *run.Ask) error {
 // starts a run of a transient location. It gives the message, and why it
 // could not be written, if it could not. One that starts a run at a key and
 // cannot be written deletes the key's file written for that run.
-func (p *pass) addressed(inst string, step *run.Step, ask *run.Ask) (*run.Message, *machine.Error, error) {
+func (p *pass) addressed(id string, step *run.Step, ask *run.Ask) (*run.Message, *machine.Error, error) {
 	if ask.To == "" || ask.Undelivered {
 		return nil, nil, nil // written in the record, and nowhere else
 	}
@@ -772,13 +772,13 @@ func (p *pass) addressed(inst string, step *run.Step, ask *run.Ask) (*run.Messag
 	if err != nil {
 		return nil, nil, err
 	}
-	sender := runOf(inst, st).Address()
+	sender := runOf(id, st).Address()
 	if ask.Kind == run.AskCall {
 		// The call's answer goes to the calling job.
 		sender.Job = ask.Name
 	}
 	to := &machine.Address{At: ask.Location}
-	msg := &run.Message{Kind: run.KindSend, Run: ask.To, From: inst, To: to, Sender: sender, Cause: asked(inst, step),
+	msg := &run.Message{Kind: run.KindSend, Run: ask.To, From: id, To: to, Sender: sender, Cause: asked(id, step),
 		Event: &machine.Event{Name: ask.Event.Name, Data: data}}
 	switch {
 	case ask.Direct:

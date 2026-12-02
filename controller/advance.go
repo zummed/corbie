@@ -20,9 +20,9 @@ import (
 //
 // A copy that finds the step's number taken throws its own result away and
 // starts again from 1, so it acts only on the entry that was written.
-func (p *pass) advance(inst string, waiting []*arrival) error {
+func (p *pass) advance(id string, waiting []*arrival) error {
 	for len(waiting) > 0 {
-		head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, inst)
+		head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, id)
 		if err != nil && !isAltered(err) {
 			return err
 		}
@@ -30,7 +30,7 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 		if head != nil {
 			from = head.Step
 		}
-		latest, err := run.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, inst, from)
+		latest, err := run.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, id, from)
 		if err != nil {
 			return err
 		}
@@ -55,13 +55,13 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 			}
 		}
 		if latest != nil && (head == nil || head.Step < latest.Number || uses(latest, waiting)) {
-			if err := p.finish(inst, latest); err != nil {
+			if err := p.finish(id, latest); err != nil {
 				return err
 			}
 			waiting = slices.DeleteFunc(waiting, func(a *arrival) bool { return slices.Contains(latest.Used, a.name) })
 			continue
 		}
-		taken, err := p.take(inst, latest, waiting)
+		taken, err := p.take(id, latest, waiting)
 		if errors.Is(err, errLeft) {
 			return nil // what is waiting waits for a later pass
 		}
@@ -108,11 +108,11 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 		if taken.step == nil {
 			continue
 		}
-		readers, err := p.readers(inst, &taken.step.State)
+		readers, err := p.readers(id, &taken.step.State)
 		if err != nil {
 			return err
 		}
-		written, err := p.write(store.Step(p.ctl, inst, taken.step.Number), noEnd, taken.step, append(readers, p.c.ID.Card)...)
+		written, err := p.write(store.Step(p.ctl, id, taken.step.Number), noEnd, taken.step, append(readers, p.c.ID.Card)...)
 		if err != nil {
 			return err
 		}
@@ -122,7 +122,7 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 			waiting = append(taken.used, waiting...)
 			continue
 		}
-		if err := p.finish(inst, taken.step); err != nil {
+		if err := p.finish(id, taken.step); err != nil {
 			return err
 		}
 	}
@@ -161,9 +161,9 @@ func isAltered(err error) bool {
 // readers are the clients everything in a run's record is sealed to,
 // beside the controller: the client of the root's tree, and each client its
 // root's file lists in read: that the controller trusts.
-func (p *pass) readers(inst string, st *run.State) ([]identity.Card, error) {
+func (p *pass) readers(id string, st *run.State) ([]identity.Card, error) {
 	var cards []identity.Card
-	owner := store.RunClient(inst)
+	owner := store.RunClient(id)
 	t, err := p.trusted(owner)
 	if err != nil {
 		return nil, err

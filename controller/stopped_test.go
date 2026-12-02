@@ -123,20 +123,20 @@ func (w *world) story() string {
 	heads := append(w.list(store.Running("ctl")), w.list(store.Finished("ctl"))...)
 	byMachine := map[string]string{}
 	for _, at := range heads {
-		inst := store.RunOf("ctl", at)
-		if head := w.head(inst); head != nil {
-			byMachine[head.Machine] = inst
+		id := store.RunOf("ctl", at)
+		if head := w.head(id); head != nil {
+			byMachine[head.Machine] = id
 		}
 	}
 	for _, machine := range []string{"parent", "child"} {
-		inst, ok := byMachine[machine]
+		id, ok := byMachine[machine]
 		if !ok {
 			fmt.Fprintf(&b, "%s: no run\n", machine)
 			continue
 		}
-		head := w.head(inst)
+		head := w.head(id)
 		fmt.Fprintf(&b, "%s: %s at step %d\n", machine, head.Status, head.Step)
-		for _, step := range w.steps(inst) {
+		for _, step := range w.steps(id) {
 			fmt.Fprintf(&b, "  step %d:", step.Number)
 			for _, event := range step.Events {
 				fmt.Fprintf(&b, " <-%s", event.Name)

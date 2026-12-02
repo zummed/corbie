@@ -275,8 +275,8 @@ func Test_ctl_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
 			break
 		}
 		for _, at := range w.list(store.Records("ctl")) {
-			inst := store.RunOf("ctl", at)
-			if data, _, _ := w.owner.Read(ctx, store.FinishedHead("ctl", inst)); data == nil {
+			id := store.RunOf("ctl", at)
+			if data, _, _ := w.owner.Read(ctx, store.FinishedHead("ctl", id)); data == nil {
 				t.Fatalf("stopped after %d writes, %s is in the store and its run has no head", k, at)
 			}
 		}
@@ -322,9 +322,9 @@ func (w *world) below(parent string) string {
 	w.t.Helper()
 	for _, under := range []string{store.Running("ctl"), store.Finished("ctl")} {
 		for _, at := range w.list(under) {
-			inst := store.RunOf("ctl", at)
-			if head := w.head(inst); head != nil && head.Parent == parent {
-				return inst
+			id := store.RunOf("ctl", at)
+			if head := w.head(id); head != nil && head.Parent == parent {
+				return id
 			}
 		}
 	}
@@ -372,16 +372,16 @@ func Test_inst_removal_takes_children_first(t *testing.T) {
 	bottom := w.below(middle)
 	w.client.Send(ctx, w.to(top), "end", nil, 0)
 	w.settle()
-	for _, inst := range []string{top, middle, bottom} {
-		if head := w.head(inst); head.Status != run.Done {
-			t.Fatalf("%s ended as %+v", inst, head)
+	for _, id := range []string{top, middle, bottom} {
+		if head := w.head(id); head.Status != run.Done {
+			t.Fatalf("%s ended as %+v", id, head)
 		}
 	}
 	w.tick(23 * time.Hour)
 	w.settle()
-	for _, inst := range []string{top, middle, bottom} {
-		if w.head(inst) == nil {
-			t.Fatalf("%s went before a day had passed", inst)
+	for _, id := range []string{top, middle, bottom} {
+		if w.head(id) == nil {
+			t.Fatalf("%s went before a day had passed", id)
 		}
 	}
 	w.tick(2 * time.Hour)
@@ -410,9 +410,9 @@ func Test_inst_removal_takes_children_first(t *testing.T) {
 	w.pass() // the top ends as of when its cancel was sent
 	w.tick(4 * time.Minute)
 	w.settle() // and now the two below
-	for _, inst := range []string{top, middle, bottom} {
-		if head := w.head(inst); head.Status != run.Cancelled {
-			t.Fatalf("%s ended as %+v", inst, head)
+	for _, id := range []string{top, middle, bottom} {
+		if head := w.head(id); head.Status != run.Cancelled {
+			t.Fatalf("%s ended as %+v", id, head)
 		}
 	}
 	if !w.head(middle).Ended.After(w.head(top).Ended) {
@@ -587,8 +587,8 @@ func Test_inst_trim_keeps_blob_a_grandchild_uses(t *testing.T) {
 	file := w.blob(top, w.clock(), "handed down")
 	w.client.Send(ctx, w.to(top), "file", file.Value(), 0)
 	w.settle()
-	holds := func(inst string) bool {
-		data, err := identity.Encode(w.latest(inst).State)
+	holds := func(id string) bool {
+		data, err := identity.Encode(w.latest(id).State)
 		if err != nil {
 			t.Fatal(err)
 		}

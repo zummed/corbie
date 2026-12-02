@@ -108,7 +108,7 @@ type stepOut struct {
 
 // take is the step, in its process.
 func (in *stepIn) take() *stepOut {
-	b := &build{inst: in.Run, def: in.Definition, st: &in.State, step: &run.Step{Number: in.Number},
+	b := &build{id: in.Run, def: in.Definition, st: &in.State, step: &run.Step{Number: in.Number},
 		time: in.Time, events: in.Events}
 	if in.First {
 		return b.readDefinition(&run.Start{Input: in.Input})
@@ -195,8 +195,8 @@ type triedNote struct {
 // the step, or the step has been taken as many times as it may be and no
 // answer came, in which case lost says so. A controller killed along with a
 // step's process finds the note when it comes back.
-func (p *pass) try(inst string, step int) (take, lost bool, err error) {
-	at := store.Tried(p.ctl, inst)
+func (p *pass) try(id string, step int) (take, lost bool, err error) {
+	at := store.Tried(p.ctl, id)
 	data, mark, err := p.store.Read(p.ctx, at)
 	if err != nil {
 		return false, false, err
@@ -255,7 +255,7 @@ func (b *build) apart(s *run.Start, start *arrival) (*stepOut, error) {
 	default:
 		return nil, p.leave()
 	}
-	take, lost, err := p.try(b.inst, b.step.Number)
+	take, lost, err := p.try(b.id, b.step.Number)
 	switch {
 	case err != nil:
 		return nil, err
@@ -265,7 +265,7 @@ func (b *build) apart(s *run.Start, start *arrival) (*stepOut, error) {
 	case !take:
 		return nil, errLeft
 	}
-	in := &stepIn{Run: b.inst, Definition: b.def, State: *b.st, Number: b.step.Number, Time: b.time, Events: b.events}
+	in := &stepIn{Run: b.id, Definition: b.def, State: *b.st, Number: b.step.Number, Time: b.time, Events: b.events}
 	if s != nil {
 		in.First, in.Input = true, s.Input
 	}

@@ -135,11 +135,11 @@ func TestScriptRuns(t *testing.T) {
 		"add.js": `
 			const lib = require("./lib.js")
 			log("adding", input.a, "and", input.b)
-			return { sum: lib.add(input.a, input.b), request: job.request.length > 0 }
+			return { sum: lib.add(input.a, input.b), request: job.request.length > 0, machine: job.run.machine }
 		`,
 		"lib.js": `exports.add = (a, b) => a + b`,
 	}, map[string]any{"a": 40})
-	if r.Status != "done" || !reflect.DeepEqual(r.Output, map[string]any{"sum": 42.0, "request": true}) {
+	if r.Status != "done" || !reflect.DeepEqual(r.Output, map[string]any{"sum": 42.0, "request": true, "machine": "sum"}) {
 		t.Fatalf("the run ended %s with %v (%s)", r.Status, r.Output, r.Error)
 	}
 }

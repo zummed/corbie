@@ -372,10 +372,10 @@ func (w *world) noted() []store.Op {
 
 // of gives the names in the store that belong to a run: its heads,
 // its record, and its wakes.
-func (w *world) of(inst string) []string {
+func (w *world) of(id string) []string {
 	var names []string
 	for _, name := range w.list("ctl") {
-		if strings.Contains(name, "/"+inst+"/") || strings.HasSuffix(name, "/"+inst) {
+		if strings.Contains(name, "/"+id+"/") || strings.HasSuffix(name, "/"+id) {
 			names = append(names, name)
 		}
 	}

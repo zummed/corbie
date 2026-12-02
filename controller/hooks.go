@@ -40,7 +40,7 @@ func (b *build) seen(job *run.Going) map[string]any {
 	name, _, _ := strings.Cut(job.Name, ".")
 	what := map[string]any{
 		"name":    name,
-		"run":     map[string]any{"id": b.inst, "machine": b.st.Machine},
+		"run":     map[string]any{"id": b.id, "machine": b.st.Machine},
 		"approve": b.marked(job),
 	}
 	if job.Input != nil {

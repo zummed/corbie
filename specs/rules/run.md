@@ -1,6 +1,6 @@
 # Runs
 
-The detailed rules behind the [Runs overview](../run.md).
+The detailed rules behind the [Runs overview](../run.md), numbered R-inst and C-inst.
 
 ## The head
 

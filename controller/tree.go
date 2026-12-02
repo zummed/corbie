@@ -1112,7 +1112,7 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 		return no("%s", nothingAt(s.Location))
 	case start.kind == identity.Client && file.Client != start.sender:
 		return nil, b.callIn(start, file, &s)
-	case store.RunClient(b.inst) != file.Client:
+	case store.RunClient(b.id) != file.Client:
 		return no("%s is in a tree of the client %s, and only that client starts a run there", s.Location, file.Client)
 	case sent && s.Key != "" && file.Lifetime != machine.LifetimeKeyed:
 		return no("%s", notKeyed(s.Location))
@@ -1138,7 +1138,7 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 		if err != nil {
 			return nil, err
 		}
-		if why := atLimit(s.Location, file.Runs, len(files)); why != "" && !slices.Contains(files, store.Key(p.ctl, s.Location, b.inst)) {
+		if why := atLimit(s.Location, file.Runs, len(files)); why != "" && !slices.Contains(files, store.Key(p.ctl, s.Location, b.id)) {
 			return no("%s", why)
 		}
 	}
@@ -1146,7 +1146,7 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 	// children included, and so does everything waiting for it: until no
 	// other run is running at its location.
 	if len(s.Replaces) > 0 {
-		running, err := p.replacing(file.Client, s.Location, b.inst, s.Replaces)
+		running, err := p.replacing(file.Client, s.Location, b.id, s.Replaces)
 		if err != nil {
 			return nil, err
 		}
@@ -1196,7 +1196,7 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 // record of the run it names. It gives why it cannot be read, if it cannot.
 func (b *build) clientInput(s *run.Start) (input any, why string, err error) {
 	p, in := b.p, s.InputBlob
-	if in.At != store.Blob(p.ctl, b.inst, path.Base(in.At)) {
+	if in.At != store.Blob(p.ctl, b.id, path.Base(in.At)) {
 		return nil, "a client's start names its input, written in the run's record", nil
 	}
 	data, err := blob.ReadAll(p.ctx, p.store, in, blob.StepLimit)

@@ -83,7 +83,7 @@ func stand(r *runner.Runner, b *between) {
 func (w *world) cancel(message string) string {
 	w.t.Helper()
 	at := store.Message("r1", "ctl", message+".cancel")
-	data, err := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindCancel, Run: inst, Cancel: message}, w.run.Card)
+	data, err := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindCancel, Run: id, Cancel: message}, w.run.Card)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func (w *world) cancel(message string) string {
 func (w *world) emitted(job string) []*run.Emit {
 	w.t.Helper()
 	var entries []*run.Emit
-	names, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", inst)+fmt.Sprintf("/%08d", w.number(job))))
+	names, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", id)+fmt.Sprintf("/%08d", w.number(job))))
 	for _, name := range names {
 		data, _, _ := w.owner.Read(ctx, name)
 		var entry run.Emit

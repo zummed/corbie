@@ -62,7 +62,7 @@ const (
 // arrived. It changes nothing in the store.
 type build struct {
 	p    *pass
-	inst string
+	id   string
 	def  *machine.Definition
 	st   *run.State
 	step *run.Step
@@ -85,7 +85,7 @@ type build struct {
 // take gives what is waiting for a run to its next step. A start is
 // taken by itself; a cancel or a passed timeout is acted on first and
 // nothing after it is given to the machine.
-func (p *pass) take(inst string, latest *run.Step, waiting []*arrival) (*taken, error) {
+func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, error) {
 	// Messages are taken before wakes, whatever order they were found in: a
 	// result that has arrived wins over its own due time.
 	slices.SortStableFunc(waiting, func(x, y *arrival) int {
@@ -98,9 +98,9 @@ func (p *pass) take(inst string, latest *run.Step, waiting []*arrival) (*taken, 
 		return 1
 	})
 	if latest == nil {
-		return p.begin(inst, waiting)
+		return p.begin(id, waiting)
 	}
-	b := &build{p: p, inst: inst}
+	b := &build{p: p, id: id}
 	st := latest.State
 	if err := clone(&latest.State, &st); err != nil {
 		return nil, err
@@ -116,12 +116,12 @@ func (p *pass) take(inst string, latest *run.Step, waiting []*arrival) (*taken, 
 		b.step.Time = b.time
 		for _, a := range waiting {
 			switch {
-			case a.isSend() && (heard(&st, a) || ownStart(&st, inst, a)):
+			case a.isSend() && (heard(&st, a) || ownStart(&st, id, a)):
 				b.drop(a)
 			case a.movable():
 				b.move(a)
 			case a.isSend():
-				b.undeliver(a, fmt.Sprintf("the run %s has ended", inst))
+				b.undeliver(a, fmt.Sprintf("the run %s has ended", id))
 			case !a.wake && a.kind == identity.Controller && a.msg.Kind == run.KindNote:
 				b.note(a)
 				if at := a.time(); at.After(b.step.Time) {
@@ -245,7 +245,7 @@ func (b *build) ending(a *arrival) (string, endText) {
 func (b *build) mayCancel(a *arrival) bool {
 	switch a.kind {
 	case identity.Client:
-		return a.sender == store.RunClient(b.inst)
+		return a.sender == store.RunClient(b.id)
 	case identity.Controller:
 		return a.msg.From == "" || a.msg.From == b.st.Above.Parent || b.st.Above.CallJob != "" && a.msg.From == b.st.Above.Cause.Run
 	}
@@ -312,7 +312,7 @@ func (b *build) arrive(a *arrival) error {
 	msg := a.msg
 	switch msg.Kind {
 	case run.KindCancel:
-		b.refuse(a, "the run is in a tree of the client %s, and only that client cancels it", store.RunClient(b.inst))
+		b.refuse(a, "the run is in a tree of the client %s, and only that client cancels it", store.RunClient(b.id))
 	case run.KindEvent:
 		b.eventFrom(a)
 	case run.KindAnswer:
@@ -466,7 +466,7 @@ func (b *build) jobOf(a *arrival, full string) *run.Going {
 			// From a child that is the job, or from the run itself for
 			// a job that failed before anything was sent.
 			// A call's answer comes from whichever run took the call.
-			if a.msg.From == b.inst || (job.Child != "" && job.Child == a.msg.From) || (job.Called != "" && job.Called == a.msg.From) || job.Answer {
+			if a.msg.From == b.id || (job.Child != "" && job.Child == a.msg.From) || (job.Called != "" && job.Called == a.msg.From) || job.Answer {
 				return job
 			}
 		}
@@ -641,7 +641,7 @@ func (b *build) unwake(at time.Time, what string) {
 		b.step.Asks = slices.DeleteFunc(b.step.Asks, asked)
 		return
 	}
-	b.step.Used = append(b.step.Used, store.Wake(b.p.ctl, at, b.inst, what))
+	b.step.Used = append(b.step.Used, store.Wake(b.p.ctl, at, b.id, what))
 }
 
 // emit takes a value a job sent up. The n-th value of a name from a job is
@@ -742,7 +742,7 @@ func (b *build) machine() error {
 		}
 		receipt := &run.Receipt{Taken: true}
 		if a.isSend() {
-			receipt.Run = b.inst
+			receipt.Run = b.id
 			sent[i] = receipt
 		}
 		b.ask(run.Ask{Kind: run.AskReceipt, Sender: client, Message: message, Receipt: receipt})
@@ -848,12 +848,12 @@ func (b *build) readDefinition(s *run.Start) *stepOut {
 }
 
 // run is what an expression reads of the run.
-func (b *build) run() machine.Run { return runOf(b.inst, b.st) }
+func (b *build) run() machine.Run { return runOf(b.id, b.st) }
 
 // runOf is what an expression reads of a run in a state. Only a run
 // at a keyed location has a key.
-func runOf(inst string, st *run.State) machine.Run {
-	r := machine.Run{ID: inst, Location: st.Location, Context: st.Above.Context, Tree: st.Tree, Principal: st.Above.Cause.Principal, Values: st.Above.Values, Recorded: st.Recorded}
+func runOf(id string, st *run.State) machine.Run {
+	r := machine.Run{ID: id, Location: st.Location, Context: st.Above.Context, Tree: st.Tree, Principal: st.Above.Cause.Principal, Values: st.Above.Values, Recorded: st.Recorded}
 	if st.Lifetime == machine.LifetimeKeyed {
 		key := st.Key
 		r.Key = &key
@@ -906,7 +906,7 @@ func (b *build) ask(a run.Ask) { b.step.Asks = append(b.step.Asks, a) }
 // after those of every earlier step of the run.
 func (b *build) message(what string) string {
 	b.index++
-	return store.LinkMessage(b.inst, b.step.Number, b.index, what)
+	return store.LinkMessage(b.id, b.step.Number, b.index, what)
 }
 
 // apply turns what a machine asked for into what the controller will do.
@@ -1213,7 +1213,7 @@ func (b *build) launch(job *run.Going) {
 		return
 	}
 	if job.IsMachine() {
-		job.Child = store.ChildRun(b.inst, b.time, full)
+		job.Child = store.ChildRun(b.id, b.time, full)
 		b.ask(run.Ask{Kind: run.AskChild, Name: full, Job: &job.Job, Attempt: job.Attempt, Child: job.Child,
 			Message: b.message("start")})
 		return
@@ -1238,7 +1238,7 @@ func (b *build) launch(job *run.Going) {
 	b.st.Scripts++
 	// The job, and then the wake for when its result is due.
 	b.ask(run.Ask{Kind: run.AskScript, Name: full, Job: &job.Job, Attempt: job.Attempt, Number: b.st.Scripts, Runner: runner, Card: card,
-		At: job.Due, What: job.Wake, Message: store.JobMessage(b.inst, full)})
+		At: job.Due, What: job.Wake, Message: store.JobMessage(b.id, full)})
 }
 
 // sendTime is when a job the step asks for is sent: the step's time, or the
@@ -1283,7 +1283,7 @@ func (b *build) pick(job *run.Going, runners []identity.Trust) (string, identity
 	case len(fit) == 0:
 		return "", identity.Card{}, fmt.Errorf("no runner that is sent the jobs of runs at %s has the tags the job names: %s", location, strings.Join(job.Tags, ", "))
 	}
-	sum := sha256.Sum256([]byte(b.inst + "\x00" + machine.JobName(job.Name, job.Asked, 1)))
+	sum := sha256.Sum256([]byte(b.id + "\x00" + machine.JobName(job.Name, job.Asked, 1)))
 	card := fit[(binary.BigEndian.Uint64(sum[:8])+uint64(job.Attempt-1))%uint64(len(fit))]
 	return card.Name, card, nil
 }
@@ -1294,7 +1294,7 @@ func (b *build) cancel(job *run.Going) {
 	switch {
 	case job.Runner != "":
 		b.ask(run.Ask{Kind: run.AskCancel, Name: job.Full(), Runner: job.Runner, At: job.Due,
-			Message: store.JobMessage(b.inst, job.Full()) + cancelSuffix})
+			Message: store.JobMessage(b.id, job.Full()) + cancelSuffix})
 	case job.Child != "":
 		b.ask(run.Ask{Kind: run.AskCancel, Name: job.Full(), Child: job.Child, Message: b.message("cancel")})
 	case job.Called != "":
@@ -1343,9 +1343,9 @@ func (b *build) end(status string, output any, e *machine.Error) {
 		b.unwake(st.Timers[name].At, st.Timers[name].Wake)
 	}
 	b.unwake(st.TimeoutAt, wakeTimeout)
-	unanswered := fmt.Sprintf("the run %s ended without answering the call", b.inst)
+	unanswered := fmt.Sprintf("the run %s ended without answering the call", b.id)
 	if e != nil {
-		unanswered = fmt.Sprintf("the run %s ended %s without answering the call: %s", b.inst, status, e.Error)
+		unanswered = fmt.Sprintf("the run %s ended %s without answering the call: %s", b.id, status, e.Error)
 	}
 	for len(st.Callers) > 0 {
 		b.unanswered(st.Callers[0], unanswered)
@@ -1377,14 +1377,14 @@ func (b *build) end(status string, output any, e *machine.Error) {
 	// failure.
 	if st.Above.Parent == "" && st.Above.Cause.Run != "" && st.Above.CallJob == "" && status == run.Failed && b.step.Number == 1 {
 		b.ask(run.Ask{Kind: run.AskTell, To: st.Above.Cause.Run, Message: b.message("tell"),
-			Text: fmt.Sprintf("the run %s, started by a send to %s, failed in its first step, which took the event: %s", b.inst, addressText(&machine.Address{At: st.Location, Key: runOf(b.inst, st).Key}), e.Error)})
+			Text: fmt.Sprintf("the run %s, started by a send to %s, failed in its first step, which took the event: %s", b.id, addressText(&machine.Address{At: st.Location, Key: runOf(b.id, st).Key}), e.Error)})
 	}
 }
 
 // unkept notes, in the record of each run that sent one, the events a
 // cancelled run kept to take later: they are not delivered.
 func (b *build) unkept() {
-	at := addressText(&machine.Address{At: b.st.Location, Run: b.inst})
+	at := addressText(&machine.Address{At: b.st.Location, Run: b.id})
 	for _, event := range machine.Kept(b.st.Type, b.st.Inner) {
 		var sender string
 		switch {
@@ -1428,11 +1428,11 @@ func sortedKeys[V any](m map[string]V) []string {
 
 // begin takes the first step of a run that has none: a start, by
 // itself. Any other message for the run waits for the step after.
-func (p *pass) begin(inst string, waiting []*arrival) (*taken, error) {
-	b := &build{p: p, inst: inst, st: &run.State{}, step: &run.Step{Number: 1}}
+func (p *pass) begin(id string, waiting []*arrival) (*taken, error) {
+	b := &build{p: p, id: id, st: &run.State{}, step: &run.Step{Number: 1}}
 	var start *arrival
 	for _, a := range waiting {
-		if a.starts(inst) && start == nil {
+		if a.starts(id) && start == nil {
 			start = a
 			continue
 		}
@@ -1448,7 +1448,7 @@ func (p *pass) begin(inst string, waiting []*arrival) (*taken, error) {
 			case a.movable():
 				b.move(a)
 			case a.isSend():
-				b.undeliver(a, fmt.Sprintf("there is no such run as %s", inst))
+				b.undeliver(a, fmt.Sprintf("there is no such run as %s", id))
 			default:
 				b.refuse(a, "there is no such run")
 			}
@@ -1460,7 +1460,7 @@ func (p *pass) begin(inst string, waiting []*arrival) (*taken, error) {
 	case !start.good(p.now):
 		b.refuse(start, "the start came too late: it was good until %s, and the run was never taken up", start.until.Format(time.RFC3339))
 		return &b.out, nil
-	case start.kind == identity.Client && (start.sender != store.RunClient(inst) || s.Above != nil):
+	case start.kind == identity.Client && (start.sender != store.RunClient(id) || s.Above != nil):
 		b.refuse(start, "a run's name begins with the name of the client that starts it")
 		return &b.out, nil
 	case start.kind == identity.Client && s.Location == "":
@@ -1568,7 +1568,7 @@ func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
 	// A transient run whose file limits its runs takes a key file under its
 	// own ID, so that its location counts it. It is freed as a key is.
 	if st.Lifetime == machine.LifetimeTransient && def.Runs > 0 {
-		if _, err := p.claim(b.inst, store.Key(p.ctl, st.Location, b.inst), b.inst, start.name); err != nil {
+		if _, err := p.claim(b.id, store.Key(p.ctl, st.Location, b.id), b.id, start.name); err != nil {
 			return false, err
 		}
 		st.Counted = true
@@ -1663,7 +1663,7 @@ func (b *build) claimed(s *run.Start, start *arrival) (lost bool, err error) {
 	if st.Lifetime != machine.LifetimeKeyed && st.Lifetime != machine.LifetimeSingleton {
 		return false, nil
 	}
-	inUse, err := p.claim(b.inst, store.Key(p.ctl, st.Location, s.Key), s.Key, start.name)
+	inUse, err := p.claim(b.id, store.Key(p.ctl, st.Location, s.Key), s.Key, start.name)
 	switch {
 	case err != nil || inUse == "":
 		return false, err
@@ -1684,7 +1684,7 @@ func (b *build) ownCopy(s *run.Start, start *arrival, call bool) (gone, refused 
 	if !b.fromLocation {
 		return false, false, nil
 	}
-	copied, err := blob.CopyWhole(p.ctx, p.store, s.Definition, p.ctl, store.Blobs(p.ctl, b.inst))
+	copied, err := blob.CopyWhole(p.ctx, p.store, s.Definition, p.ctl, store.Blobs(p.ctl, b.id))
 	switch {
 	case err == nil:
 		st.Definition = copied
@@ -1751,7 +1751,7 @@ func (b *build) started(s *run.Start, start *arrival, call bool) {
 	if call && st.Above.CallReceipt != nil {
 		// The client that called is told which run its call started.
 		b.ask(run.Ask{Kind: run.AskReceipt, Sender: st.Above.CallReceipt.Client, Message: st.Above.CallReceipt.Message,
-			Run: b.inst, Receipt: &run.Receipt{Taken: true, Run: b.inst}})
+			Run: b.id, Receipt: &run.Receipt{Taken: true, Run: b.id}})
 	}
 	if start.kind != identity.Client {
 		return
@@ -1778,7 +1778,7 @@ func (b *build) tookSend(start *arrival, ignored []int, stepped bool) {
 	if !ok || !start.isSend() {
 		return
 	}
-	receipt := &run.Receipt{Taken: true, Run: b.inst}
+	receipt := &run.Receipt{Taken: true, Run: b.id}
 	if stepped {
 		acted := !slices.Contains(ignored, 1)
 		receipt.Acted = &acted

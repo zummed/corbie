@@ -107,9 +107,9 @@ func (w *world) runsOf(name string) []string {
 	w.t.Helper()
 	var runs []string
 	for _, at := range append(w.list(store.Running("ctl")), w.list(store.Finished("ctl"))...) {
-		inst := store.RunOf("ctl", at)
-		if head := w.head(inst); head != nil && head.Machine == name && !slices.Contains(runs, inst) {
-			runs = append(runs, inst)
+		id := store.RunOf("ctl", at)
+		if head := w.head(id); head != nil && head.Machine == name && !slices.Contains(runs, id) {
+			runs = append(runs, id)
 		}
 	}
 	slices.SortFunc(runs, func(a, b string) int {

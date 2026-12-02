@@ -22,7 +22,7 @@ What a script has
   job.name                 the job's name; a restart after a failure adds @2, and one after success #2
   job.attempt              the number of this attempt, from 1; get_title#2 is a new job, at 1
   job.request              the run's ID and the job's name without @2, the same in every attempt
-  job.run                  the run's ID
+  job.run                  the run: { id, machine }, where machine is the name its definition gives
   emit(name, value)        sends the machine a named value while the script runs
   log(text, ...)           writes a line to the run's record, which `--watch` prints; data as JSON
   progress(done, total)    writes { done, total } to the run's record; total is optional

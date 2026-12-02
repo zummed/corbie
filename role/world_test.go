@@ -266,9 +266,9 @@ func (w *world) outcome() string {
 	var b strings.Builder
 	byMachine := map[string]string{}
 	for _, at := range append(w.list(store.Running("ctl")), w.list(store.Finished("ctl"))...) {
-		inst := store.RunOf("ctl", at)
-		if head := w.head(inst); head != nil {
-			byMachine[head.Machine] = inst
+		id := store.RunOf("ctl", at)
+		if head := w.head(id); head != nil {
+			byMachine[head.Machine] = id
 		}
 	}
 	machines := make([]string, 0, len(byMachine))
@@ -277,10 +277,10 @@ func (w *world) outcome() string {
 	}
 	slices.Sort(machines)
 	for _, name := range machines {
-		inst := byMachine[name]
+		id := byMachine[name]
 		var given, asked []string
 		var last *run.Step
-		for _, step := range w.steps(inst) {
+		for _, step := range w.steps(id) {
 			last = step
 			for _, event := range step.Events {
 				given = append(given, event.Name)
@@ -298,7 +298,7 @@ func (w *world) outcome() string {
 		}
 		slices.Sort(given)
 		slices.Sort(asked)
-		fmt.Fprintf(&b, "%s: %s\n  given: %s\n  asked for: %s\n", name, w.head(inst).Status, strings.Join(given, ", "), strings.Join(asked, ", "))
+		fmt.Fprintf(&b, "%s: %s\n  given: %s\n  asked for: %s\n", name, w.head(id).Status, strings.Join(given, ", "), strings.Join(asked, ", "))
 		if last != nil {
 			fmt.Fprintf(&b, "  output: %v\n", last.State.Output)
 		}

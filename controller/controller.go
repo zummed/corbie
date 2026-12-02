@@ -108,7 +108,7 @@ type arrival struct {
 
 	// For a wake.
 	wake bool
-	inst string
+	id   string
 	at   time.Time
 	what string
 }
@@ -169,11 +169,11 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 	sending := &ahead{to: map[sendingTo]string{}, held: map[sendingTo]bool{}, at: map[sendingAt]map[string]bool{}}
 	var order, house []string
 	var kept []*arrival // the runs' own wakes for housekeeping, soonest first
-	add := func(inst string, a *arrival) {
-		if _, seen := waiting[inst]; !seen {
-			order = append(order, inst)
+	add := func(id string, a *arrival) {
+		if _, seen := waiting[id]; !seen {
+			order = append(order, id)
 		}
-		waiting[inst] = append(waiting[inst], a)
+		waiting[id] = append(waiting[id], a)
 	}
 	// Submits, and sets of secrets and values, are taken first, one at a
 	// time, each client's in the order it sent them. What a submit starts
@@ -206,23 +206,23 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 		}
 	}
 	for _, name := range wakes {
-		at, inst, what, ok := store.ParseWake(p.ctl, name)
+		at, id, what, ok := store.ParseWake(p.ctl, name)
 		if !ok {
 			if _, err := p.store.Delete(ctx, name, store.Overwrite); err != nil {
 				return next, err
 			}
 			continue
 		}
-		a := &arrival{name: name, inst: inst, wake: true, at: at, what: what}
+		a := &arrival{name: name, id: id, wake: true, at: at, what: what}
 		switch {
-		case inst == store.House(p.ctl):
+		case id == store.House(p.ctl):
 			house = append(house, name)
 		case at.After(p.now):
 			p.due(at)
 		case what == wakeTrim || what == wakeRemove:
 			kept = append(kept, a)
 		default:
-			add(inst, a)
+			add(id, a)
 		}
 	}
 	// Copies that begin at different moments begin at different places in
@@ -279,9 +279,9 @@ func (c *Controller) resting(ctx context.Context, timed bool) (bool, error) {
 	}
 	now := c.Now()
 	for _, name := range wakes {
-		at, inst, what, ok := store.ParseWake(ctl, name)
+		at, id, what, ok := store.ParseWake(ctl, name)
 		switch {
-		case !ok || inst == store.House(ctl) || what == wakeTrim || what == wakeRemove:
+		case !ok || id == store.House(ctl) || what == wakeTrim || what == wakeRemove:
 		case timed && at.After(now) && (what == wakeTimeout || strings.HasPrefix(what, wakeTimer) || strings.HasPrefix(what, wakeAnswer) ||
 			strings.HasPrefix(what, wakeAgain)):
 		default:

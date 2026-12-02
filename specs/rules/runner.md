@@ -108,7 +108,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 
 **C-run-30** A job whose cancel is already waiting is not started: the copy that would take it marks it and answers it as cancelled. Inbox order is the order of names, so a cancel can sort ahead of the job it is for, and a job started and then stopped has already begun what it does to the outside. *Test:* `run_job_with_cancel_waiting_is_not_started`
 
-**C-run-59** A cancel stops only a job of the run it names, whatever job it names, and any other cancel goes and changes nothing. One run's name for a job says nothing of another's, and a job that an owner's machine waits on would otherwise end for a message about another machine. *Test:* `run_cancel_stops_only_a_job_of_its_instance`
+**C-run-59** A cancel stops only a job of the run it names, whatever job it names, and any other cancel goes and changes nothing. One run's name for a job says nothing of another's, and a job that an owner's machine waits on would otherwise end for a message about another machine. *Test:* `run_cancel_stops_only_a_job_of_its_run`
 
 **C-run-32** A cancel stops a script that is waiting inside a call. Calls wait for their answer, and a cancel that is only noticed between calls waits with them. *Test:* `run_cancel_stops_script_waiting_in_a_call`
 

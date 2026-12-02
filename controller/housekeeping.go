@@ -54,7 +54,7 @@ func (p *pass) housekeep(kept []*arrival, house []string, busy bool) error {
 // the head, which says whether the run has ended and how long it is
 // kept, and which is the last thing of a run to go.
 func (p *pass) keep(a *arrival) error {
-	head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, a.inst)
+	head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, a.id)
 	if err != nil && !isAltered(err) {
 		return err
 	}
@@ -65,11 +65,11 @@ func (p *pass) keep(a *arrival) error {
 		// The step that ended it has not been finished: the wake waits.
 		return nil
 	case a.what == wakeRemove:
-		if err := p.remove(a.inst); err != nil {
+		if err := p.remove(a.id); err != nil {
 			return err
 		}
 	case !head.HasEnded():
-		latest, err := run.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, a.inst, head.Step)
+		latest, err := run.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, a.id, head.Step)
 		if err != nil {
 			return err
 		}
@@ -77,13 +77,13 @@ func (p *pass) keep(a *arrival) error {
 			return nil // the head has moved on since it was read: the wake waits
 		}
 		keep := time.Duration(head.Keep)
-		if err := p.trim(a.inst, latest, keep); err != nil {
+		if err := p.trim(a.id, latest, keep); err != nil {
 			return err
 		}
 		// The next is a keep after this one, whenever this one is acted on:
 		// acted on twice, it sets one wake.
 		next := a.at.Add(keep)
-		if _, err := p.store.Write(p.ctx, store.Wake(p.ctl, next, a.inst, wakeTrim), []byte("\n"), store.OnlyIfNew); err != nil {
+		if _, err := p.store.Write(p.ctx, store.Wake(p.ctl, next, a.id, wakeTrim), []byte("\n"), store.OnlyIfNew); err != nil {
 			return err
 		}
 		p.due(next)
@@ -97,20 +97,20 @@ func (p *pass) keep(a *arrival) error {
 // is read from the record, where each step that started a machine or
 // cancelled one names it. A machine whose step has been trimmed away ended
 // before this one did, and its own wake came due before this one's.
-func (p *pass) remove(inst string) error {
-	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, inst)))
+func (p *pass) remove(id string) error {
+	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, id)))
 	if err != nil {
 		return err
 	}
 	var steps []string
 	for _, name := range names {
-		if strings.HasPrefix(name, store.Steps(p.ctl, inst)+"/") {
+		if strings.HasPrefix(name, store.Steps(p.ctl, id)+"/") {
 			steps = append(steps, name)
 		}
 	}
 	started := make([][]string, len(steps))
 	err = p.each(len(steps), func(i int) error {
-		step, err := run.ReadStep(p.ctx, p.store, p.c.ID.Card, p.c.ID, inst, store.Number(steps[i]))
+		step, err := run.ReadStep(p.ctx, p.store, p.c.ID.Card, p.c.ID, id, store.Number(steps[i]))
 		if err != nil && !isAltered(err) {
 			return err
 		}
@@ -138,7 +138,7 @@ func (p *pass) remove(inst string) error {
 	if err != nil {
 		return err
 	}
-	for _, head := range []string{store.RunningHead(p.ctl, inst), store.FinishedHead(p.ctl, inst)} {
+	for _, head := range []string{store.RunningHead(p.ctl, id), store.FinishedHead(p.ctl, id)} {
 		if _, err := p.store.Delete(p.ctx, head, store.Overwrite); err != nil {
 			return err
 		}
@@ -174,18 +174,18 @@ func (p *pass) frame(name string) (sent, until time.Time, err error) {
 // the blobs that are older than the keep and that the current state of the
 // run, and of every run running below it, no longer refers to.
 // The definition and its scripts always stay.
-func (p *pass) trim(inst string, latest *run.Step, keep time.Duration) error {
+func (p *pass) trim(id string, latest *run.Step, keep time.Duration) error {
 	before := p.now.Add(-keep)
-	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, inst)))
+	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, id)))
 	if err != nil {
 		return err
 	}
-	refs, err := p.referred(inst, latest)
+	refs, err := p.referred(id, latest)
 	if err != nil {
 		return err
 	}
 	var gone []string
-	steps, emits := store.Steps(p.ctl, inst)+"/", store.Emits(p.ctl, inst)+"/"
+	steps, emits := store.Steps(p.ctl, id)+"/", store.Emits(p.ctl, id)+"/"
 	// The steps, and the emit entries of each job, are each written in
 	// order under a directory of their own.
 	entries := map[string][]string{}
@@ -196,7 +196,7 @@ func (p *pass) trim(inst string, latest *run.Step, keep time.Duration) error {
 		case strings.HasPrefix(name, steps), strings.HasPrefix(name, emits):
 			directory := name[:strings.LastIndexByte(name, '/')]
 			entries[directory] = append(entries[directory], name)
-		case strings.HasPrefix(name, store.Blobs(p.ctl, inst)+"/"):
+		case strings.HasPrefix(name, store.Blobs(p.ctl, id)+"/"):
 			made := blob.Made(name)
 			if !refs[name] && !made.IsZero() && made.Before(before) {
 				gone = append(gone, name)
@@ -239,7 +239,7 @@ func (p *pass) older(names []string, before time.Time) (int, error) {
 // referred gives the names of the blobs that the current state of an
 // run, and of every run running below it to any depth, refers
 // to, with what the stored definitions among them name.
-func (p *pass) referred(inst string, latest *run.Step) (map[string]bool, error) {
+func (p *pass) referred(id string, latest *run.Step) (map[string]bool, error) {
 	refs := map[string]bool{}
 	data, err := identity.Encode(latest.State)
 	if err != nil {
@@ -326,16 +326,16 @@ func (p *pass) hourly(wakes []string, busy bool) error {
 	started := map[string]bool{}
 	uploads := map[string][]string{}
 	for _, name := range records {
-		inst := store.RunOf(p.ctl, name)
+		id := store.RunOf(p.ctl, name)
 		if strings.Contains(name, "/steps/") {
-			started[inst] = true
+			started[id] = true
 		} else {
-			uploads[inst] = append(uploads[inst], name)
+			uploads[id] = append(uploads[id], name)
 		}
 	}
-	for inst, names := range uploads {
-		named, err := store.RunTime(inst)
-		if started[inst] || err != nil || p.now.Sub(named) < 24*time.Hour+identity.ClockAllowance {
+	for id, names := range uploads {
+		named, err := store.RunTime(id)
+		if started[id] || err != nil || p.now.Sub(named) < 24*time.Hour+identity.ClockAllowance {
 			continue
 		}
 		gone = append(gone, names...)

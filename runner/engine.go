@@ -132,7 +132,10 @@ func (e *engine) run() (result *run.Result) {
 	info.Set("request", e.b.Job.Request)
 	info.Set("name", e.b.Job.Name)
 	info.Set("attempt", e.b.Job.Attempt)
-	info.Set("run", e.b.Job.Run)
+	jobRun := e.vm.NewObject()
+	jobRun.Set("id", e.b.Job.Run)
+	jobRun.Set("machine", e.b.Job.Machine)
+	info.Set("run", jobRun)
 	value, err := call(goja.Undefined(), input, info, e.vm.ToValue(e.emit), e.vm.ToValue(e.log), e.vm.ToValue(e.progress),
 		e.vm.ToValue(e.require(e.b.Job.Path)))
 	if err != nil {

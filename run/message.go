@@ -222,7 +222,9 @@ type EmitNote struct {
 // A Job is everything a runner needs to run a script: with the job and the
 // store, and nothing else from the controller, the runner can run it.
 type Job struct {
-	Run     string `json:"run"`
+	Run string `json:"run"`
+	// Machine is the name the definition of the job's run gives.
+	Machine string `json:"machine"`
 	Name    string `json:"name"` // the job's full name, its attempt included
 	Attempt int    `json:"attempt"`
 	// Number is the job's number in the run: the runner files its

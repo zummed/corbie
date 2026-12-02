@@ -1,6 +1,13 @@
 # Corbie
 
-Corbie runs machines. A machine is a flow, a statechart, an agent, a decision or a toolkit, written as a definition in YAML, and it contains jobs, which do its work. A job is a script, a machine, or a send. A machine is named by its file (`machine:`) or by its location (`call:`), and a send delivers an event and returns nothing.
+Corbie runs machines. A machine is a flow, a statechart, an agent, a decision or a toolkit, written as a definition in YAML. Its jobs do its work, and a job is one of these:
+
+```
+script: <file>     a JavaScript file a runner executes
+machine: <file>    a machine, named by its file
+call: <location>   a machine, named by its location
+send:              an event delivered to an address; it returns nothing
+```
 
 One binary does everything. What a process does is set by the roles it is started with and by nothing else.
 
@@ -8,9 +15,13 @@ One binary does everything. What a process does is set by the roles it is starte
 
 Everything Corbie knows is in the store, which is a directory or a bucket. Every party reads and writes the store directly and no party talks to another in any other way: a message is a value written into the receiver's inbox. No process holds anything that matters in memory, so any of them can stop at any moment and any number of copies can run side by side.
 
-There are three kinds of party. A **controller** advances machines. It takes each message addressed to it, works out which run the message is for, runs one step of that run and writes down the result. A step only asks for work; the work is done elsewhere. A **runner** does the work: it takes jobs from its inbox, runs each script with the permissions the job was given, and writes the result back. A **client** submits machine files, starts runs and reads what happened to them. The command line and an application using Corbie as a library are clients, and the gateway acts as one or more clients.
+There are three kinds of party:
 
-Each run of a machine has a head and a record. The head is a small public card saying where the run stands. The record is everything that happened to it, in order, readable only by the controller, the client that owns the run's tree and the clients its file's `read:` lists. Watching a run, listing runs, reading a result and streaming a run's progress are all the same act: reading heads and records from the store.
+- A **controller** runs machines: it takes each message addressed to it, finds the run the message is for, runs one step of that run and writes the result. A step only asks for work.
+- A **runner** does the work: it takes jobs from its inbox, runs each script with the permissions the job was given, and writes the result back.
+- A **client** submits machine files, starts runs and reads what happened to them. The command line and an application using Corbie as a library are clients, and the gateway acts as one or more clients.
+
+Each run of a machine has a head, a small public summary of its status, and a record of everything that happened to it, in order. Only the controller, the client that owns the run's tree and the clients its file's `read:` lists read the record. Watching a run, listing runs, reading a result and streaming a run's progress all read heads and records from the store.
 
 One script job's trip looks like this. Every step of it is a write to the store.
 
@@ -21,7 +32,7 @@ One script job's trip looks like this. Every step of it is a write to the store.
 5. The controller takes step 2, which ends the run.
 6. The client reads the head and the record.
 
-Parties know each other by exchanging cards, which hold public keys. Messages are signed by their sender and sealed to their receiver. What a job may touch is set by permissions, written the same way at every level, and a secret reaches a script only as a handle that works at the destination it was bound to.
+Parties know each other by exchanging cards, which hold public keys, and messages are signed by their sender and sealed to their receiver. Permissions, written the same way at every level, set what a job may do. A script gets a secret only as a handle that works at the destination it was bound to.
 
 Corbie is built for hosts that run a function when something happens and then stop it. On such a host each role runs as one pass over the store per call. On a computer the same pass runs in a loop.
 
@@ -29,7 +40,7 @@ When something goes wrong, the layer that notices passes the error up untouched,
 
 ## Trees and locations
 
-A client submits a directory of machine files at a prefix, and the directory becomes a **tree**. Each `*.yaml` file that names its type, in itself or in a file it includes, is a machine with a **location**: its path under the prefix, without `.yaml`. A file with no type has no location, and machines include it. Corbie reads no machine under a directory whose name starts with `.`.
+A client submits a directory of machine files at a prefix, and the directory becomes a **tree**. Each `*.yaml` file that names its type, in itself or in a file it includes, is a machine with a **location**: its path under the prefix, without `.yaml`. A file with no type has no location, and machines include it.
 
 ```
 corbie run submit house --at /home
@@ -39,6 +50,7 @@ house/thermostats/kitchen.yaml   /home/thermostats/kitchen
 house/shared/base.yaml           no type: no location
 ```
 
+- Corbie reads no machine under a directory whose name starts with `.`.
 - A tree belongs to the client that first submitted it. Only that client submits there and cancels the runs at its locations. It and the clients a file's `read:` lists read the runs there.
 - The store keeps every file of the directory as the tree's files, and `corbie run export` writes them into a directory. A job allowed `at:` for a tree reads its files and submits it, as its own tree's client.
 - Trees do not nest. A client submits only at prefixes its ceiling's `at:` entries match.
@@ -68,7 +80,21 @@ Removing a file cancels every run at its location.
 
 ## How machines talk
 
-A statechart sends an event with a `send:` action, and a flow stage or an agent tool with `job: { send: … }`. `job: { call: <location>, input }` starts a run of a transient location and waits for its result, or gives the run of a keyed location (with `key:`) or a singleton the event `call` and waits for its answer. An address is `{ at }` for a singleton or a new run of a transient location, `{ at, key }` for a keyed run, or `{ at, run }` for one run. A run hands out its own address as `${run.address}`.
+A statechart sends an event with a `send:` action, and a flow stage or an agent tool with `job: { send: … }`. `job: { call: <location>, input }` does one of these:
+
+```
+transient location          starts a run and waits for its result
+keyed location, with key:   gives that run the event call and waits for its answer
+singleton                   gives the run the event call and waits for its answer
+```
+
+An address picks a run, and a run gives its own address as `${run.address}`:
+
+```
+{ at }        a singleton, or a new run of a transient location
+{ at, key }   a keyed run
+{ at, run }   one run
+```
 
 Two lists must agree:
 

@@ -42,7 +42,11 @@ A machine only ever holds a secret's name. A file brought in by `include:` is pa
 
 ## Getting to a job
 
-A definition names each secret a job uses. When the controller builds a job, it puts in the values of the secrets the job names, and no others. If a layer the controller knows of does not allow one of them, the job is denied before anything is sent, and the refusal names the layer. An entry that covers secrets by a pattern permits and sends nothing. The job is sealed to its runner, whose own ceiling is applied when the script acts.
+A definition names each secret a job uses. An entry that covers secrets by a pattern permits and sends nothing.
+
+1. The controller builds the job with the values of the secrets the job names, and no others.
+2. If a layer the controller knows of does not allow one of them, the job is denied before anything is sent, and the refusal names the layer.
+3. The controller seals the job to its runner, whose own ceiling is applied when the script acts.
 
 Each attempt at a job is built afresh, so it gets the value current at that time. A job that names a secret not set at its run's location or above fails before anything is sent, naming each such secret and the location:
 
@@ -79,15 +83,19 @@ allow:
   - secret:TG_BOT@*                              # anywhere the job may go
 ```
 
-The destination is written as another permission, and the secret's entry allows it: the connection, the program or the file needs no entry of its own. A secret bound to `*` allows no destination, and goes wherever the job's other entries let the job go. A secret's name is always written out. It holds no `@`, `:`, `=`, `*`, `$`, `{`, `}`, slash, backslash or blank, and does not start with `-` or `.`; in an entry, a `*` stands for any part of a name. Its destination is a scope like any other and may be filled from the machine's input or a value.
+- The destination is written as another permission, and the secret's entry allows it: the connection, the program or the file needs no entry of its own.
+- A secret bound to `*` allows no destination, and goes wherever the job's other entries let the job go.
+- A secret's name is always written out. It holds no `@`, `:`, `=`, `*`, `$`, `{`, `}`, slash, backslash or blank, and does not start with `-` or `.`.
+- In an entry, a `*` matches any part of a secret's name.
+- A secret's destination is a scope like any other and may be filled from the machine's input or a value.
 
-A secret bound to a host goes only over an encrypted connection. Many things on an owner's own network speak no other way than plain, and for one of those the entry says so: `net.unencrypted` in place of `net` lets the secret go to that host over a connection that is not encrypted as well, and to no other host. Anybody on the way there can read it. A secret bound to anywhere goes over either. The host is the one the script names: a secret bound to a name does not go to a connection asked for by address, nor the other way.
+A secret bound to a host goes only over an encrypted connection, and a secret bound to anywhere over either. Many things on an owner's own network take only unencrypted connections: for one of those, `net.unencrypted` in place of `net` lets the secret go to that host over an unencrypted connection too, and to no other host, and anybody on the way there can read it. The host is the one the script names: a secret bound to a name does not go to a connection asked for by address, nor the other way.
 
 Whatever is at the destination is trusted with the secret.
 
 ## Handles
 
-A script never has a secret's value. It has a handle, which stands for the value and can be put wherever a value goes out: a header, a part of an address, a body, a password, a program's argument or variable, a file.
+A script never has a secret's value. It has a handle, which takes the place of the value and can be put wherever a value goes out: a header, a part of an address, a body, a password, a program's argument or variable, a file.
 
 ```js
 const gh = secrets.get("GITHUB_TOKEN")
@@ -97,15 +105,18 @@ http.get("https://api.github.com/user", {
 })
 ```
 
-Text and handles are joined into a new handle, which is how a secret is put inside other text. A handle can be told how its value is to be encoded or escaped. It cannot be turned into a string, compared, measured or read a piece at a time. A library written in script can hold a handle, join it with text and pass it to a plugin, and nothing more.
+Text and handles are joined into a new handle, which is how a secret is put inside other text, and a handle can be told how its value is to be encoded or escaped. It cannot be turned into a string, compared, measured or read a piece at a time. A library written in script can hold a handle, join it with text and pass it to a plugin, and nothing more.
 
-A plugin can get the real value only together with the way out it asked Corbie for: the connection, program or file it is going into. Corbie checks that every secret in the handle may go to that destination, and if one may not, nothing goes. A plugin that is given a way to connect for a secret cannot use it to reach an address the secret is not bound to.
+A plugin can get the real value only together with the way out it asked Corbie for: the connection, program or file it is going into. Corbie checks that every secret in the handle may go to that destination, and if one may not, nothing goes. A plugin that is given a way to connect for a secret cannot use it to connect to an address the secret is not bound to.
 
 A secret may also be used as a key, to sign something or make a keyed hash. What comes out is ordinary data and Corbie cannot say where it then goes, so only a secret bound to anywhere may be used this way.
 
 ## Masking
 
-Text a plugin hands back to a script is searched for the values of the job's secrets, as they are and in the usual encodings, and each is replaced with its name before the script sees it. A value of one or two characters is not searched for: it turns up in ordinary text. This is done once, by Corbie, at the line between plugin and script, for every plugin. It catches accidents, such as a server that echoes a header. It does not stop a script that is set on learning a value from a destination it is allowed to reach.
+Corbie searches text a plugin gives back to a script for the values of the job's secrets, as they are and in the usual encodings, and replaces each with its name before the script sees it. It does this once, between plugin and script, for every plugin. A value of one or two characters is not searched for, since it turns up in ordinary text.
+
+- Masking catches accidents, such as a server that echoes a header.
+- Masking does not stop a script that sets out to learn a value from a destination it is allowed to connect to.
 
 ## Tokens bought with a secret
 

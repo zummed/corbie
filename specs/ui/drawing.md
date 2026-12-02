@@ -140,6 +140,8 @@ A run that ended is marked by how it ended. A stage still running when it ended 
 
 A statechart's run is followed through its steps: from the states it was in before a step, by the events the step took, to the states it is in after. A state it passed through within one step was entered, such as the state it started in and left at its first step. Where an event has rules to several states, the rule taken is the one to a state the run is in after the step.
 
-The transition the step drawn took is drawn in petrol, its chip's words too, heavier than the other arrows and over any arrow it shares a line with, or written in petrol in its card. Its arrow is drawn along its line from the state it leaves, in 0.7s, so a person sees it taken. A card's mark changes colour over 0.4s. The states a run that did not fail ended in are outlined in moss, as states it was in.
+The transition the step drawn took is drawn in petrol, its chip's words too, heavier than the other arrows and over any arrow it shares a line with, or written in petrol in its card. Its arrow is drawn along its line from the state it leaves, in 0.7s, so a person sees it taken.
+
+A card's mark changes colour over 0.4s. The states a run that did not fail ended in are outlined in moss, as states it was in.
 
 A flow's stage and a statechart's state whose job waits for a hook are outlined in amber, as held. An agent's hook is going while a tool waits for it: the tool is outlined in amber, as held, and the hook as going now. The run a hook's job started is linked from the hook's card.

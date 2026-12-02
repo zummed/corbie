@@ -28,7 +28,7 @@ The detailed rules behind [the Manual overview](../manual.md).
 
 ## Reading it
 
-**R-manual-18** `corbie manual` lists the pages and `corbie manual <page>` prints one; given a name that is no page it says so and ends as a mistake in how the command was written.
+**R-manual-18** `corbie manual` lists the pages and `corbie manual <page>` prints one; given a name that is no page it says that no page has that name and ends as a mistake in how the command was written.
 *Accept:* `corbie manual` prints the name of every page in the binary once, the extensions' among them, and every name it prints is accepted by `corbie manual <page>`, which prints that page's whole text on standard output and ends with success. `corbie manual nosuchpage` prints that there is no such page and how to list the pages, prints no page, and ends with the status of a mistake.
 
 **R-manual-21** `corbie mcp` gives a model the same two things: the list of pages, and one page as the same text a person reads.

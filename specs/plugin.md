@@ -6,11 +6,11 @@ A script can do nothing outside itself except by calling a plugin. This area is 
 
 A library, written in script, calls plugins: a Graph helper, a paging loop, an API wrapper. A plugin, written in Go, asks Corbie for a way out: http, net, fs, exec, crypto and the rest. The ways out are kept by Corbie, and there are four: open a connection, open a path, start a program, read a variable.
 
-**The ways out** are few and Corbie keeps them. A plugin never opens anything by itself, except that `time` reads the runner's zone files. It asks Corbie for a way to connect, a path, a program or a variable, and Corbie checks the job's permissions, notes what was used, puts secrets in where they are bound to go, and hands the thing over or refuses. Because there is one place, the checks, the record of what was used and the handling of secrets are the same for every plugin and cannot be forgotten by one.
+**The ways out** are few and Corbie keeps them: a plugin never opens anything by itself, except that `time` reads the runner's zone files. It asks Corbie for a way to connect, a path, a program or a variable, and Corbie checks the job's permissions, notes what was used, puts secrets in where they are bound to go, and hands the thing over or refuses. Because there is one place, the checks, the record of what was used and the handling of secrets are the same for every plugin and cannot be forgotten by one.
 
 **Plugins** are thin and low-level. They give a script the plain building blocks: a web request, a raw connection, a file, a program, a hash. With them anything can be done.
 
-**Libraries** make things easy, and are written in script. A helper for a particular service, with its sign-in, paging and retries, is a script file that uses the plugins below it. A library needs no trust: it can do only what the job is permitted, and it holds only handles to secrets. So the part of Corbie that has to be right stays small.
+**Libraries** make things easy, and are written in script. A helper for a particular service, with its sign-in, paging and retries, is a script file that uses the plugins below it. A library needs no trust: it can do only what the job is permitted, and it holds only handles to secrets, so the part of Corbie that has to be right stays small.
 
 ## The ways out
 
@@ -24,7 +24,7 @@ A library, written in script, calls plugins: a Graph helper, a paging loop, an A
 
 A plugin that connects is given a way to open connections, not one open connection, because many services hand out further addresses to connect to. Each address is checked like the first, and a secret can be had only for an address it is bound to.
 
-A plugin that makes web requests is given one web client by the Job. The client uses no proxy, opens a connection for each request through the Job, keeps none, and follows no redirect, so a plugin that follows one makes a new request and reveals its secrets again. The Job also says which connection a web address is reached over, its host, its port and whether it is encrypted, and a secret sent to the address is revealed for that connection.
+A plugin that makes web requests is given one web client by the Job. The client uses no proxy, opens a connection for each request through the Job, keeps none, and follows no redirect, so a plugin that follows one makes a new request and reveals its secrets again. The Job also says which connection a web address is opened over, its host, its port and whether it is encrypted, and a secret sent to the address is revealed for that connection.
 
 What goes to a started program, its arguments, its variables and a secret as its input, is revealed by the Job as it starts the program. An argument or a variable is text, a number, true or false, or a handle to a secret, and null is refused.
 

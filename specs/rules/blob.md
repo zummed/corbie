@@ -4,7 +4,7 @@ The detailed rules behind the [Blobs overview](../blob.md).
 
 ## References
 
-**R-blob-01** A value that is not a blob is written whole inside the entry that mentions it; where a blob is used, a reference stands in for it.
+**R-blob-01** A value that is not a blob is written whole inside the entry that mentions it; where a blob is used, a reference is written in its place.
 *Accept:* a job returns a short text, a small list and a file. Its result holds the text and the list as they are, and no name is written under any `blobs/` for them; the result, the step entry that records it and the input of the next job each hold a reference in the file's place, and none holds the file's bytes.
 
 **R-blob-03** A reference says where the blob is, what type it is and how large it is, and holds the key that opens it; holding the reference is the whole right to read the blob.
@@ -34,7 +34,7 @@ The detailed rules behind the [Blobs overview](../blob.md).
 *Accept:* read a hundred bytes from the middle of a blob of several hundred megabytes, on a store that counts the bytes it hands over. The bytes read are right, and the store handed over a small part of the blob.
 
 **R-blob-14** Each piece is checked as it is read, and a blob that has been altered or cut short is refused.
-*Accept:* change one byte of a stored blob: a read that touches that piece fails, saying the blob has been altered, and hands over nothing from the piece; swapping two pieces, or putting in a piece from another blob, is refused the same way. Remove the tail of a stored blob: a read that reaches the missing part fails, saying the blob has been cut short, and does not return a shorter blob as if it were whole.
+*Accept:* change one byte of a stored blob: a read that includes that piece fails, saying the blob has been altered, and hands over nothing from the piece; swapping two pieces, or putting in a piece from another blob, is refused the same way. Remove the tail of a stored blob: a read of the missing part fails, saying the blob has been cut short, and does not return a shorter blob as if it were whole.
 
 **C-blob-05** The size a reference gives is checked against what is stored. Whole pieces removed from the end leave every piece that remains passing its own check. *Test:* `Test_blob_whole_pieces_removed_from_end_refused`
 

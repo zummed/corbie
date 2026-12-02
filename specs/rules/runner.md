@@ -84,11 +84,11 @@ The detailed rules behind the [Runner overview](../runner.md).
 
 **C-runner-17** Nothing a script, a plugin or a library prints can reach the channel between the job's process and the runner. A stray line there is read as part of a result. *Test:* `Test_runner_stray_print_cannot_corrupt_result`
 
-**C-runner-19** A script past its time limit is interrupted inside its process first, and the process is killed from outside if it has not ended shortly after. An interrupt reaches only script code, and a script waiting inside a call or on a started program never sees it. *Test:* `Test_runner_time_limit_stops_script_stuck_in_a_call`
+**C-runner-19** A script past its time limit is interrupted inside its process first, and the process is killed from outside if it has not ended shortly after. An interrupt takes effect only in script code, and a script waiting inside a call or on a started program never sees it. *Test:* `Test_runner_time_limit_stops_script_stuck_in_a_call`
 
 **C-runner-21** A memory limit is enforced twice: inside the process, by interrupting the script at the limit, and from outside, on Linux, by killing the process when the memory it really holds goes well past it. The script engine counts only its own values, and what a plugin holds is not seen from inside. *Test:* `Test_runner_memory_limit_enforced_from_outside`
 
-**C-runner-22** A result too large to send is sent as an error that says so and says to put large output in a blob. With no result at all the controller waits out the due time, and the machine learns only of a timeout. *Test:* `Test_runner_result_too_large_is_an_error_result`
+**C-runner-22** A result too large to send is sent as an error that says it is too large and to put large output in a blob. With no result at all the controller waits out the due time, and the machine learns only of a timeout. *Test:* `Test_runner_result_too_large_is_an_error_result`
 
 **C-runner-61** An emitted value the machine acts on that is too large to send fails the job with status `error`, whose text gives the value's name and its size in bytes and names a blob for large values. Sent as it is, it brings a value of any size into the controller's step and the run's output, past the limit every other message is held to. *Test:* `Test_runner_emitted_value_too_large_fails_the_job`
 
@@ -141,9 +141,9 @@ The detailed rules behind the [Runner overview](../runner.md).
 **R-runner-55** A script's local time is UTC: `Date`'s local methods give what its UTC methods give, whatever zone the runner's computer is set to.
 *Accept:* on a computer set to a zone nine hours east of UTC, a script reads 12:30 UTC on 1 July 2026: `getHours()` gives 12, `getTimezoneOffset()` gives 0, and `new Date(2026, 0, 1)` is `Date.UTC(2026, 0, 1)`.
 
-**C-runner-35** `require` looks a path up only among the files the job lists, and never on the runner's disk. A path that reaches the disk is a file read outside every permission check. *Test:* `Test_runner_require_reads_only_listed_files`
+**C-runner-35** `require` looks a path up only among the files the job lists, and never on the runner's disk. A path read from the disk is a file read outside every permission check. *Test:* `Test_runner_require_reads_only_listed_files`
 
-**C-runner-36** No plugin or library can take the name of one of a script's own things: `input`, `job`, `emit`, `log`, `progress`, `require`. An extension added later would silently stand in for one of them in every script. *Test:* `Test_runner_plugin_cannot_take_a_scripts_own_name`
+**C-runner-36** No plugin or library can take the name of one of a script's own things: `input`, `job`, `emit`, `log`, `progress`, `require`. An extension added later would silently replace one of them in every script. *Test:* `Test_runner_plugin_cannot_take_a_scripts_own_name`
 
 **C-runner-38** The line and column of a script's error are those in the script, or in the file it loads, as it was written. Each is run inside a function Corbie adds, and positions that count the added part point at the wrong line. *Test:* `Test_runner_error_position_matches_script_as_written`
 
@@ -168,7 +168,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 **R-runner-48** Corbie checks which program is started and which secrets go to it; arguments and variables are matched against nothing.
 *Accept:* a secret bound to `exec:deploy` is given as an argument to `deploy`: the program gets the value. Given to another program the job may start: refused, and nothing is started. `deploy` started with any arguments and any variables the script chooses, secrets apart, is allowed by `exec:deploy` alone.
 
-**R-runner-49** What a started program then does is its own business: it runs as the runner's user and reads, writes and connects as that user can, and Corbie claims nothing about what it can reach.
+**R-runner-49** What a started program then does is its own business: it runs as the runner's user and reads, writes and connects as that user can, and Corbie claims nothing about what it can use.
 *Accept:* a job allowed `exec:cat` and no `fs.read` starts `cat` on a file the runner's user can read: the program prints the file. No refusal, result or page of the manual says a started program is confined.
 
 **R-runner-50** A runner's owner can set an exec wrapper, a command put in front of every program a job starts, when the runner is started, and Corbie passes the wrapper the job's scratch directory and the job's permissions.
@@ -197,7 +197,7 @@ Uses:
 - **Role**: is run as passes, and is told how long its host will let a pass run; starts each job's process.
 - **Controller**: the process that runs a job also takes a step of a machine made while running, by the same argument (C-role-18).
 - **Identity**: opens jobs and cancels from controllers it trusts, signs what it adds to a record, seals results, and takes the ceiling and the prefixes it gave the controller that signed a job.
-- **Permission**: checks every call that reaches outside against each layer in the job and the runner's own ceiling, and notes what was used for the result (R-permission-50); the scratch directory needs an entry like any path (R-permission-12).
+- **Permission**: checks every call that goes outside the script against each layer in the job and the runner's own ceiling, and notes what was used for the result (R-permission-50); the scratch directory needs an entry like any path (R-permission-12).
 - **Secret**: gets the values a job carries, hands scripts handles to them, and has what comes back to a script, and what a job's process prints, searched for them (C-secret-25).
 - **Plugin**: supplies the calls a script makes, the libraries a bare name loads and the reading of a document of YAML or JSON that `require` of a data file gives; a program is started through the one way out that the exec wrapper is put in front of; what a script leaves open is closed by its plugin when the job ends (C-plugin-07).
 - **Blob**: reads the script, its files and the input, and writes blobs that leave a job into the run's record; a blob stays on the runner until its reference leaves the job (C-blob-06).

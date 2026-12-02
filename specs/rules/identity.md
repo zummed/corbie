@@ -18,7 +18,7 @@ The detailed rules behind the [Identity overview](../identity.md).
 
 **C-identity-01** A fingerprint is made from both of a card's public keys. Made from the signing key alone it is the same for a card whose decrypting key has been swapped, and the two people comparing fingerprints see nothing wrong. *Test:* `Test_identity_fingerprint_changes_with_either_key`
 
-**C-identity-02** An identity file that anyone but its owner can read is refused, and the refusal says so. A key others on the computer can read is no longer that party's alone, and using it quietly hides the fact. *Test:* `Test_identity_identity_file_readable_by_others_refused`
+**C-identity-02** An identity file that anyone but its owner can read is refused, and the refusal says that others can read it. A key others on the computer can read is no longer that party's alone, and using it quietly hides the fact. *Test:* `Test_identity_identity_file_readable_by_others_refused`
 
 **C-identity-03** An identity file is written whole or not at all. A party stopped while its identity is being made must not be left with half a key under a name it has already used. *Test:* `Test_identity_identity_file_written_whole`
 
@@ -108,7 +108,7 @@ The detailed rules behind the [Identity overview](../identity.md).
 **R-identity-41** A replacement takes over the old key's trees and runs: it can submit there, cancel the runs and send them events, though it cannot read what was sealed to the old key.
 *Accept:* a client starts a run that waits; the client's key is replaced; a cancel signed with the new key ends that run as cancelled, and an event signed with the new key is taken. With its new key the client reads the record of a run its old key started: the entries written before the replacement cannot be opened.
 
-**C-identity-12** A removed party's name stays on record with its key, marked as removed; removing does not erase it. An erased name is free to the next card that arrives under it, and since a tree is kept with its client's name and a run's name begins with it, the newcomer would stand as the owner of the old client's trees and runs. *Test:* `Test_identity_removed_name_stays_reserved`
+**C-identity-12** A removed party's name stays on record with its key, marked as removed; removing does not erase it. An erased name is free to the next card that arrives under it, and since a tree is kept with its client's name and a run's name begins with it, the newcomer would be the owner of the old client's trees and runs. *Test:* `Test_identity_removed_name_stays_reserved`
 
 **C-identity-13** A replacement gets only the ceiling and tags given with it, and nothing the old key was given. Whoever holds the new key is not known to be whoever held the old. A runner's prefixes, on either side, stay with a replacement, also of a removed party, unless the command names `--at`: they limit what is sent under the name, and dropping them would send it every tree's jobs. *Test:* `Test_identity_replacement_does_not_inherit_ceiling`
 

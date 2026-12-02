@@ -64,8 +64,8 @@ func (h *handler) counted(ctx context.Context, ix *index) (map[string]atLocation
 
 // sameDay says two times fall on one date, on this computer's clock.
 func sameDay(a, b time.Time) bool {
-	ay, am, ad := a.Local().Date()
-	by, bm, bd := b.Local().Date()
+	ay, am, ad := a.UTC().Date()
+	by, bm, bd := b.UTC().Date()
 	return ay == by && am == bm && ad == bd
 }
 

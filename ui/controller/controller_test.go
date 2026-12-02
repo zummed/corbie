@@ -197,7 +197,7 @@ func post(h http.Handler, act string, form url.Values) *httptest.ResponseRecorde
 	return w
 }
 
-func Test_controller_lists_parties_secrets_and_values(t *testing.T) {
+func Test_ui_controller_lists_parties_secrets_and_values(t *testing.T) {
 	s := partsOf(t, get(t, lab(t, nil)))
 	if p := partyOf(t, s, "lab-runner"); p.Kind != "runner" || fmt.Sprint(p.At) != "[/]" {
 		t.Errorf("the page does not list at / a runner enrolled with no --at: %+v", p)
@@ -228,7 +228,7 @@ func (r *recorder) run(_ context.Context, c page.Call) page.Answer {
 	return page.Answer{Out: `{"card":"corbie-card:controller:lab-controller:x","store":"/srv/store"}`, Said: "enrolled the runner gpu-box\n"}
 }
 
-func Test_controller_actions_run_their_commands(t *testing.T) {
+func Test_ui_controller_actions_run_their_commands(t *testing.T) {
 	r := &recorder{}
 	h := lab(t, r.run)
 	w := post(h, "enrol", url.Values{"card": {" corbie-card:runner:new-box:abc "}, "tags": {"gpu, big"}, "prefixes": {"/home, /netops/tools"}, "replace": {"1"}})
@@ -269,7 +269,7 @@ func Test_controller_actions_run_their_commands(t *testing.T) {
 	}
 }
 
-func Test_controller_removed_party_offers_only_enrol(t *testing.T) {
+func Test_ui_controller_removed_party_offers_only_enrol(t *testing.T) {
 	r := &recorder{}
 	h := lab(t, r.run)
 	s := partsOf(t, get(t, h))
@@ -290,7 +290,7 @@ func Test_controller_removed_party_offers_only_enrol(t *testing.T) {
 	}
 }
 
-func Test_controller_secret_value_goes_on_standard_input_only(t *testing.T) {
+func Test_ui_controller_secret_value_goes_on_standard_input_only(t *testing.T) {
 	r := &recorder{}
 	h := lab(t, r.run)
 	w := post(h, "secret-set", url.Values{"name": {"GITHUB_TOKEN"}, "value": {"hunter2"}, "at": {"/home"}})
@@ -306,7 +306,7 @@ func Test_controller_secret_value_goes_on_standard_input_only(t *testing.T) {
 	}
 }
 
-func Test_controller_check_gives_each_part_of_the_setup(t *testing.T) {
+func Test_ui_controller_check_gives_each_part_of_the_setup(t *testing.T) {
 	var ran []string
 	answer := page.Answer{}
 	h := lab(t, func(ctx context.Context, c page.Call) page.Answer { ran = append(ran, c.String()); return answer })
@@ -338,9 +338,9 @@ func Test_controller_check_gives_each_part_of_the_setup(t *testing.T) {
 	}
 }
 
-// Test_controller_check_runs_corbie_check runs Check on a lab where no
+// Test_ui_controller_check_runs_corbie_check runs Check on a lab where no
 // controller process runs, as the UI runs it: the start is never taken.
-func Test_controller_check_runs_corbie_check(t *testing.T) {
+func Test_ui_controller_check_runs_corbie_check(t *testing.T) {
 	config, ctl, s := labbed(t)
 	command := func(ctx context.Context, c page.Call) page.Answer {
 		args := append(append(append(append([]string{}, c.Words...), c.Args...), c.Flags...), "--json", "--config", config, "--wait", "1s")

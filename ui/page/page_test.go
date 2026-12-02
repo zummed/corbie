@@ -15,7 +15,7 @@ import (
 	"github.com/coder/websocket"
 )
 
-func Test_page_header_offers_the_parties_pages(t *testing.T) {
+func Test_ui_page_header_offers_the_parties_pages(t *testing.T) {
 	w := httptest.NewRecorder()
 	if err := Write(w, Shell{Title: "Runs", Current: "Runs", Offered: []string{"Runs", "Machines"}, Parties: []string{"laptop-client"}}, struct{}{}); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func follow(t *testing.T, p *parts) (*websocket.Conn, func() map[string]any) {
 	}
 }
 
-func Test_page_follows_over_a_websocket(t *testing.T) {
+func Test_ui_page_follows_over_a_websocket(t *testing.T) {
 	p := &parts{shown: map[string]any{"now": map[string]int{"runs": 1}}, changed: make(chan struct{})}
 	_, next := follow(t, p)
 	if m := next(); m["type"] != "part" || m["id"] != "now" || fmt.Sprint(m["data"]) != "map[runs:1]" {
@@ -101,7 +101,7 @@ func Test_page_follows_over_a_websocket(t *testing.T) {
 	}
 }
 
-func Test_page_stream_sends_every_part_then_what_changed(t *testing.T) {
+func Test_ui_page_stream_sends_every_part_then_what_changed(t *testing.T) {
 	p := &parts{shown: map[string]any{"a": "one", "b": "two"}, changed: make(chan struct{})}
 	_, next := follow(t, p)
 	first := map[any]any{}

@@ -203,7 +203,7 @@ func listOf(ix *index) []string {
 	return out
 }
 
-func Test_machines_list_shows_what_each_item_is(t *testing.T) {
+func Test_ui_machines_list_shows_what_each_item_is(t *testing.T) {
 	dir := project(t)
 	write(t, dir, map[string]string{
 		"grouse/b.yaml":      "flow: b\ndescription: Counts grouse.\nlifetime: singleton\nstages:\n  a: { job: { machine: kit/post.yaml } }\n",
@@ -259,7 +259,7 @@ func Test_machines_list_shows_what_each_item_is(t *testing.T) {
 }
 
 // A location's definition is read again only when a submit changed it.
-func Test_machines_definition_is_read_once_per_submit(t *testing.T) {
+func Test_ui_machines_definition_is_read_once_per_submit(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, reviewing)
 	b := newLab(t)
@@ -291,7 +291,7 @@ func Test_machines_definition_is_read_once_per_submit(t *testing.T) {
 	}
 }
 
-func Test_machines_drawing_unfolds_as_the_address_says(t *testing.T) {
+func Test_ui_machines_drawing_unfolds_as_the_address_says(t *testing.T) {
 	dir := project(t)
 	write(t, dir, map[string]string{"here.yaml": "flow: here\nstages:\n  look:\n    job:\n      machine:\n        agent: in\n        model: { name: claude-sonnet-5-5, secret: KEY }\n        prompt: hello\n        tools: { include: ./toolkits/toolkit.yaml }\n"})
 	b := newLab(t)
@@ -346,7 +346,7 @@ func Test_machines_drawing_unfolds_as_the_address_says(t *testing.T) {
 	}
 }
 
-func Test_machines_secrets_and_values_used_are_listed(t *testing.T) {
+func Test_ui_machines_secrets_and_values_used_are_listed(t *testing.T) {
 	files := map[string]string{
 		"shipper.yaml": shipper,
 		"shared.yaml":  "allow: [net:z, secret:C@net:z]\n",
@@ -392,7 +392,7 @@ func Test_machines_secrets_and_values_used_are_listed(t *testing.T) {
 	}
 }
 
-func Test_machines_a_machine_shows_its_location(t *testing.T) {
+func Test_ui_machines_a_machine_shows_its_location(t *testing.T) {
 	b := recordedAt(t, "/home", map[string]string{
 		"write.js":              "return 1",
 		"devices/boiler.yaml":   "statechart: boiler\ndescription: Turns the boiler on and off.\nlifetime: singleton\nreceive: { set: [schedules/*, client:panel], stop: [client:panel] }\ninitial: idle\nstates:\n  idle: { on: { set: idle } }\n",
@@ -449,7 +449,7 @@ func Test_machines_a_machine_shows_its_location(t *testing.T) {
 	}
 }
 
-func Test_machines_definition_shows_where_each_value_is_from(t *testing.T) {
+func Test_ui_machines_definition_shows_where_each_value_is_from(t *testing.T) {
 	b := recordedAt(t, "/kin", map[string]string{
 		"family.yaml": "agent: family\ninclude: ./base.yaml\nmodel: { effort: high }\nallow:\n  - { include: ./base.yaml#allow }\n  - send:devices/*\ntools:\n  look: { description: looks, job: ./look.js }\n",
 		"base.yaml":   "model: { name: claude-sonnet-5-5, secret: ANTHROPIC_KEY }\nprompt: |\n  ${input.said}\n  Be brief.\nallow: [\"fs.read:${input.dir}/**\"]\n",
@@ -511,7 +511,7 @@ func Test_machines_definition_shows_where_each_value_is_from(t *testing.T) {
 	}
 }
 
-func Test_machines_pages_only_read(t *testing.T) {
+func Test_ui_machines_pages_only_read(t *testing.T) {
 	b := recordedAt(t, "/docs", reviewing)
 	ctx, s, ctl := context.Background(), b.l.Controller.Store, b.l.Controller.ID
 	held := func() []string {
@@ -541,7 +541,7 @@ func Test_machines_pages_only_read(t *testing.T) {
 	}
 }
 
-func Test_machines_a_runs_machine_is_found_by_its_location(t *testing.T) {
+func Test_ui_machines_a_runs_machine_is_found_by_its_location(t *testing.T) {
 	// A run's machine is the one recorded at its location; the cards down
 	// to a child are unfolded one inside another.
 	b := recordedAt(t, "/docs", reviewing)

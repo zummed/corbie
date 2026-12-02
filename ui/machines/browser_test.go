@@ -19,11 +19,11 @@ func served(h *Pages) http.Handler {
 	return mux
 }
 
-// Test_machines_in_the_browser runs machines_test.js on the Machines page
+// Test_ui_machines_in_the_browser runs machines_test.js on the Machines page
 // of a project recorded at /bot, open at its agent. POST /submitted
 // records the project again with its agent's prompt changed, as corbie run
 // submit does.
-func Test_machines_in_the_browser(t *testing.T) {
+func Test_ui_machines_in_the_browser(t *testing.T) {
 	dir := project(t)
 	b := newLab(t)
 	b.submit(t, dir, "/bot")

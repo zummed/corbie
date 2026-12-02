@@ -143,7 +143,7 @@ func (h *house) waitFor(t *testing.T, match func([]*client.Run) bool) []*client.
 	}
 }
 
-func Test_machines_a_location_counts_its_runs(t *testing.T) {
+func Test_ui_machines_a_location_counts_its_runs(t *testing.T) {
 	h := newHouse(t, time.Second)
 	p := h.pages
 	ix, err := p.h.index.current(context.Background())
@@ -194,7 +194,7 @@ func (h *house) submit(t *testing.T, files map[string]string) {
 	(&lab{l: h.l}).submit(t, h.dir, "/house")
 }
 
-func Test_machines_a_run_differs_from_the_definition_recorded(t *testing.T) {
+func Test_ui_machines_a_run_differs_from_the_definition_recorded(t *testing.T) {
 	h := newHouse(t, time.Second)
 	ctx := context.Background()
 	runs, err := h.list.Runs()
@@ -233,12 +233,12 @@ func Test_machines_a_run_differs_from_the_definition_recorded(t *testing.T) {
 	}
 }
 
-// Test_machines_counts_in_the_browser runs counts_test.js on the room of a
+// Test_ui_machines_counts_in_the_browser runs counts_test.js on the room of a
 // house with runs, as the UI acting as the controller and its client shows
 // it. The page reads again only when the list of runs changes: its
 // interval is an hour. POST /started starts the room's run at a key and
 // pokes the list, as the UI's list does when it reads a change.
-func Test_machines_counts_in_the_browser(t *testing.T) {
+func Test_ui_machines_counts_in_the_browser(t *testing.T) {
 	h := newHouse(t, time.Hour)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /started", func(w http.ResponseWriter, r *http.Request) {

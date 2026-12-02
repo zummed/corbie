@@ -54,7 +54,7 @@ function seen(v, g) {
 
 const within = (b, v) => b.x >= -0.5 && b.y >= -0.5 && b.x + b.w <= v.clientWidth + 0.5 && b.y + b.h <= v.clientHeight + 0.5;
 
-test("Test_drawing_statechart_arrows_name_event_condition_and_timer", async () => {
+test("Test_ui_drawing_statechart_arrows_name_event_condition_and_timer", async () => {
   let v = await draw("review");
   const chips = texts(v, "text.on").map(t => t.replace(/\n.*/s, ""));
   for (const label of ["done", "failed", "verdict, when eve…", "too_long, 48h"]) assert(all(v, "text.on").some(t => t.firstChild.textContent === label), `no arrow is labelled ${label}: ${chips}`);
@@ -72,7 +72,7 @@ test("Test_drawing_statechart_arrows_name_event_condition_and_timer", async () =
   for (const label of ["ok", "done", "out", "quick", "bad"]) assert(all(v, "text.on").some(t => t.firstChild.textContent === label), `no arrow is labelled ${label}`);
 });
 
-test("Test_drawing_run_is_marked_on_the_drawing", async () => {
+test("Test_ui_drawing_run_is_marked_on_the_drawing", async () => {
   let v = await draw("review-running");
   equal(["waiting", "drafting", "approved"].map(n => classes(card(v, n))), ["state now", "state done", "state never final"], "the states");
   v = await draw("review-ended");
@@ -96,7 +96,7 @@ test("Test_drawing_run_is_marked_on_the_drawing", async () => {
   equal(classes(card(v, "claude-sonnet-5-5")), "state model failed", "the model of an agent whose turn failed");
 });
 
-test("Test_drawing_transition_just_taken_is_marked", async () => {
+test("Test_ui_drawing_transition_just_taken_is_marked", async () => {
   let v = await draw("review-running");
   const taken = all(v, "path.edge.taken");
   equal(taken.length, 1, "the arrows marked as taken");
@@ -107,7 +107,7 @@ test("Test_drawing_transition_just_taken_is_marked", async () => {
   assert(all(v, "text.note.taken").length === 1 && all(v, "path.edge.taken").length === 0, "the transition back is not marked in its card alone");
 });
 
-test("Test_drawing_statechart_send_is_a_card", async () => {
+test("Test_ui_drawing_statechart_send_is_a_card", async () => {
   const v = await draw("listen");
   assert(all(v, "path.edge.send").length === 1, "the send's arrow is not dashed");
   assert(all(v, ".chip.send").some(c => c.nextElementSibling.firstChild.textContent === "message"), "the send's arrow is not labelled with the event");
@@ -115,7 +115,7 @@ test("Test_drawing_statechart_send_is_a_card", async () => {
   assert(texts(v, "text.note").includes("again ↻") && !all(v, "text.on").some(t => t.firstChild.textContent === "again"), "a rule back to the same state is not written in its card alone");
 });
 
-test("Test_drawing_agent_is_a_loop_of_model_and_tools", async () => {
+test("Test_ui_drawing_agent_is_a_loop_of_model_and_tools", async () => {
   let v = await draw("helper");
   equal(texts(v, ".holder text.name"), ["tools"], "the holders of an agent");
   assert(texts(v, "text.on").includes("7 turns"), "the chip into the tools does not give the turns");
@@ -130,7 +130,7 @@ test("Test_drawing_agent_is_a_loop_of_model_and_tools", async () => {
   equal([classes(card(v, "messages")), classes(card(v, "look"))], ["state tool now", "state tool never"], "the toolkit a run asks through, and a tool it has not asked for");
 });
 
-test("Test_drawing_machine_unfolds_in_its_card", async () => {
+test("Test_ui_drawing_machine_unfolds_in_its_card", async () => {
   let v = await draw("nested");
   const hrefs = all(v, "a[href]").map(a => a.getAttribute("href"));
   equal(hrefs.sort(), ["/go?to=here", "/go?to=outer"], "the links of cards whose job names a machine");
@@ -150,7 +150,7 @@ test("Test_drawing_machine_unfolds_in_its_card", async () => {
   assert(texts(v, "text.sub").includes("flow: b") && all(v, "a[href]").length === 0, "a card whose job started no run does not say its machine");
 });
 
-test("Test_drawing_call_and_send_jobs_are_cards", async () => {
+test("Test_ui_drawing_call_and_send_jobs_are_cards", async () => {
   let v = await draw("trip");
   for (const want of ["call: services/weather", "send: set", "to: devices/boiler", "to: rooms/hall#${input.k}"]) assert(texts(v, "text.sub").includes(want), `the drawing does not hold ${want}`);
   equal(all(v, "a[href]").length, 0, "the links of a call that started no run, and a send");
@@ -159,7 +159,7 @@ test("Test_drawing_call_and_send_jobs_are_cards", async () => {
   assert(texts(v, "text.sub").includes("flow: weather") && texts(v, "text.sub").includes("call: services/weather"), "a call's card does not say the run it called");
 });
 
-test("Test_drawing_conditions_approvals_and_calls_are_marked", async () => {
+test("Test_ui_drawing_conditions_approvals_and_calls_are_marked", async () => {
   let v = await draw("conditions");
   equal([classes(card(v, "orders")), card(v, "orders").querySelector("title").textContent], ["state tool when", "orders\nwhen: input.asker.scopes.includes('orders')"], "a toolkit, with when:");
   equal([classes(card(v, "look")), card(v, "look").querySelector("title").textContent], ["state tool when", "looks\nwhen: input.look"], "a tool with when:");
@@ -171,13 +171,13 @@ test("Test_drawing_conditions_approvals_and_calls_are_marked", async () => {
   assert(classes(card(v, "shipping")) === "state held" && texts(v, "text.sub").includes("approve: true"), "a state whose job is held is not marked held");
 });
 
-test("Test_drawing_decision_is_its_model_and_its_questions", async () => {
+test("Test_ui_drawing_decision_is_its_model_and_its_questions", async () => {
   const v = await draw("triage");
   for (const want of ["jev-latest", "answers"]) assert(texts(v, "text.title").includes(want), `the decision does not say ${want}`);
   for (const want of ["urgent", "team"]) assert(v.textContent.includes(want), `the decision does not name the question ${want}`);
 });
 
-test("Test_drawing_toolkit_is_its_request_its_tools_and_its_answer", async () => {
+test("Test_ui_drawing_toolkit_is_its_request_its_tools_and_its_answer", async () => {
   let v = await draw("orders-kit");
   equal(texts(v, "text.title"), ["find", "refund", "team", "request", "answer"], "the cards of a toolkit");
   equal([classes(card(v, "refund")), card(v, "refund").querySelector("title").textContent], ["state tool", "Refund an order."], "a tool of a toolkit");
@@ -202,7 +202,7 @@ function extent(t) {
 
 // Every element of a drawing is SVG, and what a card, a chip and a holder
 // write fits inside it in the real fonts.
-test("Test_drawing_text_fits_its_card", async () => {
+test("Test_ui_drawing_text_fits_its_card", async () => {
   const faults = [];
   for (const name of [...(await fixture("examples")), "helper", "helper-opening", "conditions", "trip-called", "nested-deep", "triage", "deploy-running"]) {
     const v = await draw(name);
@@ -228,7 +228,7 @@ test("Test_drawing_text_fits_its_card", async () => {
 });
 
 // No two cards of a drawing overlap, but for a card drawn inside another.
-test("Test_drawing_cards_do_not_overlap", async () => {
+test("Test_ui_drawing_cards_do_not_overlap", async () => {
   const faults = [];
   for (const name of [...(await fixture("examples")), "helper", "helper-opening", "trip", "nested-deep", "lookup-in-child"]) {
     const v = await draw(name);
@@ -246,7 +246,7 @@ test("Test_drawing_cards_do_not_overlap", async () => {
 
 // The camera frames what the drawing is about: the whole of a machine that
 // fits, from its top, at its size and never larger.
-test("Test_drawing_camera_fits_the_whole_machine", async () => {
+test("Test_ui_drawing_camera_fits_the_whole_machine", async () => {
   const v = await draw("chain");
   const c = camera(v);
   equal(c.k, 1, "the scale of a machine that fits");
@@ -272,7 +272,7 @@ function fitted(v) {
 // On a run's page the camera frames the innermost machine the run's marks
 // are in: the whole of the run's machine, or a child's machine inside its
 // card, which it fills, up to 1.6 times its size.
-test("Test_drawing_camera_follows_the_run", async () => {
+test("Test_ui_drawing_camera_follows_the_run", async () => {
   const v = await draw("lookup-running", { width: 520, height: 360 });
   assert(within(seen(v, card(v, "find")), v), "the card the run marks is not in view");
   await show("lookup-in-child");
@@ -288,7 +288,7 @@ test("Test_drawing_camera_follows_the_run", async () => {
 
 // Following a run into a child zooms in to the child's machine, and back
 // to the parent's zooms out to the whole of it.
-test("Test_drawing_camera_zooms_into_a_child_and_out", async () => {
+test("Test_ui_drawing_camera_zooms_into_a_child_and_out", async () => {
   const v = await draw("lookup-running", { width: 520, height: 360 });
   const parent = camera(v);
   await show("lookup-in-child");
@@ -301,7 +301,7 @@ test("Test_drawing_camera_zooms_into_a_child_and_out", async () => {
 
 // A card kept as the layout changes keeps its element, and glides to its
 // new place and size.
-test("Test_drawing_cards_glide_as_the_layout_changes", async () => {
+test("Test_ui_drawing_cards_glide_as_the_layout_changes", async () => {
   const v = await draw("lookup-running", { width: 900, height: 700 });
   const tell = card(v, "tell"), place = tell.closest(".at"), box = tell.querySelector("rect.box");
   const from = new DOMMatrix(getComputedStyle(place).transform).f;
@@ -320,7 +320,7 @@ test("Test_drawing_cards_glide_as_the_layout_changes", async () => {
 });
 
 // A page can focus a card by its path, and the camera frames it.
-test("Test_drawing_camera_frames_the_card_focused", async () => {
+test("Test_ui_drawing_camera_frames_the_card_focused", async () => {
   const v = await draw("nested-deep", { width: 600, height: 400 }, "outer/inner");
   const machine = inside(v, card(v, "inner"));
   assert(within(machine, v), "the machine unfolded in the card focused is not in view");
@@ -330,7 +330,7 @@ test("Test_drawing_camera_frames_the_card_focused", async () => {
 
 // A wheel pans, ctrl-wheel zooms round the pointer, and both stop the camera
 // following, which Follow gives back; + - and 0 zoom and fit.
-test("Test_drawing_camera_is_moved_by_hand", async () => {
+test("Test_ui_drawing_camera_is_moved_by_hand", async () => {
   const v = await draw("big-flow", { width: 700, height: 500 });
   const framed = camera(v);
   assert(!v.querySelector(".zoom").textContent.includes("Follow"), "Follow is offered while the camera follows");
@@ -403,7 +403,7 @@ test("drawing_pointer_lights_what_it_joins", async () => {
 
 // The camera keeps the cards it draws as the run moves on: a card keeps its
 // element, and only what changed is written.
-test("Test_drawing_keeps_its_elements_as_the_run_moves_on", async () => {
+test("Test_ui_drawing_keeps_its_elements_as_the_run_moves_on", async () => {
   const v = await draw("review");
   const waiting = card(v, "waiting");
   await show("review-running");
@@ -413,7 +413,7 @@ test("Test_drawing_keeps_its_elements_as_the_run_moves_on", async () => {
 
 // A drawing loaded with a run's marks inside a child's card is framed on
 // the child's machine from its first frame, placed at once.
-test("Test_drawing_camera_frames_a_child_from_its_first_frame", async () => {
+test("Test_ui_drawing_camera_frames_a_child_from_its_first_frame", async () => {
   const box = mount(() => html`<div class="drawn" style="flex: 1"><${Drawing} scene=${() => parts.scene} /></div>`, { scene: await fixture("lookup-in-child") }, { width: 729, height: 394 });
   const v = box.querySelector(".viewport");
   const first = [];
@@ -442,7 +442,7 @@ async function drawWith(name, { lineHref, lit = [], onCard, counts = {} } = {}, 
 
 // A card's name links to the line of its file that writes it, where the
 // page gives lines an address; the card's own link is on the rest of it.
-test("Test_drawing_card_name_links_to_its_line", async () => {
+test("Test_ui_drawing_card_name_links_to_its_line", async () => {
   let v = await drawWith("lookup-in-child", { lineHref: (line, path) => (path.includes("/") ? "" : "/machines?line=" + line) });
   const check = card(v, "check");
   const name = check.querySelector("text.title").closest("a");
@@ -457,7 +457,7 @@ test("Test_drawing_card_name_links_to_its_line", async () => {
 
 // A card's tooltip gives its job's limits, and a flow's arrow why one stage
 // waits for the other.
-test("Test_drawing_tooltips_are_drawn_on_cards_and_arrows", async () => {
+test("Test_ui_drawing_tooltips_are_drawn_on_cards_and_arrows", async () => {
   const v = await drawWith("limited");
   const tip = card(v, "tell").querySelector(":scope > title").textContent;
   equal(tip, "timeout: 5s\nrestart: { after: failure, limit: 2 in 1h, delay: 2s to 1m }\ntags: [gpu]\nallow: [network, disk]", "the tooltip of tell");
@@ -467,7 +467,7 @@ test("Test_drawing_tooltips_are_drawn_on_cards_and_arrows", async () => {
 
 // The page lights cards by their paths, with their arrows, as the pointer
 // lights a card, and as the paths change.
-test("Test_drawing_cards_lit_by_the_page", async () => {
+test("Test_ui_drawing_cards_lit_by_the_page", async () => {
   const v = await drawWith("lookup-in-child", { lit: ["check/b"] });
   const litNames = () => all(v, "g.state.lit text.title").map(t => t.textContent).sort();
   equal(litNames(), ["b"], "the cards lit");
@@ -482,7 +482,7 @@ test("Test_drawing_cards_lit_by_the_page", async () => {
 
 // A card that is no link is picked by a click or by Enter, and the page is
 // given its path; a card that is a link is followed, not picked.
-test("Test_drawing_card_is_picked_by_the_page", async () => {
+test("Test_ui_drawing_card_is_picked_by_the_page", async () => {
   const picked = [];
   const v = await drawWith("lookup-in-child", { onCard: path => picked.push(path) });
   const b = card(v, "b"), check = card(v, "check");
@@ -494,7 +494,7 @@ test("Test_drawing_card_is_picked_by_the_page", async () => {
 });
 
 // A count above 0 is drawn at a card's top right, and goes when it is 0.
-test("Test_drawing_card_counts", async () => {
+test("Test_ui_drawing_card_counts", async () => {
   const v = await drawWith("review", { counts: { waiting: 3, drafting: 0 } });
   equal(all(v, "g.count text").map(t => t.textContent), ["3"], "the counts drawn");
   const badge = card(v, "waiting").querySelector("g.count").getBoundingClientRect(), box = card(v, "waiting").querySelector("rect.box").getBoundingClientRect();

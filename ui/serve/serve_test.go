@@ -112,7 +112,7 @@ func ask(h http.Handler, method, path string, headers ...string) *httptest.Respo
 	return w
 }
 
-func Test_serve_request_without_the_token_is_refused(t *testing.T) {
+func Test_ui_serve_request_without_the_token_is_refused(t *testing.T) {
 	h := served(t, "client", "controller")
 	for _, r := range [][2]string{{"GET", "/runs"}, {"GET", "/runs/stream"}, {"GET", "/metrics"}, {"GET", "/assets/ui.css"},
 		{"POST", "/run/lab-client/20261015T091204.118Z-3be1c07a2f/cancel"}, {"POST", "/runs/at/cancel"}} {
@@ -128,7 +128,7 @@ func Test_serve_request_without_the_token_is_refused(t *testing.T) {
 	}
 }
 
-func Test_serve_token_in_the_address_becomes_a_cookie(t *testing.T) {
+func Test_ui_serve_token_in_the_address_becomes_a_cookie(t *testing.T) {
 	h := served(t, "none")
 	w := ask(h, "GET", "/runs?token="+token+"&window=1h")
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/runs?window=1h" {
@@ -148,7 +148,7 @@ func Test_serve_token_in_the_address_becomes_a_cookie(t *testing.T) {
 	}
 }
 
-func Test_serve_request_from_another_origin_is_refused(t *testing.T) {
+func Test_ui_serve_request_from_another_origin_is_refused(t *testing.T) {
 	h := served(t, "client")
 	cookie := "corbie-ui-8373=" + token
 	for _, origin := range []string{"http://127.0.0.1:9000", "http://localhost:8373", "https://example.com"} {
@@ -166,7 +166,7 @@ func Test_serve_request_from_another_origin_is_refused(t *testing.T) {
 	}
 }
 
-func Test_serve_party_listens_on_this_computer_only(t *testing.T) {
+func Test_ui_serve_party_listens_on_this_computer_only(t *testing.T) {
 	dir := t.TempDir()
 	config := lab(t, dir, "lab")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -189,7 +189,7 @@ func Test_serve_party_listens_on_this_computer_only(t *testing.T) {
 	}
 }
 
-func Test_serve_client_must_trust_the_configs_controller(t *testing.T) {
+func Test_ui_serve_client_must_trust_the_configs_controller(t *testing.T) {
 	dir := t.TempDir()
 	a, b := lab(t, dir, "a"), lab(t, dir, "b")
 	card := regexp.MustCompile(`corbie-card:\S+`).FindString(corbie(t, "", "client", "card", "--config", a))
@@ -209,7 +209,7 @@ func Test_serve_client_must_trust_the_configs_controller(t *testing.T) {
 	}
 }
 
-func Test_serve_page_value_cannot_become_a_flag(t *testing.T) {
+func Test_ui_serve_page_value_cannot_become_a_flag(t *testing.T) {
 	config := lab(t, t.TempDir(), "lab")
 	elsewhere := filepath.Join(t.TempDir(), "other")
 	for _, value := range []string{"--config=" + elsewhere, "-5", "--store=/tmp/nowhere"} {
@@ -228,7 +228,7 @@ type listing struct{ runs chan []*client.Run }
 
 func (l listing) List(context.Context, client.Filter) ([]*client.Run, error) { return <-l.runs, nil }
 
-func Test_serve_run_that_leaves_the_store_leaves_the_list(t *testing.T) {
+func Test_ui_serve_run_that_leaves_the_store_leaves_the_list(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	kept := &client.Run{ID: "lab-client/20261015T091204.118Z-3be1c07a2f", Status: "done"}
@@ -245,7 +245,7 @@ func Test_serve_run_that_leaves_the_store_leaves_the_list(t *testing.T) {
 }
 
 // corbie ui answers help and mistakes as Corbie's commands do.
-func Test_serve_keeps_corbies_command_line(t *testing.T) {
+func Test_ui_serve_keeps_corbies_command_line(t *testing.T) {
 	line := "corbie ui " + Commands[0].Usage
 	for _, args := range [][]string{{"--help"}, {"-h"}, {"client", "-h"}} {
 		if status, out, said := ui0(Commands, args...); status != 0 || !strings.HasPrefix(out, line+"\n\nserve the UI") || said != "" {
@@ -264,7 +264,7 @@ func Test_serve_keeps_corbies_command_line(t *testing.T) {
 	}
 }
 
-func Test_serve_acts_as_the_parties_named(t *testing.T) {
+func Test_ui_serve_acts_as_the_parties_named(t *testing.T) {
 	dir := t.TempDir()
 	config := lab(t, dir, "lab")
 	for _, c := range []struct {
@@ -299,7 +299,7 @@ func Test_serve_acts_as_the_parties_named(t *testing.T) {
 	}
 }
 
-func Test_serve_each_party_opens_its_pages(t *testing.T) {
+func Test_ui_serve_each_party_opens_its_pages(t *testing.T) {
 	config := lab(t, t.TempDir(), "lab")
 	for _, c := range []struct {
 		args               []string
@@ -344,7 +344,7 @@ func Test_serve_each_party_opens_its_pages(t *testing.T) {
 
 // The UI needs the store: with none it refuses to start, whatever it is
 // started as, and says why.
-func Test_serve_refuses_to_start_without_the_store(t *testing.T) {
+func Test_ui_serve_refuses_to_start_without_the_store(t *testing.T) {
 	config := filepath.Join(t.TempDir(), "no-such-config")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -393,7 +393,7 @@ func labbed(t *testing.T) string {
 	return dir
 }
 
-func Test_page_loads_nothing_from_another_site(t *testing.T) {
+func Test_ui_page_loads_nothing_from_another_site(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	dir := t.TempDir()

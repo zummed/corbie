@@ -344,17 +344,17 @@ func in() http.Handler {
 	return mux
 }
 
-func Test_drawing_layout_in_the_browser(t *testing.T) {
+func Test_ui_drawing_layout_in_the_browser(t *testing.T) {
 	pagetest.Run(t, pagetest.Config{Handler: in(), Page: "/", Module: "drawing/layout_test.js", Fixtures: fixtures(t)})
 }
 
-func Test_drawing_drawn_in_the_browser(t *testing.T) {
+func Test_ui_drawing_drawn_in_the_browser(t *testing.T) {
 	pagetest.Run(t, pagetest.Config{Handler: in(), Page: "/", Module: "drawing/drawing_test.js", Fixtures: fixtures(t)})
 }
 
 // A stage waits for each stage its expressions read, those it follows and
 // the one whose items it takes, by the flow package's own rule.
-func Test_drawing_flow_waits_by_the_flow_rule(t *testing.T) {
+func Test_ui_drawing_flow_waits_by_the_flow_rule(t *testing.T) {
 	s := scene(t, definition(t, `flow: fan
 stages:
   fetch: { job: ./w.js }
@@ -382,7 +382,7 @@ stages:
 
 // The graph a drawing is laid out from holds what each card says and how
 // the run marks it, and no place on the drawing: the browser lays it out.
-func Test_drawing_scene_is_the_graph_and_its_marks(t *testing.T) {
+func Test_ui_drawing_scene_is_the_graph_and_its_marks(t *testing.T) {
 	s := scene(t, definition(t, review, given), &Run{Steps: []Step{{Shown: states("drafting")}, {Shown: states("waiting"), Events: []string{"done"}}}})
 	marks := map[string]string{}
 	for _, st := range s.Chart.States {
@@ -411,7 +411,7 @@ func Test_drawing_scene_is_the_graph_and_its_marks(t *testing.T) {
 
 // On a run's page, the graph of a run a job started is drawn inside the
 // job's card, which links to that run.
-func Test_drawing_child_run_is_inside_its_card(t *testing.T) {
+func Test_ui_drawing_child_run_is_inside_its_card(t *testing.T) {
 	child := scene(t, definition(t, two, given), nil)
 	s := scene(t, definition(t, "flow: lookup\nstages:\n  check: { job: { machine: ./two.yaml } }\n  tell: { job: ./w.js }\n", given),
 		&Run{Children: map[string]Child{"check": {ID: "a-client/9", Machine: "two", Type: "flow"}}, In: map[string]Scene{"check": child}})
@@ -431,7 +431,7 @@ func Test_drawing_child_run_is_inside_its_card(t *testing.T) {
 
 // On the Machines page, a call's card links to the machine at the location
 // it writes out; a location an expression gives is not looked up.
-func Test_drawing_call_links_to_the_machine_it_calls(t *testing.T) {
+func Test_ui_drawing_call_links_to_the_machine_it_calls(t *testing.T) {
 	draft, err := machine.Parse([]byte("flow: deploy\nstages:\n  pipeline: { job: { call: ci/pipeline } }\n  later: { job: { call: \"${input.at}\" } }\n  gone: { job: { call: ci/gone } }\n"), machine.Given(nil))
 	if err != nil {
 		t.Fatal(err)
@@ -461,7 +461,7 @@ func Test_drawing_call_links_to_the_machine_it_calls(t *testing.T) {
 
 // Reading the graph of a big machine is quick; laying it out is tested in
 // the browser.
-func Test_drawing_graph_of_a_big_machine_is_quick(t *testing.T) {
+func Test_ui_drawing_graph_of_a_big_machine_is_quick(t *testing.T) {
 	flow, chart := big()
 	for _, src := range []string{flow, chart} {
 		def := definition(t, src, given)
@@ -473,7 +473,7 @@ func Test_drawing_graph_of_a_big_machine_is_quick(t *testing.T) {
 	}
 }
 
-func Test_drawing_files_are_served(t *testing.T) {
+func Test_ui_drawing_files_are_served(t *testing.T) {
 	for _, name := range []string{"/layout.js", "/drawing.js"} {
 		w := httptest.NewRecorder()
 		Files().ServeHTTP(w, httptest.NewRequest("GET", name, nil))
@@ -494,7 +494,7 @@ stages:
 
 // A card gives where its file writes it, as file:line: a stage, a state,
 // a state inside another, a tool, a hook and the model.
-func Test_drawing_card_gives_its_line(t *testing.T) {
+func Test_ui_drawing_card_gives_its_line(t *testing.T) {
 	flow := scene(t, definition(t, limited, given), nil)
 	lines := map[string]string{}
 	for _, st := range flow.Flow.Stages {
@@ -533,7 +533,7 @@ func Test_drawing_card_gives_its_line(t *testing.T) {
 // A card's tooltip gives its job's limits as a definition writes them,
 // lengths of time and lists among them, and a flow gives why each stage waits for
 // another: what it reads, follows: or each: { emitted: … }.
-func Test_drawing_tooltips_give_limits_and_why_a_stage_waits(t *testing.T) {
+func Test_ui_drawing_tooltips_give_limits_and_why_a_stage_waits(t *testing.T) {
 	s := scene(t, definition(t, limited, given), nil)
 	stages := map[string]Stage{}
 	for _, st := range s.Flow.Stages {

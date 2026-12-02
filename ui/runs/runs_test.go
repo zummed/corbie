@@ -159,7 +159,7 @@ func marked(s *drawing.Scene) (now []string, taken bool) {
 	return now, slices.ContainsFunc(s.Chart.Rules, func(r drawing.Rule) bool { return r.Taken })
 }
 
-func Test_runs_list_roots_by_section(t *testing.T) {
+func Test_ui_runs_list_roots_by_section(t *testing.T) {
 	runs := []*client.Run{
 		newRun("a-client/01", "grouse", "statechart", "cancelled", 9*time.Hour, 5*time.Hour, func(r *client.Run) { r.Location = "/acme/grouse/slack/grouse" }),
 		newRun("a-client/02", "grouse", "statechart", "running", 5*time.Hour, 0, func(r *client.Run) { r.Location = "/acme/grouse/slack/grouse" }),
@@ -227,7 +227,7 @@ func Test_runs_list_roots_by_section(t *testing.T) {
 	}
 }
 
-func Test_runs_locations_are_listed_by_tree(t *testing.T) {
+func Test_ui_runs_locations_are_listed_by_tree(t *testing.T) {
 	runs := []*client.Run{
 		newRun("lab-client/1", "boiler", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Timers = "/home/devices/boiler", 1 }),
 		newRun("lab-client/2", "thermostat", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key = "/home/rooms/thermostat", "kitchen" }),
@@ -276,7 +276,7 @@ func Test_runs_locations_are_listed_by_tree(t *testing.T) {
 	}
 }
 
-func Test_runs_line_unfolds_to_the_runs_its_root_started(t *testing.T) {
+func Test_ui_runs_line_unfolds_to_the_runs_its_root_started(t *testing.T) {
 	runs := []*client.Run{newRun("a-client/00", "conversation", "statechart", "running", 9*time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Timers = "/acme/conversation", "slack:C1:U1:support", 1 })}
 	// Thirty turns, one each quarter of an hour: the oldest six ended before
 	// the window, and the newest runs.
@@ -328,7 +328,7 @@ func Test_runs_line_unfolds_to_the_runs_its_root_started(t *testing.T) {
 	// On the page, the line's button unfolds it: see list_test.js.
 }
 
-func Test_runs_own_runs_wait_by_name(t *testing.T) {
+func Test_ui_runs_own_runs_wait_by_name(t *testing.T) {
 	l, viewer, _ := local(t)
 	h := New(Config{List: &listed{from: viewer}, Lister: viewer, Client: l.Client, Interval: time.Second, Shell: page.Shell{}})
 	busy := partOf[section](t, partsOf(t, get(t, h, "/runs")), "busy")
@@ -337,7 +337,7 @@ func Test_runs_own_runs_wait_by_name(t *testing.T) {
 	}
 }
 
-func Test_runs_narrowing_holds_for_the_whole_page(t *testing.T) {
+func Test_ui_runs_narrowing_holds_for_the_whole_page(t *testing.T) {
 	data := map[string]string{"team": "data"}
 	runs := []*client.Run{
 		newRun("ci-client/1", "digest", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Labels, r.Jobs = "/work/digest", data, 3 }),
@@ -367,7 +367,7 @@ func Test_runs_narrowing_holds_for_the_whole_page(t *testing.T) {
 	}
 }
 
-func Test_runs_keyed_runs_are_listed_by_key(t *testing.T) {
+func Test_ui_runs_keyed_runs_are_listed_by_key(t *testing.T) {
 	runs := []*client.Run{
 		newRun("lab-client/1", "thermostat", "statechart", "running", 2*time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Timers = "/home/rooms/thermostat", "kitchen", 1 }),
 		newRun("lab-client/2", "thermostat", "statechart", "running", time.Hour, 0, func(r *client.Run) {
@@ -395,7 +395,7 @@ func Test_runs_keyed_runs_are_listed_by_key(t *testing.T) {
 	}
 }
 
-func Test_runs_location_actions_run_their_commands(t *testing.T) {
+func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 	var calls []string
 	command := func(_ context.Context, c page.Call) page.Answer {
 		if found, _ := cli.Find(cli.Commands, c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
@@ -538,7 +538,7 @@ func get(t *testing.T, h http.Handler, path string) string {
 	return w.Body.String()
 }
 
-func Test_runs_own_run_shown_in_full(t *testing.T) {
+func Test_ui_runs_own_run_shown_in_full(t *testing.T) {
 	// The job of a hook a step starts is marked by the hook's name, and a
 	// job's failure that ended the run is noted.
 	restart := &machine.Job{Name: "restart", Tool: map[string]any{"toolkit": "infra"}}
@@ -712,7 +712,7 @@ func Test_runs_own_run_shown_in_full(t *testing.T) {
 	}
 }
 
-func Test_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
+func Test_ui_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
 	// The drawing of the first step has the run in drafting, and no
 	// transition taken.
 	l, viewer, id := local(t)
@@ -897,7 +897,7 @@ func Test_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
 	}
 }
 
-func Test_runs_other_clients_run_shows_no_record(t *testing.T) {
+func Test_ui_runs_other_clients_run_shows_no_record(t *testing.T) {
 	_, viewer, id := local(t)
 	other, err := identity.New("other-client", identity.Client)
 	if err != nil {
@@ -927,7 +927,7 @@ func Test_runs_other_clients_run_shows_no_record(t *testing.T) {
 	}
 }
 
-func Test_runs_actions_run_their_commands(t *testing.T) {
+func Test_ui_runs_actions_run_their_commands(t *testing.T) {
 	var calls []page.Call
 	command := func(_ context.Context, c page.Call) page.Answer {
 		if found, _ := cli.Find(cli.Commands, c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
@@ -992,7 +992,7 @@ func Test_runs_actions_run_their_commands(t *testing.T) {
 	}
 }
 
-func Test_runs_result_file_is_a_download(t *testing.T) {
+func Test_ui_runs_result_file_is_a_download(t *testing.T) {
 	w := httptest.NewRecorder()
 	download(w, "pages[2]", strings.NewReader("<script>alert(1)</script>"))
 	h := w.Header()
@@ -1012,7 +1012,7 @@ func (c *counting) Read(ctx context.Context, name string) ([]byte, store.Mark, e
 	return c.Store.Read(ctx, name)
 }
 
-func Test_runs_a_run_is_named_by_its_title(t *testing.T) {
+func Test_ui_runs_a_run_is_named_by_its_title(t *testing.T) {
 	l, viewer, _ := local(t)
 	ctx := context.Background()
 	submit(t, l, "/house", map[string]string{"door.yaml": "statechart: door\nlifetime: keyed\ntitle: \"door for ${input.who}\"\ninitial: shut\nstates:\n  shut:\n    on: { open: opened }\n  opened: { end: done }\n"})
@@ -1126,7 +1126,7 @@ func Test_runs_a_run_is_named_by_its_title(t *testing.T) {
 	}
 }
 
-func Test_runs_a_child_is_named_by_its_title(t *testing.T) {
+func Test_ui_runs_a_child_is_named_by_its_title(t *testing.T) {
 	// A child with a title is named by it on its row and in Children, and
 	// one with none by its machine, though it is at its parent's location.
 	conversation := newRun("c-client/1", "conversation", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key = "/acme/conversation", "slack:D1:U1:support" })
@@ -1236,7 +1236,7 @@ func rowsAnswered(t *testing.T, h http.Handler, address string) []stepRow {
 	return decoded[[]stepRow](t, []byte(get(t, h, address)))
 }
 
-func Test_runs_a_send_shows_the_rows_it_caused(t *testing.T) {
+func Test_ui_runs_a_send_shows_the_rows_it_caused(t *testing.T) {
 	l, viewer, _ := local(t)
 	ctx := context.Background()
 	submit(t, l, "/house", map[string]string{
@@ -1335,7 +1335,7 @@ states:
 	}
 }
 
-func Test_runs_a_call_shows_the_run_it_called(t *testing.T) {
+func Test_ui_runs_a_call_shows_the_run_it_called(t *testing.T) {
 	l, viewer, _ := local(t)
 	ctx := context.Background()
 	submit(t, l, "/lab", map[string]string{
@@ -1382,7 +1382,7 @@ func Test_runs_a_call_shows_the_run_it_called(t *testing.T) {
 	}
 }
 
-func Test_runs_follow_returns_to_the_newest_row(t *testing.T) {
+func Test_ui_runs_follow_returns_to_the_newest_row(t *testing.T) {
 	// A running run's Steps have Follow, hidden until the person selects a
 	// row other than the newest; an ended run's have none. The script shows
 	// it when the selection stops following and follows again on a press.
@@ -1398,7 +1398,7 @@ func Test_runs_follow_returns_to_the_newest_row(t *testing.T) {
 	// On the page, Follow selects the newest row: see run_test.js.
 }
 
-func Test_runs_steps_say_why_the_record_is_not_followed(t *testing.T) {
+func Test_ui_runs_steps_say_why_the_record_is_not_followed(t *testing.T) {
 	// A follow of the record that fails is kept, the page is told, and
 	// Steps are sent with why.
 	rec := newRecord()
@@ -1416,7 +1416,7 @@ func Test_runs_steps_say_why_the_record_is_not_followed(t *testing.T) {
 	// On the page, Steps show it: see run_test.js.
 }
 
-func Test_runs_a_run_links_to_its_machine(t *testing.T) {
+func Test_ui_runs_a_run_links_to_its_machine(t *testing.T) {
 	// A root's machine is its location's file; a child's is its root's,
 	// unfolded down the cards of the jobs that started each child. A run
 	// whose machine, or one above it, was made while running has none, nor
@@ -1472,7 +1472,7 @@ func Test_runs_a_run_links_to_its_machine(t *testing.T) {
 // An agent's job for a toolkit, its open or a call of one of its tools, is
 // marked as the agent's tool it goes through, which is the card the drawing
 // has.
-func Test_runs_agent_marks_a_toolkits_jobs_as_its_tool(t *testing.T) {
+func Test_ui_runs_agent_marks_a_toolkits_jobs_as_its_tool(t *testing.T) {
 	call := &machine.Job{Name: "net_show", Tool: map[string]any{"toolkit": "net", "name": "show"}}
 	entries := []client.Entry{{ID: "a-client/1", Step: 1, Asks: []run.Ask{
 		{Kind: run.AskChild, Name: "open#1", Child: "a-client/2", Job: &machine.Job{Name: "open", Tool: map[string]any{"toolkit": "net", "open": true}}},
@@ -1503,7 +1503,7 @@ func narrowedTo(t *testing.T, q url.Values) narrowing {
 // A client that a file's read: lists is shown the run as the command line
 // shows it: its record and what it waits on. One whose key cannot open the
 // run's steps is shown what `corbie run show` gives it, the head alone.
-func Test_runs_a_listed_client_reads_the_run(t *testing.T) {
+func Test_ui_runs_a_listed_client_reads_the_run(t *testing.T) {
 	ctx := context.Background()
 	l, err := client.NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, func(string, error) {})
 	if err != nil {

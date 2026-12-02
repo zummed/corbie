@@ -19,7 +19,7 @@ const play = () => document.querySelector("#steps [data-play]");
 const key = name => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
 
 if (which === "fails") {
-  test("Test_runs_why_says_where_a_run_failed", async () => {
+  test("Test_ui_runs_why_says_where_a_run_failed", async () => {
     await streamed();
     equal(why(), "failed (error) at stage check", "the line");
     equal(Object.keys(facts()), ["error", "thrown at"], "the facts under it");
@@ -27,25 +27,25 @@ if (which === "fails") {
     equal(text(facts()["thrown at"]), "line 1, column 7", "where the script threw it");
   });
 
-  test("Test_runs_a_failed_run_opens_on_its_deepest_failure", async () => {
+  test("Test_ui_runs_a_failed_run_opens_on_its_deepest_failure", async () => {
     await until(() => selected(), "a row to be selected");
     equal(text(selected().querySelector(".what")).split(" · ")[0], "stage check failed", "the row selected");
     await until(() => words(document.querySelector("#view .head")).includes("as of step"), "the drawing");
   });
 
-  test("Test_runs_why_selects_its_row", async () => {
+  test("Test_ui_runs_why_selects_its_row", async () => {
     click(rowOf("started"));
     await until(() => selected() === rowOf("started"), "the first row to be selected");
     click(document.querySelector("#why button"));
     await until(() => selected() === rowOf("stage check failed"), "the line to select its row");
   });
 
-  test("Test_runs_a_row_that_ends_a_job_says_how_long_it_took", () => {
+  test("Test_ui_runs_a_row_that_ends_a_job_says_how_long_it_took", () => {
     const took = rowOf("stage find done").querySelector(".took");
     assert(took && /^· \d+(\.\d)?s$/.test(text(took)), `the row says ${text(rowOf("stage find done"))}`);
   });
 
-  test("Test_runs_a_row_lights_its_cards", async () => {
+  test("Test_ui_runs_a_row_lights_its_cards", async () => {
     rowOf("stage check failed").dispatchEvent(new MouseEvent("mouseenter"));
     await settle();
     assert(card("check")?.classList.contains("lit"), "the stage's card is not lit");
@@ -55,12 +55,12 @@ if (which === "fails") {
     assert(!card("check").classList.contains("lit"), "the card stays lit");
   });
 
-  test("Test_runs_a_card_selects_its_newest_row", async () => {
+  test("Test_ui_runs_a_card_selects_its_newest_row", async () => {
     click(card("find"));
     await until(() => selected() === rowOf("stage find done"), "the card to select its row");
   });
 
-  test("Test_runs_replay_steps_through_the_rows", async () => {
+  test("Test_ui_runs_replay_steps_through_the_rows", async () => {
     click(rowOf("started"));
     await until(() => selected() === rowOf("started"), "the first row to be selected");
     const rows = steps();
@@ -82,7 +82,7 @@ if (which === "fails") {
     await until(() => selected() === rows.at(-1) && text(play()) === "Play", "replay to stop at the last row", 4000);
   });
 
-  test("Test_runs_replay_from_the_last_row_starts_at_the_first", async () => {
+  test("Test_ui_runs_replay_from_the_last_row_starts_at_the_first", async () => {
     click(steps().at(-1));
     await until(() => selected() === steps().at(-1), "the last row to be selected");
     click(play());
@@ -94,7 +94,7 @@ if (which === "fails") {
 }
 
 if (which === "denied") {
-  test("Test_runs_why_gives_what_refused_a_job_and_the_fix", async () => {
+  test("Test_ui_runs_why_gives_what_refused_a_job_and_the_fix", async () => {
     await streamed();
     equal(why(), "failed (denied) at stage read", "the line");
     equal(Object.keys(facts()), ["refused", "by", "fix"], "the facts under it, each once");
@@ -105,7 +105,7 @@ if (which === "denied") {
 }
 
 if (which === "slow-child") {
-  test("Test_runs_why_names_the_child_that_failed", async () => {
+  test("Test_ui_runs_why_names_the_child_that_failed", async () => {
     await streamed();
     equal(why(), "failed (error) at stage wait", "the line");
     equal(Object.keys(facts()), ["error", "timeout", "child"], "the facts under it");
@@ -117,19 +117,19 @@ if (which === "slow-child") {
 }
 
 if (which === "stuck") {
-  test("Test_runs_why_says_what_a_run_waits_on", async () => {
+  test("Test_ui_runs_why_says_what_a_run_waits_on", async () => {
     await streamed();
     equal(why(), "waiting on ticket verdict", "the line");
   });
 
-  test("Test_runs_waiting_on_gives_the_runs_timeout", () => {
+  test("Test_ui_runs_waiting_on_gives_the_runs_timeout", () => {
     click(tab(".split > .panel", "Waiting on"));
     assert(words(document.getElementById("waits")).includes("the run times out"), "Waiting on gives no timeout");
   });
 }
 
 if (which === "slow") {
-  test("Test_runs_waiting_on_gives_a_jobs_facts_and_logs", async () => {
+  test("Test_ui_runs_waiting_on_gives_a_jobs_facts_and_logs", async () => {
     await streamed();
     assert(/^waiting \d+s on job work on runner$/.test(why()), `the line says ${why()}`);
     click(tab(".split > .panel", "Waiting on"));
@@ -143,12 +143,12 @@ if (which === "slow") {
 }
 
 if (which === "unruled") {
-  test("Test_runs_why_says_a_statechart_waits_on_an_event", async () => {
+  test("Test_ui_runs_why_says_a_statechart_waits_on_an_event", async () => {
     await streamed();
     equal(why(), "waiting on an event in resting", "the line");
   });
 
-  test("Test_runs_an_event_with_no_rule_says_so", async () => {
+  test("Test_ui_runs_an_event_with_no_rule_says_so", async () => {
     await streamed();
     const row = steps().find(r => text(r).includes("poke from client:"));
     assert(row, "no row of the event");
@@ -157,7 +157,7 @@ if (which === "unruled") {
 }
 
 if (which === "logs") {
-  test("Test_runs_a_jobs_row_shows_what_it_logged", async () => {
+  test("Test_ui_runs_a_jobs_row_shows_what_it_logged", async () => {
     await streamed();
     click(rowOf("stage count done"));
     click(tab("#details", "Output"));
@@ -168,7 +168,7 @@ if (which === "logs") {
   });
 }
 
-test("Test_runs_a_run_says_its_definition_changed", async () => {
+test("Test_ui_runs_a_run_says_its_definition_changed", async () => {
   await streamed();
   const differs = document.getElementById("differs");
   if (which !== "fails") return assert(!differs, "a run whose definition is the same says it changed");

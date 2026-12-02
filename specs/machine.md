@@ -676,7 +676,7 @@ hooks:
 A definition made while running, which a script or a model wrote, is words from outside: no owner wrote it. It names no hook and no address, and each of its steps is taken in a process of its own (see Controller).
 
 - A machine made while running may address only its parent and its children. The hooks above it that were not made while running are for its jobs, and it gives hooks no `meta`. It writes the names of its jobs and tools, so a hook whose `when:` reads `job.name` or `job.tool` may not run for them, and one whose `when:` reads `job.approve`, which the controller works out, does. One that writes `hooks:` fails as it starts, and one that sends to an address or calls a location fails then.
-- The tools a toolkit's job gives are words from outside too. Corbie keeps each one's kind, its name, its description and the shape of its arguments, as data: no step compiles them, and nothing else is read from them (see toolkit.md).
+- The tools and toolkits a toolkit's job gives are words from outside too. Corbie keeps each one's kind, its name, its description and the shape of its arguments, as data: no step compiles them, and nothing else is read from them (see toolkit.md).
 
 ## Failure
 

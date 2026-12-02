@@ -33,7 +33,7 @@ The detailed rules behind the [Toolkit overview](../toolkit.md). Area code: `kit
 **R-kit-09** A tool written `machine:` or `call:` names a machine by its file, or by its location in the toolkit's tree, and has no `description:`, `args:` or `job:`. Its description is the machine's, and its arguments are the machine's `input:` without the names the tool's `input:` fixes, and no other name. A call starts the machine with the arguments and the fixed input over them, which reads the toolkit's input; the job carries the tool's `approve:` and `meta:`, and `send:` for a location. A machine that is a toolkit, a location written from `/`, and what R-agent-65 and R-agent-66 refuse of an agent's tool that names a machine in the same tree are refused when the definition is read.
 *Accept:* parity case 160: the open gives each tool the description and the arguments of its machine without the project it fixes, each call runs its machine with the project filled from the toolkit's input, a call that gives the project fails, and the toolkit's hook reads the marked tool's `meta` and `job.tool`. Parity case 161: an agent's model is offered the same, and the agent's hook asks where the tool's `meta` says. `TestToolkitToolThatNamesAMachineIsChecked`: each refusal names its place.
 
-**C-kit-01** A tool in a job's answer to an open keeps its kind, its name, its description and, for kind `tool`, the shape of its arguments, and nothing else. A tool that kept a field of its writer's could name a location or a job for a reader of the list to run. *Test:* `toolkit_tool_keeps_only_its_four_fields`
+**C-kit-01** An item of `tools` in a job's answer to an open keeps its kind, its name, its description and, for kind `tool`, the shape of its arguments, and nothing else. An item that kept a field of its writer's could name a location or a job for a reader of the list to run. *Test:* `toolkit_tool_keeps_only_its_four_fields`
 
 **C-kit-02** No step compiles the shape of a tool's arguments that a toolkit's job gives: the toolkit keeps it as data, and an agent offers it to its model as data. A shape from outside the definition could cost a step more than it may take, and a step is taken in the controller's process. *Test:* `toolkit_shape_from_a_job_is_not_compiled`
 
@@ -49,4 +49,4 @@ Used by:
 
 - **Machines.** A toolkit is one of the five types, and supplies the shape of its definitions, the filling-out of its short forms, its check, its step and its manual page.
 - **Flow, Statechart.** Either runs a toolkit as a job, by its file or by its location.
-- **Agent.** A tool in an agent's `tools:` that names a toolkit opens it and calls its tools for the model (R-agent-59).
+- **Agent.** An agent opens a toolkit in its `tools:` and calls its tools for the model (R-agent-59).

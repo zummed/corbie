@@ -413,15 +413,15 @@ type Recorded struct {
 type Wrong struct{ At, Text string }
 
 // Named says what is wrong with the machine for a tool that names it: it
-// has no description, which is the tool's, or a tool that calls it finds it
+// has no description, which the model is shown, or a call: finds it
 // at a location that is not transient.
 func (m Recorded) Named(at, the string, call bool) []Wrong {
 	var out []Wrong
 	if m.Description == "" {
-		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s has no description:, which is the tool's", the)})
+		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s has no description:, which the model is shown", the)})
 	}
 	if call && m.Lifetime != LifetimeTransient {
-		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s is %s: a tool calls a transient location only", the, m.Lifetime)})
+		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s is %s: call: names a transient location only", the, m.Lifetime)})
 	}
 	return out
 }

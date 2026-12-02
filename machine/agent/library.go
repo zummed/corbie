@@ -51,13 +51,13 @@ return null
 // the toolkit's instructions, which the step fills in and gives it.
 const (
 	// openTool is the tool that opens a toolkit, and toolkitsList the list
-	// of the toolkits the agent's tools name.
+	// of the toolkits in the agent's tools:.
 	openTool     = "open"
 	toolkitsList = "toolkits"
 	// resumeTool is the tool that carries on a call that has not ended.
 	resumeTool        = "resume"
 	resumeDescription = "Carry on a call that has not ended, by the name of the task its result gave. It waits for the work, and returns its result, or working again. Give responses, by the names of the requests, to a call that asked for input. With cancel: true it cancels the call."
-	openDescription   = "Open a toolkit from a list, by its name. Its instructions are the result, and its tools are offered to you from your next turn, each under the toolkit's name and its own. You are shown each list you can open from: its toolkits, the names of its tools, or a blob of those names to search. From a list of names, open a tool by its name before you call it."
+	openDescription   = "Open a toolkit from a list, by its name. Its instructions are the result, and its tools are offered to you from your next turn, each under the toolkit's name and its own. You are shown each list you can open from: its toolkits, the names of its tools and toolkits, or a blob of those names to search. From a list of names, call open with a tool's name before you call the tool."
 )
 
 const large = `

@@ -140,9 +140,9 @@ func Test_toolkit_tool_keeps_only_its_four_fields(t *testing.T) {
 		tools   []any
 		problem string
 	}{
-		{[]any{map[string]any{"kind": "job", "name": "find"}}, "tools[0].kind: a tool's kind is tool or toolkit"},
-		{[]any{map[string]any{"kind": "tool"}}, "tools[0].name: a tool has a name"},
-		{[]any{map[string]any{"kind": "tool", "name": "a"}, map[string]any{"kind": "toolkit", "name": "a"}}, `tools[1].name: two tools are named "a"`},
+		{[]any{map[string]any{"kind": "job", "name": "find"}}, "tools[0].kind: an item's kind is tool or toolkit"},
+		{[]any{map[string]any{"kind": "tool"}}, "tools[0].name: an item has a name"},
+		{[]any{map[string]any{"kind": "tool", "name": "a"}, map[string]any{"kind": "toolkit", "name": "a"}}, `tools[1].name: two items are named "a"`},
 	} {
 		out := step(t, server, map[string]any{"do": "open"}, machine.Event{Name: machine.Done, From: answerJob, Data: map[string]any{"tools": c.tools}})
 		if end := out.Requests[0].End; end == nil || end.Error == nil || !strings.Contains(end.Error.Error, c.problem) {
@@ -282,7 +282,7 @@ func TestToolkitToolNamesAMachine(t *testing.T) {
 func TestToolkitToolThatNamesAMachineIsChecked(t *testing.T) {
 	for _, c := range []struct{ tool, problem string }{
 		{"{ call: files/read, description: Reads. }", "tools.t.description: a tool with machine: or call: has no description"},
-		{"{ call: files/read, machine: ./change.yaml }", "tools.t: a tool names its machine by its file with machine:, or by its location with call:, and not both"},
+		{"{ call: files/read, machine: ./change.yaml }", "tools.t: a tool or toolkit names its machine by its file with machine:, or by its location with call:, and not both"},
 		{"{ call: /other/files/read }", "tools.t.call: a toolkit's tool names a location of its own tree"},
 		{"{ call: files/none }", "tools.t.call: there is no machine at files/none"},
 		{"{ call: kits/notes }", "tools.t.call: the machine at kits/notes is a toolkit"},
@@ -292,7 +292,7 @@ func TestToolkitToolThatNamesAMachineIsChecked(t *testing.T) {
 		{"{ call: kits/all }", "tools.t.call: the input of the machine at kits/all is written with anyOf"},
 		{"{ call: files/read, input: { branch: main } }", `tools.t.input.branch: the machine at files/read takes no input named "branch"`},
 		{"{ call: files/read, input: { project: \"${args.path}\" } }", "tools.t.input.project: in ${args.path}: it reads \"args\""},
-		{"{ description: Adds., args: {}, job: { script: ./add.js }, approve: true }", "tools.t.approve: approve: belongs to a tool with machine: or call:"},
+		{"{ description: Adds., args: {}, job: { script: ./add.js }, approve: true }", "tools.t.approve: approve: belongs to a tool or toolkit with machine: or call:"},
 	} {
 		_, err := parseOrders("toolkit: orders\ndescription: The orders app.\ntools:\n  t: " + c.tool + "\n")
 		if err == nil || !strings.Contains(err.Error(), c.problem) {

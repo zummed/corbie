@@ -322,11 +322,11 @@ func Test_agent_tool_reading_unnamed_argument_is_refused(t *testing.T) {
 
 func Test_agent_tool_cannot_take_an_agents_own_job_name(t *testing.T) {
 	for name, want := range map[string]string{
-		"turn":      `the tool "turn" has the name of a job the agent itself makes`,
-		"blob_read": `the tool "blob_read" has the name of one of the tools every agent has for blobs`,
-		"open":      `the tool "open" has a name Corbie's own tools for toolkits have`,
-		"toolkits":  `the tool "toolkits" has a name Corbie's own tools for toolkits have`,
-		"resume":    `the tool "resume" has a name Corbie's own tools for toolkits have`,
+		"turn":      `"turn" is the name of a job the agent itself makes`,
+		"blob_read": `"blob_read" is the name of one of the tools every agent has for blobs`,
+		"open":      `"open" is a name Corbie's own tools for toolkits have`,
+		"toolkits":  `"toolkits" is a name Corbie's own tools for toolkits have`,
+		"resume":    `"resume" is a name Corbie's own tools for toolkits have`,
 	} {
 		agentRefused(t, strings.Replace(agentDef("http://127.0.0.1:1", ""), "  add:\n", "  "+name+":\n", 1), want)
 	}

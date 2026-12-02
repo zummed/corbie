@@ -38,7 +38,7 @@ An agent may be started with the conversation of an earlier agent's result, and 
 
 ## Tools
 
-An agent's `tools:` holds tools. A tool is a job written in place, or a machine named by its file or by its location.
+An agent's `tools:` holds tools and toolkits. A tool is a job written in place, or a machine named by its file or by its location, and a toolkit is a machine named in the same way.
 
 ```
   description:, args:, job:    a tool written in place
@@ -46,7 +46,7 @@ An agent's `tools:` holds tools. A tool is a job written in place, or a machine 
   call: location               a machine named by its location
 ```
 
-A machine that is a toolkit makes the tool a toolkit, which the model opens (see [Toolkits](#toolkits)). The model calls any other machine as one tool.
+The model opens a machine that is a toolkit (see [Toolkits](#toolkits)), and calls any other machine as one tool.
 
 A tool written in place is a named job, written with `script:`, `machine:`, `call:` or `send:`, with a description, the shape of its arguments, and its own permissions. The job reads the agent's input and the arguments the model supplied. A tool whose job is an agent is how an agent has sub-agents: the model is shown what the sub-agent replied, and the sub-agent's conversation stays in its own record.
 
@@ -73,18 +73,18 @@ tools:
 - The called run's record belongs to its own tree's client. Cancelling the call cancels the run.
 - A send ends `done` once the message is written. A send the receiver does not take is noted in the agent's record, and the model is not told.
 
-## A tool that names a machine
+## A machine in `tools:`
 
-A tool written `machine:` or `call:` takes its description from the machine it names, and has no `description:`, `args:` or `job:`.
+A tool or toolkit written `machine:` or `call:` takes its description from the machine it names, and has no `description:`, `args:` or `job:`.
 
 | Field | What it is |
 |---|---|
 | `machine:` | the machine's file, which runs as a child run of the agent |
 | `call:` | the machine's location, where it runs as a run of its own |
-| `input:` | the names of the machine's input the tool fixes; it reads the agent's input |
-| `approve:` | `true` marks every job the tool starts for approval |
-| `meta:` | the `meta:` of every job the tool starts |
-| `when:` | a condition on the agent's input: the tool is offered only if it holds |
+| `input:` | the names of the machine's input it fixes; `input:` reads the agent's input |
+| `approve:` | `true` marks every job it starts for approval |
+| `meta:` | the `meta:` of every job it starts |
+| `when:` | a condition on the agent's input: it is offered only if the condition holds |
 | `open:` | for a toolkit, `true` opens it before the first turn |
 
 ```yaml
@@ -106,7 +106,7 @@ A machine that is no toolkit is one tool, whose arguments are the machine's inpu
 - A blob in the machine's input is an argument the model gives by the name it was shown. An input written as JSON Schema gives arguments only through `properties`.
 - A machine that is an agent is shown to the model as its reply.
 
-A tool written `call:` has `send:` for its location, and nothing else is written for it. The machine is read at one of two moments, and a leading `/` tells them apart:
+A tool or toolkit written `call:` has `send:` for its location, and nothing else is written for it. The machine is read at one of two moments, and a leading `/` tells them apart:
 
 ```
 call: gitlab/files/read     a location in the same tree, read by the client when it reads the tree
@@ -121,14 +121,14 @@ A file, or a location in the same tree, is read when the definition is. These ar
 - `open: true` on a tool whose machine is no toolkit;
 - for one tool, a machine whose input is written as JSON Schema with a keyword other than `type`, `properties`, `required`, `additionalProperties`, `description` and `title`, such as `allOf` or `$ref`;
 - a location in the same tree in a file read alone, which has no tree;
-- a tool written `call:` in a machine made while running, which names no address.
+- a tool or toolkit written `call:` in a machine made while running, which names no address.
 
 A location in full is read as the run starts:
 
-1. The stored definition holds the tool with its location, the input it fixes, `approve:`, `when:` and `send:` for the location, and no description or arguments.
+1. The stored definition holds the tool or toolkit with its location, the input it fixes, `approve:`, `when:` and `send:` for the location, and no description or arguments.
 2. At the run's first step the controller reads the machine recorded at the location: its `description:`, the shape of its `input:`, its type and its lifetime.
 3. It gives them to the agent only where a call from the run would pass: every layer of the agent holds `send:` for the location, its tree's client's ceiling included, and the location's `receive:` accepts the agent's location.
-4. The run keeps what it read, and the model is offered the tool as one in the same tree.
+4. The run keeps what it read, and the model is offered it as one in the same tree.
 
 ```yaml
 # x/agents/support.yaml            location /x/agents/support
@@ -147,25 +147,25 @@ receive: [/x/agents/support]
 - A run that carries a conversation on reads at its own start, and so does an agent that is a child or a tool's machine.
 - A call the model makes is checked again, as any call is.
 
-A tool that is offered, as its `when:` says, fails the agent at its start, naming the tool's place and the reason, where:
+A tool or toolkit that is offered, as its `when:` says, fails the agent at its start, naming its place and the reason, where:
 
 - nothing is recorded at the location;
 - a layer of the agent refuses `send:` to it, with the refusal a call would get;
 - its `receive:` does not accept the agent's location;
 - the machine there has what is refused above for a location in the same tree.
 
-A tool that is not offered fails nothing.
+A tool or toolkit that is not offered fails nothing.
 
 ## Hooks and a tool's call
 
-A tool's call takes the agent's hooks like any job (see [Machines](machine.md#hooks)), and one marked for approval starts only after a `before` hook. A `call:` or `send:` job is marked when `approve:` names its `send:` entry. A hook reads the call as `job.tool`:
+A tool's call and a toolkit's open take the agent's hooks like any job (see [Machines](machine.md#hooks)), and one marked for approval starts only after a `before` hook. A `call:` or `send:` job is marked when `approve:` names its `send:` entry. A hook reads the call or the open as `job.tool`:
 
 | Field | What it is |
 |---|---|
 | `name` | the tool's own name; an open has none |
 | `args` | the arguments the model gave |
 | `said` | what the model said in the turn that made the call |
-| `toolkit` | for an open and for a call of a toolkit's tool, the name of the agent's tool that names the toolkit |
+| `toolkit` | for an open and for a call of a toolkit's tool, the toolkit's name in `tools:` |
 | `open` | `true` for an open of a toolkit |
 | `path` | for a toolkit inside a toolkit, the names that lead to it |
 | `resume` | for a resume, the task's name, with `requests`, `responses` and `cancel` |
@@ -213,7 +213,7 @@ Read before you answer, and name the file and the line you mean.
 
 ## Toolkits
 
-A toolkit is a machine that holds tools (see [Toolkit](toolkit.md)). A tool that names one gives the model the toolkit's tools once the model opens it, so an agent with many tools shows the model the ones it has opened.
+A toolkit is a machine that holds tools (see [Toolkit](toolkit.md)). A toolkit in `tools:` gives the model its tools once the model opens it, so an agent with many tools shows the model those of the toolkits it has opened.
 
 ```yaml
 agent: helper
@@ -246,13 +246,13 @@ tools:
 4. From the next turn, the model is shown the toolkit's tools, each under the name `net` and its own: `net_show_status`.
 5. A call of `net_show_status` is the job of `net`, with the request `{ do: call, tool: show_status, args }`. The model is shown the `result` of the toolkit's answer.
 
-| The tool is written | Its open and its calls run | With whose hooks and secrets |
+| The toolkit is written | Its open and its calls run | With whose hooks and secrets |
 |---|---|---|
 | `machine: ./file.yaml` | as child runs of the agent, at the agent's location | the agent's, and the file's own hooks |
 | `call: location` | as runs at that location | that location's |
 
-- The tool's `input:` is the toolkit's input, with `request` added by the agent. A toolkit at another location is recorded in that tree, so the agent passes on only what the tool writes.
-- For a tool written `machine:`, the request of a call, a resume or a cancel carries `said`, what the model said in that turn. A hook that runs for the tool's job in the toolkit's run reads it as `job.tool.said`, as the agent's own hooks do.
+- `input:` in `tools:` is the toolkit's input, with `request` added by the agent. A toolkit at another location is recorded in that tree, so the agent passes on only what `input:` writes.
+- For a toolkit written `machine:`, the request of a call, a resume or a cancel carries `said`, what the model said in that turn. A hook that runs for a tool's job in the toolkit's run reads it as `job.tool.said`, as the agent's own hooks do.
 - The toolkit's `description:` is the machine's, which the model reads before it opens it.
 - A toolkit with `tools:` checks a call's arguments against the tool's shape. Arguments that do not fit fail the toolkit's run, and go back to the model as an error. A toolkit with `job:` leaves the check to its job. The agent gives the arguments as the model gave them, with each blob's name turned into the blob.
 - A blob among a tool's arguments is offered to the model as `format: blob`, and the model gives the name it was shown, as for a tool written in place. A name the conversation has not shown goes back to the model as an error. A resume sends the same blobs again, and a hook reads the arguments of the call and of its resume as the model gave them.
@@ -260,37 +260,37 @@ tools:
 - An open whose list gives a tool that would be shown under the name of another tool, or under a name longer than 64 characters, goes back to the model as an error, and opens nothing.
 - The result of `open` is shown to the model whole, and is never stored as a blob. With no instructions, it is `Opened net.`.
 - A call of `open` for a toolkit that is open opens it again: the job runs, the model is shown the instructions as they are now, and the list the toolkit gives replaces the one it had. The list `toolkits` names each toolkit the agent offers, whether or not it is open.
-- `open` and `resume` are supplied by Corbie, and no tool may take the name `open`, `toolkits` or `resume`. `open` is not shown while no toolkit can be opened.
+- `open` and `resume` are supplied by Corbie, and no tool or toolkit may take the name `open`, `toolkits` or `resume`. `open` is not shown while no toolkit can be opened.
 - The description of `open`, and of `resume`, is the same at every turn, so no tool's definition changes during a run. What can be opened is in the conversation: the list `toolkits` before the prompt, and the toolkits inside a toolkit in the result of its open.
 - A model service keeps the start of a request in its cache, and the tools are at the start, so an open loses the cache by default. `model: { tool_changes: true }` keeps it, for a service and a model that take a change of tools as a message (see [Models](model.md#chat)).
-- A tool with `open: true` is opened before the first turn, by a job named `open`. The first turn is offered its tools and is shown its instructions, and the list `toolkits` does not name it. A toolkit that fails to open then fails the agent.
-- `approve: true` marks the open and every call through the tool for approval. A call a hook refuses goes back to the model as denied, with the hook's note, and a refused open opens nothing.
+- A toolkit with `open: true` is opened before the first turn, by a job named `open`. The first turn is offered its tools and is shown its instructions, and the list `toolkits` does not name it. A toolkit that fails to open then fails the agent.
+- `approve: true` marks the open and every call through the toolkit for approval. A call a hook refuses goes back to the model as denied, with the hook's note, and a refused open opens nothing.
 - The agent's hooks run for the open and for each call, which are the agent's jobs. A toolkit's own hooks run for its tools' jobs, in its run (see [Toolkit](toolkit.md#authority)).
 - An answer with `working` or `requests` makes the call a task (see [A call that has not ended](#a-call-that-has-not-ended)). Any other answer with no `result` goes back to the model as an error.
 
 ### Lists
 
-Every list the model chooses from is a list of tools: the agent's own toolkits, in the list `toolkits`, and the tools and toolkits an open toolkit gives, in a list named as the toolkit is. A list small enough to show is shown: `open` names each toolkit of it, and its tools are offered. The limit is the one for a tool's result, `limits: { show: }`, 16 KiB by default (see [Blobs and the model](#blobs-and-the-model)).
+Every list the model chooses from holds tools and toolkits: the agent's own toolkits, in the list `toolkits`, and the tools and toolkits an open toolkit gives, in a list named as the toolkit is. A list small enough to show is shown: `open` names each toolkit of it, and its tools are offered. The limit is the one for a tool's result, `limits: { show: }`, 16 KiB by default (see [Blobs and the model](#blobs-and-the-model)).
 
 A toolkit's list whose JSON is larger than the limit is stored, and the model chooses from its names.
 
-1. A job named `preview` stores the tools, `{ kind, name, description, args }`, as a blob. The agent keeps the blob's reference, and the model is not shown it.
-2. The model is shown the names, `{ kind, name, description }` of each tool, in the result of the `open`, with its instructions.
-3. The model calls `open` with the list and a tool's name, and a job named `open` reads that tool from the blob.
+1. A job named `preview` stores the list, `{ kind, name, description, args }` of each tool and toolkit, as a blob. The agent keeps the blob's reference, and the model is not shown it.
+2. The model is shown the names, `{ kind, name, description }` of each tool and toolkit, in the result of the `open`, with its instructions.
+3. The model calls `open` with the list and a name, and a job named `open` reads that tool or toolkit from the blob.
 4. A tool is offered from the next turn, and the agent keeps it. A toolkit is opened as any is, by a second job named `open`.
 
 ```
 the list with args    the names    the model is shown                      the model then
 under the limit       -            the tools, offered at the next turn     calls a tool
-over the limit        under it     the names, in the result of open        opens a tool by its name
-over the limit        over it      the handle of a blob of the names       searches the blob, then opens a tool
+over the limit        under it     the names, in the result of open        calls `open` with a name
+over the limit        over it      the handle of a blob of the names       searches the blob, then calls `open`
 ```
 
 - The list `toolkits` holds names and descriptions only. Over the limit it is a blob, which a job named `preview` stores before the first turn, and each toolkit in it is opened as any is.
 - The model names a list whose names are a blob by the list's name or by the blob's.
-- A tool of a stored list that the model has not opened is not offered, and a call of it goes back to the model as an error.
+- A tool of a stored list is offered only once the model names it in `open`, and a call of it before then goes back to the model as an error.
 - A name the list does not hold, or a tool whose shown name another tool has, goes back to the model as an error.
-- Of a stored list the agent's state holds the two blobs and the tools the model opened, and nothing else.
+- Of a stored list the agent's state holds the two blobs and the tools the model named in `open`, and nothing else.
 - A list that could not be stored is shown as a short one is.
 
 A toolkit's list may hold a toolkit, as well as tools, as an MCP server's list holds its skills (see plugin.md). The result of the open names each, and the model opens it from the list of the toolkit that gave it:
@@ -307,10 +307,10 @@ A toolkit answers a call with `{ working, state }` where the work goes on, such 
 1. The agent keeps the state under a name, `task1`, and the model is shown `{ task: task1, working }` or `{ task: task1, requests }` as the call's result.
 2. The model is offered one more tool, `resume`. It goes on with other tools.
 3. The model calls `resume` with `{ task: task1 }`, and with `responses`, by the names of the requests, where the call asked for input.
-4. A job named `resume` runs: the job of the agent's tool that names the toolkit, with the request `{ do: resume, tool, args, state, responses }`. The toolkit waits for the work (see [Toolkit](toolkit.md#a-resume-waits)).
+4. A job named `resume` runs: the job of the toolkit, with the request `{ do: resume, tool, args, state, responses }`. The toolkit waits for the work (see [Toolkit](toolkit.md#a-resume-waits)).
 5. The model is shown the result, and the task is gone. An answer of `working` or `requests` again keeps the task, with its new state.
 
-- A resume is the call carried on. Its job has that tool's `approve:` and `meta:`, and its `job.tool` is the call's `{ toolkit, name, args }`, with what the model `said` in the turn that resumed it.
+- A resume is the call carried on. Its job has the `approve:` and `meta:` the toolkit has in `tools:`, and its `job.tool` is the call's `{ toolkit, name, args }`, with what the model `said` in the turn that resumed it.
 - A hook tells a resume by `job.tool.resume`, the task's name, and reads `job.tool.requests` and `job.tool.responses`. It gives a person's answer in place of the model's with `{ ok: true, input }`, the job's input with other `responses` in its `request`.
 - `resume` with `cancel: true` asks the toolkit to cancel, with `{ do: cancel }`, and the task is gone. `job.tool.cancel` is `true`.
 - A resume a hook refuses goes back to the model as denied, and keeps the task. A resume that fails for any other reason ends the task.
@@ -327,7 +327,7 @@ hooks:
 
 ## Who is offered what
 
-A `when:` on a tool is a condition on the agent's input. It is checked once, when the run starts, and the run keeps what it found: every turn is offered the same tools.
+A `when:` on a tool or toolkit is a condition on the agent's input. It is checked once, when the run starts, and the run keeps what it found: every turn is offered the same tools.
 
 - `open` does not name a toolkit whose `when:` does not hold. A call of `open` with its name goes back to the model as an error.
 - A tool whose `when:` does not hold is not shown to the model. A call of it runs nothing and goes back to the model as an error.
@@ -380,14 +380,14 @@ An agent started with it carries on where the other stopped. Every name goes on 
 
 A run that carries a conversation on runs nothing for it at its start. The conversation is input, written by whoever starts the run, so the run checks each list in `opened` against its own definition, and keeps one only where a call of `open` that no hook holds would open it:
 
-- the list's `toolkit` is a tool the definition has, as a toolkit;
-- that tool's `when:` holds on the run's own input;
-- that tool is not marked `approve: true`;
+- the list's `toolkit` is a toolkit in the definition's `tools:`;
+- that toolkit's `when:` holds on the run's own input;
+- that toolkit is not marked `approve: true`;
 - a list whose names are a blob names a blob the conversation holds, and a stored list holds the reference of a blob.
 
 A list that is kept is open from the first turn, as the model was shown it: its tools are offered, and its instructions are in the conversation and are not given again at the start. The model opens it again as it opens any toolkit that is open. A toolkit with `open: true` that is kept is not opened again. Any other list is passed over, and the model opens that toolkit with `open`.
 
-- Every call is the job of that tool, which its hooks hold and the toolkit checks at its location. A kept list that misdescribes a tool misleads the model, and the toolkit refuses the call.
+- Every call is the job of that toolkit, which hooks hold and the toolkit checks at its location. A kept list that misdescribes a tool misleads the model, and the toolkit refuses the call.
 - The run keeps each task whose `toolkit` it has, as a toolkit that is offered, and the model resumes it by its name. A task's state is the claim of whoever wrote the conversation.
 - The list of the agent's own toolkits is made again in each run.
 
@@ -433,9 +433,9 @@ An agent's record holds these entries, under these names:
 | emit `text` of a turn | a piece of the model's reply, as `llm.chat` gives it |
 | `done` from a turn | `{ turn, text, calls: [{ id, name, args }], stop, usage: { input, output, cached } }` |
 | job named after a tool, `shelf`, `shelf.1` | one call of the tool the model named; its `done` or `failed` goes back to the model |
-| job named after a toolkit's tool, `net_show_status` | one call of that tool: the job of the agent's tool that names the toolkit, with the request |
-| job `open`, `open.1` | an open of a toolkit: the job of the agent's tool that names it, with the request |
-| job `resume`, `resume.1` | a resume or a cancel of a task: the job of the agent's tool that names the toolkit, with the request |
+| job named after a toolkit's tool, `net_show_status` | one call of that tool: the job of the toolkit, with the request |
+| job `open`, `open.1` | an open of a toolkit: the job of the toolkit, with the request |
+| job `resume`, `resume.1` | a resume or a cancel of a task: the job of the toolkit, with the request |
 | job `preview`, `preview.1` | the preview of a blob before the model is first shown it, or a list stored as a blob |
 
 `stop` is `end`, `tools` or `length`.

@@ -44,7 +44,7 @@ func contained(t *testing.T, ceiling ...string) *client.Local {
 // its run ended.
 func runMade(t *testing.T, l *client.Local, text string) *client.Run {
 	t.Helper()
-	return run(t, l, maker, makes, map[string]any{"text": text})
+	return runToEnd(t, l, maker, makes, map[string]any{"text": text})
 }
 
 // failedAtLimit says a run failed for a step past a limit, in the job go.
@@ -63,7 +63,7 @@ func Test_ctl_made_step_past_a_limit_fails_that_machine(t *testing.T) {
 	for _, h := range hostile {
 		t.Run(h.name, func(t *testing.T) {
 			failedAtLimit(t, runMade(t, l, fmt.Sprintf("flow: bad\nstages:\n  a: { job: ./step.js }\noutput: ${%s}\n", h.expr)))
-			other := run(t, l, "flow: other\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output.n}\n",
+			other := runToEnd(t, l, "flow: other\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output.n}\n",
 				map[string]string{"add.js": scripts["add.js"]}, nil)
 			check(t, other.Status, other.Output, "done", `2`)
 		})
@@ -112,7 +112,7 @@ func Test_ctl_made_step_of_a_definition_stored_as_a_blob(t *testing.T) {
 		  go: { job: { machine: "${stages.make.output}" } }
 	`
 	for _, expr := range []string{hostile[0].expr, strings.Repeat("1&&", 40) + "input", strings.Repeat("(a=", 40) + "1" + strings.Repeat(")=>1", 40)} {
-		failedAtLimit(t, run(t, l, stored, files, map[string]any{"expr": expr}))
+		failedAtLimit(t, runToEnd(t, l, stored, files, map[string]any{"expr": expr}))
 	}
 }
 
@@ -201,7 +201,7 @@ func Test_ctl_made_agent_works_as_any_other(t *testing.T) {
 // failed job, and acts on it.
 func Test_ctl_made_step_past_a_limit_is_an_ordinary_failure(t *testing.T) {
 	l := contained(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		statechart: holder
 		input: { text: any }
 		initial: making

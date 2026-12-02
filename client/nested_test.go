@@ -46,19 +46,19 @@ func TestParentNarrowsOnlyWithAList(t *testing.T) {
 	l := local(t, "disk", "env")
 
 	// With no list on the job, the child has what its own definition says.
-	r := run(t, l, with("", ""), files, map[string]any{"dir": dir, "year": "2025"})
+	r := runToEnd(t, l, with("", ""), files, map[string]any{"dir": dir, "year": "2025"})
 	check(t, r.Status, r.Output, "done", `"2025"`)
 
 	// The lists written for the whole of the parent are for its own
 	// scripts, and do not narrow the child.
-	r = run(t, l, with(`allow: ["env:HOME"]`, ""), files, map[string]any{"dir": dir, "year": "2025"})
+	r = runToEnd(t, l, with(`allow: ["env:HOME"]`, ""), files, map[string]any{"dir": dir, "year": "2025"})
 	check(t, r.Status, r.Output, "done", `"2025"`)
 
 	// With a list, the child is held to it, and the refusal names the job.
 	list := `allow: ["fs.read:${input.dir}/2026/**"]`
-	r = run(t, l, with("", list), files, map[string]any{"dir": dir, "year": "2026"})
+	r = runToEnd(t, l, with("", list), files, map[string]any{"dir": dir, "year": "2026"})
 	check(t, r.Status, r.Output, "done", `"2026"`)
-	r = run(t, l, with("", list), files, map[string]any{"dir": dir, "year": "2025"})
+	r = runToEnd(t, l, with("", list), files, map[string]any{"dir": dir, "year": "2025"})
 	if r.Failure != "denied" || r.Refused != "fs.read:"+dir+"/2025/a" || !strings.Contains(r.Layer, "the job \"kid\" in the definition of \"parent\"") {
 		t.Fatalf("outside the job's list: %s/%s refused %s by %s", r.Status, r.Failure, r.Refused, r.Layer)
 	}
@@ -88,11 +88,11 @@ func Test_perm_made_machine_gets_only_its_jobs_list(t *testing.T) {
 		      input: { dir: "${input.dir}" }
 		output: ${stages.go.output}
 	`
-	r := run(t, l, strings.Replace(made, "LIST", "", 1), files, map[string]any{"dir": dir})
+	r := runToEnd(t, l, strings.Replace(made, "LIST", "", 1), files, map[string]any{"dir": dir})
 	if r.Failure != "denied" || r.Refused != "fs.read:"+dir+"/2026/a" || !strings.Contains(r.Layer, "the job \"go\" in the definition of \"maker\"") {
 		t.Fatalf("a made machine with no list: %s/%s refused %s by %s: %s", r.Status, r.Failure, r.Refused, r.Layer, r.Error)
 	}
-	r = run(t, l, strings.Replace(made, "LIST", `allow: ["fs.read:${input.dir}/**"]`, 1), files, map[string]any{"dir": dir})
+	r = runToEnd(t, l, strings.Replace(made, "LIST", `allow: ["fs.read:${input.dir}/**"]`, 1), files, map[string]any{"dir": dir})
 	check(t, r.Status, r.Output, "done", `"2026"`)
 }
 
@@ -121,11 +121,11 @@ func Test_perm_definition_stored_as_a_blob_is_checked_and_narrowed(t *testing.T)
 		output: ${stages.go.output}
 	`
 	l := local(t, "disk")
-	r := run(t, l, maker, files, map[string]any{"dir": dir, "broken": false})
+	r := runToEnd(t, l, maker, files, map[string]any{"dir": dir, "broken": false})
 	if r.Failure != "denied" || r.Refused != "fs.read:"+dir+"/2026/a" || !strings.Contains(r.Layer, "the job \"go\" in the definition of \"maker\"") {
 		t.Fatalf("a definition that allows all, stored as a blob: %s/%s refused %s by %s: %s", r.Status, r.Failure, r.Refused, r.Layer, r.Error)
 	}
-	r = run(t, l, maker, files, map[string]any{"dir": dir, "broken": true})
+	r = runToEnd(t, l, maker, files, map[string]any{"dir": dir, "broken": true})
 	if r.Status != "failed" || !strings.Contains(r.Error, "the definition failed its check") || !strings.Contains(r.Error, "nothing") {
 		t.Fatalf("a broken definition stored as a blob: %s/%s: %s", r.Status, r.Failure, r.Error)
 	}

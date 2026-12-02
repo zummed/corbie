@@ -45,7 +45,7 @@ A stage that depends on a failed stage for its output or names it in `follows:`,
 
 An item that fails does not fail the flow by itself. It appears in the stage's output with its error, and the flow fails only if nothing reads that output. A stage that names it in `follows:` does not read it.
 
-To do several things for each item, the stage's job is a machine, usually another flow, which may be written in place. Each item is then an instance of its own, with its own stages, skips and failures. Nothing in a flow has a second meaning for the per-item case.
+To do several things for each item, the stage's job is a machine, usually another flow, which may be written in place. Each item is then a run of its own, with its own stages, skips and failures. Nothing in a flow has a second meaning for the per-item case.
 
 `each:` names where the items come from, one of three places, and may add `serial: true`.
 

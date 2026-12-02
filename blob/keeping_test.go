@@ -16,9 +16,9 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 
 	_ "github.com/zummed/corbie/machine/flow"
@@ -119,7 +119,7 @@ func (k *kept) later(d time.Duration) {
 }
 
 // start starts a run under a name chosen beforehand.
-func (k *kept) start(run, src string, files map[string]string) {
+func (k *kept) start(id, src string, files map[string]string) {
 	k.t.Helper()
 	draft, err := machine.Parse([]byte(src), func(path string) ([]byte, error) {
 		if contents, ok := files[path]; ok {
@@ -141,15 +141,15 @@ func (k *kept) start(run, src string, files map[string]string) {
 	if r, err := k.client.Receipt(ctx, message); err != nil || r == nil || !r.Taken {
 		k.t.Fatalf("the submit has the receipt %+v: %v", r, err)
 	}
-	if _, err := k.client.Start(ctx, client.Start{At: at, Run: run}); err != nil {
+	if _, err := k.client.Start(ctx, client.Start{At: at, Run: id}); err != nil {
 		k.t.Fatal(err)
 	}
 	k.later(0)
 }
 
-func (k *kept) blobs(run string) []string {
+func (k *kept) blobs(id string) []string {
 	k.t.Helper()
-	names, err := store.Names(k.st.List(ctx, store.Blobs("ctl", run)))
+	names, err := store.Names(k.st.List(ctx, store.Blobs("ctl", id)))
 	if err != nil {
 		k.t.Fatal(err)
 	}
@@ -183,14 +183,14 @@ var waitingFiles = map[string]string{
 func Test_blob_trim_follows_references_inside_blobs(t *testing.T) {
 	mem, _ := store.Open("memory:")
 	k := keeping(t, mem)
-	run, _ := k.client.NewRun()
+	id, _ := k.client.NewRun()
 	// A blob in the run's record that nothing refers to.
-	loose, err := blob.Write(ctx, k.st, store.Blob("ctl", run, blob.NewName()), "text/plain", blob.NewKey(), strings.NewReader("referred to by nothing"))
+	loose, err := blob.Write(ctx, k.st, store.Blob("ctl", id, blob.NewName()), "text/plain", blob.NewKey(), strings.NewReader("referred to by nothing"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	k.start(run, waiting, waitingFiles)
-	before := k.blobs(run)
+	k.start(id, waiting, waitingFiles)
+	before := k.blobs(id)
 	// The start's input, the definition, and inside it two scripts and the
 	// child's definition, and inside that the child's script.
 	if len(before) != 7 {
@@ -198,17 +198,17 @@ func Test_blob_trim_follows_references_inside_blobs(t *testing.T) {
 	}
 	for range 5 {
 		k.later(13 * time.Hour)
-		to, _ := k.client.Address(ctx, run)
+		to, _ := k.client.Address(ctx, id)
 		k.client.Send(ctx, to, "tick", nil, 0)
 		k.later(0)
 	}
 	// The older history has been trimmed, and the blobs nothing refers to
 	// with it: the loose one and the start's input.
-	after := k.blobs(run)
+	after := k.blobs(id)
 	if slices.Contains(after, loose.At) {
 		t.Fatal("after two days and a half with a keep of a day, a blob nothing refers to is still there: nothing was trimmed")
 	}
-	if steps, _ := store.Names(k.st.List(ctx, store.Steps("ctl", run))); len(steps) > 4 {
+	if steps, _ := store.Names(k.st.List(ctx, store.Steps("ctl", id))); len(steps) > 4 {
 		t.Fatalf("%d steps remain", len(steps))
 	}
 	// What the state refers to only through the stored definition is all
@@ -216,7 +216,7 @@ func Test_blob_trim_follows_references_inside_blobs(t *testing.T) {
 	if len(after) != 5 {
 		t.Fatalf("of the five blobs the definition is and names, %d remain", len(after))
 	}
-	latest, err := instance.Current(ctx, k.st, k.ctl.Card, k.ctl, run)
+	latest, err := run.Current(ctx, k.st, k.ctl.Card, k.ctl, id)
 	if err != nil || latest == nil {
 		t.Fatalf("the run's latest step: %v", err)
 	}
@@ -264,8 +264,8 @@ func Test_blob_age_not_from_file_times(t *testing.T) {
 	touch(upload.At, start.AddDate(0, 0, -10))
 
 	// A run that goes on, with a keep of a day.
-	run, _ := k.client.NewRun()
-	k.start(run, waiting, waitingFiles)
+	id, _ := k.client.NewRun()
+	k.start(id, waiting, waitingFiles)
 
 	k.later(20 * time.Hour)
 	if !there(upload.At) {
@@ -273,7 +273,7 @@ func Test_blob_age_not_from_file_times(t *testing.T) {
 	}
 	// A blob nothing refers to is made in the run's record now, as a job
 	// might make one, and its file is ten days old too.
-	loose, err := blob.Write(ctx, k.st, store.Blob("ctl", run, store.Stamp(k.now)+"-0123456789abcdef0123"), "text/plain", blob.NewKey(), strings.NewReader("referred to by nothing"))
+	loose, err := blob.Write(ctx, k.st, store.Blob("ctl", id, store.Stamp(k.now)+"-0123456789abcdef0123"), "text/plain", blob.NewKey(), strings.NewReader("referred to by nothing"))
 	if err != nil {
 		t.Fatal(err)
 	}

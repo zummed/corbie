@@ -23,10 +23,10 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -189,7 +189,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, runs, err)
 	case len(parts) >= 3:
 		id := parts[1] + "/" + parts[2]
-		if store.CheckInstance(id) != nil {
+		if store.CheckRun(id) != nil {
 			fail(w, http.StatusNotFound, client.ErrNoRun)
 			return
 		}
@@ -386,7 +386,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 
 // started is the answer to a start: its receipt, and the run's ID.
 type started struct {
-	*instance.Receipt
+	*run.Receipt
 	ID string `json:"id"`
 }
 
@@ -703,15 +703,15 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 		// The record so far, and the run as it stands: what the stream
 		// gives, without staying.
 		entries := []client.Entry{}
-		run, err := c.Record(ctx, id, func(entry client.Entry) { entries = append(entries, entry) })
-		reply(w, map[string]any{"entries": entries, "run": run}, err)
+		got, err := c.Record(ctx, id, func(entry client.Entry) { entries = append(entries, entry) })
+		reply(w, map[string]any{"entries": entries, "run": got}, err)
 	case what == "record" && r.Method == http.MethodGet:
 		s := newStream(w)
-		run, err := c.Follow(ctx, id, g.interval(), func(entry client.Entry) { s.send("entry", entry) })
+		got, err := c.Follow(ctx, id, g.interval(), func(entry client.Entry) { s.send("entry", entry) })
 		// A stream of a record says when the run has ended and how, so
 		// its end is told apart from a connection that was lost.
-		if err == nil && run.HasEnded() {
-			s.send("end", run)
+		if err == nil && got.HasEnded() {
+			s.send("end", got)
 		}
 		s.failed(ctx, err)
 	case what == "definition" && r.Method == http.MethodGet:
@@ -797,8 +797,8 @@ func reply(w http.ResponseWriter, v any, err error) {
 	if err != nil {
 		status := http.StatusInternalServerError
 		var problems machine.Problems
-		var run ofRun
-		errors.As(err, &run)
+		var failed ofRun
+		errors.As(err, &failed)
 		switch {
 		case errors.Is(err, client.ErrFilesTooLarge):
 			status = http.StatusRequestEntityTooLarge
@@ -820,8 +820,8 @@ func reply(w http.ResponseWriter, v any, err error) {
 		case errors.Is(err, context.Canceled):
 			return
 		}
-		if run.id != "" {
-			err = ofRun{run.id, err}
+		if failed.id != "" {
+			err = ofRun{failed.id, err}
 		}
 		fail(w, status, err)
 		return
@@ -837,9 +837,9 @@ func reply(w http.ResponseWriter, v any, err error) {
 
 func fail(w http.ResponseWriter, status int, err error) {
 	said := map[string]any{"error": err.Error()}
-	var run ofRun
-	if errors.As(err, &run) {
-		said["id"] = run.id
+	var failed ofRun
+	if errors.As(err, &failed) {
+		said["id"] = failed.id
 	}
 	data, _ := json.Marshal(said)
 	w.Header().Set("Content-Type", "application/json")

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/ui/drawing"
 	"github.com/zummed/corbie/ui/page"
 )
@@ -67,7 +67,7 @@ func senderOf(ev machine.Event) string {
 
 // sentTo gives the address a send went to: its location, with #key where it
 // went to a key.
-func sentTo(a *instance.Ask) string {
+func sentTo(a *run.Ask) string {
 	if a.Key != "" {
 		return a.Location + "#" + a.Key
 	}
@@ -145,7 +145,7 @@ type trace struct {
 	Ended           bool
 	Took            string
 	Call            bool
-	Sent            instance.Cause
+	Sent            run.Cause
 }
 
 // Unix is when a row happened, as the page orders rows.
@@ -217,7 +217,7 @@ func notesOf(entries []client.Entry) map[string]sendNote {
 	notes := map[string]sendNote{}
 	for _, e := range entries {
 		for _, ev := range e.Events {
-			if !ev.Own || ev.Name != instance.KindNote {
+			if !ev.Own || ev.Name != run.KindNote {
 				continue
 			}
 			name := ev.Source[strings.LastIndexByte(ev.Source, '/')+1:]
@@ -242,7 +242,7 @@ func notesOf(entries []client.Entry) map[string]sendNote {
 func (b *rowBuilder) noted(e client.Entry, text string) bool {
 	for _, ev := range e.Events {
 		name := ev.Source[strings.LastIndexByte(ev.Source, '/')+1:]
-		if ev.Own && ev.Name == instance.KindNote && ev.Data == text && (strings.HasSuffix(name, ".note") || strings.Contains(name, ".moved.")) {
+		if ev.Own && ev.Name == run.KindNote && ev.Data == text && (strings.HasSuffix(name, ".note") || strings.Contains(name, ".moved.")) {
 			return true
 		}
 	}
@@ -264,7 +264,7 @@ func (b *rowBuilder) steps(id string) int {
 	n := len(b.of[id])
 	for _, e := range b.of[id] {
 		for _, a := range e.Asks {
-			if a.Kind == instance.AskChild && a.Child != "" {
+			if a.Kind == run.AskChild && a.Child != "" {
 				n += b.steps(a.Child)
 			}
 		}
@@ -275,12 +275,12 @@ func (b *rowBuilder) steps(id string) int {
 // rows gives a run's rows, the run drawn in the card at the path in, none
 // for the page's run.
 func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
-	run := linkOf(id, b.byID)
+	link := linkOf(id, b.byID)
 	own := b.of[id]
 	var out []stepRow
 	var prev machine.Shown
-	jobs := map[string]*instance.Ask{} // the latest ask that started each job, by its name
-	began := map[string]time.Time{}    // when the latest ask of each job was made, by its name
+	jobs := map[string]*run.Ask{}   // the latest ask that started each job, by its name
+	began := map[string]time.Time{} // when the latest ask of each job was made, by its name
 	// ended fills in, for a row about a job that ended at step e, how long
 	// the job took.
 	ended := func(r *stepRow, e client.Entry, job string) {
@@ -291,7 +291,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 	}
 	// ending gives the row of a job that ended at step e: a hook's job by
 	// the hook's name and on the hook's card, and any other by its own.
-	ending := func(e client.Entry, ev instance.Arrived, how string) stepRow {
+	ending := func(e client.Entry, ev run.Arrived, how string) stepRow {
 		a := jobs[named(ev.From)]
 		name, r := jobOf(ev.From), stepRow{Out: ev.Data, Facts: jobFacts(a, b.byID)}
 		if a != nil && a.Job != nil {
@@ -315,7 +315,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 			for k, c := range r.Cards {
 				r.Cards[k] = cardPath(in, c)
 			}
-			r.Run, r.Step, r.At, r.Time, r.Depth = run, e.Step, e.Time, page.Clock(e.Time, b.day), depth
+			r.Run, r.Step, r.At, r.Time, r.Depth = link, e.Step, e.Time, page.Clock(e.Time, b.day), depth
 			r.Exact = e.Time.Local().Format("2 Jan 2006 15:04:05.000")
 			out = append(out, r)
 			return &out[len(out)-1]
@@ -355,11 +355,11 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 				add(r)
 			case ev.Answer:
 				add(stepRow{What: say("⇠ ", bold(ev.Name), " answered"), Kind: "got", In: ev.Data, Facts: []fact{{Name: "ticket", Text: ev.Name}}})
-			case ev.Name == machine.Failed && run.Type != "flow":
+			case ev.Name == machine.Failed && link.Type != "flow":
 				r := ending(e, ev, "failed")
 				r.Kind, r.Facts = "failed", append(r.Facts, failed(ev.Data)...)
 				add(r)
-			case run.Type == "agent" && ev.Name == machine.Done && isTurn(ev.From):
+			case link.Type == "agent" && ev.Name == machine.Done && isTurn(ev.From):
 				turn := prev.Turn
 				data, _ := ev.Data.(map[string]any)
 				calls, _ := data["calls"].([]any)
@@ -374,11 +374,11 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 					add(stepRow{What: say("turn "+strconv.Itoa(turn)+" replied ", clip(text)), Out: ev.Data,
 						Facts: []fact{{Name: "turn " + strconv.Itoa(turn), Text: turnFacts(data)}}})
 				}
-			case run.Type == "agent" && ev.Name == machine.Done:
+			case link.Type == "agent" && ev.Name == machine.Done:
 				add(ending(e, ev, "done"))
 			}
 		}
-		switch run.Type {
+		switch link.Type {
 		case "statechart":
 			was, now := prev.States, e.Shown.States
 			left := slices.DeleteFunc(slices.Clone(was), func(s string) bool { return slices.Contains(now, s) })
@@ -403,7 +403,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 					}
 				}
 				for _, a := range e.Asks {
-					if r.Job == "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild) && slices.Contains(entered, jobOf(a.Name)) {
+					if r.Job == "" && (a.Kind == run.AskScript || a.Kind == run.AskChild) && slices.Contains(entered, jobOf(a.Name)) {
 						r.Job, r.Full = jobOf(a.Name), a.Name
 					}
 				}
@@ -413,11 +413,11 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 			was, now := prev.Stages, e.Shown.Stages
 			for _, s := range slices.Sorted(maps.Keys(now)) {
 				st := now[s]
-				if st == was[s] || (st != instance.Done && st != instance.Failed && st != "skipped") {
+				if st == was[s] || (st != run.Done && st != run.Failed && st != "skipped") {
 					continue
 				}
 				r := stepRow{What: say("stage ", bold(s), " "+st), Facts: []fact{{Name: "stage", Text: s}, {Name: "status", Text: st}}, Cards: []string{s}, Job: s}
-				if st == instance.Failed {
+				if st == run.Failed {
 					r.Kind = "failed"
 				}
 				for _, ev := range e.Events {
@@ -437,23 +437,23 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 		}
 		for k := range e.Asks {
 			a := &e.Asks[k]
-			if a.Name != "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild || a.Kind == instance.AskHold || a.Kind == instance.AskCall || a.Kind == instance.AskCommand) {
+			if a.Name != "" && (a.Kind == run.AskScript || a.Kind == run.AskChild || a.Kind == run.AskHold || a.Kind == run.AskCall || a.Kind == run.AskCommand) {
 				jobs[named(a.Name)] = a
 			}
-			if a.Name != "" && (a.Kind == instance.AskScript || a.Kind == instance.AskChild || a.Kind == instance.AskCall || a.Kind == instance.AskCommand) {
+			if a.Name != "" && (a.Kind == run.AskScript || a.Kind == run.AskChild || a.Kind == run.AskCall || a.Kind == run.AskCommand) {
 				began[named(a.Name)] = e.Time
 			}
 			switch a.Kind {
-			case instance.AskChild:
+			case run.AskChild:
 				child := linkOf(a.Child, b.byID)
 				name, card := jobOf(a.Name), jobOf(a.Name)
 				var w []word
 				switch {
 				case a.Job != nil && a.Job.Hook != "":
 					w, card = say("hook ", bold(a.Job.Hook), " started ", bold(child.Machine)), drawing.HookJob(a.Job.Hook)
-				case run.Type == "flow":
+				case link.Type == "flow":
 					w = say("stage ", bold(name), " started ", bold(child.Machine))
-				case run.Type == "statechart":
+				case link.Type == "statechart":
 					w = say("state ", bold(name), " started ", bold(child.Machine))
 				default:
 					w = say(bold(name), " started ", bold(child.Machine))
@@ -471,7 +471,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 				}
 				r.Group = g
 				add(r)
-			case instance.AskCall:
+			case run.AskCall:
 				called := linkOf(callee(*a), b.byID)
 				r := stepRow{Kind: "send", What: say("⇢ called ", bold(a.Location), " · ", linked(&called)),
 					Facts: append(jobFacts(a, b.byID), fact{Name: "location", Text: a.Location}), Out: b.resultOf(own[i+1:], a.Name, false), Job: jobOf(a.Name), Full: a.Name, Cards: []string{jobOf(a.Name)}}
@@ -480,23 +480,23 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 				}
 				r.Trace = b.traceOf(called, &trace{Call: true})
 				add(r)
-			case instance.AskScript:
-				if run.Type == "agent" && isTurn(a.Name) {
+			case run.AskScript:
+				if link.Type == "agent" && isTurn(a.Name) {
 					turn, model := strconv.Itoa(e.Shown.Turn), modelOf(a.Job)
 					add(stepRow{What: say("turn "+turn+" to ", bold(model)), Facts: []fact{{Name: "turn", Text: turn}, {Name: "model", Text: model}, {Name: "runner", Text: a.Runner}}})
 				}
-			case instance.AskWake:
+			case run.AskWake:
 				if name, ok := strings.CutPrefix(a.What, "timer."); ok {
 					name = jobOf(name)
 					add(stepRow{What: say("timer ", bold(name), " set, due "+page.When(a.At, b.now)), Facts: []fact{{Name: "timer", Text: name}, {Name: "due", Text: page.When(a.At, b.now)}}})
 				}
-			case instance.AskEvent:
+			case run.AskEvent:
 				r := b.sendOf(a)
 				if r.Trace != nil {
-					r.Trace.Sent = instance.Cause{Run: id, Step: e.Step}
+					r.Trace.Sent = run.Cause{Run: id, Step: e.Step}
 				}
 				add(r)
-			case instance.AskHold:
+			case run.AskHold:
 				// The hook the job is held for is the one the same step started
 				// for it.
 				r := stepRow{What: say("held ", bold(jobOf(a.Name))), Kind: "held", Facts: jobFacts(a, b.byID), Cards: []string{jobOf(a.Name)}}
@@ -509,13 +509,13 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 					}
 					r.What = say("held ", bold(jobOf(a.Name)), " for ", bold(c.Job.Hook))
 					r.Facts = append(r.Facts, fact{Name: "hook", Text: c.Job.Hook})
-					if c.Kind == instance.AskChild {
+					if c.Kind == run.AskChild {
 						hook := linkOf(c.Child, b.byID)
 						r.Facts = append(r.Facts, fact{Name: "held for", Text: c.Child + statusOf(b.byID[c.Child]), Run: &hook})
 					}
 				}
 				add(r)
-			case instance.AskFail:
+			case run.AskFail:
 				r := stepRow{What: say(bold(jobOf(a.Name)), " failed"), Kind: "failed", Facts: []fact{{Name: "job", Text: a.Name}}, Job: jobOf(a.Name), Full: a.Name, Cards: []string{jobOf(a.Name)}}
 				if a.Error != nil {
 					r.Facts = append(r.Facts, fact{Name: "error", Text: a.Error.Error})
@@ -525,15 +525,15 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 					}
 				}
 				add(r)
-			case instance.AskCancel:
+			case run.AskCancel:
 				add(stepRow{What: say("cancelled ", bold(jobOf(a.Name))), Facts: []fact{{Name: "job", Text: a.Name}}, Cards: []string{jobOf(a.Name)}})
-			case instance.AskNote:
+			case run.AskNote:
 				if !b.noted(e, a.Text) {
 					add(stepRow{What: say(a.Text), Facts: []fact{{Name: "note", Text: a.Text}}})
 				}
 			}
 		}
-		if e.Status != instance.Running && e.Status != "" {
+		if e.Status != run.Running && e.Status != "" {
 			r := stepRow{What: say(e.Status), Kind: e.Status, Facts: []fact{{Name: "status", Text: e.Status}}}
 			if h := b.byID[id]; h != nil {
 				r.Out = h.Output
@@ -558,13 +558,13 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 // gotOf is the row of an event a run or a client sent to the run by its
 // address, at step e, linked to the run that sent it. A client's event the
 // machine had no rule for says so, as the step's receipt for it gives.
-func (b *rowBuilder) gotOf(ev instance.Arrived, e client.Entry) stepRow {
+func (b *rowBuilder) gotOf(ev run.Arrived, e client.Entry) stepRow {
 	from := senderOf(ev.Event)
 	r := stepRow{Kind: "got", In: ev.Data, Facts: []fact{{Name: "event", Text: ev.Name}, {Name: "from", Text: from}}}
 	if ev.Sender.Run == "" {
 		r.What = say("⇠ ", bold(ev.Name), " from ", bold(from))
 		for _, a := range e.Asks {
-			if a.Kind == instance.AskReceipt && a.Message != "" && a.Message == ev.Cause.Message && a.Receipt != nil && a.Receipt.Acted != nil && !*a.Receipt.Acted {
+			if a.Kind == run.AskReceipt && a.Message != "" && a.Message == ev.Cause.Message && a.Receipt != nil && a.Receipt.Acted != nil && !*a.Receipt.Acted {
 				in := strings.Join(e.Shown.States, ", ")
 				r.What = append(r.What, word{Text: " · no rule in "}, bold(in))
 				r.Facts = append(r.Facts, fact{Name: "no rule", Text: "the machine has no rule for " + ev.Name + " in " + in})
@@ -582,7 +582,7 @@ func (b *rowBuilder) gotOf(ev instance.Arrived, e client.Entry) stepRow {
 // sendOf is the row of an event a run sent: to an address, to a client,
 // to a job's child, or to the run that started it, linked to the run it
 // went to.
-func (b *rowBuilder) sendOf(a *instance.Ask) stepRow {
+func (b *rowBuilder) sendOf(a *run.Ask) stepRow {
 	event := ""
 	var data any
 	if a.Event != nil {
@@ -649,12 +649,12 @@ func (b *rowBuilder) sendOf(a *instance.Ask) stepRow {
 
 // traceOf fills in a trace of the run a send or a call reached, with its
 // status, where the UI may read that run; it gives none where it may not.
-func (b *rowBuilder) traceOf(run link, t *trace) *trace {
-	if b.readable == nil || !b.readable(run.ID) {
+func (b *rowBuilder) traceOf(reached link, t *trace) *trace {
+	if b.readable == nil || !b.readable(reached.ID) {
 		return nil
 	}
-	t.Run = run
-	if h := b.byID[run.ID]; h != nil {
+	t.Run = reached
+	if h := b.byID[reached.ID]; h != nil {
 		t.Status, t.Failure, t.Ended = h.Status, h.Failure, h.HasEnded()
 		if t.Ended {
 			t.Took = took(h.Ended.Sub(h.Started))
@@ -679,16 +679,16 @@ func traced(t *trace, entries []client.Entry, byID map[string]*client.Run, reada
 // step that took an event with that cause, and each step that took an event
 // whose cause is one of those steps, a job, a timer or a run one of them
 // asked for, or a run whose cause leads back to one of them.
-func causedBy(cause instance.Cause, id string, entries []client.Entry, byID map[string]*client.Run) map[int]bool {
+func causedBy(cause run.Cause, id string, entries []client.Entry, byID map[string]*client.Run) map[int]bool {
 	caused := map[int]bool{}
 	asked := map[string]int{} // the step that asked for each job, timer and run
 	// stepOf gives the step of the run that caused an event, or none.
-	stepOf := func(ev instance.Arrived) int {
+	stepOf := func(ev run.Arrived) int {
 		c := ev.Cause
-		if c == (instance.Cause{}) && ev.Name == machine.Timer {
+		if c == (run.Cause{}) && ev.Name == machine.Timer {
 			return asked["timer "+ev.From]
 		}
-		if c == (instance.Cause{}) {
+		if c == (run.Cause{}) {
 			return cmp.Or(asked["job "+ev.From], asked["job "+named(ev.From)])
 		}
 		// Another run's cause names the step of the run that started it.
@@ -715,13 +715,13 @@ func causedBy(cause instance.Cause, id string, entries []client.Entry, byID map[
 		}
 		for _, a := range e.Asks {
 			switch a.Kind {
-			case instance.AskScript, instance.AskHold:
+			case run.AskScript, run.AskHold:
 				asked["job "+a.Name] = e.Step
-			case instance.AskChild:
+			case run.AskChild:
 				asked["job "+a.Name], asked["run "+a.Child] = e.Step, e.Step
-			case instance.AskCall:
+			case run.AskCall:
 				asked["job "+a.Name], asked["run "+callee(a)] = e.Step, e.Step
-			case instance.AskWake:
+			case run.AskWake:
 				if name, ok := strings.CutPrefix(a.What, "timer."); ok {
 					asked["timer "+name] = e.Step
 				}
@@ -746,7 +746,7 @@ func (b *rowBuilder) resultOf(entries []client.Entry, job string, hook bool) any
 }
 
 // jobFacts are what a row's details say of the job an ask started.
-func jobFacts(a *instance.Ask, byID map[string]*client.Run) []fact {
+func jobFacts(a *run.Ask, byID map[string]*client.Run) []fact {
 	if a == nil {
 		return nil
 	}

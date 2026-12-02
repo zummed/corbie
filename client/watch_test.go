@@ -178,7 +178,7 @@ func Test_client_start_receipt_found_from_run_name(t *testing.T) {
 		t.Fatalf("a refused start is shown as %+v", shown)
 	}
 	if runs, _ := l.List(ctx, client.Filter{Finished: true}); len(runs) != 0 {
-		t.Fatalf("a refused start left an instance: %+v", runs[0])
+		t.Fatalf("a refused start left a run: %+v", runs[0])
 	}
 }
 
@@ -186,7 +186,7 @@ func Test_client_start_receipt_found_from_run_name(t *testing.T) {
 // for it by; its key is never shown; and the path gives the blob.
 func TestBlobInAResult(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: files
 		stages:
 		  make: { job: { script: ./make.js } }
@@ -222,7 +222,7 @@ func TestBlobInAResult(t *testing.T) {
 // A file named in several places is stored once in the run's record.
 func Test_client_file_named_twice_uploaded_once(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: shared
 		stages:
 		  a: { job: { script: ./add.js, input: { n: 1 } } }

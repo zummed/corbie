@@ -4,7 +4,7 @@ A machine is a definition that Corbie runs. There are five types: flow, statecha
 
 ## Steps
 
-A machine runs as a series of steps and never as one long process. A step is given the definition, the state the machine was left in, and the events that have arrived since. It returns the new state and a list of requests. That is all a step does. The work it asks for is done by its jobs, which are scripts and other machines. Steps of one instance happen one at a time and in order.
+A machine runs as a series of steps and never as one long process. A step is given the definition, the state the machine was left in, and the events that have arrived since. It returns the new state and a list of requests. That is all a step does. The work it asks for is done by its jobs, which are scripts and other machines. Steps of one run happen one at a time and in order.
 
 Because a step depends on nothing but what it is given, taking the same step twice gives the same answer, and everything a machine has ever done can be read back from its record.
 
@@ -12,7 +12,7 @@ A machine runs until it reaches an end of its own, is cancelled, or passes its t
 
 ## Definitions
 
-A definition is data, written in YAML. Exactly one of its fields is `flow:`, `statechart:`, `agent:`, `decision:` or `toolkit:`, which gives its type and its name. That field may be written anywhere in the mapping, or come from a file the definition includes, and a definition with none or with two is refused. It may give the shape of its input, how long its instances are kept, and its limits.
+A definition is data, written in YAML. Exactly one of its fields is `flow:`, `statechart:`, `agent:`, `decision:` or `toolkit:`, which gives its type and its name. That field may be written anywhere in the mapping, or come from a file the definition includes, and a definition with none or with two is refused. It may give the shape of its input, how long its runs are kept, and its limits.
 
 A definition may carry `meta:`, with any value. Corbie keeps it with the stored definition, never reads it, and fills in no expression in it. An application keeps its own data there, such as when to start the machine.
 
@@ -118,7 +118,7 @@ allow:
 
 A definition is checked as a whole, and everything wrong with it is reported together. Each problem names its place and the line of the value written nearest it, and its file when the problem is in another file, as a path from the definition's directory: `line 8: tools.tell.does: …`, `kids/kid.yaml:2: value: …`. A stored definition has no lines, so the controller's check gives none. The client checks it before sending, so mistakes are found at once, and the controller checks it again with the same code, because it does not take a client's word.
 
-An instance never changes its definition. A machine that wants to change how it works changes a child's definition and starts the child again.
+A run never changes its definition. A machine that wants to change how it works changes a child's definition and starts the child again.
 
 ## Locations
 
@@ -271,11 +271,11 @@ An error names each place in a value that does not fit.
 
 ## Input
 
-A definition's `input:` is the shape of what an instance is started with. A definition without one takes any input.
+A definition's `input:` is the shape of what a run is started with. A definition without one takes any input.
 
 1. The controller fills in each missing name that has a `default`, in the input and in each object that `properties` and `items` lead to. A default filled in is filled the same way.
 2. The controller checks the filled input against `input:`.
-3. An input that does not fit fails the instance at its first step, naming each place, and nothing starts.
+3. An input that does not fit fails the run at its first step, naming each place, and nothing starts.
 4. The filled input is the data of the `start` event, and what every expression reads as `input`.
 
 ```yaml
@@ -292,7 +292,7 @@ input:
   started with                         input reads
   { urls: [a] }                        { urls: [a], depth: 2, fetch: { retries: 3 } }
   { urls: [a], fetch: { wait: 5 } }    { urls: [a], depth: 2, fetch: { wait: 5, retries: 3 } }
-  { depth: 2 }                         the instance fails: missing property 'urls'
+  { depth: 2 }                         the run fails: missing property 'urls'
 ```
 
 A `default` that `properties` and `items` do not lead to from the top, such as one under `anyOf` or behind a `$ref`, is refused when the definition is checked, and so is a default that does not fit its own place. An entry of `$defs` that no `$ref` names is not read, and neither is a default in it.
@@ -439,7 +439,7 @@ receive: { set: [thermostats/*, client:panel], stop: [client:panel] }  # by even
 
 The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`. A send to it is a reply, and an address that names both a run and a key goes to the run. Anything about the sender in the data is only the sender's claim.
 
-The controller writes the principal a client sent an event for into `event.principal`, and the principal a client started the run for into `run.principal` (see instance.md):
+The controller writes the principal a client sent an event for into `event.principal`, and the principal a client started the run for into `run.principal` (see run.md):
 
 - An event to the run's address and an answer to a ticket each have `event.principal`.
 - Both are empty when the client named no principal, and for what another run sent or started.
@@ -508,7 +508,7 @@ Larger machines are built from smaller ones. A child is started by a job and its
 
 A definition can be made while a machine runs, by a script or by an agent, and run as a child. It is filled out, checked and stored exactly as one sent by a client is, in the process of the job that defines it (see Runner). It is checked again when a job starts it, as any definition is, and whether its marked jobs have a `before` hook, since that depends on what is above it. Each of its steps is taken in a process of its own (see Controller).
 
-By default a root may have sixteen levels of machines below it, and a hook that is a machine uses a level like any child. A definition may also limit how many jobs an instance starts. A job past either limit fails and is not restarted.
+By default a root may have sixteen levels of machines below it, and a hook that is a machine uses a level like any child. A definition may also limit how many jobs a run starts. A job past either limit fails and is not restarted.
 
 ## Waiting on the outside
 
@@ -516,7 +516,7 @@ A machine waits for a person or an outside system with a ticket: a random value 
 
 1. A state issues the ticket, and the step makes its value.
 2. The machine, or the client that owns the run's tree, hands the value to whoever should answer.
-3. That person or system answers with any client, naming the instance and the ticket and giving a value.
+3. That person or system answers with any client, naming the run and the ticket and giving a value.
 4. The answer arrives as an event with the ticket's name. No other event is taken under that name.
 
 The ticket is the authority: any client that holds it may answer, and Corbie does not check who did. What an answer says about who gave it is the answerer's word, which the machine's definition checks or does not. The receipt for an answer says whether it was the one taken.
@@ -604,7 +604,7 @@ A hook's `allow:` scopes are filled from the declaring machine's input and value
 - A hook's `machine:` is named by its file. An expression there is refused: it would give a machine made while running.
 - A run started by a send or a call takes no hook from its sender, so no run changes a job in another tree.
 - A machine made while running writes no hooks: one that does fails as it starts. The hooks above it are for its jobs (see [Words from outside](#words-from-outside)).
-- A hook that is a machine uses a level, as any child does. A hook's job is a job its instance starts: it is counted against `limits: { jobs: }`, and a hook past the limit refuses its job.
+- A hook that is a machine uses a level, as any child does. A hook's job is a job its run starts: it is counted against `limits: { jobs: }`, and a hook past the limit refuses its job.
 - A job that is no longer wanted while a hook runs for it is dropped, and the hook's job is cancelled.
 - A hook has no time limit of its own: its job's `timeout:` is how long it may take.
 
@@ -709,8 +709,8 @@ job:
 - A restart after a job ended well is a new job. Its `before` hooks run again, it has a new request name, and it counts against `limits: { jobs: }`.
 - A hook's job that ends well is final, whatever its policy says.
 
-A machine reacts to a failure as to any event. A failure it has no rule for fails the machine, and its own failure is the event its parent receives. If a step itself fails, the instance fails.
+A machine reacts to a failure as to any event. A failure it has no rule for fails the machine, and its own failure is the event its parent receives. If a step itself fails, the run fails.
 
 ## Machine types
 
-A type is an extension like any other. It supplies the shape of its definitions, the filling-out of its short forms, the check of its definitions, its step, the state of its run a watcher is shown (see Instances), and its page of the manual. A type that takes shapes from outside as it runs says so from a definition read as plain JSON, and so does a type whose runs read, at their first step, the machine recorded at a location, naming those locations. A type may also give, from a run's definition, state and input, the value that run hands to the run a submit starts in its place. Everything in this area is supplied by Corbie, the same for every type, and no type has its own version of any of it.
+A type is an extension like any other. It supplies the shape of its definitions, the filling-out of its short forms, the check of its definitions, its step, the state of its run a watcher is shown (see Runs), and its page of the manual. A type that takes shapes from outside as it runs says so from a definition read as plain JSON, and so does a type whose runs read, at their first step, the machine recorded at a location, naming those locations. A type may also give, from a run's definition, state and input, the value that run hands to the run a submit starts in its place. Everything in this area is supplied by Corbie, the same for every type, and no type has its own version of any of it.

@@ -8,13 +8,13 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
 // What is past keeping is removed as part of the controller's passes, after
 // the machines have been advanced, and how far it has got is never kept in
-// memory. Each instance carries two wakes of the controller's own: one for
+// memory. Each run carries two wakes of the controller's own: one for
 // when its older history is due to be trimmed, and one, set as it ends, for
 // when it is due to be removed. So the cost of housekeeping follows what is
 // due, not how much is kept; and a wake is deleted only when what it is for
@@ -25,12 +25,12 @@ const (
 	wakeRemove = "remove"
 )
 
-// keepBatch is how many of the instances' wakes for housekeeping one pass
+// keepBatch is how many of the runs' wakes for housekeeping one pass
 // acts on.
 const keepBatch = 64
 
-// housekeep removes what is past keeping: first what the instances' own
-// wakes have brought up, one instance after another and soonest first, and
+// housekeep removes what is past keeping: first what the runs' own
+// wakes have brought up, one run after another and soonest first, and
 // then the controller's own hourly round. It is done a little at a time:
 // with more wakes due than one pass acts on, the pass says there is more
 // to do at once, and the machines come first again in the next. busy says
@@ -50,17 +50,17 @@ func (p *pass) housekeep(kept []*arrival, house []string, busy bool) error {
 	return p.hourly(house, busy || len(kept) > 0)
 }
 
-// keep acts on one of an instance's own wakes for housekeeping. It goes by
-// the head, which says whether the instance has ended and how long it is
-// kept, and which is the last thing of an instance to go.
+// keep acts on one of a run's own wakes for housekeeping. It goes by
+// the head, which says whether the run has ended and how long it is
+// kept, and which is the last thing of a run to go.
 func (p *pass) keep(a *arrival) error {
-	head, _, err := instance.ReadHead(p.ctx, p.store, p.c.ID.Card, a.inst)
+	head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, a.inst)
 	if err != nil && !isAltered(err) {
 		return err
 	}
 	switch {
 	case head == nil:
-		// The instance has been removed: nothing else will take its wake.
+		// The run has been removed: nothing else will take its wake.
 	case a.what == wakeRemove && !head.HasEnded():
 		// The step that ended it has not been finished: the wake waits.
 		return nil
@@ -69,7 +69,7 @@ func (p *pass) keep(a *arrival) error {
 			return err
 		}
 	case !head.HasEnded():
-		latest, err := instance.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, a.inst, head.Step)
+		latest, err := run.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, a.inst, head.Step)
 		if err != nil {
 			return err
 		}
@@ -92,7 +92,7 @@ func (p *pass) keep(a *arrival) error {
 	return err
 }
 
-// remove removes an instance that is past keeping: everything below it
+// remove removes a run that is past keeping: everything below it
 // first, then its record, then its head, and the run is gone. What is below
 // is read from the record, where each step that started a machine or
 // cancelled one names it. A machine whose step has been trimmed away ended
@@ -110,7 +110,7 @@ func (p *pass) remove(inst string) error {
 	}
 	started := make([][]string, len(steps))
 	err = p.each(len(steps), func(i int) error {
-		step, err := instance.ReadStep(p.ctx, p.store, p.c.ID.Card, p.c.ID, inst, store.Number(steps[i]))
+		step, err := run.ReadStep(p.ctx, p.store, p.c.ID.Card, p.c.ID, inst, store.Number(steps[i]))
 		if err != nil && !isAltered(err) {
 			return err
 		}
@@ -169,12 +169,12 @@ func (p *pass) frame(name string) (sent, until time.Time, err error) {
 	return frame.Sent, frame.Until, nil
 }
 
-// trim removes the older history of an instance that is still running: its
+// trim removes the older history of a run that is still running: its
 // step and emit entries older than its keep, its latest step excepted, and
 // the blobs that are older than the keep and that the current state of the
-// instance, and of every instance running below it, no longer refers to.
+// run, and of every run running below it, no longer refers to.
 // The definition and its scripts always stay.
-func (p *pass) trim(inst string, latest *instance.Step, keep time.Duration) error {
+func (p *pass) trim(inst string, latest *run.Step, keep time.Duration) error {
 	before := p.now.Add(-keep)
 	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, inst)))
 	if err != nil {
@@ -237,9 +237,9 @@ func (p *pass) older(names []string, before time.Time) (int, error) {
 }
 
 // referred gives the names of the blobs that the current state of an
-// instance, and of every instance running below it to any depth, refers
+// run, and of every run running below it to any depth, refers
 // to, with what the stored definitions among them name.
-func (p *pass) referred(inst string, latest *instance.Step) (map[string]bool, error) {
+func (p *pass) referred(inst string, latest *run.Step) (map[string]bool, error) {
 	refs := map[string]bool{}
 	data, err := identity.Encode(latest.State)
 	if err != nil {
@@ -266,7 +266,7 @@ func (p *pass) referred(inst string, latest *instance.Step) (map[string]bool, er
 		if job.Child == "" {
 			continue
 		}
-		below, err := instance.Current(p.ctx, p.store, p.c.ID.Card, p.c.ID, job.Child)
+		below, err := run.Current(p.ctx, p.store, p.c.ID.Card, p.c.ID, job.Child)
 		if err != nil || below == nil {
 			if err != nil && !isAltered(err) {
 				return nil, err
@@ -284,7 +284,7 @@ func (p *pass) referred(inst string, latest *instance.Step) (map[string]bool, er
 	return refs, nil
 }
 
-// hourly removes what no instance's wake brings to the controller's
+// hourly removes what no run's wake brings to the controller's
 // attention: receipts kept longer than a day, with the results of calls
 // beside them, and uploads for runs that never started and messages never
 // taken within a day. It has a wake of its own, once an hour. It is
@@ -326,7 +326,7 @@ func (p *pass) hourly(wakes []string, busy bool) error {
 	started := map[string]bool{}
 	uploads := map[string][]string{}
 	for _, name := range records {
-		inst := store.InstanceOf(p.ctl, name)
+		inst := store.RunOf(p.ctl, name)
 		if strings.Contains(name, "/steps/") {
 			started[inst] = true
 		} else {
@@ -334,7 +334,7 @@ func (p *pass) hourly(wakes []string, busy bool) error {
 		}
 	}
 	for inst, names := range uploads {
-		named, err := store.InstanceTime(inst)
+		named, err := store.RunTime(inst)
 		if started[inst] || err != nil || p.now.Sub(named) < 24*time.Hour+identity.ClockAllowance {
 			continue
 		}
@@ -449,7 +449,7 @@ func (p *pass) pastReceipt(client, message string, names []string) (bool, error)
 
 // past says whether something written at a time is past a day's keeping.
 func (p *pass) past(at time.Time) bool {
-	return p.now.Sub(at) > instance.ReceiptLife+identity.ClockAllowance
+	return p.now.Sub(at) > run.ReceiptLife+identity.ClockAllowance
 }
 
 // pastUploads gives the uploads of messages the controller never took that

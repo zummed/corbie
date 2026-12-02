@@ -17,9 +17,9 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -69,13 +69,13 @@ var errLeft = errors.New("the step is left for a later pass")
 
 // stepIn is everything a step's process is given.
 type stepIn struct {
-	Instance   string              `json:"instance"`
+	Run        string              `json:"run"`
 	Definition *machine.Definition `json:"definition"`
-	State      instance.State      `json:"state"`
+	State      run.State           `json:"state"`
 	Number     int                 `json:"number"`
 	Time       time.Time           `json:"time"`
 	Events     []machine.Event     `json:"events,omitzero"`
-	// First says this is an instance's first step, and Input is what the
+	// First says this is a run's first step, and Input is what the
 	// start gives.
 	First bool `json:"first,omitzero"`
 	Input any  `json:"input,omitzero"`
@@ -108,10 +108,10 @@ type stepOut struct {
 
 // take is the step, in its process.
 func (in *stepIn) take() *stepOut {
-	b := &build{inst: in.Instance, def: in.Definition, st: &in.State, step: &instance.Step{Number: in.Number},
+	b := &build{inst: in.Run, def: in.Definition, st: &in.State, step: &run.Step{Number: in.Number},
 		time: in.Time, events: in.Events}
 	if in.First {
-		return b.readDefinition(&instance.Start{Input: in.Input})
+		return b.readDefinition(&run.Start{Input: in.Input})
 	}
 	return b.readDefinition(nil)
 }
@@ -171,7 +171,7 @@ func (s *said) String() string {
 
 // breach ends the machine in a step of the controller's own: the machine
 // was not consulted, and what arrived for it goes no further. start is the
-// start of an instance's first step.
+// start of a run's first step.
 func (b *build) breach(start *arrival, why *machine.Error) {
 	if start != nil {
 		b.use(start)
@@ -180,7 +180,7 @@ func (b *build) breach(start *arrival, why *machine.Error) {
 	for i := range b.step.Events {
 		b.step.Events[i].Own = true
 	}
-	b.end(instance.Failed, nil, why)
+	b.end(run.Failed, nil, why)
 }
 
 // A triedNote says how many times a step has been taken and when last.
@@ -210,7 +210,7 @@ func (p *pass) try(inst string, step int) (take, lost bool, err error) {
 	}
 	tries := 1
 	if note.Step > step {
-		return false, false, nil // the instance has moved on since it was read
+		return false, false, nil // the run has moved on since it was read
 	}
 	if note.Step == step {
 		if free := note.At.Add(p.c.StepTime + stepGrace); now.Before(free) {
@@ -231,11 +231,11 @@ func (p *pass) try(inst string, step int) (take, lost bool, err error) {
 }
 
 // apart takes the part of a step that reads the definition in a process of
-// its own. s and start are the start of an instance's first step. A step that
+// its own. s and start are the start of a run's first step. A step that
 // passes a limit, or whose process ends without an answer, ends the machine,
 // and it gives nothing. A pass that has no place for it, or too little time,
 // or that finds another copy taking it, gives errLeft.
-func (b *build) apart(s *instance.Start, start *arrival) (*stepOut, error) {
+func (b *build) apart(s *run.Start, start *arrival) (*stepOut, error) {
 	p := b.p
 	// It is taken only if its whole time limit fits in the time the host
 	// has left.
@@ -265,7 +265,7 @@ func (b *build) apart(s *instance.Start, start *arrival) (*stepOut, error) {
 	case !take:
 		return nil, errLeft
 	}
-	in := &stepIn{Instance: b.inst, Definition: b.def, State: *b.st, Number: b.step.Number, Time: b.time, Events: b.events}
+	in := &stepIn{Run: b.inst, Definition: b.def, State: *b.st, Number: b.step.Number, Time: b.time, Events: b.events}
 	if s != nil {
 		in.First, in.Input = true, s.Input
 	}

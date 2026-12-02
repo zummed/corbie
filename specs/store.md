@@ -4,7 +4,7 @@ The store is the one place Corbie keeps anything. Every party reads and writes i
 
 ## Named values
 
-The store holds one kind of thing: a value with a name. Names are paths, and the store lists the names under a path in order, each with what a read of it gives for a later only-if-unchanged write, so a reader can tell which values have changed without reading them. Everything else in Corbie, from a message to an instance's head to a job a runner has taken, is a named value used in a particular way.
+The store holds one kind of thing: a value with a name. Names are paths, and the store lists the names under a path in order, each with what a read of it gives for a later only-if-unchanged write, so a reader can tell which values have changed without reading them. Everything else in Corbie, from a message to a run's head to a job a runner has taken, is a named value used in a particular way.
 
 There are three ways to write a value, and the rest of these specs call them by name.
 
@@ -16,7 +16,7 @@ A value is deleted by the first or the third. A value appears whole or not at al
 
 These three are all the coordination Corbie has. There are no locks, no leases and no transactions across names.
 
-Almost everything is written only-if-new and never changed afterwards. Very few values are ever rewritten: an instance's head, its note of how far a large step has been carried out, a key's file whose run has ended, an event sent to a key that moves on to the run with the key, a tree and the files at its locations when it is submitted again, the controller's list of who it trusts, and the secrets and values set at a location. This makes the store easy to reason about and cheap to watch: a value read once is read again only when a listing shows it has changed.
+Almost everything is written only-if-new and never changed afterwards. Very few values are ever rewritten: a run's head, its note of how far a large step has been carried out, a key's file whose run has ended, an event sent to a key that moves on to the run with the key, a tree and the files at its locations when it is submitted again, the controller's list of who it trusts, and the secrets and values set at a location. This makes the store easy to reason about and cheap to watch: a value read once is read again only when a listing shows it has changed.
 
 ## Layout
 
@@ -31,15 +31,15 @@ version                                  the layout's version
       receipt                            taken or refused
       result                             for a call, the run's status and its output or error
       blobs/<name>                       the blobs a call's output names, and the files an export gives
-  running/<client>/<instance>            heads of instances that are running
-  finished/<client>/<instance>           heads of instances that have ended
-  records/<client>/<instance>/
+  running/<client>/<run>                 heads of runs that are running
+  finished/<client>/<run>                heads of runs that have ended
+  records/<client>/<run>/
       steps/<number>                     written by the controller
       emits/<job number>/<number>        written by the runner doing that job
       blobs/<name>                       written by whoever made the blob
       carried                            how far a large step has been carried out
       tried                              how many times a step has been taken in a process of its own
-  wakes/<time>/<instance>/<name>         when an instance is next due attention
+  wakes/<time>/<run>/<name>              when a run is next due attention
   locations/<location>/+/
       tree                               at a tree's prefix: the client that owns the tree, its version, each of its files by its path, and the directory that last submitted it or holds its files
       source/<name>                      at a tree's prefix: the tree's files, each a blob
@@ -56,7 +56,7 @@ version                                  the layout's version
   taken/<due time>/<job>                 one mark for each job it has taken
 ```
 
-The version is written once, when the store is first set up, and a Corbie that does not know it refuses to use the store. A store whose version is older is refused the same way: nothing is carried over from it, and `corbie init` sets up a new one. An instance's name begins with the client that owns its root's tree and carries the time it was named, so anything that names an instance says where its head and record are and how old it is.
+The version is written once, when the store is first set up, and a Corbie that does not know it refuses to use the store. A store whose version is older is refused the same way: nothing is carried over from it, and `corbie init` sets up a new one. A run's name begins with the client that owns its root's tree and carries the time it was named, so anything that names a run says where its head and record are and how old it is.
 
 A location's entries are under `+` after its path. No part of a location is empty, `.`, `..` or `+`, and none holds `#`. A part that starts with a dot, as `.work` does, is kept after a `#`, as `locations/#.work/`, so that a directory does not hide it. A tree's entry is at its prefix. Secrets and values may be set at a path above a location as well, and those set at `/` are under `locations/+/`. For example, these commands:
 
@@ -104,7 +104,7 @@ The job's name is inside its sealed entries. A client that lists a record learns
 
 A store is a directory, a directory served to other computers, a bucket or memory, chosen by its address.
 
-A **directory** is for one computer. Every value is a plain file, so a person can look at an instance with ordinary tools. A listing reads every file it lists. A change the directory has answered is on disk: a computer that loses power comes back with everything it said it had written, and nothing it said it had deleted. Windows cannot sync a directory, so there a name made or removed just before the power went may be lost, as far as NTFS keeps it. Every party on the computer can read and write all of it. A directory keeps no one out of anything, and Corbie says so.
+A **directory** is for one computer. Every value is a plain file, so a person can look at a run with ordinary tools. A listing reads every file it lists. A change the directory has answered is on disk: a computer that loses power comes back with everything it said it had written, and nothing it said it had deleted. Windows cannot sync a directory, so there a name made or removed just before the power went may be lost, as far as NTFS keeps it. Every party on the computer can read and write all of it. A directory keeps no one out of anything, and Corbie says so.
 
 On a file system that ignores case, as macOS's and Windows's do by default, `/Work` and `/work` are one directory. A secret or a value set at one of them is refused while the other has that name set, and so is a remove. A removal of a tree at one of them is refused while a secret or a value is set at the other or under it. A tree submitted at one of them is refused while the other is a tree. Listing the secrets or the values reads every file under `locations/`.
 

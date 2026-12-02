@@ -13,9 +13,9 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -50,18 +50,18 @@ func (w *world) calls(files map[string]string, input any) string {
 	if r := w.submitTree(w.client, w.tree("/t", "/srv/t", all, nil)); !r.Taken {
 		w.t.Fatalf("the tree was refused: %s", r.Refused)
 	}
-	run := w.startAt(w.client, "/t/caller", client.Start{Input: input})
+	id := w.startAt(w.client, "/t/caller", client.Start{Input: input})
 	w.settle()
-	return run
+	return id
 }
 
 // called gives the runs a run's call jobs started, as its record names them.
-func (w *world) called(run string) []string {
+func (w *world) called(id string) []string {
 	w.t.Helper()
 	var runs []string
-	for _, step := range w.steps(run) {
+	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
-			if ask.Kind == instance.AskCall {
+			if ask.Kind == run.AskCall {
 				runs = append(runs, ask.Run)
 			}
 		}
@@ -70,9 +70,9 @@ func (w *world) called(run string) []string {
 }
 
 // failure gives the error a run ended with.
-func (w *world) failure(run string) string {
+func (w *world) failure(id string) string {
 	w.t.Helper()
-	st := w.latest(run).State
+	st := w.latest(id).State
 	if st.Error == nil {
 		return ""
 	}
@@ -85,20 +85,20 @@ func (w *world) failure(run string) string {
 // cause.
 func Test_ctl_call_returns_the_runs_result(t *testing.T) {
 	w := newWorld(t)
-	run := w.calls(nil, map[string]any{"n": "seven"})
-	if head := w.head(run); head.Status != instance.Done {
-		t.Fatalf("the caller is %s: %s", head.Status, w.failure(run))
+	id := w.calls(nil, map[string]any{"n": "seven"})
+	if head := w.head(id); head.Status != run.Done {
+		t.Fatalf("the caller is %s: %s", head.Status, w.failure(id))
 	}
-	got, _ := w.latest(run).State.Output.(map[string]any)
+	got, _ := w.latest(id).State.Output.(map[string]any)
 	if inner, _ := got["got"].(map[string]any); inner["n"] != "seven" {
-		t.Fatalf("the caller's output is %v", w.latest(run).State.Output)
+		t.Fatalf("the caller's output is %v", w.latest(id).State.Output)
 	}
-	callee := w.called(run)
+	callee := w.called(id)
 	if len(callee) != 1 {
 		t.Fatalf("the caller's record names the runs %v", callee)
 	}
 	head := w.head(callee[0])
-	if head == nil || head.Parent != "" || head.Cause.Run != run || head.Cause.Step == 0 || head.Location != "/t/lookup" || store.InstanceClient(callee[0]) != "c1" {
+	if head == nil || head.Parent != "" || head.Cause.Run != id || head.Cause.Step == 0 || head.Location != "/t/lookup" || store.RunClient(callee[0]) != "c1" {
 		t.Fatalf("the called run's head is %+v", head)
 	}
 	if st := w.latest(callee[0]).State; st.Above.Depth != 1 || st.Above.CallJob == "" {
@@ -110,17 +110,17 @@ func Test_ctl_call_returns_the_runs_result(t *testing.T) {
 // into the called run's record, and its output's into the caller's.
 func Test_ctl_call_copies_blobs_both_ways(t *testing.T) {
 	w := newWorld(t)
-	run := w.calls(nil, map[string]any{"file": client.InputFile{Name: "a.txt", Contents: strings.NewReader("hello")}})
-	if head := w.head(run); head.Status != instance.Done {
-		t.Fatalf("the caller is %s: %s", head.Status, w.failure(run))
+	id := w.calls(nil, map[string]any{"file": client.InputFile{Name: "a.txt", Contents: strings.NewReader("hello")}})
+	if head := w.head(id); head.Status != run.Done {
+		t.Fatalf("the caller is %s: %s", head.Status, w.failure(id))
 	}
-	callee := w.called(run)[0]
+	callee := w.called(id)[0]
 	given := blob.Refs(w.latest(callee).State.Input)
-	back := blob.Refs(w.latest(run).State.Output)
+	back := blob.Refs(w.latest(id).State.Output)
 	if len(given) != 1 || !strings.HasPrefix(given[0].At, store.Record("ctl", callee)+"/") {
 		t.Fatalf("the called run's input names %v", given)
 	}
-	if len(back) != 1 || !strings.HasPrefix(back[0].At, store.Record("ctl", run)+"/") {
+	if len(back) != 1 || !strings.HasPrefix(back[0].At, store.Record("ctl", id)+"/") {
 		t.Fatalf("the caller's output names %v", back)
 	}
 	data, err := blob.ReadAll(ctx, w.owner, back[0], 1<<20)
@@ -152,9 +152,9 @@ func Test_ctl_call_fails_its_job(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			run := w.calls(c.files, map[string]any{"n": 1})
-			failure := w.failure(run)
-			if head := w.head(run); head.Status != instance.Failed || !strings.Contains(failure, c.want) {
+			id := w.calls(c.files, map[string]any{"n": 1})
+			failure := w.failure(id)
+			if head := w.head(id); head.Status != run.Failed || !strings.Contains(failure, c.want) {
 				t.Fatalf("the caller is %s: %s", head.Status, failure)
 			}
 			if c.denied != strings.HasPrefix(failure, machine.StatusDenied) {
@@ -162,7 +162,7 @@ func Test_ctl_call_fails_its_job(t *testing.T) {
 			}
 			runs := w.runsOf("lookup")
 			if name == "failed" {
-				if len(runs) != 1 || w.head(runs[0]).Status != instance.Failed {
+				if len(runs) != 1 || w.head(runs[0]).Status != run.Failed {
 					t.Fatalf("the called runs are %v", runs)
 				}
 			} else if len(runs) != 0 && name != "singleton" {
@@ -176,8 +176,8 @@ func Test_ctl_call_fails_its_job(t *testing.T) {
 // file's depth limit allows, and its caller's job fails with it.
 func Test_ctl_call_counts_one_level_below_its_caller(t *testing.T) {
 	w := newWorld(t)
-	run := w.calls(map[string]string{"/t/lookup": strings.Replace(lookup, "initial: a", "limits: { depth: 0 }\n\tinitial: a", 1)}, nil)
-	if failure := w.failure(run); !strings.Contains(failure, "depth limit reached") {
+	id := w.calls(map[string]string{"/t/lookup": strings.Replace(lookup, "initial: a", "limits: { depth: 0 }\n\tinitial: a", 1)}, nil)
+	if failure := w.failure(id); !strings.Contains(failure, "depth limit reached") {
 		t.Fatalf("the caller failed %q", failure)
 	}
 }
@@ -195,16 +195,16 @@ const waiter = `
 // Cancelling the caller cancels the job and the run it called.
 func Test_ctl_cancelling_a_call_cancels_the_run(t *testing.T) {
 	w := newWorld(t)
-	run := w.calls(map[string]string{"/t/lookup": waiter}, nil)
-	callee := w.called(run)
-	if len(callee) != 1 || w.head(callee[0]).Status != instance.Running {
+	id := w.calls(map[string]string{"/t/lookup": waiter}, nil)
+	callee := w.called(id)
+	if len(callee) != 1 || w.head(callee[0]).Status != run.Running {
 		t.Fatalf("the caller called %v", callee)
 	}
-	if _, err := w.client.Cancel(ctx, run, time.Hour); err != nil {
+	if _, err := w.client.Cancel(ctx, id, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
-	if a, b := w.head(run).Status, w.head(callee[0]).Status; a != instance.Cancelled || b != instance.Cancelled {
+	if a, b := w.head(id).Status, w.head(callee[0]).Status; a != run.Cancelled || b != run.Cancelled {
 		t.Fatalf("the caller is %s and the called run %s", a, b)
 	}
 }
@@ -213,15 +213,15 @@ func Test_ctl_cancelling_a_call_cancels_the_run(t *testing.T) {
 // is no child of it, and is kept as its own file says.
 func Test_ctl_removing_a_caller_leaves_the_run_it_called(t *testing.T) {
 	w := newWorld(t)
-	run := w.calls(map[string]string{"/t/caller": strings.Replace(caller, "flow: caller", "flow: caller\n\tkeep: 1h", 1)}, nil)
-	callee := w.called(run)
-	if len(callee) != 1 || w.head(callee[0]).Status != instance.Done {
+	id := w.calls(map[string]string{"/t/caller": strings.Replace(caller, "flow: caller", "flow: caller\n\tkeep: 1h", 1)}, nil)
+	callee := w.called(id)
+	if len(callee) != 1 || w.head(callee[0]).Status != run.Done {
 		t.Fatalf("the caller called %v", callee)
 	}
 	w.tick(2 * time.Hour)
 	w.settle()
-	if w.head(run) != nil || w.head(callee[0]) == nil {
-		t.Fatalf("after the caller's keep the caller is %v and the called run %v", w.head(run), w.head(callee[0]))
+	if w.head(id) != nil || w.head(callee[0]) == nil {
+		t.Fatalf("after the caller's keep the caller is %v and the called run %v", w.head(id), w.head(callee[0]))
 	}
 }
 
@@ -247,19 +247,19 @@ func Test_ctl_called_run_takes_only_its_own_files_hooks(t *testing.T) {
 		if r := w.submitTree(w.client, w.tree("/t", "/srv/t", all, scripts)); !r.Taken {
 			t.Fatalf("the tree was refused: %s", r.Refused)
 		}
-		run := w.startAt(w.client, "/t/caller", client.Start{})
+		id := w.startAt(w.client, "/t/caller", client.Start{})
 		w.settle()
 		if !own {
-			if failure := w.failure(run); !strings.Contains(failure, "no hook runs before it") {
+			if failure := w.failure(id); !strings.Contains(failure, "no hook runs before it") {
 				t.Fatalf("with no hook of its own the call gave %q", failure)
 			}
 			continue
 		}
-		callee := w.called(run)[0]
+		callee := w.called(id)[0]
 		var asked []string
 		for _, step := range w.steps(callee) {
 			for _, a := range step.Asks {
-				if a.Kind == instance.AskScript {
+				if a.Kind == run.AskScript {
 					asked = append(asked, a.Job.Name+" "+a.Job.Found.In)
 				}
 			}
@@ -280,18 +280,18 @@ func Test_ctl_approve_send_holds_a_call(t *testing.T) {
 	if r := w.submitTree(w.client, w.tree("/t", "/srv/t", all, map[string]string{"ask.js": "return { ok: false }"})); !r.Taken {
 		t.Fatalf("the tree was refused: %s", r.Refused)
 	}
-	run := w.startAt(w.client, "/t/caller", client.Start{})
+	id := w.startAt(w.client, "/t/caller", client.Start{})
 	w.settle()
 	var holds int
-	for _, step := range w.steps(run) {
+	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
-			if ask.Kind == instance.AskHold && ask.Job.IsCall() {
+			if ask.Kind == run.AskHold && ask.Job.IsCall() {
 				holds++
 			}
 		}
 	}
-	if holds != 1 || len(w.called(run)) != 0 {
-		t.Fatalf("the call was held %d times and called %v", holds, w.called(run))
+	if holds != 1 || len(w.called(id)) != 0 {
+		t.Fatalf("the call was held %d times and called %v", holds, w.called(id))
 	}
 	sender := w.router()
 	w.say(sender, "say", 1, "not held")
@@ -320,18 +320,18 @@ func Test_ctl_approve_send_holds_only_a_call_to_a_listed_location(t *testing.T) 
 	if r := w.submitTree(w.client, w.tree("/t", "/srv/t", all, map[string]string{"ask.js": "return { ok: false }"})); !r.Taken {
 		t.Fatalf("the tree was refused: %s", r.Refused)
 	}
-	run := w.startAt(w.client, "/t/caller", client.Start{})
+	id := w.startAt(w.client, "/t/caller", client.Start{})
 	w.settle()
 	var held []string
-	for _, step := range w.steps(run) {
+	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
-			if ask.Kind == instance.AskHold {
+			if ask.Kind == run.AskHold {
 				held = append(held, ask.Job.Name)
 			}
 		}
 	}
-	if !slices.Equal(held, []string{"look"}) || len(w.called(run)) != 1 {
-		t.Fatalf("held %v, and called %v", held, w.called(run))
+	if !slices.Equal(held, []string{"look"}) || len(w.called(id)) != 1 {
+		t.Fatalf("held %v, and called %v", held, w.called(id))
 	}
 }
 
@@ -354,11 +354,11 @@ func Test_ctl_taken_call_receipt_waits_for_its_result(t *testing.T) {
 	w.settle()
 	message := strings.SplitN(id, "/", 2)[1]
 	r, err := c2.Receipt(ctx, message)
-	if err != nil || r == nil || !r.Taken || r.Run == "" || store.InstanceClient(r.Run) != "c1" {
+	if err != nil || r == nil || !r.Taken || r.Run == "" || store.RunClient(r.Run) != "c1" {
 		t.Fatalf("the call's receipt is %+v, %v", r, err)
 	}
 	callee := r.Run
-	if shown, err := c2.Show(ctx, id); err != nil || shown.Status != instance.Running || shown.Called != callee {
+	if shown, err := c2.Show(ctx, id); err != nil || shown.Status != run.Running || shown.Called != callee {
 		t.Fatalf("the call is shown as %+v, %v", shown, err)
 	}
 	w.tick(48 * time.Hour)
@@ -366,11 +366,11 @@ func Test_ctl_taken_call_receipt_waits_for_its_result(t *testing.T) {
 	if r, _ := c2.Receipt(ctx, message); r == nil {
 		t.Fatal("the receipt of a call whose run is running went after a day")
 	}
-	if w.clientSend(w.client, callee, "go", nil); w.head(callee).Status != instance.Done {
+	if w.clientSend(w.client, callee, "go", nil); w.head(callee).Status != run.Done {
 		t.Fatalf("the called run is %s", w.head(callee).Status)
 	}
 	shown, err := c2.Show(ctx, id)
-	if err != nil || shown.Status != instance.Done {
+	if err != nil || shown.Status != run.Done {
 		t.Fatalf("the call is shown as %+v, %v", shown, err)
 	}
 	reader, _, err := c2.Fetch(ctx, id, "file")
@@ -435,9 +435,9 @@ func Test_ctl_client_call_is_refused(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle()
-	if run, err := c2.Show(ctx, id); err != nil || run.Status != instance.Failed || run.Failure != machine.StatusDenied ||
-		run.Refused != "send:/t/lookup" || !strings.Contains(run.Layer, `the ceiling of the client "c2"`) || !strings.Contains(run.Fix, "--allow send:/t/lookup") {
-		t.Fatalf("a call its client's ceiling refuses is shown as %+v, %v", run, err)
+	if shown, err := c2.Show(ctx, id); err != nil || shown.Status != run.Failed || shown.Failure != machine.StatusDenied ||
+		shown.Refused != "send:/t/lookup" || !strings.Contains(shown.Layer, `the ceiling of the client "c2"`) || !strings.Contains(shown.Fix, "--allow send:/t/lookup") {
+		t.Fatalf("a call its client's ceiling refuses is shown as %+v, %v", shown, err)
 	}
 	c2 = w.other("c2", "send:/t/**")
 	if why := refused(c2, client.Start{At: "/t/s"}); !strings.Contains(why, "only by calling a transient location") {
@@ -525,7 +525,7 @@ func Test_ctl_taken_call_receipt_goes_when_its_client_is_gone(t *testing.T) {
 			} else if _, err := w.owner.Delete(ctx, store.Trust("ctl", "c2"), store.Overwrite); err != nil {
 				t.Fatal(err)
 			}
-			if w.clientSend(w.client, r.Run, "go", nil); w.head(r.Run).Status != instance.Done {
+			if w.clientSend(w.client, r.Run, "go", nil); w.head(r.Run).Status != run.Done {
 				t.Fatalf("the called run is %s", w.head(r.Run).Status)
 			}
 			w.tick(50 * time.Hour)
@@ -547,7 +547,7 @@ func callsStopped(t *testing.T, stopAfter int64) (string, bool) {
 		t.Fatalf("the tree was refused: %s", r.Refused)
 	}
 	w.settle()
-	run := w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"file": client.InputFile{Name: "a.txt", Contents: strings.NewReader("one")}}})
+	id := w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"file": client.InputFile{Name: "a.txt", Contents: strings.NewReader("one")}}})
 	c2 := w.other("c2", "send:/t/**")
 	call, err := c2.Start(ctx, client.Start{At: "/t/lookup", Input: map[string]any{"file": client.InputFile{Name: "b.txt", Contents: strings.NewReader("two")}}})
 	if err != nil {
@@ -578,12 +578,12 @@ func callsStopped(t *testing.T, stopAfter int64) (string, bool) {
 		}
 		return string(data)
 	}
-	head := w.head(run)
-	fmt.Fprintf(&b, "caller: %s %s\n", head.Status, w.failure(run))
-	for _, ref := range blob.Refs(w.latest(run).State.Output) {
+	head := w.head(id)
+	fmt.Fprintf(&b, "caller: %s %s\n", head.Status, w.failure(id))
+	for _, ref := range blob.Refs(w.latest(id).State.Output) {
 		fmt.Fprintf(&b, "  output file: %s\n", read(ref))
 	}
-	called := w.called(run)
+	called := w.called(id)
 	runs := w.runsOf("lookup")
 	fmt.Fprintf(&b, "runs of lookup: %d, the caller's record names %d\n", len(runs), len(called))
 	var lines []string
@@ -652,16 +652,16 @@ func Test_ctl_call_stopped_after_every_write(t *testing.T) {
 // attempt starts a run of its own.
 func Test_ctl_call_restarts(t *testing.T) {
 	w := newWorld(t)
-	run := w.calls(map[string]string{
+	id := w.calls(map[string]string{
 		"/t/caller": strings.Replace(caller, `input: "${input}" }`, `input: "${input}", restart: { limit: 1 } }`, 1),
 		"/t/lookup": strings.Replace(lookup, "end: done", "end: failed", 1),
 	}, nil)
 	w.tick(time.Hour)
 	w.settle()
-	if head := w.head(run); head.Status != instance.Failed {
+	if head := w.head(id); head.Status != run.Failed {
 		t.Fatalf("the caller is %s", head.Status)
 	}
-	if callee := w.called(run); len(callee) != 2 || callee[0] == callee[1] {
+	if callee := w.called(id); len(callee) != 2 || callee[0] == callee[1] {
 		t.Fatalf("the caller called %v", callee)
 	}
 }
@@ -671,7 +671,7 @@ func Test_ctl_call_restarts(t *testing.T) {
 // first starts a run and the others fail with the reason.
 func Test_ctl_limit_runs_counts_calls_in_one_step(t *testing.T) {
 	w := newWorld(t)
-	run := w.calls(map[string]string{
+	id := w.calls(map[string]string{
 		"/t/caller": `
 	flow: caller
 	allow: ["send:lookup"]
@@ -682,15 +682,15 @@ func Test_ctl_limit_runs_counts_calls_in_one_step(t *testing.T) {
 		"/t/lookup": strings.Replace(waiter, "limits: { timeout: 72h }", "limits: { timeout: 72h, runs: 1 }", 1),
 	}, nil)
 	var failed []string
-	for _, step := range w.steps(run) {
+	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
-			if ask.Kind == instance.AskFail {
+			if ask.Kind == run.AskFail {
 				failed = append(failed, ask.Error.Error)
 			}
 		}
 	}
-	if len(w.called(run)) != 1 || len(failed) != 2 || !strings.Contains(failed[0], "/t/lookup is at its limit of 1 runs") {
-		t.Fatalf("the caller called %v, and failed %q", w.called(run), failed)
+	if len(w.called(id)) != 1 || len(failed) != 2 || !strings.Contains(failed[0], "/t/lookup is at its limit of 1 runs") {
+		t.Fatalf("the caller called %v, and failed %q", w.called(id), failed)
 	}
 	if runs := w.runsOf("lookup"); len(runs) != 1 {
 		t.Fatalf("the runs of the lookup are %v", runs)
@@ -727,12 +727,12 @@ const keyCaller = `
 
 // calledTo gives the runs a run's calls of keyed locations and singletons
 // were given to.
-func (w *world) calledTo(run string) []string {
+func (w *world) calledTo(id string) []string {
 	w.t.Helper()
 	var runs []string
-	for _, step := range w.steps(run) {
+	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
-			if ask.Kind == instance.AskCall && ask.To != "" {
+			if ask.Kind == run.AskCall && ask.To != "" {
 				runs = append(runs, ask.To)
 			}
 		}
@@ -747,15 +747,15 @@ func (w *world) calledTo(run string) []string {
 // at once, and one it takes and does not answer fails at the job's timeout.
 func Test_ctl_call_of_a_keyed_run_is_answered(t *testing.T) {
 	w := newWorld(t)
-	run := w.calls(map[string]string{"/t/caller": keyCaller, "/t/kv": kv}, map[string]any{"n": 3})
-	if head := w.head(run); head.Status != instance.Done {
-		t.Fatalf("the caller is %s: %s", head.Status, w.failure(run))
+	id := w.calls(map[string]string{"/t/caller": keyCaller, "/t/kv": kv}, map[string]any{"n": 3})
+	if head := w.head(id); head.Status != run.Done {
+		t.Fatalf("the caller is %s: %s", head.Status, w.failure(id))
 	}
-	if got, _ := w.latest(run).State.Output.(map[string]any); got["twice"] != 6.0 {
-		t.Fatalf("the caller's output is %v", w.latest(run).State.Output)
+	if got, _ := w.latest(id).State.Output.(map[string]any); got["twice"] != 6.0 {
+		t.Fatalf("the caller's output is %v", w.latest(id).State.Output)
 	}
-	to := w.calledTo(run)
-	if len(to) != 1 || w.head(to[0]).Status != instance.Running || w.head(to[0]).Location != "/t/kv" {
+	to := w.calledTo(id)
+	if len(to) != 1 || w.head(to[0]).Status != run.Running || w.head(to[0]).Location != "/t/kv" {
 		t.Fatalf("the call went to %v", to)
 	}
 	var sender *machine.Address
@@ -766,30 +766,30 @@ func Test_ctl_call_of_a_keyed_run_is_answered(t *testing.T) {
 			}
 		}
 	}
-	if sender == nil || sender.Run != run || sender.Job != "look" || sender.At != "/t/caller" {
+	if sender == nil || sender.Run != id || sender.Job != "look" || sender.At != "/t/caller" {
 		t.Fatalf("the call's sender is %+v", sender)
 	}
 	if st := w.latest(to[0]).State; len(st.Callers) != 0 {
 		t.Fatalf("the run keeps the callers %v", st.Callers)
 	}
 
-	run = w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"n": -1}})
+	id = w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"n": -1}})
 	w.settle()
-	if failure := w.failure(run); !strings.Contains(failure, "has no rule for call in the state it is in") {
+	if failure := w.failure(id); !strings.Contains(failure, "has no rule for call in the state it is in") {
 		t.Fatalf("a call with no rule failed with %q", failure)
 	}
 
-	run = w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"n": 0}})
+	id = w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"n": 0}})
 	w.settle()
-	if head := w.head(run); head.Status != instance.Running {
+	if head := w.head(id); head.Status != run.Running {
 		t.Fatalf("a call with no answer is %s", head.Status)
 	}
 	w.tick(11 * time.Second)
 	w.settle()
-	if failure := w.failure(run); !strings.Contains(failure, "look: no answer came within the job's time (10s)") {
+	if failure := w.failure(id); !strings.Contains(failure, "look: no answer came within the job's time (10s)") {
 		t.Fatalf("a call with no answer failed with %q", failure)
 	}
-	if head := w.head(to[0]); head.Status != instance.Running {
+	if head := w.head(to[0]); head.Status != run.Running {
 		t.Fatalf("the keyed run is %s after its caller timed out", head.Status)
 	}
 }
@@ -808,8 +808,8 @@ func Test_ctl_call_is_answered_once(t *testing.T) {
 		    on: { done: b }
 		  b: { end: done, output: "${event.data}" }
 	`
-	run := w.calls(map[string]string{"/t/caller": waits, "/t/kv": kv}, nil)
-	to := w.calledTo(run)
+	id := w.calls(map[string]string{"/t/caller": waits, "/t/kv": kv}, nil)
+	to := w.calledTo(id)
 	if len(to) != 1 {
 		t.Fatalf("the call went to %v", to)
 	}
@@ -823,7 +823,7 @@ func Test_ctl_call_is_answered_once(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle()
-	if out := w.latest(run).State.Output; out != 1.0 {
+	if out := w.latest(id).State.Output; out != 1.0 {
 		t.Fatalf("the caller's output is %v", out)
 	}
 	undelivered := 0
@@ -848,16 +848,16 @@ func Test_ctl_a_run_keeps_at_most_256_unanswered_calls(t *testing.T) {
 		allow: ["send:kv"]
 		stages:
 		  look: { each: "${Array.from({ length: %d }, (_, i) => i)}", job: { call: kv, key: k, input: { n: 0 } } }
-	`, instance.MaxCallers+1)
-	run := w.calls(map[string]string{"/t/caller": many, "/t/kv": kv}, nil)
-	to := w.calledTo(run)
+	`, run.MaxCallers+1)
+	id := w.calls(map[string]string{"/t/caller": many, "/t/kv": kv}, nil)
+	to := w.calledTo(id)
 	if len(to) == 0 {
 		t.Fatal("no call was made")
 	}
-	if st := w.latest(to[0]).State; len(st.Callers) != instance.MaxCallers {
+	if st := w.latest(to[0]).State; len(st.Callers) != run.MaxCallers {
 		t.Fatalf("the keyed run keeps %d callers", len(st.Callers))
 	}
-	if failure := w.failure(run); !strings.Contains(failure, "calls it has not answered, and fails the oldest") {
+	if failure := w.failure(id); !strings.Contains(failure, "calls it has not answered, and fails the oldest") {
 		t.Fatalf("the caller failed with %q", failure)
 	}
 }
@@ -881,7 +881,7 @@ func answeredStopped(t *testing.T, stopAfter int64) (string, bool) {
 		t.Fatalf("the tree was refused: %s", r.Refused)
 	}
 	w.settle()
-	run := w.startAt(w.client, "/t/two", client.Start{})
+	id := w.startAt(w.client, "/t/two", client.Start{})
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(stopAfter)
@@ -896,9 +896,9 @@ func answeredStopped(t *testing.T, stopAfter int64) (string, bool) {
 	w.ctrl.Now = w.clock
 	w.settle()
 	var b strings.Builder
-	fmt.Fprintf(&b, "caller: %s %s\n", w.head(run).Status, w.failure(run))
+	fmt.Fprintf(&b, "caller: %s %s\n", w.head(id).Status, w.failure(id))
 	runs := w.runsOf("kv")
-	out, _ := json.Marshal(w.latest(run).State.Output, json.Deterministic(true))
+	out, _ := json.Marshal(w.latest(id).State.Output, json.Deterministic(true))
 	text := string(out)
 	for _, r := range runs {
 		text = strings.ReplaceAll(text, r, "<kv>")
@@ -948,12 +948,12 @@ func Test_ctl_call_is_answered_by_a_send_job(t *testing.T) {
 		    job: { send: { to: "${event.from}", event: answer, data: { n: "${event.data.n}" } } }
 		    on: { done: open }
 	`
-	run := w.calls(map[string]string{"/t/caller": keyCaller, "/t/kv": byJob}, map[string]any{"n": 5})
-	if got, _ := w.latest(run).State.Output.(map[string]any); got["n"] != 5.0 {
-		t.Fatalf("the caller ended %s with %v: %s", w.head(run).Status, w.latest(run).State.Output, w.failure(run))
+	id := w.calls(map[string]string{"/t/caller": keyCaller, "/t/kv": byJob}, map[string]any{"n": 5})
+	if got, _ := w.latest(id).State.Output.(map[string]any); got["n"] != 5.0 {
+		t.Fatalf("the caller ended %s with %v: %s", w.head(id).Status, w.latest(id).State.Output, w.failure(id))
 	}
-	to := w.calledTo(run)
-	if st := w.latest(to[0]).State; st.Status != instance.Running || len(st.Jobs) != 0 || len(st.Callers) != 0 {
+	to := w.calledTo(id)
+	if st := w.latest(to[0]).State; st.Status != run.Running || len(st.Jobs) != 0 || len(st.Callers) != 0 {
 		t.Fatalf("the keyed run is %s with the jobs %v and the callers %v", st.Status, st.Jobs, st.Callers)
 	}
 }
@@ -975,22 +975,22 @@ func Test_ctl_refused_call_is_not_restarted(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			run := w.calls(files, map[string]any{"n": 3})
+			id := w.calls(files, map[string]any{"n": 3})
 			w.tick(time.Hour)
 			w.settle()
-			if head := w.head(run); head.Status != instance.Failed {
+			if head := w.head(id); head.Status != run.Failed {
 				t.Fatalf("the caller is %s", head.Status)
 			}
 			calls := 0
-			for _, step := range w.steps(run) {
+			for _, step := range w.steps(id) {
 				for _, ask := range step.Asks {
-					if ask.Kind == instance.AskCall {
+					if ask.Kind == run.AskCall {
 						calls++
 					}
 				}
 			}
 			if calls != 1 {
-				t.Fatalf("the refused call was made %d times: %s", calls, w.failure(run))
+				t.Fatalf("the refused call was made %d times: %s", calls, w.failure(id))
 			}
 		})
 	}

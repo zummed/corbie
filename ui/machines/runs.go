@@ -9,8 +9,8 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -54,7 +54,7 @@ func (h *handler) counted(ctx context.Context, ix *index) (map[string]atLocation
 				}
 				at.In[name]++
 			}
-		case r.Status == instance.Failed && sameDay(r.Ended, now):
+		case r.Status == run.Failed && sameDay(r.Ended, now):
 			at.FailedToday++
 		}
 		out[r.Location] = at
@@ -72,12 +72,12 @@ func sameDay(a, b time.Time) bool {
 // in gives the states a running run of the UI's client is in and the
 // stages it is running, from its latest step; nothing for another client's
 // run, or where the UI acts as no client.
-func (h *handler) in(ctx context.Context, run *client.Run) ([]string, error) {
+func (h *handler) in(ctx context.Context, r *client.Run) ([]string, error) {
 	c := h.Client
-	if c == nil || c.ID == nil || h.Latest == nil || !c.ReadsRun(run) {
+	if c == nil || c.ID == nil || h.Latest == nil || !c.ReadsRun(r) {
 		return nil, nil
 	}
-	step, err := h.Latest(ctx, c, run)
+	step, err := h.Latest(ctx, c, r)
 	if err != nil || step == nil {
 		return nil, err
 	}

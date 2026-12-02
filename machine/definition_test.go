@@ -287,7 +287,7 @@ func Test_mach_definition_counted_as_stored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := draft.Store(context.Background(), st, "ctl", store.NewInstance("c", time.Now()))
+	ref, err := draft.Store(context.Background(), st, "ctl", store.NewRun("c", time.Now()))
 	if err != nil {
 		t.Fatal(err)
 	}

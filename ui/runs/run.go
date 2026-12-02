@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/drawing"
 	"github.com/zummed/corbie/ui/page"
@@ -192,7 +192,7 @@ func logsOf(entries []client.Entry, id, full string, day time.Time) []logLine {
 			data, _ := json.Marshal(e.Data, json.Deterministic(true))
 			text = clip(string(data))
 		}
-		if e.Name == instance.EmitProgress {
+		if e.Name == run.EmitProgress {
 			if p, ok := e.Data.(map[string]any); ok {
 				text = fmt.Sprint(p["done"])
 				if total, ok := p["total"]; ok {
@@ -486,7 +486,7 @@ func (h *handler) sceneAt(ctx context.Context, id string, number int, entries []
 		}
 	}
 	var st *client.State
-	if step.Status == instance.Running {
+	if step.Status == run.Running {
 		st = step
 	}
 	marks := marksOf(id, upTo, step.Status, st, byID)
@@ -580,7 +580,7 @@ func countRows(rows []stepRow) int {
 // mine says whether a run is in a tree of the UI's client, and so whether
 // the UI may read it all.
 func (h *handler) mine(id string) bool {
-	return h.Client != nil && store.InstanceClient(id) == h.Client.ID.Name
+	return h.Client != nil && store.RunClient(id) == h.Client.ID.Name
 }
 
 // reads says whether the UI's client reads what is inside a run, as the
@@ -611,20 +611,20 @@ func (h *handler) runOf(ctx context.Context, id string, entries []client.Entry, 
 	if v.Reads {
 		c = h.Client
 	}
-	run, err := c.Show(ctx, id)
+	shown, err := c.Show(ctx, id)
 	if err != nil {
 		return v, err
 	}
-	v.Run, v.Name, v.Address = run, nameOf(run, ""), cmp.Or(addressOf(run, ""), run.Location)
-	if run.Location != "" {
-		v.At = narrowing{At: run.Location, Window: "6h"}.with(func(*narrowing) {})
+	v.Run, v.Name, v.Address = shown, nameOf(shown, ""), cmp.Or(addressOf(shown, ""), shown.Location)
+	if shown.Location != "" {
+		v.At = narrowing{At: shown.Location, Window: "6h"}.with(func(*narrowing) {})
 	}
-	v.Started = page.When(run.Started, at)
-	if run.HasEnded() {
-		v.Ended, v.Took = page.When(run.Ended, at), took(run.Ended.Sub(run.Started))
+	v.Started = page.When(shown.Started, at)
+	if shown.HasEnded() {
+		v.Ended, v.Took = page.When(shown.Ended, at), took(shown.Ended.Sub(shown.Started))
 	}
-	for _, name := range slices.Sorted(maps.Keys(run.Labels)) {
-		v.Labels = append(v.Labels, label{Name: name, Value: run.Labels[name]})
+	for _, name := range slices.Sorted(maps.Keys(shown.Labels)) {
+		v.Labels = append(v.Labels, label{Name: name, Value: shown.Labels[name]})
 	}
 	runs, facts, _ := h.titled(ctx)
 	byID := map[string]*client.Run{}
@@ -633,52 +633,52 @@ func (h *handler) runOf(ctx context.Context, id string, entries []client.Entry, 
 		byID[r.ID] = r
 		under[r.Parent] = append(under[r.Parent], r)
 	}
-	v.Path = pathOf(run, byID, under, facts)
+	v.Path = pathOf(shown, byID, under, facts)
 	for _, r := range under[id] {
 		v.Children = append(v.Children, childOf(r, at))
 	}
 	slices.SortFunc(v.Children, func(a, b child) int { return strings.Compare(a.ID, b.ID) })
 
-	v.Reply = h.Client != nil && !run.HasEnded() && !v.Mine
-	v.Send = h.Client != nil && sends(run)
+	v.Reply = h.Client != nil && !shown.HasEnded() && !v.Mine
+	v.Send = h.Client != nil && sends(shown)
 	switch {
-	case !run.HasEnded() && v.Mine:
+	case !shown.HasEnded() && v.Mine:
 		cancel := cancelOf(id)
 		v.Cancel = &cancel
-	case !run.HasEnded() && h.Controller:
+	case !shown.HasEnded() && h.Controller:
 		v.Cancel = &page.Call{Words: []string{"controller", "cancel"}, Args: []string{id}}
 	}
 	if !v.Reads {
-		v.Waits = waitsOf(run, nil, running(under[id]), at)
+		v.Waits = waitsOf(shown, nil, running(under[id]), at)
 		return v, nil
 	}
 
-	if err := h.read(ctx, id, run.Step, r); err != nil {
+	if err := h.read(ctx, id, shown.Step, r); err != nil {
 		return v, err
 	}
 	if v.Defined, err = h.defined(ctx, id); err != nil {
 		return v, err
 	}
 	var st *client.State
-	if r.step != nil && !run.HasEnded() {
+	if r.step != nil && !shown.HasEnded() {
 		st = r.step
 	}
-	v.Waits = waitsOf(run, st, running(under[id]), at)
+	v.Waits = waitsOf(shown, st, running(under[id]), at)
 	for _, w := range v.Waits {
 		if w.Job != nil {
-			w.Job.Logs = last(logsOf(entries, id, w.Job.full, run.Started), 20)
+			w.Job.Logs = last(logsOf(entries, id, w.Job.full, shown.Started), 20)
 		}
 	}
 	if st != nil && !st.TimeoutAt.IsZero() {
 		v.Timeout = page.When(st.TimeoutAt, at)
 	}
-	v.Rows = rowsOf(id, entries, byID, h.reader(ctx), at, run.Started)
-	v.Count, v.Dated = countRows(v.Rows), dated(v.Rows, run.Started)
-	if v.Why, err = h.whyOf(ctx, run, st, v.Rows, byID, under, at); err != nil {
+	v.Rows = rowsOf(id, entries, byID, h.reader(ctx), at, shown.Started)
+	v.Count, v.Dated = countRows(v.Rows), dated(v.Rows, shown.Started)
+	if v.Why, err = h.whyOf(ctx, shown, st, v.Rows, byID, under, at); err != nil {
 		return v, err
 	}
 	switch {
-	case v.Why != nil && run.Status == instance.Failed && v.Why.Row != "":
+	case v.Why != nil && shown.Status == run.Failed && v.Why.Row != "":
 		v.Follows = v.Why.Row
 	case newest(v.Rows) != nil:
 		v.Follows = newest(v.Rows).Key
@@ -686,12 +686,12 @@ func (h *handler) runOf(ctx context.Context, id string, entries []client.Entry, 
 	if v.Differs, err = h.differs(ctx, id); err != nil {
 		return v, err
 	}
-	if run.Output != nil {
-		data, _ := json.Marshal(run.Output, json.Deterministic(true))
+	if shown.Output != nil {
+		data, _ := json.Marshal(shown.Output, json.Deterministic(true))
 		v.Output = indent(data)
 	}
-	v.Used = strings.Join(run.Used, " ")
-	if !run.HasEnded() && len(run.Tickets) > 0 {
+	v.Used = strings.Join(shown.Used, " ")
+	if !shown.HasEnded() && len(shown.Tickets) > 0 {
 		tickets, err := h.Client.Tickets(ctx, id)
 		if err != nil {
 			return v, err
@@ -702,7 +702,7 @@ func (h *handler) runOf(ctx context.Context, id string, entries []client.Entry, 
 			}
 		}
 	}
-	if run.HasEnded() {
+	if shown.HasEnded() {
 		files, err := h.Client.Files(ctx, id)
 		if err != nil {
 			return v, err
@@ -723,20 +723,20 @@ func last[T any](list []T, n int) []T {
 // whyOf gives why a run is where it is: for a run that failed, the deepest
 // row that failed, and for a running run, what the deepest run running under
 // it waits on, and since when.
-func (h *handler) whyOf(ctx context.Context, run *client.Run, st *client.State, rows []stepRow, byID map[string]*client.Run, under map[string][]*client.Run, at time.Time) (*why, error) {
+func (h *handler) whyOf(ctx context.Context, shown *client.Run, st *client.State, rows []stepRow, byID map[string]*client.Run, under map[string][]*client.Run, at time.Time) (*why, error) {
 	switch {
-	case run.Status == instance.Failed:
-		w := &why{Lead: run.Status}
-		if run.Failure != "" {
-			w.Lead += " (" + run.Failure + ")"
+	case shown.Status == run.Failed:
+		w := &why{Lead: shown.Status}
+		if shown.Failure != "" {
+			w.Lead += " (" + shown.Failure + ")"
 		}
 		row := deepestFailure(rows)
 		if row == nil {
-			if run.Error != "" {
-				w.Facts = []fact{{Name: "error", Text: run.Error}}
+			if shown.Error != "" {
+				w.Facts = []fact{{Name: "error", Text: shown.Error}}
 			}
-			if run.Thrown != "" {
-				w.Facts = append(w.Facts, fact{Name: "thrown at", Text: run.Thrown})
+			if shown.Thrown != "" {
+				w.Facts = append(w.Facts, fact{Name: "thrown at", Text: shown.Thrown})
 			}
 			return w, nil
 		}
@@ -744,7 +744,7 @@ func (h *handler) whyOf(ctx context.Context, run *client.Run, st *client.State, 
 		if row.Job != "" {
 			w.Rest = "at " + jobWord(row.Run.Type, row.Job)
 		}
-		if row.Run.ID != run.ID {
+		if row.Run.ID != shown.ID {
 			w.Rest = strings.TrimSpace(w.Rest + " in " + row.Run.Type + " " + row.Run.Machine)
 		}
 		for _, f := range row.Facts {
@@ -753,8 +753,8 @@ func (h *handler) whyOf(ctx context.Context, run *client.Run, st *client.State, 
 				w.Facts = append(w.Facts, f)
 			}
 			// Where the script threw the error, as run show prints it.
-			if f.Name == "error" && run.Thrown != "" {
-				w.Facts = append(w.Facts, fact{Name: "thrown at", Text: run.Thrown})
+			if f.Name == "error" && shown.Thrown != "" {
+				w.Facts = append(w.Facts, fact{Name: "thrown at", Text: shown.Thrown})
 			}
 		}
 		// A job that started a child gives its timeout, and how the child
@@ -772,16 +772,16 @@ func (h *handler) whyOf(ctx context.Context, run *client.Run, st *client.State, 
 			}
 			w.Facts = append(w.Facts, fact{Name: "child", Text: child, Run: &g.Run})
 		}
-		if run.Refused != "" && !slices.ContainsFunc(w.Facts, func(f fact) bool { return f.Name == "refused" }) {
-			w.Facts = append(w.Facts, fact{Name: "refused", Text: run.Refused}, fact{Name: "by", Text: run.Layer}, fact{Name: "fix", Text: run.Fix})
+		if shown.Refused != "" && !slices.ContainsFunc(w.Facts, func(f fact) bool { return f.Name == "refused" }) {
+			w.Facts = append(w.Facts, fact{Name: "refused", Text: shown.Refused}, fact{Name: "by", Text: shown.Layer}, fact{Name: "fix", Text: shown.Fix})
 		}
 		return w, nil
-	case run.HasEnded():
+	case shown.HasEnded():
 		return nil, nil
 	}
-	chain := descent(run, under, running)
-	deep, r := chain[len(chain)-1], run
-	if deep.ID != run.ID {
+	chain := descent(shown, under, running)
+	deep, r := chain[len(chain)-1], shown
+	if deep.ID != shown.ID {
 		r = byID[deep.ID]
 		step, err := h.Steps.Latest(ctx, h.Client, r)
 		if err != nil {
@@ -812,11 +812,11 @@ func (h *handler) whyOf(ctx context.Context, run *client.Run, st *client.State, 
 				w.Rest += " on " + x.Job.Runner
 			}
 		}
-	case r.Status == instance.Running && st != nil && r.Type == "statechart":
+	case r.Status == run.Running && st != nil && r.Type == "statechart":
 		// A statechart with nothing going waits for an event in its states.
 		w.Lead, w.Rest = "waiting", "on an event in "+shownOf(st)
 	}
-	if deep.ID != run.ID {
+	if deep.ID != shown.ID {
 		w.Rest = strings.TrimSpace(w.Rest + " in " + deep.Type + " " + deep.Machine)
 	}
 	return w, nil
@@ -909,17 +909,17 @@ func newestOf(rows []stepRow, id string) string {
 }
 
 // sends says whether a run is offered Send: only a running statechart is.
-func sends(run *client.Run) bool { return !run.HasEnded() && run.Type == "statechart" }
+func sends(r *client.Run) bool { return !r.HasEnded() && r.Type == "statechart" }
 
 // pathOf gives the runs from a run's root down to it, by parent, and on
 // from it to the deepest running run; before the root, the run whose send
 // or call started it.
-func pathOf(run *client.Run, byID map[string]*client.Run, under map[string][]*client.Run, facts map[string]fixed) []link {
-	path := chainOf(run, under)
+func pathOf(r *client.Run, byID map[string]*client.Run, under map[string][]*client.Run, facts map[string]fixed) []link {
+	path := chainOf(r, under)
 	path[0].This = true
-	seen := map[string]bool{run.ID: true}
-	root := run
-	for up := byID[run.Parent]; up != nil && !seen[up.ID]; up = byID[up.Parent] {
+	seen := map[string]bool{r.ID: true}
+	root := r
+	for up := byID[r.Parent]; up != nil && !seen[up.ID]; up = byID[up.Parent] {
 		seen[up.ID] = true
 		root = up
 		path = slices.Insert(path, 0, linkTo(up))
@@ -949,12 +949,12 @@ func running(kids []*client.Run) []*client.Run {
 // child, each job by its name, and each timer with when it is due. With no
 // state, as for a run in another client's tree, its jobs and timers are
 // only counted.
-func waitsOf(run *client.Run, st *client.State, kids []*client.Run, at time.Time) []wait {
-	if run.HasEnded() {
+func waitsOf(shown *client.Run, st *client.State, kids []*client.Run, at time.Time) []wait {
+	if shown.HasEnded() {
 		return nil
 	}
 	var waits []wait
-	for _, t := range run.Tickets {
+	for _, t := range shown.Tickets {
 		waits = append(waits, wait{Text: "ticket " + t, Ticket: t})
 	}
 	for _, r := range kids {
@@ -962,11 +962,11 @@ func waitsOf(run *client.Run, st *client.State, kids []*client.Run, at time.Time
 		waits = append(waits, wait{Text: "child", Run: &kid})
 	}
 	if st == nil {
-		if run.Jobs > 0 {
-			waits = append(waits, wait{Text: counted(run.Jobs, "job")})
+		if shown.Jobs > 0 {
+			waits = append(waits, wait{Text: counted(shown.Jobs, "job")})
 		}
-		if run.Timers > 0 {
-			waits = append(waits, wait{Text: counted(run.Timers, "timer")})
+		if shown.Timers > 0 {
+			waits = append(waits, wait{Text: counted(shown.Timers, "timer")})
 		}
 	} else {
 		for _, j := range st.Jobs {
@@ -996,7 +996,7 @@ func waitsOf(run *client.Run, st *client.State, kids []*client.Run, at time.Time
 // steps of its own record up to one step, the status that step left, and
 // the jobs going after it.
 func marksOf(id string, entries []client.Entry, status string, st *client.State, byID map[string]*client.Run) *drawing.Run {
-	m := &drawing.Run{Ended: status != instance.Running && status != instance.Waiting, Failed: status == instance.Failed, Children: map[string]drawing.Child{}}
+	m := &drawing.Run{Ended: status != run.Running && status != run.Waiting, Failed: status == run.Failed, Children: map[string]drawing.Child{}}
 	hooks := map[string]string{} // the hook of each hook's job the run asked for, by the job's name
 	// An agent's job for a toolkit is named by the entry it goes through.
 	kits := map[string]string{}
@@ -1038,7 +1038,7 @@ func marksOf(id string, entries []client.Entry, status string, st *client.State,
 			}
 		}
 		for _, a := range e.Asks {
-			if a.Kind != instance.AskScript && a.Kind != instance.AskChild && a.Kind != instance.AskCall && a.Kind != instance.AskCommand {
+			if a.Kind != run.AskScript && a.Kind != run.AskChild && a.Kind != run.AskCall && a.Kind != run.AskCommand {
 				continue
 			}
 			name := jobOf(a.Name)
@@ -1078,11 +1078,11 @@ func jobOf(name string) string {
 }
 
 // callee gives the run a call job started, where what the step asked for is a call.
-func callee(a instance.Ask) string {
-	if a.Kind == instance.AskCall && a.Run != "" {
+func callee(a run.Ask) string {
+	if a.Kind == run.AskCall && a.Run != "" {
 		return a.Run
 	}
-	if a.Kind == instance.AskCall {
+	if a.Kind == run.AskCall {
 		return a.To // a keyed run or a singleton the call was given to
 	}
 	return ""

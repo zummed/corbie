@@ -115,9 +115,9 @@ func TestMadeDefinitionsApprovalsAreCheckedWhereItIsStarted(t *testing.T) {
 		output: ${stages.go.output}
 	`
 	l := local(t)
-	r := run(t, l, strings.Replace(maker, "ASK", "hooks: { yes: { before: ./ask.js, when: \"${job.approve}\" } }", 1), files, nil)
+	r := runToEnd(t, l, strings.Replace(maker, "ASK", "hooks: { yes: { before: ./ask.js, when: \"${job.approve}\" } }", 1), files, nil)
 	check(t, r.Status, r.Output, "done", `7`)
-	r = run(t, l, strings.Replace(maker, "ASK", "", 1), files, nil)
+	r = runToEnd(t, l, strings.Replace(maker, "ASK", "", 1), files, nil)
 	if r.Status != "failed" || !strings.Contains(r.Error, "go: ") || !strings.Contains(r.Error, "no hook runs before it") {
 		t.Fatalf("with no hook above it the made definition's run ended %s: %s", r.Status, r.Error)
 	}
@@ -188,7 +188,7 @@ var emitsAndWaits = map[string]string{
 // emitted, without waiting for the emitting stage to end.
 func TestFlowItemsStartAsTheyAreEmitted(t *testing.T) {
 	l := local(t, "disk")
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: follows
 		input: { dir: any }
 		allow: ["fs.read:${input.dir}/**", "fs.write:${input.dir}/**"]
@@ -213,7 +213,7 @@ func TestFlowItemsStartAsTheyAreEmitted(t *testing.T) {
 // starts on the first before the child has ended, and runs once for each.
 func TestFlowPassesANamedStagesItemsUpAsTheyArrive(t *testing.T) {
 	l := local(t, "disk")
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: parent
 		input: { dir: any }
 		allow: ["fs.read:${input.dir}/**", "fs.write:${input.dir}/**"]
@@ -287,7 +287,7 @@ func TestControllerRefusesWhatTheClientLetThroughInTheSameWords(t *testing.T) {
 // directory.
 func TestPathIsReadFromTheDirectoryOfItsFile(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: parent
 		stages:
 		  kid: { job: { machine: ./kids/kid.yaml } }
@@ -314,15 +314,15 @@ func TestTimeoutComesFromInput(t *testing.T) {
 	`
 	loops := map[string]string{"it.js": "for (;;) {}"}
 	started := time.Now()
-	wantError(t, run(t, l, job, loops, map[string]any{"t": "2s"}), "error", "time limit of 2s")
+	wantError(t, runToEnd(t, l, job, loops, map[string]any{"t": "2s"}), "error", "time limit of 2s")
 	if took := time.Since(started); took > 15*time.Second {
 		t.Fatalf("a job with a timeout of 2s from input was stopped after %v", took)
 	}
-	r := run(t, l, job, loops, map[string]any{"t": "soon"})
+	r := runToEnd(t, l, job, loops, map[string]any{"t": "soon"})
 	if r.Status != "failed" || !strings.Contains(r.Error, `stages.it.job.timeout: "soon" is not a length of time`) {
 		t.Fatalf("a timeout of soon from input ended %s/%s: %s", r.Status, r.Failure, r.Error)
 	}
-	r = run(t, l, job, loops, map[string]any{"t": 5})
+	r = runToEnd(t, l, job, loops, map[string]any{"t": 5})
 	if r.Status != "failed" || !strings.Contains(r.Error, "stages.it.job.timeout: ${input.t} is a number, not a length of time") {
 		t.Fatalf("a timeout of 5 from input ended %s/%s: %s", r.Status, r.Failure, r.Error)
 	}
@@ -334,11 +334,11 @@ func TestTimeoutComesFromInput(t *testing.T) {
 		  it: { job: { script: ./it.js, timeout: 20s } }
 	`
 	started = time.Now()
-	r = run(t, l, limited, loops, map[string]any{"t": "1s"})
+	r = runToEnd(t, l, limited, loops, map[string]any{"t": "1s"})
 	if r.Status != "failed" || r.Failure != "timeout" || time.Since(started) > 15*time.Second {
 		t.Fatalf("a run with a timeout of 1s from input ended %s/%s after %v: %s", r.Status, r.Failure, time.Since(started), r.Error)
 	}
-	r = run(t, l, limited, loops, map[string]any{"t": "soon"})
+	r = runToEnd(t, l, limited, loops, map[string]any{"t": "soon"})
 	if r.Status != "failed" || !strings.Contains(r.Error, `limits.timeout: "soon" is not a length of time`) {
 		t.Fatalf("a run timeout of soon from input ended %s/%s: %s", r.Status, r.Failure, r.Error)
 	}
@@ -397,14 +397,14 @@ func TestInputIsAShape(t *testing.T) {
 		  it: { job: { script: ./echo.js, input: "${input}" } }
 		output: ${stages.it.output}
 	`
-	if r := run(t, l, def, echo, map[string]any{"n": 1, "more": true}); r.Status != "done" {
+	if r := runToEnd(t, l, def, echo, map[string]any{"n": 1, "more": true}); r.Status != "done" {
 		t.Fatalf("an input with a name its shape does not give ended %s: %s", r.Status, r.Error)
 	}
 	file := client.InputFile{Name: "report.txt", Contents: strings.NewReader("a report")}
-	if r := run(t, l, def, echo, map[string]any{"n": 1, "report": file}); r.Status != "done" {
+	if r := runToEnd(t, l, def, echo, map[string]any{"n": 1, "report": file}); r.Status != "done" {
 		t.Fatalf("an input with a file as its blob ended %s: %s", r.Status, r.Error)
 	}
-	r := run(t, l, def, echo, map[string]any{"n": "one", "report": "a report"})
+	r := runToEnd(t, l, def, echo, map[string]any{"n": "one", "report": "a report"})
 	for _, holds := range []string{"at /n:", "at /report:"} {
 		if r.Status != "failed" || !strings.Contains(r.Error, holds) {
 			t.Errorf("an input that does not fit ended %s with %q; want an error holding %q", r.Status, r.Error, holds)
@@ -460,7 +460,7 @@ func TestMetaIsKeptAndNeverRead(t *testing.T) {
 			t.Fatalf("the machine written in place keeps meta as %v", child.Definition.Meta)
 		}
 	}
-	r := run(t, local(t, "all"), flow, scripts, nil)
+	r := runToEnd(t, local(t, "all"), flow, scripts, nil)
 	check(t, r.Status, r.Output, "done", `{"n": 2}`)
 	for _, def := range []string{
 		"statechart: s\n" + meta + "\ninitial: a\nstates: { a: { end: done } }\n",
@@ -503,7 +503,7 @@ func Test_mach_description_is_kept_as_written(t *testing.T) {
 			t.Fatalf("the machine written in place keeps the description as %q", child.Definition.Description)
 		}
 	}
-	r := run(t, local(t, "all"), flow, scripts, nil)
+	r := runToEnd(t, local(t, "all"), flow, scripts, nil)
 	check(t, r.Status, r.Output, "done", `{"n": 3}`)
 	for _, def := range []string{
 		"statechart: s\n" + description + "\ninitial: a\nstates: { a: { end: done } }\n",
@@ -602,7 +602,7 @@ func TestTitleIsFilledInWhenTheRunStarts(t *testing.T) {
 		      input: { n: 3 }
 		output: ${stages.check.output}
 	`
-	r := run(t, l, flow, scripts, map[string]any{"channel": "#testing", "said": "give me\n\na release card\r\n\tfor\u2028 4.2 "})
+	r := runToEnd(t, l, flow, scripts, map[string]any{"channel": "#testing", "said": "give me\n\na release card\r\n\tfor\u2028 4.2 "})
 	if r.Status != "done" || r.Title != "#testing: give me a release card for 4.2" {
 		t.Fatalf("the run ended %s with the title %q", r.Status, r.Title)
 	}
@@ -650,7 +650,7 @@ func TestTitleIsFilledInWhenTheRunStarts(t *testing.T) {
 		t.Errorf("a run a send started is shown as %+v: %v", got, err)
 	}
 
-	long := run(t, l, "flow: long\ntitle: \"${'x'.repeat(300)}é\"\nstages: { s: { job: ./echo.js } }\n", scripts, nil)
+	long := runToEnd(t, l, "flow: long\ntitle: \"${'x'.repeat(300)}é\"\nstages: { s: { job: ./echo.js } }\n", scripts, nil)
 	if len([]rune(long.Title)) != 200 || long.Title != strings.Repeat("x", 200) {
 		t.Errorf("a title of 301 characters is shown as %d: %q", len([]rune(long.Title)), long.Title)
 	}
@@ -665,7 +665,7 @@ func TestTitleIsFilledInWhenTheRunStarts(t *testing.T) {
 	if _, err := machineParse("flow: f\ntitle: \"${stages.s.output}\"\nstages: { s: { job: ./echo.js } }\n", scripts); err == nil || !strings.Contains(err.Error(), "title") {
 		t.Errorf("a title that reads stages is not refused at its place: %v", err)
 	}
-	failed := run(t, l, "flow: f\ntitle: \"${input.x.y}\"\nstages: { s: { job: ./echo.js } }\n", scripts, map[string]any{})
+	failed := runToEnd(t, l, "flow: f\ntitle: \"${input.x.y}\"\nstages: { s: { job: ./echo.js } }\n", scripts, map[string]any{})
 	if failed.Status != "failed" || !strings.Contains(failed.Error, "title: ${input.x.y}") {
 		t.Errorf("a title that cannot be filled in ended %s with %q", failed.Status, failed.Error)
 	}
@@ -737,11 +737,11 @@ func Test_mach_made_definition_leading_back_to_itself_fails_its_job(t *testing.T
 			{ files: { "./s.yaml": "t: { description: x, job: ` + inPlaceAgent("tools: { include: ./s.yaml }") + ` }\n" } })
 	`}
 	l := local(t)
-	r := run(t, l, "flow: maker\nstages:\n  make: { job: ./make.js }\n", files, nil)
+	r := runToEnd(t, l, "flow: maker\nstages:\n  make: { job: ./make.js }\n", files, nil)
 	if r.Status != "failed" || !strings.Contains(r.Error, "make: ") || !strings.Contains(r.Error, "the definition leads back to itself: s.yaml -> s.yaml") {
 		t.Fatalf("the job that defined a machine leading back to itself ended %s: %s", r.Status, r.Error)
 	}
-	r = run(t, l, "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n", map[string]string{"add.js": scripts["add.js"]}, nil)
+	r = runToEnd(t, l, "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n", map[string]string{"add.js": scripts["add.js"]}, nil)
 	check(t, r.Status, r.Output, "done", `{"n": 2}`)
 }
 
@@ -753,7 +753,7 @@ func definingFails(t *testing.T, cases map[string]struct{ script, want string })
 	l := local(t)
 	for name, c := range cases {
 		began := time.Now()
-		r := run(t, l, "flow: maker\nstages:\n  make: { job: ./make.js }\n", map[string]string{"make.js": c.script}, nil)
+		r := runToEnd(t, l, "flow: maker\nstages:\n  make: { job: ./make.js }\n", map[string]string{"make.js": c.script}, nil)
 		if r.Status != "failed" || !strings.Contains(r.Error, "make: ") || !strings.Contains(r.Error, c.want) {
 			t.Errorf("%s: the job that defined it ended %s: %.500s", name, r.Status, r.Error)
 		}
@@ -761,7 +761,7 @@ func definingFails(t *testing.T, cases map[string]struct{ script, want string })
 			t.Errorf("%s: the run took %s", name, took)
 		}
 	}
-	r := run(t, l, "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n", map[string]string{"add.js": scripts["add.js"]}, nil)
+	r := runToEnd(t, l, "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n", map[string]string{"add.js": scripts["add.js"]}, nil)
 	check(t, r.Status, r.Output, "done", `{"n": 2}`)
 }
 
@@ -835,7 +835,7 @@ func Test_mach_run_is_read_in_every_type(t *testing.T) {
 			const answer = { role: "assistant", content: JSON.stringify({ id, same: id }), calls: [] }
 			return { turn: blobs.make([answer], { type: "application/json" }), text: answer.content, calls: [], stop: "end", usage: { input: 1, output: 1 } }
 		`}
-		r := run(t, l, def, files, nil)
+		r := runToEnd(t, l, def, files, nil)
 		out, _ := r.Output.(map[string]any)
 		if reply, ok := out["reply"].(map[string]any); ok {
 			out = reply

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 )
 
 // Unsent gives, by machine, each send and call of the tree's machines that
@@ -186,7 +186,7 @@ type Undelivered struct {
 }
 
 // SentTo is where a step sent an event, as the record's lines write it.
-func SentTo(ask *instance.Ask) string {
+func SentTo(ask *run.Ask) string {
 	switch {
 	case ask.Location != "" && ask.Key != "":
 		return ask.Location + "#" + ask.Key
@@ -215,12 +215,12 @@ func (c *Client) Undelivered(ctx context.Context) ([]Undelivered, error) {
 	add := func(e Entry) {
 		for _, event := range e.Events {
 			text, _ := event.Data.(string)
-			if event.Own && event.Name == instance.KindNote && strings.Contains(text, " was not delivered: ") {
+			if event.Own && event.Name == run.KindNote && strings.Contains(text, " was not delivered: ") {
 				found = append(found, Undelivered{Text: text})
 			}
 		}
 		for _, ask := range e.Asks {
-			if ask.Kind == instance.AskEvent && ask.Undelivered {
+			if ask.Kind == run.AskEvent && ask.Undelivered {
 				text := fmt.Sprintf("the event %s sent to %s was not delivered: %s", ask.Event.Name, SentTo(&ask), cmp.Or(ask.Text, "it is not running"))
 				found = append(found, Undelivered{Text: text, Location: ask.Location})
 			}
@@ -257,21 +257,21 @@ func (t *Tree) Problems() map[string]string {
 // to the tree, what is wrong with each file that is no machine, by its
 // location, and each *.yaml file that names no type.
 type SubmitAnswer struct {
-	Taken    bool                `json:"taken"`
-	Refused  string              `json:"refused,omitzero"`
-	Tree     *instance.Submitted `json:"tree,omitzero"`
-	Problems map[string]string   `json:"problems,omitzero"`
-	NoType   []string            `json:"no_type,omitzero"`
+	Taken    bool              `json:"taken"`
+	Refused  string            `json:"refused,omitzero"`
+	Tree     *run.Submitted    `json:"tree,omitzero"`
+	Problems map[string]string `json:"problems,omitzero"`
+	NoType   []string          `json:"no_type,omitzero"`
 }
 
 // Answer gives the answer to a submit of the tree, from its receipt.
-func (t *Tree) Answer(receipt *instance.Receipt) SubmitAnswer {
+func (t *Tree) Answer(receipt *run.Receipt) SubmitAnswer {
 	return SubmitAnswer{Taken: receipt.Taken, Refused: receipt.Refused, Tree: receipt.Tree, Problems: t.Problems(), NoType: t.NoType}
 }
 
 // Submitted waits for what a taken submit or removal leaves going: each run
 // it cancelled has ended, and each run it started has been taken up.
-func (c *Client) Submitted(ctx context.Context, done *instance.Submitted, interval time.Duration) error {
+func (c *Client) Submitted(ctx context.Context, done *run.Submitted, interval time.Duration) error {
 	for _, id := range done.Cancelled {
 		if _, err := c.Wait(ctx, id, interval); err != nil {
 			return err
@@ -292,9 +292,9 @@ func (c *Client) Submitted(ctx context.Context, done *instance.Submitted, interv
 // cancel at the address cancels.
 func (c *Client) RunsAt(ctx context.Context, address string) ([]*Run, error) {
 	at, key, _ := strings.Cut(address, "#")
-	runs, err := c.List(ctx, Filter{Location: at, Key: key, Status: instance.Running})
+	runs, err := c.List(ctx, Filter{Location: at, Key: key, Status: run.Running})
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(runs, func(run *Run) bool { return run.Parent != "" }), nil
+	return slices.DeleteFunc(runs, func(r *Run) bool { return r.Parent != "" }), nil
 }

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 )
 
 // keptMachine is a singleton that runs until it is told to end.
@@ -36,16 +36,16 @@ func TestTreeStartsItsSingletons(t *testing.T) {
 		"base.yaml":    "allow: [env:HOME]\n",
 	})
 	done := submitTree(t, l, dir, "/house")
-	want := []instance.Recorded{
+	want := []run.Recorded{
 		{Location: "/house/on/kept", Lifetime: "singleton", What: "started", Run: done.Locations[0].Run},
 		{Location: "/house/plain", Lifetime: "transient", What: "recorded"},
 	}
 	if !reflect.DeepEqual(done.Locations, want) || done.Locations[0].Run == "" {
 		t.Fatalf("the submit did %+v", done.Locations)
 	}
-	run := show(t, l, done.Locations[0].Run)
-	if run.Status != "running" || run.Input != nil {
-		t.Fatalf("the singleton is %s, with input %v", run.Status, run.Input)
+	shown := show(t, l, done.Locations[0].Run)
+	if shown.Status != "running" || shown.Input != nil {
+		t.Fatalf("the singleton is %s, with input %v", shown.Status, shown.Input)
 	}
 	if runs := roots(t, l, done.Locations[0].Run); len(runs) != 1 {
 		t.Fatalf("there are %d runs", len(runs))
@@ -99,7 +99,7 @@ func TestRemovedFileCancelsItsRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := submitTree(t, l, dir, "/a")
-	if got := show(t, l, first).Status; got != "cancelled" || done.Locations[0] != (instance.Recorded{Location: "/a/kept", Lifetime: "singleton", What: "removed"}) {
+	if got := show(t, l, first).Status; got != "cancelled" || done.Locations[0] != (run.Recorded{Location: "/a/kept", Lifetime: "singleton", What: "removed"}) {
 		t.Fatalf("the run is %s, and the submit did %+v", got, done.Locations)
 	}
 	if _, err := l.Start(ctx, client.Start{At: "/a/kept"}); err != nil {
@@ -111,7 +111,7 @@ func TestRemovedFileCancelsItsRuns(t *testing.T) {
 	second := submitTree(t, l, typed, "/b").Locations[0].Run
 	write(t, typed, "kept.yaml", strings.Replace(dedent(keptMachine), "statechart: kept\n", "", 1))
 	done = submitTree(t, l, typed, "/b")
-	if got := show(t, l, second).Status; got != "cancelled" || len(done.Locations) != 1 || done.Locations[0] != (instance.Recorded{Location: "/b/kept", Lifetime: "singleton", What: "removed"}) {
+	if got := show(t, l, second).Status; got != "cancelled" || len(done.Locations) != 1 || done.Locations[0] != (run.Recorded{Location: "/b/kept", Lifetime: "singleton", What: "removed"}) {
 		t.Fatalf("the run of the file with no type is %s, and the submit did %+v", got, done.Locations)
 	}
 }
@@ -190,9 +190,9 @@ func TestContextIsReadByARunAndItsChildren(t *testing.T) {
 		t.Fatal(err)
 	}
 	real, _ := filepath.EvalSymlinks(dir)
-	run := wait(t, l, id)
-	if want := map[string]any{"first": real, "mine": real, "at": "/c/on/top", "tree": "/c", "kid": []any{real, "/c/on/top", "/c"}}; !reflect.DeepEqual(run.Output, want) {
-		t.Fatalf("the output is %v: %s", run.Output, run.Error)
+	r := wait(t, l, id)
+	if want := map[string]any{"first": real, "mine": real, "at": "/c/on/top", "tree": "/c", "kid": []any{real, "/c/on/top", "/c"}}; !reflect.DeepEqual(r.Output, want) {
+		t.Fatalf("the output is %v: %s", r.Output, r.Error)
 	}
 }
 
@@ -541,7 +541,7 @@ const interval = 20 * time.Millisecond
 // submitTree submits a directory as a tree, and stays until each run it
 // cancelled has ended and each it started has been taken up, as corbie run
 // submit does.
-func submitTree(t *testing.T, l *client.Local, dir, at string) *instance.Submitted {
+func submitTree(t *testing.T, l *client.Local, dir, at string) *run.Submitted {
 	t.Helper()
 	tree, err := client.ReadTree(dir, at)
 	if err != nil {
@@ -596,10 +596,10 @@ func roots(t *testing.T, l *client.Local, listed ...string) []*client.Run {
 		}
 		var out []*client.Run
 		var ids []string
-		for _, run := range runs {
-			if run.Parent == "" {
-				out = append(out, run)
-				ids = append(ids, run.ID)
+		for _, r := range runs {
+			if r.Parent == "" {
+				out = append(out, r)
+				ids = append(ids, r.ID)
 			}
 		}
 		all := true
@@ -616,11 +616,11 @@ func roots(t *testing.T, l *client.Local, listed ...string) []*client.Run {
 // show gives a run as it stands.
 func show(t *testing.T, l *client.Local, id string) *client.Run {
 	t.Helper()
-	run, err := l.Show(ctx, id)
+	r, err := l.Show(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return run
+	return r
 }
 
 // house writes files into a new directory.

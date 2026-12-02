@@ -31,7 +31,7 @@ type troubled struct {
 }
 
 // The definition recorded at the location of fails differs from the one its
-// run started with, as the Machines page gives it: a value by its path, and
+// newRun started with, as the Machines page gives it: a value by its path, and
 // a script.
 func differs(ctx context.Context, location string, def blob.Ref) ([]string, error) {
 	if location != "/trouble/fails" || def == (blob.Ref{}) {

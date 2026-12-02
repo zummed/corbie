@@ -1,4 +1,4 @@
-package instance
+package run
 
 import (
 	"crypto/sha256"
@@ -33,9 +33,9 @@ const (
 // of the parts it carries.
 type Message struct {
 	Kind string `json:"kind"`
-	// Instance is the instance the message is for.
-	Instance string `json:"instance,omitzero"`
-	// From is, in a message the controller sends itself, the instance it
+	// Run is the run the message is for.
+	Run string `json:"run,omitzero"`
+	// From is, in a message the controller sends itself, the run it
 	// is sent on behalf of.
 	From string `json:"from,omitzero"`
 	// To is the address an event is sent to or a call starts a run at, and
@@ -81,7 +81,7 @@ type Start struct {
 	Allow *permission.Layer `json:"allow,omitzero"`
 	// Timeout is how long the run may take, if the start says.
 	Timeout machine.Duration `json:"timeout,omitzero"`
-	// Seed is the secret the instance's tickets and random numbers follow
+	// Seed is the secret the run's tickets and random numbers follow
 	// from.
 	Seed []byte `json:"seed"`
 	// Above is set by the controller when it starts a child.
@@ -99,7 +99,7 @@ type Start struct {
 	Replaces []string `json:"replaces,omitzero"`
 	// Run is the run an event sent to a key starts, where it names one: the
 	// event's data is its input. What a client or a job starts is the
-	// message's own instance.
+	// message's own run.
 	Run string `json:"run,omitzero"`
 }
 
@@ -197,7 +197,7 @@ type Answer struct {
 
 // A Result is how a job ended.
 type Result struct {
-	Job     string `json:"job"` // the job, as its instance's step named it
+	Job     string `json:"job"` // the job, as its run's step named it
 	Attempt int    `json:"attempt,omitzero"`
 	// Status is done, or one of the ways a job fails.
 	Status string         `json:"status"`
@@ -222,10 +222,10 @@ type EmitNote struct {
 // A Job is everything a runner needs to run a script: with the job and the
 // store, and nothing else from the controller, the runner can run it.
 type Job struct {
-	Instance string `json:"instance"`
-	Name     string `json:"name"` // the job's full name, its attempt included
-	Attempt  int    `json:"attempt"`
-	// Number is the job's number in the instance: the runner files its
+	Run     string `json:"run"`
+	Name    string `json:"name"` // the job's full name, its attempt included
+	Attempt int    `json:"attempt"`
+	// Number is the job's number in the run: the runner files its
 	// emits under it.
 	Number int `json:"number"`
 	// Request names what asked: every attempt at the same job has the same.

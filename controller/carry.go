@@ -10,9 +10,9 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
@@ -21,15 +21,15 @@ import (
 // entry asks for, brings the head up to date, and last deletes the
 // messages and wakes the entry names. Every write is only-if-new under a
 // name the entry gives, so doing any of it again is harmless.
-func (p *pass) finish(inst string, step *instance.Step) error {
+func (p *pass) finish(inst string, step *run.Step) error {
 	// The step that ends a run frees its key before anything else: a
 	// singleton's is the empty key.
-	if st := &step.State; st.Status != instance.Running && (st.Lifetime == machine.LifetimeKeyed || st.Lifetime == machine.LifetimeSingleton) {
+	if st := &step.State; st.Status != run.Running && (st.Lifetime == machine.LifetimeKeyed || st.Lifetime == machine.LifetimeSingleton) {
 		if err := p.free(inst, store.Key(p.ctl, st.Location, st.Key), st.Key); err != nil {
 			return err
 		}
 	}
-	if st := &step.State; st.Status != instance.Running && st.Counted {
+	if st := &step.State; st.Status != run.Running && st.Counted {
 		if err := p.free(inst, store.Key(p.ctl, st.Location, inst), inst); err != nil {
 			return err
 		}
@@ -42,12 +42,12 @@ func (p *pass) finish(inst string, step *instance.Step) error {
 	// sent there, go after it, one after another in the order sent, since a
 	// run takes what sorts before an event it has heard as a copy. The ending
 	// is written last, after the step's events.
-	var last, rest, events []instance.Ask
+	var last, rest, events []run.Ask
 	for _, ask := range step.Asks {
 		switch {
-		case ask.Kind == instance.AskEnd:
+		case ask.Kind == run.AskEnd:
 			last = append(last, ask)
-		case ask.Kind == instance.AskEvent || ask.Kind == instance.AskCall && ask.To != "":
+		case ask.Kind == run.AskEvent || ask.Kind == run.AskCall && ask.To != "":
 			events = append(events, ask)
 		default:
 			rest = append(rest, ask)
@@ -170,20 +170,20 @@ func (p *pass) noteCarried(inst string, step, asks int) error {
 }
 
 // asked is the cause of a message a step of a run asked for.
-func asked(inst string, step *instance.Step) *instance.Cause {
-	return &instance.Cause{Run: inst, Step: step.Number}
+func asked(inst string, step *run.Step) *run.Cause {
+	return &run.Cause{Run: inst, Step: step.Number}
 }
 
 // carry carries out one thing a step asked for.
-func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error {
+func (p *pass) carry(inst string, step *run.Step, ask *run.Ask) error {
 	st := &step.State
 	switch ask.Kind {
-	case instance.AskWake:
+	case run.AskWake:
 		_, err := p.store.Write(p.ctx, store.Wake(p.ctl, ask.At, inst, ask.What), []byte("\n"), store.OnlyIfNew)
 		p.due(ask.At)
 		return err
 
-	case instance.AskScript:
+	case run.AskScript:
 		msg, to, failure, err := p.job(inst, step, ask)
 		if err != nil {
 			return err
@@ -205,11 +205,11 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		p.due(ask.At)
 		return err
 
-	case instance.AskFail:
+	case run.AskFail:
 		return p.failJob(inst, ask.Name, ask.Message, ask.Error)
 
-	case instance.AskChild:
-		msg := &instance.Message{Kind: instance.KindStart, Instance: ask.Child, From: inst, Cause: asked(inst, step), Start: p.child(inst, step, ask)}
+	case run.AskChild:
+		msg := &run.Message{Kind: run.KindStart, Run: ask.Child, From: inst, Cause: asked(inst, step), Start: p.child(inst, step, ask)}
 		failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
 		if err != nil {
 			return err
@@ -220,13 +220,13 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		}
 		return nil
 
-	case instance.AskCancel:
+	case run.AskCancel:
 		if ask.Runner != "" {
 			to, err := p.trusted(ask.Runner)
 			if err != nil || !to.Trusted() {
 				return err
 			}
-			msg := &instance.Message{Kind: instance.KindCancel, Instance: inst, Cancel: strings.TrimSuffix(ask.Message, cancelSuffix)}
+			msg := &run.Message{Kind: run.KindCancel, Run: inst, Cancel: strings.TrimSuffix(ask.Message, cancelSuffix)}
 			_, err = p.send(store.Message(ask.Runner, p.ctl, ask.Message), ask.At, msg, to.Card)
 			return err
 		}
@@ -234,11 +234,11 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		if ask.Run != "" {
 			to = ask.Run // a run a call started
 		}
-		msg := &instance.Message{Kind: instance.KindCancel, Instance: to, From: inst, Cause: asked(inst, step)}
+		msg := &run.Message{Kind: run.KindCancel, Run: to, From: inst, Cause: asked(inst, step)}
 		_, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
 		return err
 
-	case instance.AskCall:
+	case run.AskCall:
 		if ask.To == "" {
 			return p.called(inst, step, ask)
 		}
@@ -250,19 +250,19 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		failure.Error = "the call could not be made: " + failure.Error
 		return p.failJob(inst, ask.Name, ask.Message+".failed", failure)
 
-	case instance.AskAnswer:
+	case run.AskAnswer:
 		return p.giveAnswer(inst, step, ask)
 
-	case instance.AskResult:
+	case run.AskResult:
 		return p.result(ask)
 
-	case instance.AskTell:
+	case run.AskTell:
 		return p.tell(ask.To, inst, ask.Message, ask.Text, asked(inst, step))
 
-	case instance.AskCommand:
+	case run.AskCommand:
 		return p.carryCommand(inst, step, ask)
 
-	case instance.AskEvent:
+	case run.AskEvent:
 		if ask.Job != nil {
 			return p.sendJob(inst, step, ask)
 		}
@@ -278,7 +278,7 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		if going := st.Jobs[ask.Name]; going != nil {
 			job = going.Full()
 		}
-		msg := &instance.Message{Kind: instance.KindEvent, Instance: ask.To, From: inst, Cause: asked(inst, step), Event: ask.Event}
+		msg := &run.Message{Kind: run.KindEvent, Run: ask.To, From: inst, Cause: asked(inst, step), Event: ask.Event}
 		if ask.Name == "" {
 			// Up to the parent: what it carries is in the parent's record
 			// before the parent is told.
@@ -287,8 +287,8 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 				return err
 			}
 			parent, child, job = ask.To, inst, st.Above.Job
-			msg = &instance.Message{Kind: instance.KindEmit, Instance: ask.To, From: inst, Cause: asked(inst, step),
-				Emit: &instance.EmitNote{Job: st.Above.Job, Name: ask.Event.Name, Index: ask.Attempt, Data: data}}
+			msg = &run.Message{Kind: run.KindEmit, Run: ask.To, From: inst, Cause: asked(inst, step),
+				Emit: &run.EmitNote{Job: st.Above.Job, Name: ask.Event.Name, Index: ask.Attempt, Data: data}}
 		}
 		failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
 		if err != nil || failure == nil {
@@ -302,12 +302,12 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		if _, err := p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, msg, p.c.ID.Card); err != nil {
 			return err
 		}
-		msg = &instance.Message{Kind: instance.KindCancel, Instance: child, From: parent, Cause: asked(inst, step)}
+		msg = &run.Message{Kind: run.KindCancel, Run: child, From: parent, Cause: asked(inst, step)}
 		_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+cancelSuffix), noEnd, msg, p.c.ID.Card)
 		return err
 
-	case instance.AskEnd:
-		result := &instance.Result{Job: ask.Name, Status: instance.Done}
+	case run.AskEnd:
+		result := &run.Result{Job: ask.Name, Status: run.Done}
 		if st.Above.Parent != "" {
 			// What a child used is its parent's; a called run's is its own
 			// tree's.
@@ -323,7 +323,7 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 			e.Output = nil
 			result.Status, result.Error = e.Status, &e
 		}
-		msg := &instance.Message{Kind: instance.KindResult, Instance: ask.To, From: inst, Cause: asked(inst, step), Result: result}
+		msg := &run.Message{Kind: run.KindResult, Run: ask.To, From: inst, Cause: asked(inst, step), Result: result}
 		failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
 		if err != nil || failure == nil {
 			return err
@@ -334,7 +334,7 @@ func (p *pass) carry(inst string, step *instance.Step, ask *instance.Ask) error 
 		_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, jobFailed(ask.To, inst, ask.Name, asked(inst, step), failure, true), p.c.ID.Card)
 		return err
 
-	case instance.AskReceipt:
+	case run.AskReceipt:
 		if ask.Run != "" {
 			// A taken call's receipt is kept until its result has been
 			// written a day, and so has no end of its own.
@@ -381,7 +381,7 @@ func (p *pass) due(at time.Time) {
 // is a name in the controller's own inbox that holds some other message: a
 // carry-out done again finds this same message there, or finds it gone. A
 // runner's inbox cannot be read, and only one job has a job's name.
-func (p *pass) send(name string, until time.Time, msg *instance.Message, to identity.Card) (*machine.Error, error) {
+func (p *pass) send(name string, until time.Time, msg *run.Message, to identity.Card) (*machine.Error, error) {
 	data, err := p.c.ID.Write(name, p.now, until, msg, to)
 	if err != nil {
 		return nil, err
@@ -403,17 +403,17 @@ func (p *pass) send(name string, until time.Time, msg *instance.Message, to iden
 
 // same says whether what is under a name in the controller's own inbox is a
 // message as given.
-func (p *pass) same(name string, msg *instance.Message) (bool, error) {
+func (p *pass) same(name string, msg *run.Message) (bool, error) {
 	data, mark, err := p.store.Read(p.ctx, name)
 	if err != nil || mark == store.None {
 		return err == nil, err
 	}
-	var there instance.Message
+	var there run.Message
 	if _, err := identity.Read(data, name, p.c.ID.Card, p.c.ID, &there); err != nil {
 		return false, nil
 	}
 	// An event sent to a key may have been moved on to another run.
-	return there.Kind == msg.Kind && there.From == msg.From && (there.Instance == msg.Instance || msg.Kind == instance.KindSend), nil
+	return there.Kind == msg.Kind && there.From == msg.From && (there.Run == msg.Run || msg.Kind == run.KindSend), nil
 }
 
 // failJob fails a job before anything was sent for it. The failure reaches
@@ -428,9 +428,9 @@ func (p *pass) failJob(inst, job, message string, failure *machine.Error) error 
 // controller in from's name. final says the failure is not to be tried
 // again: the job was refused, or what it sent could not be delivered. A
 // run that ran and failed, or ended with a call not answered, is not final.
-func jobFailed(to, from, job string, cause *instance.Cause, failure *machine.Error, final bool) *instance.Message {
-	return &instance.Message{Kind: instance.KindResult, Instance: to, From: from, Cause: cause,
-		Result: &instance.Result{Job: job, Status: failure.Status, Error: failure, Final: final}}
+func jobFailed(to, from, job string, cause *run.Cause, failure *machine.Error, final bool) *run.Message {
+	return &run.Message{Kind: run.KindResult, Run: to, From: from, Cause: cause,
+		Result: &run.Result{Job: job, Status: failure.Status, Error: failure, Final: final}}
 }
 
 // ownLayer is the layer a job's own permissions make, by name: a hook's by
@@ -448,13 +448,13 @@ func ownLayer(job *machine.Job, in string) permission.Layer {
 // by name: the job's own lists in the definition named in, then those above
 // it. They are the layers a runner is sent, and those a send, a call and a
 // command are checked against.
-func layersOf(st *instance.State, job *machine.Job, in string) []permission.Layer {
+func layersOf(st *run.State, job *machine.Job, in string) []permission.Layer {
 	return append([]permission.Layer{ownLayer(job, in)}, layersAbove(st, job)...)
 }
 
 // job builds the job a runner is sent: everything it needs to run the
 // script. A job that cannot be built fails, with a reason.
-func (p *pass) job(inst string, step *instance.Step, ask *instance.Ask) (*instance.Message, identity.Card, *machine.Error, error) {
+func (p *pass) job(inst string, step *run.Step, ask *run.Ask) (*run.Message, identity.Card, *machine.Error, error) {
 	st, asked := &step.State, ask.Job
 	none := identity.Card{}
 	runner, err := p.trusted(ask.Runner)
@@ -464,19 +464,19 @@ func (p *pass) job(inst string, step *instance.Step, ask *instance.Ask) (*instan
 	if !runner.Trusted() {
 		return nil, none, p.failf("the runner %q is no longer trusted", ask.Runner), nil
 	}
-	client, err := p.trusted(store.InstanceClient(inst))
+	client, err := p.trusted(store.RunClient(inst))
 	if err != nil {
 		return nil, none, nil, err
 	}
 	if client == nil {
-		return nil, none, p.failf("the client %q is not known to the controller", store.InstanceClient(inst)), nil
+		return nil, none, p.failf("the client %q is not known to the controller", store.RunClient(inst)), nil
 	}
 	readers, err := p.readers(inst, st)
 	if err != nil {
 		return nil, none, nil, err
 	}
 	request, _, _ := strings.Cut(ask.Name, "@")
-	job := &instance.Job{Instance: inst, Name: ask.Name, Attempt: ask.Attempt, Number: ask.Number, Request: inst + "/" + request, Location: st.Location,
+	job := &run.Job{Run: inst, Name: ask.Name, Attempt: ask.Attempt, Number: ask.Number, Request: inst + "/" + request, Location: st.Location,
 		Script: asked.Found.Blob, Path: asked.Script, Files: asked.Found.Files,
 		Input: asked.Input, Timeout: timeoutOf(asked), Memory: asked.Memory, Due: ask.At, Wants: asked.Wants, Readers: readers}
 
@@ -510,7 +510,7 @@ func (p *pass) job(inst string, step *instance.Step, ask *instance.Ask) (*instan
 	if len(unset) > 0 {
 		return nil, none, p.failf("%s", strings.Join(unset, "; ")), nil
 	}
-	return &instance.Message{Kind: instance.KindJob, Instance: inst, Job: job}, runner.Card, nil, nil
+	return &run.Message{Kind: run.KindJob, Run: inst, Job: job}, runner.Card, nil, nil
 }
 
 // atFlag is the flag that names a location on the command line: none for
@@ -545,10 +545,10 @@ func refusedSecret(layers []permission.Layer, allow []string, name string) *perm
 	return nil
 }
 
-// layersAbove gives the layers above a job: the instance's own or, for a
+// layersAbove gives the layers above a job: the run's own or, for a
 // hook taken from above, those of the machine that declares it, so that a
 // machine below cannot widen what the hook may do.
-func layersAbove(st *instance.State, job *machine.Job) []permission.Layer {
+func layersAbove(st *run.State, job *machine.Job) []permission.Layer {
 	if job.Above {
 		return st.Above.Hooks[job.Level].Layers
 	}
@@ -568,14 +568,14 @@ func timeoutOf(job *machine.Job) machine.Duration {
 // definition's own words. A machine made while running is not, so it is
 // always narrowed, and with no list it is allowed nothing; and everything
 // below it was made while running too.
-func (p *pass) child(inst string, step *instance.Step, ask *instance.Ask) *instance.Start {
+func (p *pass) child(inst string, step *run.Step, ask *run.Ask) *run.Start {
 	st, job := &step.State, ask.Job
 	layers := slices.Clone(layersAbove(st, job))
 	_, made := blob.AsRef(job.Stored)
 	if made || len(job.Allow)+len(job.Deny) > 0 {
 		layers = append(layers, ownLayer(job, job.Found.In))
 	}
-	above := &instance.Above{Parent: inst, Job: ask.Name, Depth: st.Above.Depth + 1, MaxDepth: st.Above.MaxDepth,
+	above := &run.Above{Parent: inst, Job: ask.Name, Depth: st.Above.Depth + 1, MaxDepth: st.Above.MaxDepth,
 		Layers:  layers,
 		Approve: st.Above.Approve, Context: st.Above.Context, Values: st.Above.Values,
 		IsHook: job.Hook != "",
@@ -585,9 +585,9 @@ func (p *pass) child(inst string, step *instance.Step, ask *instance.Ask) *insta
 	// down those above it.
 	above.Hooks = st.Above.Hooks
 	if len(st.Hooks) > 0 {
-		run := runOf(inst, st)
-		above.Hooks = append([]instance.HooksAbove{{Hooks: st.Hooks, Definition: st.Definition, Input: st.Input, Layers: st.Above.Layers,
-			Run: run.ID, Key: run.Key, Principal: run.Principal}}, st.Above.Hooks...)
+		r := runOf(inst, st)
+		above.Hooks = append([]run.HooksAbove{{Hooks: st.Hooks, Definition: st.Definition, Input: st.Input, Layers: st.Above.Layers,
+			Run: r.ID, Key: r.Key, Principal: r.Principal}}, st.Above.Hooks...)
 	}
 	if above.IsHook {
 		// A machine run as a hook takes no hook from above it, and the
@@ -597,13 +597,13 @@ func (p *pass) child(inst string, step *instance.Step, ask *instance.Ask) *insta
 	mac := hmac.New(sha256.New, st.Seed)
 	mac.Write([]byte("child\x00" + ask.Name))
 	// A child runs at its parent's location.
-	start := &instance.Start{Definition: job.Found.Blob, Input: job.Input, Labels: st.Labels, Timeout: job.Timeout,
+	start := &run.Start{Definition: job.Found.Blob, Input: job.Input, Labels: st.Labels, Timeout: job.Timeout,
 		Seed: mac.Sum(nil), Above: above, Location: st.Location, Tree: st.Tree}
 	return start
 }
 
 // receipt answers a client's message that led to no step.
-func (p *pass) receipt(a *arrival, r *instance.Receipt) error {
+func (p *pass) receipt(a *arrival, r *run.Receipt) error {
 	client, message, _ := a.client()
 	return p.writeReceipt(client, message, r)
 }
@@ -611,12 +611,12 @@ func (p *pass) receipt(a *arrival, r *instance.Receipt) error {
 // writeReceipt writes the answer to a client's message under the message's
 // own name, sealed to the client that sent it. A message sent twice gets
 // the same answer twice: the first receipt stands.
-func (p *pass) writeReceipt(sender, message string, r *instance.Receipt) error {
-	return p.answer(sender, message, p.now.Add(instance.ReceiptLife), r)
+func (p *pass) writeReceipt(sender, message string, r *run.Receipt) error {
+	return p.answer(sender, message, p.now.Add(run.ReceiptLife), r)
 }
 
 // answer writes a receipt good until a time: none for a taken call's.
-func (p *pass) answer(sender, message string, until time.Time, r *instance.Receipt) error {
+func (p *pass) answer(sender, message string, until time.Time, r *run.Receipt) error {
 	to, err := p.trusted(sender)
 	if err != nil || to == nil {
 		return err
@@ -626,15 +626,15 @@ func (p *pass) answer(sender, message string, until time.Time, r *instance.Recei
 	return err
 }
 
-// head brings an instance's head up to date with a step: only-if-unchanged
-// and only forward. When the instance has ended, its head is written among
+// head brings a run's head up to date with a step: only-if-unchanged
+// and only forward. When the run has ended, its head is written among
 // the finished before it is removed from the running.
-func (p *pass) head(inst string, step *instance.Step) error {
+func (p *pass) head(inst string, step *run.Step) error {
 	st := &step.State
-	head := &instance.Head{Name: inst, Machine: st.Machine, Type: st.Type, Status: st.Status, Step: step.Number,
+	head := &run.Head{Name: inst, Machine: st.Machine, Type: st.Type, Status: st.Status, Step: step.Number,
 		Started: st.Started, Ended: st.Ended, Parent: st.Above.Parent, Location: st.Location, Key: st.Key, Cause: st.Above.Cause.Public(),
 		Timers: len(st.Timers), Labels: st.Labels, Readers: st.Above.Readers, Keep: st.Keep}
-	if st.Error != nil && st.Status == instance.Failed {
+	if st.Error != nil && st.Status == run.Failed {
 		head.Failure = st.Error.Status
 	}
 	for _, job := range st.Jobs {
@@ -650,7 +650,7 @@ func (p *pass) head(inst string, step *instance.Step) error {
 	slices.Sort(head.Tickets)
 
 	running, finished := store.RunningHead(p.ctl, inst), store.FinishedHead(p.ctl, inst)
-	if st.Status != instance.Running {
+	if st.Status != run.Running {
 		// A note written in the record after the end moves the finished
 		// head on with it.
 		if _, err := p.forward(finished, head); err != nil {
@@ -663,9 +663,9 @@ func (p *pass) head(inst string, step *instance.Step) error {
 	if err != nil || !made {
 		return err
 	}
-	// There was no running head: the instance is new, or it has ended and a
+	// There was no running head: the run is new, or it has ended and a
 	// later step moved its head. Which of the two is asked only once the head
-	// is written: an instance that has ended, however lately, is then sure to
+	// is written: a run that has ended, however lately, is then sure to
 	// be found among the finished, and the head just written is taken away
 	// again.
 	if _, ended, err := p.store.Read(p.ctx, finished); err != nil || ended == store.None {
@@ -677,7 +677,7 @@ func (p *pass) head(inst string, step *instance.Step) error {
 
 // forward writes a head only-if-unchanged and only forward: a head already
 // at the step or past it stays. It says whether there was no head before.
-func (p *pass) forward(at string, head *instance.Head) (made bool, err error) {
+func (p *pass) forward(at string, head *run.Head) (made bool, err error) {
 	signed, err := p.c.ID.Write(at, p.now, noEnd, head)
 	if err != nil {
 		return false, err
@@ -689,7 +689,7 @@ func (p *pass) forward(at string, head *instance.Head) (made bool, err error) {
 		}
 		how := store.OnlyIfNew
 		if mark != store.None {
-			var current instance.Head
+			var current run.Head
 			if _, err := identity.Read(data, at, p.c.ID.Card, nil, &current); err == nil && current.Step >= head.Step {
 				return false, nil
 			}

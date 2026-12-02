@@ -13,20 +13,20 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
 // sent opens what the controller left in a runner's inbox under a name.
-func (w *world) sent(r *identity.Identity, at string) (*instance.Message, identity.Value) {
+func (w *world) sent(r *identity.Identity, at string) (*run.Message, identity.Value) {
 	w.t.Helper()
 	data, mark, err := w.owner.Read(ctx, at)
 	if err != nil || mark == store.None {
 		w.t.Fatalf("nothing is at %s (%v)", at, err)
 	}
-	var msg instance.Message
+	var msg run.Message
 	value, err := identity.Read(data, at, w.ctl.Card, r, &msg)
 	if err != nil {
 		w.t.Fatalf("%s: %v", at, err)
@@ -36,17 +36,17 @@ func (w *world) sent(r *identity.Identity, at string) (*instance.Message, identi
 
 // again leaves a run's start in the inbox once more, so that the step that
 // used it is carried out again by the next pass.
-func (w *world) again(run string) {
+func (w *world) again(id string) {
 	w.t.Helper()
-	w.leave(w.c1, run[strings.IndexByte(run, '/')+1:], &instance.Message{Kind: instance.KindStart, Instance: run,
-		Start: &instance.Start{Location: w.latest(run).State.Location}})
+	w.leave(w.c1, id[strings.IndexByte(id, '/')+1:], &run.Message{Kind: run.KindStart, Run: id,
+		Start: &run.Start{Location: w.latest(id).State.Location}})
 }
 
 // result leaves a job's result in the controller's inbox, as its runner.
-func (w *world) result(r *identity.Identity, run, job string, result instance.Result) {
+func (w *world) result(r *identity.Identity, id, job string, result run.Result) {
 	w.t.Helper()
 	result.Job = job
-	w.leave(r, store.Stamp(w.clock())+"-"+job, &instance.Message{Kind: instance.KindResult, Instance: run, Result: &result})
+	w.leave(r, store.Stamp(w.clock())+"-"+job, &run.Message{Kind: run.KindResult, Run: id, Result: &result})
 }
 
 func Test_ctl_names_of_what_a_step_asks_for_fixed_by_entry(t *testing.T) {
@@ -55,7 +55,7 @@ func Test_ctl_names_of_what_a_step_asks_for_fixed_by_entry(t *testing.T) {
 	w.enrol(r1, permission.Layer{}, nil)
 	// One step asks for a script, a child, an event to the child, a timer, a
 	// timeout and a receipt.
-	run := w.submit(`
+	id := w.submit(`
 		statechart: asks
 		limits: { timeout: 2h }
 		initial: s
@@ -76,34 +76,34 @@ func Test_ctl_names_of_what_a_step_asks_for_fixed_by_entry(t *testing.T) {
 	`, map[string]string{"work.js": "return 1"}, nil)
 	w.noted()
 	w.pass() // the first step, carried out; the child has not taken its start
-	entry := w.latest(run)
+	entry := w.latest(id)
 	kinds := map[string]int{}
 	var asked []string // the name of each thing the entry asked for
-	flat := strings.Replace(run, "/", ".", 1)
+	flat := strings.Replace(id, "/", ".", 1)
 	for _, ask := range entry.Asks {
 		kinds[ask.Kind]++
 		switch ask.Kind {
-		case instance.AskScript:
-			// The name a job is sent under: its instance and the job's name,
+		case run.AskScript:
+			// The name a job is sent under: its run and the job's name,
 			// which carries the attempt from the second on.
 			if ask.Message != flat+".job" || ask.Name != "job" {
 				t.Fatalf("the message is named %q for the job %q", ask.Message, ask.Name)
 			}
-			asked = append(asked, store.Message("r1", "ctl", ask.Message), store.Wake("ctl", ask.At, run, ask.What))
-		case instance.AskChild, instance.AskEvent:
-			// A message's name: the instance it is sent for, the step, and
+			asked = append(asked, store.Message("r1", "ctl", ask.Message), store.Wake("ctl", ask.At, id, ask.What))
+		case run.AskChild, run.AskEvent:
+			// A message's name: the run it is sent for, the step, and
 			// its place among what the step sends.
 			if !strings.HasPrefix(ask.Message, flat+".00000001.") {
 				t.Fatalf("a message of the step is named %q", ask.Message)
 			}
 			asked = append(asked, store.Message("ctl", "ctl", ask.Message))
-		case instance.AskWake:
-			asked = append(asked, store.Wake("ctl", ask.At, run, ask.What))
-		case instance.AskReceipt:
+		case run.AskWake:
+			asked = append(asked, store.Wake("ctl", ask.At, id, ask.What))
+		case run.AskReceipt:
 			asked = append(asked, store.Receipt("ctl", ask.Sender, ask.Message[strings.LastIndexByte(ask.Message, '/')+1:]))
 		}
 	}
-	if kinds[instance.AskScript] != 1 || kinds[instance.AskChild] != 1 || kinds[instance.AskEvent] != 1 || kinds[instance.AskWake] != 3 || kinds[instance.AskReceipt] != 1 {
+	if kinds[run.AskScript] != 1 || kinds[run.AskChild] != 1 || kinds[run.AskEvent] != 1 || kinds[run.AskWake] != 3 || kinds[run.AskReceipt] != 1 {
 		t.Fatalf("the step asked for %v", kinds)
 	}
 	wrote := map[string]bool{}
@@ -123,7 +123,7 @@ func Test_ctl_names_of_what_a_step_asks_for_fixed_by_entry(t *testing.T) {
 	w.tick(30 * time.Minute)
 	w.afresh(w.ctrl.Store)
 	w.ctrl.SideBySide = 1 // the entry is carried out before the child takes anything
-	w.again(run)
+	w.again(id)
 	w.pass()
 	found := map[string]bool{}
 	for _, op := range w.noted() {
@@ -139,12 +139,12 @@ func Test_ctl_names_of_what_a_step_asks_for_fixed_by_entry(t *testing.T) {
 	// The second attempt at the job has a name of its own, and the same
 	// request.
 	first, _ := w.sent(r1, store.Message("r1", "ctl", flat+".job"))
-	w.result(r1, run, "job", instance.Result{Attempt: 1, Status: machine.StatusError, Error: &machine.Error{Status: machine.StatusError, Error: "no"}})
+	w.result(r1, id, "job", run.Result{Attempt: 1, Status: machine.StatusError, Error: &machine.Error{Status: machine.StatusError, Error: "no"}})
 	w.settle()
 	w.tick(2 * time.Second)
 	w.settle()
 	second, _ := w.sent(r1, store.Message("r1", "ctl", flat+".job@2"))
-	if second.Job.Attempt != 2 || second.Job.Request != first.Job.Request || first.Job.Request != run+"/job" {
+	if second.Job.Attempt != 2 || second.Job.Request != first.Job.Request || first.Job.Request != id+"/job" {
 		t.Fatalf("the second attempt is %d of the request %q; the first was of %q", second.Job.Attempt, second.Job.Request, first.Job.Request)
 	}
 }
@@ -153,7 +153,7 @@ func Test_ctl_job_sent_again_keeps_name_and_due_time(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
-	run := w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
+	id := w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
 	w.settle()
 	jobs := w.list(store.Inbox("r1"))
 	if len(jobs) != 1 {
@@ -165,7 +165,7 @@ func Test_ctl_job_sent_again_keeps_name_and_due_time(t *testing.T) {
 	w.owner.Delete(ctx, jobs[0], store.Overwrite)
 	w.tick(20 * time.Second)
 	w.afresh(w.ctrl.Store)
-	w.again(run)
+	w.again(id)
 	w.settle()
 	if again := w.list(store.Inbox("r1")); !slices.Equal(again, jobs) {
 		t.Fatalf("sent again, the job is at %v and was at %v", again, jobs)
@@ -202,7 +202,7 @@ func TestJobOfALateTimerHasItsWholeTime(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
-	run := w.submit(late, map[string]string{"work.js": "return 1"}, nil)
+	id := w.submit(late, map[string]string{"work.js": "return 1"}, nil)
 	w.settle()
 	// No controller runs for the hour and ten minutes after the run starts.
 	w.tick(70 * time.Minute)
@@ -217,9 +217,9 @@ func TestJobOfALateTimerHasItsWholeTime(t *testing.T) {
 	}
 	// Its result, left a minute after it was sent, is taken.
 	w.tick(time.Minute)
-	w.result(r1, run, "working", instance.Result{Attempt: 1, Status: instance.Done, Output: 1})
+	w.result(r1, id, "working", run.Result{Attempt: 1, Status: run.Done, Output: 1})
 	w.settle()
-	if head := w.head(run); head.Status != instance.Done {
+	if head := w.head(id); head.Status != run.Done {
 		t.Fatalf("a minute after the job was sent, with its result, the run is %s", head.Status)
 	}
 }
@@ -228,17 +228,17 @@ func Test_ctl_cancel_good_until_jobs_due_time(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
-	run := w.submit(strings.Replace(oneJob, "timeout: 1m", "timeout: 2h", 1), map[string]string{"work.js": "return 1"}, nil)
+	id := w.submit(strings.Replace(oneJob, "timeout: 1m", "timeout: 2h", 1), map[string]string{"work.js": "return 1"}, nil)
 	w.settle()
 	jobs := w.list(store.Inbox("r1"))
 	if len(jobs) != 1 {
 		t.Fatalf("the jobs sent are %v", jobs)
 	}
 	job, _ := w.sent(r1, jobs[0])
-	w.client.Cancel(ctx, run, 0)
+	w.client.Cancel(ctx, id, 0)
 	w.settle()
 	cancel, value := w.sent(r1, jobs[0]+".cancel")
-	if cancel.Kind != instance.KindCancel || !strings.HasSuffix(jobs[0], "/"+cancel.Cancel) {
+	if cancel.Kind != run.KindCancel || !strings.HasSuffix(jobs[0], "/"+cancel.Cancel) {
 		t.Fatalf("the cancel is %+v", cancel)
 	}
 	// The job waits in the inbox for a free place: an hour and a half on,
@@ -276,7 +276,7 @@ func Test_ctl_blob_copied_up_before_parent_is_told(t *testing.T) {
 		w.settle()
 		child = w.below(parent)
 		file = w.blob(child, w.clock(), "made below")
-		w.result(r1, child, "working", instance.Result{Attempt: 1, Status: instance.Done, Output: file.Value()})
+		w.result(r1, child, "working", run.Result{Attempt: 1, Status: run.Done, Output: file.Value()})
 		return w, parent, child, file
 	}
 	told := func(w *world) bool {
@@ -309,7 +309,7 @@ func Test_ctl_blob_copied_up_before_parent_is_told(t *testing.T) {
 	w.settle()
 	out, _ := w.latest(parent).State.Output.(map[string]any)
 	ref, ok := blob.AsRef(out["file"])
-	if w.head(parent).Status != instance.Done || !ok || ref.At != copied {
+	if w.head(parent).Status != run.Done || !ok || ref.At != copied {
 		t.Fatalf("the parent ended %s with %v", w.head(parent).Status, out)
 	}
 	if contents, err := blob.ReadAll(ctx, w.owner, ref, 1<<20); err != nil || string(contents) != "made below" {
@@ -404,7 +404,7 @@ func Test_ctl_stopped_between_last_events_and_ending_parent_sees_events_first(t 
 	}
 	w := begin()
 	w.settle()
-	if got := given(w); got != "start | finish | bye done" || w.head(parent).Status != instance.Done {
+	if got := given(w); got != "start | finish | bye done" || w.head(parent).Status != run.Done {
 		t.Fatalf("never stopped, the parent was given %q", got)
 	}
 	between := 0
@@ -431,7 +431,7 @@ func Test_ctl_stopped_between_last_events_and_ending_parent_sees_events_first(t 
 		if got := given(w); got != "start | finish | bye done" && got != "start | finish | bye | done" {
 			t.Fatalf("stopped after %d writes, the parent was given %q", k, got)
 		}
-		if w.head(parent).Status != instance.Done {
+		if w.head(parent).Status != run.Done {
 			t.Fatalf("stopped after %d writes, the parent is %s", k, w.head(parent).Status)
 		}
 	})
@@ -441,19 +441,19 @@ func Test_ctl_stopped_between_last_events_and_ending_parent_sees_events_first(t 
 }
 
 func Test_ctl_stopped_after_attempt_failed_next_attempt_still_made(t *testing.T) {
-	var run string
+	var id string
 	var r1 *identity.Identity
 	begin := func() *world {
 		w := newWorld(t)
 		r1 = w.party("r1", identity.Runner)
 		w.enrol(r1, permission.Layer{}, nil)
-		run = w.submit(strings.Replace(oneJob, "timeout: 1m", "timeout: 1m, restart: { limit: 1 }", 1), map[string]string{"work.js": "return 1"}, nil)
+		id = w.submit(strings.Replace(oneJob, "timeout: 1m", "timeout: 1m, restart: { limit: 1 }", 1), map[string]string{"work.js": "return 1"}, nil)
 		w.settle()
-		w.result(r1, run, "working", instance.Result{Attempt: 1, Status: machine.StatusError, Error: &machine.Error{Status: machine.StatusError, Error: "not this time"}})
+		w.result(r1, id, "working", run.Result{Attempt: 1, Status: machine.StatusError, Error: &machine.Error{Status: machine.StatusError, Error: "not this time"}})
 		return w
 	}
 	second := func(w *world) string {
-		return store.Message("r1", "ctl", store.JobMessage(run, "working@2"))
+		return store.Message("r1", "ctl", store.JobMessage(id, "working@2"))
 	}
 	stops := 0
 	sweep(t, begin, func(k int64, w *world, _ []string) {
@@ -463,9 +463,9 @@ func Test_ctl_stopped_after_attempt_failed_next_attempt_still_made(t *testing.T)
 		w.settle()
 		if _, mark, _ := w.owner.Read(ctx, second(w)); mark == store.None {
 			t.Fatalf("stopped after %d writes of the step that took the failure, the second attempt was never made: the run is %+v, with %v waiting",
-				k, w.head(run), append(w.list(store.Inbox("ctl")), w.wakes()...))
+				k, w.head(id), append(w.list(store.Inbox("ctl")), w.wakes()...))
 		}
-		if head := w.head(run); head.Status != instance.Running || head.Jobs != 1 {
+		if head := w.head(id); head.Status != run.Running || head.Jobs != 1 {
 			t.Fatalf("stopped after %d writes, the run is %+v", k, head)
 		}
 	})
@@ -500,7 +500,7 @@ func Test_ctl_job_that_cannot_be_sent_fails_though_controller_stops(t *testing.T
 		sweep(t, begin, func(k int64, w *world, _ []string) {
 			stops++
 			head, last := w.head(id), w.latest(id)
-			if head == nil || head.Status != instance.Done || !strings.Contains(fmt.Sprint(last.State.Output), want) {
+			if head == nil || head.Status != run.Done || !strings.Contains(fmt.Sprint(last.State.Output), want) {
 				t.Fatalf("%s: stopped after %d writes, the machine was never told its job failed: the run is %+v with %v",
 					job, k, head, last.State.Output)
 			}
@@ -589,11 +589,11 @@ func Test_role_two_copies_send_one_job_to_one_runner(t *testing.T) {
 	for round := range 8 {
 		w := newWorld(t)
 		w.enrol(w.party("r1", identity.Runner), permission.Layer{}, nil)
-		run := w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
+		id := w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
 		other := controller.New(w.ctl, w.ctrl.Store)
 		other.Now = w.clock
 		w.afresh(&meanwhile{Store: w.ctrl.Store,
-			at: func(name string, how store.How) bool { return name == store.Step("ctl", run, 1) },
+			at: func(name string, how store.How) bool { return name == store.Step("ctl", id, 1) },
 			then: func() {
 				for i := 2; i <= 8; i++ {
 					w.enrol(w.party(fmt.Sprintf("r%d", i), identity.Runner), permission.Layer{}, nil)
@@ -606,20 +606,20 @@ func Test_role_two_copies_send_one_job_to_one_runner(t *testing.T) {
 		w.pass()
 		lost := false
 		for _, op := range w.noted() {
-			lost = lost || op.Name == store.Step("ctl", run, 1) && op.Act == store.ActAdd && !op.Done
+			lost = lost || op.Name == store.Step("ctl", id, 1) && op.Act == store.ActAdd && !op.Done
 		}
 		if !lost {
 			t.Fatalf("round %d: the first copy's step was not answered \"already there\"", round)
 		}
 		at := w.jobsAt()
-		chosen := w.latest(run).State.Jobs["working"].Runner
+		chosen := w.latest(id).State.Jobs["working"].Runner
 		if len(at) != 1 || at[chosen] != 1 {
 			t.Fatalf("round %d: the entry says the job goes to %s, and jobs are at %v", round, chosen, at)
 		}
 		if chosen != "r1" {
 			elsewhere++
 		}
-		if head := w.head(run); head.Step != 1 || head.Jobs != 1 {
+		if head := w.head(id); head.Step != 1 || head.Jobs != 1 {
 			t.Fatalf("round %d: the head is %+v", round, head)
 		}
 	}
@@ -664,21 +664,21 @@ func TestEventTooLargeToSendFailsItsJob(t *testing.T) {
 		`,
 	} {
 		w := newWorld(t)
-		run := w.submit(chart, nil, nil)
+		id := w.submit(chart, nil, nil)
 		w.settle()
-		kid := w.below(run)
-		if w.head(run).Status != instance.Running || w.head(kid).Status != instance.Running {
-			t.Fatalf("%s: before the event the two are %s and %s", direction, w.head(run).Status, w.head(kid).Status)
+		kid := w.below(id)
+		if w.head(id).Status != run.Running || w.head(kid).Status != run.Running {
+			t.Fatalf("%s: before the event the two are %s and %s", direction, w.head(id).Status, w.head(kid).Status)
 		}
-		w.client.Send(ctx, w.to(run), "poke", nil, 0)
+		w.client.Send(ctx, w.to(id), "poke", nil, 0)
 		w.settle()
-		last := w.latest(run)
-		if head := w.head(run); head.Status != instance.Failed || last.State.Error == nil ||
+		last := w.latest(id)
+		if head := w.head(id); head.Status != run.Failed || last.State.Error == nil ||
 			!strings.Contains(last.State.Error.Error, "the event big could not be sent: it is too large") ||
 			!strings.Contains(last.State.Error.Error, "give large values as blobs") {
 			t.Fatalf("%s: the parent is %s with %+v; its last step took %q", direction, head.Status, last.State.Error, events(last))
 		}
-		if head := w.head(kid); head.Status != instance.Cancelled {
+		if head := w.head(kid); head.Status != run.Cancelled {
 			t.Fatalf("%s: the child is %s", direction, head.Status)
 		}
 		if left := append(w.list(store.Inbox("ctl")), w.wakes()...); len(left) != 0 {
@@ -737,10 +737,10 @@ func Test_ctl_a_runner_is_sent_only_the_jobs_under_its_prefixes(t *testing.T) {
 
 	// Elsewhere, the one runner with the tag is not sent the job, and the
 	// error says that none of the runners there has the tag.
-	run := w.startAt(w.client, elsewhere, client.Start{})
+	id := w.startAt(w.client, elsewhere, client.Start{})
 	w.settle()
 	want := "no runner that is sent the jobs of runs at " + elsewhere + " has the tags the job names: onprem"
-	if out := fmt.Sprint(w.latest(run).State.Output); !strings.Contains(out, want) {
+	if out := fmt.Sprint(w.latest(id).State.Output); !strings.Contains(out, want) {
 		t.Fatalf("the job of a run elsewhere that names the tag failed with %q", out)
 	}
 	if at := w.jobsAt(); at["c"] != 1 || at["d"] != 16 {
@@ -751,9 +751,9 @@ func Test_ctl_a_runner_is_sent_only_the_jobs_under_its_prefixes(t *testing.T) {
 	if err := identity.WriteTrust(ctx, w.ctrl.Store, w.ctl, identity.Trust{Card: d.Card, Removed: true}); err != nil {
 		t.Fatal(err)
 	}
-	run = w.startAt(w.client, elsewhere, client.Start{})
+	id = w.startAt(w.client, elsewhere, client.Start{})
 	w.settle()
-	if out := fmt.Sprint(w.latest(run).State.Output); !strings.Contains(out, "no runner is sent the jobs of runs at "+elsewhere) || strings.Contains(out, "tags") {
+	if out := fmt.Sprint(w.latest(id).State.Output); !strings.Contains(out, "no runner is sent the jobs of runs at "+elsewhere) || strings.Contains(out, "tags") {
 		t.Fatalf("the job of a run where no runner is failed with %q", out)
 	}
 	if at := w.jobsAt(); at["c"] != 1 || at["d"] != 16 {

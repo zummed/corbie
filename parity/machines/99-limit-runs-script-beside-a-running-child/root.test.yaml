@@ -1,4 +1,4 @@
-# R-mach-79: a job limit counts the jobs the instance itself starts, not the
+# R-mach-79: a job limit counts the jobs the run itself starts, not the
 # tree below it, and nothing is lent to a child. The four jobs the flow needs
 # all start while the child runs, and it ends well. The flow's output gives
 # beside and later, to show they ran.

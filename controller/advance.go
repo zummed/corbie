@@ -5,11 +5,11 @@ import (
 	"slices"
 
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
-// advance does everything owed to one instance. For as long as something
+// advance does everything owed to one run. For as long as something
 // is waiting for it:
 //
 //  1. find the latest step, reading on from the number the head gives;
@@ -22,7 +22,7 @@ import (
 // starts again from 1, so it acts only on the entry that was written.
 func (p *pass) advance(inst string, waiting []*arrival) error {
 	for len(waiting) > 0 {
-		head, _, err := instance.ReadHead(p.ctx, p.store, p.c.ID.Card, inst)
+		head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, inst)
 		if err != nil && !isAltered(err) {
 			return err
 		}
@@ -30,13 +30,13 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 		if head != nil {
 			from = head.Step
 		}
-		latest, err := instance.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, inst, from)
+		latest, err := run.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, inst, from)
 		if err != nil {
 			return err
 		}
 		if head != nil && latest == nil {
 			// A head whose step is not there: another copy moved the head
-			// on and trimmed, or is removing the instance. It is not a run
+			// on and trimmed, or is removing the run. It is not a run
 			// that does not exist: what is waiting waits for the next pass.
 			return nil
 		}
@@ -132,7 +132,7 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 // gone says whether everything a step used, of what this pass found
 // waiting, has been deleted since. What a step used is deleted last, after
 // the step has been carried out.
-func (p *pass) gone(step *instance.Step, waiting []*arrival) (bool, error) {
+func (p *pass) gone(step *run.Step, waiting []*arrival) (bool, error) {
 	for _, a := range waiting {
 		if !slices.Contains(step.Used, a.name) {
 			continue
@@ -145,7 +145,7 @@ func (p *pass) gone(step *instance.Step, waiting []*arrival) (bool, error) {
 }
 
 // uses says whether any of what a step used is still waiting.
-func uses(step *instance.Step, waiting []*arrival) bool {
+func uses(step *run.Step, waiting []*arrival) bool {
 	for _, a := range waiting {
 		if slices.Contains(step.Used, a.name) {
 			return true
@@ -158,12 +158,12 @@ func isAltered(err error) bool {
 	return errors.Is(err, identity.ErrAltered)
 }
 
-// readers are the clients everything in an instance's record is sealed to,
+// readers are the clients everything in a run's record is sealed to,
 // beside the controller: the client of the root's tree, and each client its
 // root's file lists in read: that the controller trusts.
-func (p *pass) readers(inst string, st *instance.State) ([]identity.Card, error) {
+func (p *pass) readers(inst string, st *run.State) ([]identity.Card, error) {
 	var cards []identity.Card
-	owner := store.InstanceClient(inst)
+	owner := store.RunClient(inst)
 	t, err := p.trusted(owner)
 	if err != nil {
 		return nil, err

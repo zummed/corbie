@@ -15,10 +15,10 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 )
@@ -185,11 +185,11 @@ func Test_role_fresh_process_every_pass_same_store(t *testing.T) {
 			if r, err := c.Receipt(ctx, message); err != nil || r == nil || !r.Taken {
 				t.Fatalf("the submit has the receipt %+v: %v", r, err)
 			}
-			run, err := c.Start(ctx, client.Start{At: at})
+			started, err := c.Start(ctx, client.Start{At: at})
 			if err != nil {
 				t.Fatal(err)
 			}
-			return run
+			return started
 		}
 		// A run whose job is done, and whose job then arrives a second time,
 		// as it does when a controller carries out a step again: the runner
@@ -233,8 +233,8 @@ func Test_role_fresh_process_every_pass_same_store(t *testing.T) {
 		for _, name := range names {
 			told = append(told, aRandom.ReplaceAllString(aTime.ReplaceAllString(name, "T"), "-x"))
 		}
-		for _, run := range []string{again, cancelled, done} {
-			head, _, err := instance.ReadHead(ctx, s, ctl.Card, run)
+		for _, started := range []string{again, cancelled, done} {
+			head, _, err := run.ReadHead(ctx, s, ctl.Card, started)
 			if err != nil || head == nil {
 				t.Fatalf("the head of a run: %v", err)
 			}

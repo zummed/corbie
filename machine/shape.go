@@ -141,7 +141,7 @@ var hookShape = &Shape{Name: "hook", What: "a hook", Fields: []Field{
 var shared = []Field{
 	{Name: "description", Kind: KindText, Description: "what the machine is for, in plain text that Corbie keeps with the definition and fills nothing into"},
 	{Name: "input", Kind: KindTypes, Description: "the shape of its input: each name with the type of its value, or a JSON Schema with type: object"},
-	{Name: "keep", Kind: KindDuration, Description: "how long its instances are kept after they end (a week)"},
+	{Name: "keep", Kind: KindDuration, Description: "how long its runs are kept after they end (a week)"},
 	{Name: "allow", Kind: KindList, Description: "permissions for every script the definition runs"},
 	{Name: "deny", Kind: KindList, Description: "what no script the definition runs may do"},
 	{Name: "approve", Kind: KindList, Description: "permissions a job needs approval to use: a job that declares one starts only after a hook before it"},
@@ -160,9 +160,9 @@ var shared = []Field{
 
 // The limits every type of machine takes. A type may add its own.
 var limits = []Field{
-	{Name: "timeout", Kind: KindDuration, Description: "how long an instance may run (for ever, if not given)"},
+	{Name: "timeout", Kind: KindDuration, Description: "how long a run may take (for ever, if not given)"},
 	{Name: "depth", Kind: KindNumber, Description: "how many levels of machines may be below a root (0: none)"},
-	{Name: "jobs", Kind: KindNumber, Description: "how many jobs an instance may start"},
+	{Name: "jobs", Kind: KindNumber, Description: "how many jobs a run may start"},
 	{Name: "runs", Kind: KindNumber, Description: "of a keyed file: how many of its runs may be running at once (no limit, if not given)"},
 }
 
@@ -216,7 +216,7 @@ func definitionShape(t Type) *Shape {
 	if l, ok := t.(Limiter); ok {
 		own = append(own, l.Limits()...)
 	}
-	limit := Field{Name: "limits", Kind: KindFields, Description: "how much an instance may use",
+	limit := Field{Name: "limits", Kind: KindFields, Description: "how much a run may use",
 		Of: &Shape{Name: "limits", What: "a definition's limits", Fields: own}}
 	fields := append([]Field{first}, shared[:3]...)
 	fields = append(fields, limit)

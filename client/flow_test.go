@@ -38,7 +38,7 @@ func check(t *testing.T, status string, output any, wantStatus, want string) {
 
 func TestFlowOrderFollowsData(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: order
 		input: { n: any }
 		stages:
@@ -58,7 +58,7 @@ func TestFlowOrderFollowsData(t *testing.T) {
 
 func TestFlowSkipSpreads(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: skips
 		input: { go: any }
 		stages:
@@ -91,7 +91,7 @@ func TestFlowSkipSpreads(t *testing.T) {
 
 func TestFlowFailureHandledByAStageThatReadsIt(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: handled
 		stages:
 		  bad:
@@ -112,7 +112,7 @@ func TestFlowFailureHandledByAStageThatReadsIt(t *testing.T) {
 // does.
 func TestFlowFailureHandledByTheOutput(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: output_handles
 		stages:
 		  bad:
@@ -124,7 +124,7 @@ func TestFlowFailureHandledByTheOutput(t *testing.T) {
 
 func TestFlowFailureNobodyReadsFailsTheFlow(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: unhandled
 		stages:
 		  bad:
@@ -139,7 +139,7 @@ func TestFlowFailureNobodyReadsFailsTheFlow(t *testing.T) {
 
 func TestFlowEach(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: each
 		input: { numbers: any }
 		stages:
@@ -161,7 +161,7 @@ func TestFlowEach(t *testing.T) {
 
 func TestFlowEachFollowsEmits(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: follows
 		stages:
 		  source:
@@ -178,7 +178,7 @@ func TestFlowEachFollowsEmits(t *testing.T) {
 
 func TestFlowEachOverABlob(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: lines
 		stages:
 		  make:
@@ -194,7 +194,7 @@ func TestFlowEachOverABlob(t *testing.T) {
 	check(t, r.Status, r.Output, "done", `["ONE","TWO","THREE"]`)
 	// The blob is read by a job of the stage's own name, so a stage of any
 	// other name is the flow's own.
-	r = run(t, l, `
+	r = runToEnd(t, l, `
 		flow: lines
 		stages:
 		  make:
@@ -214,7 +214,7 @@ func TestFlowEachOverABlob(t *testing.T) {
 
 func TestFlowRunsAChildWrittenInPlace(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: parent
 		input: { numbers: any }
 		stages:
@@ -259,7 +259,7 @@ func TestFilesAndPermissions(t *testing.T) {
 	// With nothing allowed by the ceiling, the read is refused, and the
 	// refusal says what, which layer and the fix.
 	l := local(t)
-	r := run(t, l, def, files, map[string]any{"dir": dir})
+	r := runToEnd(t, l, def, files, map[string]any{"dir": dir})
 	if r.Status != "failed" || r.Failure != "denied" || r.Refused != "fs.read:"+dir+"/in.txt" ||
 		!strings.Contains(r.Layer, "ceiling of the client") || !strings.Contains(r.Layer, "ceiling of the runner") ||
 		!strings.Contains(r.Fix, "corbie controller enrol client --allow fs.read:"+dir+"/in.txt") {
@@ -268,7 +268,7 @@ func TestFilesAndPermissions(t *testing.T) {
 	// With disk allowed, the read and the first write pass; the write to
 	// the scratch directory has no entry and is refused by the definition.
 	l = local(t, "disk")
-	r = run(t, l, def, files, map[string]any{"dir": dir})
+	r = runToEnd(t, l, def, files, map[string]any{"dir": dir})
 	if r.Failure != "denied" || !strings.HasPrefix(r.Refused, "fs.write:") || !strings.Contains(r.Layer, "the job \"copy\" in the definition of \"files\"") {
 		t.Fatalf("the scratch write: %s/%s refused %s by %s", r.Status, r.Failure, r.Refused, r.Layer)
 	}
@@ -388,10 +388,10 @@ func Test_flow_output_counts_as_reader_of_item_failures(t *testing.T) {
 	`
 	files := map[string]string{"maybe.js": `if (input.n === 2) throw new Error("two"); return input.n`}
 	// The flow's own output reads the list: an item's failure is in it.
-	r := run(t, l, strings.Replace(def, "OUTPUT", "output: ${stages.each_one.output.length}", 1), files, nil)
+	r := runToEnd(t, l, strings.Replace(def, "OUTPUT", "output: ${stages.each_one.output.length}", 1), files, nil)
 	check(t, r.Status, r.Output, "done", `2`)
 	// Nothing reads the list: the item's failure fails the flow.
-	r = run(t, l, strings.Replace(def, "OUTPUT", "", 1), files, nil)
+	r = runToEnd(t, l, strings.Replace(def, "OUTPUT", "", 1), files, nil)
 	if r.Status != "failed" || !strings.Contains(r.Error, "each_one item 1") {
 		t.Fatalf("with nothing reading the list the flow ended %s: %s", r.Status, r.Error)
 	}
@@ -399,7 +399,7 @@ func Test_flow_output_counts_as_reader_of_item_failures(t *testing.T) {
 
 func Test_flow_each_refuses_what_is_not_a_list(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: notalist
 		input: { items: any }
 		stages:
@@ -414,7 +414,7 @@ func Test_flow_each_refuses_what_is_not_a_list(t *testing.T) {
 
 func Test_flow_following_stage_waits_for_other_inputs(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: waits
 		stages:
 		  source:

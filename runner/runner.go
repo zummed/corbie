@@ -21,10 +21,10 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -78,8 +78,8 @@ type Served struct {
 
 // running is a job this copy is running.
 type running struct {
-	instance string
-	stop     func(why *machine.Error)
+	run  string
+	stop func(why *machine.Error)
 }
 
 // New makes a runner.
@@ -234,7 +234,7 @@ func merge(ctx context.Context, channels []<-chan struct{}) <-chan struct{} {
 type waiting struct {
 	name  string
 	base  string
-	msg   *instance.Message
+	msg   *run.Message
 	value identity.Value
 }
 
@@ -273,7 +273,7 @@ func (r *Runner) look(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if w == nil || w.msg.Kind != instance.KindCancel {
+			if w == nil || w.msg.Kind != run.KindCancel {
 				continue
 			}
 			target, waitingJobs := w.msg.Cancel, map[string]*waiting{}
@@ -291,7 +291,7 @@ func (r *Runner) look(ctx context.Context) error {
 					if err != nil {
 						return err
 					}
-					if found != nil && found.msg.Kind == instance.KindJob && found.msg.Job.Instance == w.msg.Instance {
+					if found != nil && found.msg.Kind == run.KindJob && found.msg.Job.Run == w.msg.Run {
 						waitingJobs[target] = found
 						marked[target] = true
 					}
@@ -329,7 +329,7 @@ func (r *Runner) look(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if w == nil || w.msg.Kind != instance.KindJob {
+			if w == nil || w.msg.Kind != run.KindJob {
 				continue
 			}
 			later, err := r.take(ctx, s, w)
@@ -373,13 +373,13 @@ func (r *Runner) open(ctx context.Context, s Served, name string) (*waiting, err
 	if err != nil || len(parts) != 2 || parts[0] != s.Controller.Name || v.Check(s.Controller, name) != nil {
 		return refuse()
 	}
-	var msg instance.Message
+	var msg run.Message
 	if v.Open(r.ID, &msg) != nil || !v.Good(r.Now()) {
 		return refuse()
 	}
 	switch {
-	case msg.Kind == instance.KindJob && msg.Job != nil:
-	case msg.Kind == instance.KindCancel && msg.Cancel != "":
+	case msg.Kind == run.KindJob && msg.Job != nil:
+	case msg.Kind == run.KindCancel && msg.Cancel != "":
 	default:
 		return refuse() // a runner acts only on jobs, and on cancels of jobs
 	}
@@ -392,7 +392,7 @@ func (r *Runner) open(ctx context.Context, s Served, name string) (*waiting, err
 // that copy. A job stays in the inbox until it is answered, so a cancel
 // whose job is not there has nothing left to stop, and goes: what a pass
 // does with a cancel is read from the store, whoever finished the job. A
-// cancel stops only a job of the instance it names.
+// cancel stops only a job of the run it names.
 func (r *Runner) cancel(ctx context.Context, s Served, w *waiting, jobs map[string]*waiting) error {
 	target := w.msg.Cancel
 	r.mu.Lock()
@@ -400,7 +400,7 @@ func (r *Runner) cancel(ctx context.Context, s Served, w *waiting, jobs map[stri
 	_, ran := r.finished[target]
 	r.mu.Unlock()
 	switch {
-	case isRunning && job.instance != w.msg.Instance:
+	case isRunning && job.run != w.msg.Run:
 	case isRunning:
 		job.stop(&machine.Error{Status: machine.StatusCancelled, Error: "the job was cancelled"})
 	case ran:
@@ -413,7 +413,7 @@ func (r *Runner) cancel(ctx context.Context, s Served, w *waiting, jobs map[stri
 			return err
 		}
 		job := waitingJob.msg.Job
-		result := &instance.Result{Job: job.Name, Attempt: job.Attempt, Status: machine.StatusCancelled,
+		result := &run.Result{Job: job.Name, Attempt: job.Attempt, Status: machine.StatusCancelled,
 			Error: &machine.Error{Status: machine.StatusCancelled, Error: "the job was cancelled before it started"}}
 		if _, err := r.answer(ctx, s, waitingJob, result); err != nil {
 			return err
@@ -486,7 +486,7 @@ func (r *Runner) take(ctx context.Context, s Served, w *waiting) (later bool, er
 		if err != nil || !mine {
 			return false, err
 		}
-		_, err = r.answer(ctx, s, w, &instance.Result{Job: job.Name, Attempt: job.Attempt, Status: machine.StatusError,
+		_, err = r.answer(ctx, s, w, &run.Result{Job: job.Name, Attempt: job.Attempt, Status: machine.StatusError,
 			Error: &machine.Error{Status: machine.StatusError, Error: fmt.Sprintf(
 				"the job may take %s, and this runner's host gives a call %s less the %s kept for writing the result: give the job a shorter timeout, or the host's calls more time",
 				time.Duration(job.Timeout), r.whole.Round(time.Second), hostMargin)}})
@@ -500,13 +500,13 @@ func (r *Runner) take(ctx context.Context, s Served, w *waiting) (later bool, er
 		return false, err
 	}
 	jobCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	run := &supervised{r: r, s: s, w: w, job: job, ctx: jobCtx}
+	sup := &supervised{r: r, s: s, w: w, job: job, ctx: jobCtx}
 	r.mu.Lock()
-	r.running[w.base] = &running{instance: job.Instance, stop: run.stop}
+	r.running[w.base] = &running{run: job.Run, stop: sup.stop}
 	r.mu.Unlock()
 	go func() {
 		defer cancel()
-		written, err := r.answer(jobCtx, s, w, run.execute())
+		written, err := r.answer(jobCtx, s, w, sup.execute())
 		r.mu.Lock()
 		delete(r.running, w.base)
 		r.finished[w.base] = written
@@ -526,12 +526,12 @@ const hostMargin = 10 * time.Second
 
 // answer sends a job's result to the controller and, only when it is
 // written, deletes the job from the inbox; it says whether the result was
-// written. A result stays good while the instance it is for exists.
-func (r *Runner) answer(ctx context.Context, s Served, w *waiting, result *instance.Result) (bool, error) {
+// written. A result stays good while the run it is for exists.
+func (r *Runner) answer(ctx context.Context, s Served, w *waiting, result *run.Result) (bool, error) {
 	job := w.msg.Job
-	send := func(result *instance.Result) (int, error) {
+	send := func(result *run.Result) (int, error) {
 		name := store.Message(s.Controller.Name, r.ID.Name, r.sender.Next(r.Now()))
-		msg := &instance.Message{Kind: instance.KindResult, Instance: job.Instance, Result: result}
+		msg := &run.Message{Kind: run.KindResult, Run: job.Run, Result: result}
 		data, err := r.ID.Write(name, r.Now(), noEnd, msg, s.Controller)
 		if err != nil || len(data) > maxResult {
 			return len(data), err
@@ -541,7 +541,7 @@ func (r *Runner) answer(ctx context.Context, s Served, w *waiting, result *insta
 	size, err := send(result)
 	if err == nil && size > 0 {
 		// A result too large to send is sent as an error that says so.
-		_, err = send(&instance.Result{Job: job.Name, Attempt: job.Attempt, Status: machine.StatusError, Final: true, Used: result.Used,
+		_, err = send(&run.Result{Job: job.Name, Attempt: job.Attempt, Status: machine.StatusError, Final: true, Used: result.Used,
 			Error: &machine.Error{Status: machine.StatusError,
 				Error: fmt.Sprintf("the job's result is %d bytes, too large to send; put large output in a blob", size)}})
 	}
@@ -596,7 +596,7 @@ func (r *Runner) sweep(ctx context.Context) error {
 
 // outside is the result of a job of a run at none of the runner's prefixes
 // for its controller: denied by the runner's trust of that controller.
-func (r *Runner) outside(s Served, job *instance.Job) *instance.Result {
+func (r *Runner) outside(s Served, job *run.Job) *run.Result {
 	fix := "corbie runner trust " + s.Controller.Name
 	for _, prefix := range append(slices.Clone(s.Prefixes), job.Location) {
 		fix += " --at " + prefix
@@ -604,7 +604,7 @@ func (r *Runner) outside(s Served, job *instance.Job) *instance.Result {
 	refusal := &permission.Refusal{What: "a job of a run at " + job.Location,
 		Layer: fmt.Sprintf("the trust the runner %q gives the controller %q", r.ID.Name, s.Controller.Name),
 		Fix:   "the runner's owner runs, on the runner's computer: " + fix}
-	return &instance.Result{Job: job.Name, Attempt: job.Attempt, Status: machine.StatusDenied, Final: true,
+	return &run.Result{Job: job.Name, Attempt: job.Attempt, Status: machine.StatusDenied, Final: true,
 		Error: &machine.Error{Status: machine.StatusDenied, Error: refusal.Error(), Refused: refusal.What, Layer: refusal.Layer, Fix: refusal.Fix}}
 }
 

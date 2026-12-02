@@ -9,8 +9,8 @@ import (
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -50,8 +50,8 @@ func Test_ctl_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: "/t",
-			Files: map[string]instance.SubmitFile{"/t/m": {Definition: def, Hash: "planted"}}}}
+		msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/t",
+			Files: map[string]run.SubmitFile{"/t/m": {Definition: def, Hash: "planted"}}}}
 		at := store.Message("ctl", c.Name, name)
 		data, err := c.Write(at, w.clock(), w.clock().Add(time.Minute), msg, w.ctl.Card)
 		if err != nil {
@@ -130,7 +130,7 @@ func Test_ctl_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
 		if !ceilingKept {
 			w.enrol(c2, permission.Layer{Allow: []string{"network"}}, nil)
 		}
-		w.tick(instance.MessageLife + identity.ClockAllowance + time.Minute)
+		w.tick(run.MessageLife + identity.ClockAllowance + time.Minute)
 		w.settle()
 		r, _ := cl.Receipt(ctx, message)
 		recorded := hashAt(w, "/t/m") != ""

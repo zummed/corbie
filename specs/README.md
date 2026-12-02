@@ -8,9 +8,9 @@ One binary does everything. What a process does is set by the roles it is starte
 
 Everything Corbie knows is in the store, which is a directory or a bucket. Every party reads and writes the store directly and no party talks to another in any other way: a message is a value written into the receiver's inbox. No process holds anything that matters in memory, so any of them can stop at any moment and any number of copies can run side by side.
 
-There are three kinds of party. A **controller** advances machines. It takes each message addressed to it, works out which instance the message is for, runs one step of that instance and writes down the result. A step only asks for work; the work is done elsewhere. A **runner** does the work: it takes jobs from its inbox, runs each script with the permissions the job was given, and writes the result back. A **client** submits machine files, starts runs and reads what happened to them. The command line and an application using Corbie as a library are clients, and the gateway acts as one or more clients.
+There are three kinds of party. A **controller** advances machines. It takes each message addressed to it, works out which run the message is for, runs one step of that run and writes down the result. A step only asks for work; the work is done elsewhere. A **runner** does the work: it takes jobs from its inbox, runs each script with the permissions the job was given, and writes the result back. A **client** submits machine files, starts runs and reads what happened to them. The command line and an application using Corbie as a library are clients, and the gateway acts as one or more clients.
 
-Each instance of a machine has a head and a record. The head is a small public card saying where the instance stands. The record is everything that happened to it, in order, readable only by the controller, the client that owns the run's tree and the clients its file's `read:` lists. Watching a run, listing runs, reading a result and streaming a run's progress are all the same act: reading heads and records from the store.
+Each run of a machine has a head and a record. The head is a small public card saying where the run stands. The record is everything that happened to it, in order, readable only by the controller, the client that owns the run's tree and the clients its file's `read:` lists. Watching a run, listing runs, reading a result and streaming a run's progress are all the same act: reading heads and records from the store.
 
 One script job's trip looks like this. Every step of it is a write to the store.
 
@@ -132,7 +132,7 @@ Each area below has an overview in this directory, written to be read. The detai
 
 **[Store](store.md).** The one place everything is kept: named values, the three ways of writing one, and the directory, bucket and memory stores.
 
-**[Instances](instance.md).** The head and the record of an instance, how long they are kept, and how anyone with the right to read them watches a run.
+**[Runs](run.md).** The head and the record of a run, how long they are kept, and how anyone with the right to read them watches a run.
 
 **[Blobs](blob.md).** Values too large to sit inside an entry: where they live, how they are protected, and when they go.
 
@@ -140,7 +140,7 @@ Each area below has an overview in this directory, written to be read. The detai
 
 **[Identity](identity.md).** Parties, cards, signing and sealing, and how two parties come to trust each other.
 
-**[Controller](controller.md).** What a controller's pass does with a message: finding the instance, running the step, carrying out what the step asked for, and the things it owns on every machine's behalf: child runs, timers, tickets, restarts, depth and approval.
+**[Controller](controller.md).** What a controller's pass does with a message: finding the run, running the step, carrying out what the step asked for, and the things it owns on every machine's behalf: child runs, timers, tickets, restarts, depth and approval.
 
 **[Machines](machine.md).** What every machine type shares: the definition, values filled in from input, the events a machine receives, the requests it makes, and the contract a type keeps with the controller.
 

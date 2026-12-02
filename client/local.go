@@ -14,10 +14,10 @@ import (
 
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
@@ -50,7 +50,7 @@ type Local struct {
 func NewLocal(ctx context.Context, ceiling permission.Layer, report func(role string, err error)) (*Local, error) {
 	mem := store.NewMemory()
 	ctl, err1 := identity.New("controller", identity.Controller)
-	run, err2 := identity.New("runner", identity.Runner)
+	runnerID, err2 := identity.New("runner", identity.Runner)
 	cli, err3 := identity.New("client", identity.Client)
 	for _, err := range []error{err1, err2, err3} {
 		if err != nil {
@@ -67,20 +67,20 @@ func NewLocal(ctx context.Context, ceiling permission.Layer, report func(role st
 	// The client may submit a tree at any prefix.
 	clientCeiling := ceiling
 	clientCeiling.Allow = append(slices.Clone(ceiling.Allow), permission.At+":/**")
-	for _, t := range []identity.Trust{{Card: run.Card}, {Card: cli.Card, Ceiling: clientCeiling}} {
+	for _, t := range []identity.Trust{{Card: runnerID.Card}, {Card: cli.Card, Ceiling: clientCeiling}} {
 		if err := identity.WriteTrust(ctx, ctlStore, ctl, t); err != nil {
 			return nil, err
 		}
 	}
 	l := &Local{Memory: mem, done: make(chan struct{}), moved: make(chan struct{}, 1)}
 	l.Controller = controller.New(ctl, ctlStore)
-	l.Runner = runner.New(run, runner.Served{Controller: ctl.Card, Ceiling: ceiling, Store: as(store.Runner, run.Name)})
+	l.Runner = runner.New(runnerID, runner.Served{Controller: ctl.Card, Ceiling: ceiling, Store: as(store.Runner, runnerID.Name)})
 	l.Client = New(cli, ctl.Card, as(store.Client, cli.Name))
 	l.Controller.Now, l.Runner.Now, l.Client.Now = l.Now, l.Now, l.Now
 
 	ctx, l.stop = context.WithCancel(ctx)
 	inbox, stopInbox := ctlStore.Notice(store.Inbox(ctl.Name))
-	jobs, stopJobs := ctlStore.Notice(store.Inbox(run.Name))
+	jobs, stopJobs := ctlStore.Notice(store.Inbox(runnerID.Name))
 	woken := make(chan struct{}, 1)
 	go func() {
 		defer close(l.done)
@@ -171,8 +171,8 @@ func (l *Local) Still(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, run := range runs {
-		if len(run.Tickets) > 0 {
+	for _, r := range runs {
+		if len(r.Tickets) > 0 {
 			return false, nil
 		}
 	}
@@ -251,15 +251,15 @@ func (l *Local) RunTree(ctx context.Context, tree *Tree, at string, start Start)
 // the submit started for a singleton, once its start is taken, and
 // otherwise one started there with what start carries. A start that
 // carries anything but its life to a singleton is an error.
-func (l *Local) RunAt(ctx context.Context, done *instance.Submitted, at string, start Start) (string, error) {
-	if run := StartedAt(done, at); run != "" {
+func (l *Local) RunAt(ctx context.Context, done *run.Submitted, at string, start Start) (string, error) {
+	if id := StartedAt(done, at); id != "" {
 		carried := start
 		carried.Life = 0
 		if !reflect.DeepEqual(carried, Start{}) {
 			return "", fmt.Errorf("%w: the submit started the singleton at %s, and a start carries nothing to it", ErrStart, at)
 		}
 		// The singleton has nothing to read until its start is taken.
-		return run, l.Started(ctx, run, LocalInterval)
+		return id, l.Started(ctx, id, LocalInterval)
 	}
 	start.At = at
 	return l.Start(ctx, start)
@@ -267,7 +267,7 @@ func (l *Local) RunAt(ctx context.Context, done *instance.Submitted, at string, 
 
 // StartedAt gives the run a submit started at a location, a singleton's:
 // none where it started none there.
-func StartedAt(done *instance.Submitted, at string) string {
+func StartedAt(done *run.Submitted, at string) string {
 	for _, row := range done.Locations {
 		if row.Location == at && row.Run != "" {
 			return row.Run

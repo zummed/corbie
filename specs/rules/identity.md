@@ -95,7 +95,7 @@ The detailed rules behind the [Identity overview](../identity.md).
 *Accept:* a client enrolled with `--ceiling disk` is enrolled again with the same card and `--ceiling disk,network`: a run it starts afterwards may connect. A runner that runs `trust` again for the same controller with another ceiling applies the new one to the next job. A runner enrolled with `--tags a` is enrolled again with `--tags b`: a job started afterwards that names `a` finds no runner, and one that names `b` goes to it. Enrolled again by name with no flag, the runner keeps `b` and a client keeps its ceiling; with `--tags none` the runner has no tags, and with `--ceiling none` the client has no ceiling. A runner enrolled with `--at /a` is enrolled again with `--tags b`: it keeps `/a`; enrolled again with `--at /`, a job of a run at `/c` goes to it. The same holds for `corbie runner trust` and `--at`. A runner enrolled with `--at /netops/tools` is enrolled again with another key, `--replace` and no `--at`: it keeps `/netops/tools` and has no tags; with `--at /` it is sent every tree's jobs. A runner that trusts a controller with `--at /netops/tools` trusts a replacing card with `--replace` and no `--at`: it keeps `/netops/tools` and has no ceiling.
 
 **R-id-34** Either side can remove the other's card, and from then on nothing from that party is accepted.
-*Accept:* after a client is removed, a start it sends creates no instance. After a runner is removed, no job is sent to it and a result it writes is not accepted. After a runner removes a controller, a job that controller leaves in the runner's inbox is not run.
+*Accept:* after a client is removed, a start it sends creates no run. After a runner is removed, no job is sent to it and a result it writes is not accepted. After a runner removes a controller, a job that controller leaves in the runner's inbox is not run.
 
 **R-id-36** A name stays tied to the key it was enrolled with, also after the party has been removed: a card with a different key under a name already used is refused, and the same key under its own name is taken again without being called a replacement.
 *Accept:* enrol a runner named `laptop`; make another identity named `laptop` elsewhere and enrol its card: refused, saying the name is already used with another key, and the first runner's trust is unchanged. Remove `laptop`, then enrol the different key: refused the same way; enrol the same card again: accepted.
@@ -108,7 +108,7 @@ The detailed rules behind the [Identity overview](../identity.md).
 **R-id-41** A replacement takes over the old key's trees and runs: it can submit there, cancel the runs and send them events, though it cannot read what was sealed to the old key.
 *Accept:* a client starts a run that waits; the client's key is replaced; a cancel signed with the new key ends that run as cancelled, and an event signed with the new key is taken. With its new key the client reads the record of a run its old key started: the entries written before the replacement cannot be opened.
 
-**C-id-12** A removed party's name stays on record with its key, marked as removed; removing does not erase it. An erased name is free to the next card that arrives under it, and since a tree is kept with its client's name and an instance's name begins with it, the newcomer would stand as the owner of the old client's trees and runs. *Test:* `id_removed_name_stays_reserved`
+**C-id-12** A removed party's name stays on record with its key, marked as removed; removing does not erase it. An erased name is free to the next card that arrives under it, and since a tree is kept with its client's name and a run's name begins with it, the newcomer would stand as the owner of the old client's trees and runs. *Test:* `id_removed_name_stays_reserved`
 
 **C-id-13** A replacement gets only the ceiling and tags given with it, and nothing the old key was given. Whoever holds the new key is not known to be whoever held the old. A runner's prefixes, on either side, stay with a replacement, also of a removed party, unless the command names `--at`: they limit what is sent under the name, and dropping them would send it every tree's jobs. *Test:* `id_replacement_does_not_inherit_ceiling`
 
@@ -120,7 +120,7 @@ The detailed rules behind the [Identity overview](../identity.md).
 *Accept:* a third party with an identity of its own and the right to read every name in the store cannot read what a job waiting in a runner's inbox carries. Change one byte of a message waiting in an inbox: the receiver does not act on it. Runner B copies a result runner A wrote and files it as its own: the controller does not accept it as B's. A job sealed to runner A is copied into runner B's inbox: B does not run it.
 
 **R-id-47** A receiver accepts a message only from a card it trusts; a message it does not accept, from a stranger, altered, or sealed to another, is deleted and gets no receipt.
-*Accept:* a party with a well-formed identity that was never enrolled writes a start into a controller's inbox in a directory: no instance appears, the message is gone after the next pass, and no receipt is written for it.
+*Accept:* a party with a well-formed identity that was never enrolled writes a start into a controller's inbox in a directory: no run appears, the message is gone after the next pass, and no receipt is written for it.
 
 **R-id-48** A message says when it stops being good, and a receiver drops one that is past that time, allowing five minutes for clocks that differ.
 *Accept:* a start good for one minute is first looked at by its controller an hour later: it is not acted on, and it is gone from the inbox. A receiver whose clock is four minutes ahead of the sender's reads a message good for one minute as soon as it is sent: accepted. A message six minutes past its time by the receiver's clock: dropped.
@@ -146,7 +146,7 @@ Used by:
 - **Controller**: asks whether a sender is trusted, reads a client's ceiling and a runner's tags and prefixes, opens messages sealed to it, signs heads, and seals jobs and receipts; which of a client's accepted messages it then acts on, and how a late one is answered, are its own (R-ctl-07, R-inst-67).
 - **Runner**: opens jobs and cancels, applies the ceiling it gave the controller that signed a job, signs what it adds to a record, and seals results.
 - **Client**: signs and seals what it sends, opens its receipts and records, and checks heads against the controller's card.
-- **Instance**: a head carries the controller's signature; record entries are sealed to the controller and to the client that owns the root's tree.
+- **Run**: a head carries the controller's signature; record entries are sealed to the controller and to the client that owns the root's tree.
 - **Blob**: a reference travels only inside something sealed.
 - **Secret**: a controller secret is sealed so that only the controller's key opens it.
 - **Role**: `corbie start` loads the identity of each role it is started with.

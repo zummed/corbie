@@ -122,7 +122,7 @@ The detailed rules behind the [Statechart overview](../statechart.md). Area code
 ## Waiting
 
 **R-chart-57** `ticket:` gives a state a ticket for as long as the state is active, and the answer arrives as an event with the ticket's name; the ticket ends when the state is left, and a state entered again has a new ticket.
-*Accept:* parity case 21: the head names `answer` while `asking` is active and names no ticket after it is left. The review chart leaves `waiting` by its timer; an answer sent afterwards with that ticket gets a receipt saying the instance is not waiting on it. The chart goes from `waiting` to `drafting` and back; the ticket issued the second time differs from the first, and an answer with the first is refused.
+*Accept:* parity case 21: the head names `answer` while `asking` is active and names no ticket after it is left. The review chart leaves `waiting` by its timer; an answer sent afterwards with that ticket gets a receipt saying the run is not waiting on it. The chart goes from `waiting` to `drafting` and back; the ticket issued the second time differs from the first, and an answer with the first is refused.
 
 **R-chart-60** Every waiting state has its own ticket, a ticket's name is used once in a statechart and is not a timer's, and an answer goes to the state that issued the ticket.
 *Accept:* a statechart in which two states issue tickets named `answer` is refused when checked, and so is one in which a state issues the ticket `late` and another has a timer named `late`. A state issues `withdraw` and a state inside it issues `answer`; each entry send reads its own ticket and sends it up, and the two values differ. An answer to `withdraw` is offered to the outer state, and the inner state's rule for `answer` is not taken.
@@ -171,7 +171,7 @@ Uses:
 
 - **Machines.** Values and expressions, jobs and their names, events and their order, children, tickets and their answers, hooks, failure and attempts, and limits. A chart adds `states`, `event` and `tickets` to what an expression reads.
 - **Controller.** Takes the chart's steps, keeps and delivers its timers (R-ctl-69), makes its tickets and takes their answers, starts and cancels its children, and carries its sends to its parent, its children and runs by their address.
-- **Instances.** The head counts the chart's timers and names the tickets it waits on; a root's sends to its parent, and each send to an address that was not delivered, are written in its record; a client's event is answered by a receipt saying whether the chart acted on it.
+- **Runs.** The head counts the chart's timers and names the tickets it waits on; a root's sends to its parent, and each send to an address that was not delivered, are written in its record; a client's event is answered by a receipt saying whether the chart acted on it.
 - **Client.** Sends a chart events by its address and answers its tickets.
 
 Used by:

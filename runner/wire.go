@@ -4,10 +4,10 @@ import (
 	"io"
 
 	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 )
 
 // A job's process and its runner talk over a channel of their own, which
@@ -17,8 +17,8 @@ import (
 type piece struct {
 	Op string `json:"op"`
 
-	Begin  *begin           `json:"begin,omitzero"`
-	Result *instance.Result `json:"result,omitzero"`
+	Begin  *begin      `json:"begin,omitzero"`
+	Result *run.Result `json:"result,omitzero"`
 
 	Name   string    `json:"name,omitzero"` // of an emit, a variable, or a form's secrets
 	Data   any       `json:"data,omitzero"`
@@ -51,7 +51,7 @@ const (
 
 // begin is everything a job's process is given.
 type begin struct {
-	Job    *instance.Job     `json:"job"`
+	Job    *run.Job          `json:"job"`
 	Script string            `json:"script"`
 	Files  map[string]string `json:"files,omitzero"`
 	// Layers are every layer that applies, the runner's own ceiling last.

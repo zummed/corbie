@@ -12,9 +12,9 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -46,20 +46,20 @@ func addresses(r machine.Request) bool {
 
 // isCall says a start is of a run a call starts: a call job's, or a
 // client's call into a tree it does not own.
-func isCall(s *instance.Start) bool {
+func isCall(s *run.Start) bool {
 	return s != nil && s.Above != nil && (s.Above.CallJob != "" || s.Above.CallReceipt != nil)
 }
 
 // callJob says an arrival starts a run for a call job.
 func (a *arrival) callJob() bool {
-	return !a.wake && a.kind == identity.Controller && a.msg.Kind == instance.KindStart && isCall(a.msg.Start) && a.msg.Start.Above.CallJob != ""
+	return !a.wake && a.kind == identity.Controller && a.msg.Kind == run.KindStart && isCall(a.msg.Start) && a.msg.Start.Above.CallJob != ""
 }
 
 // callTo works out the location a call job calls, and checks it as a send
 // is checked: against the job's own lists, the lists the run was started
 // under and its tree client's ceiling. It gives the failure of a call that
 // cannot be made.
-func (b *build) callTo(job *instance.Going, in string) (string, *machine.Error, error) {
+func (b *build) callTo(job *run.Going, in string) (string, *machine.Error, error) {
 	at := job.Call.At
 	if !strings.HasPrefix(at, "/") && b.st.Tree == "" {
 		return "", b.p.failf("%s is read from the tree's prefix, and the run is in no tree", at), nil
@@ -76,7 +76,7 @@ func (b *build) callTo(job *instance.Going, in string) (string, *machine.Error, 
 // names in full, and checks it as callTo does. A send that is not delivered
 // is no failure: it is noted as the job is carried out. An answer to a call
 // needs no send: entry.
-func (b *build) sendJobTo(job *instance.Going, in string) (*machine.Error, error) {
+func (b *build) sendJobTo(job *run.Going, in string) (*machine.Error, error) {
 	at, why := b.addressAt(job.Send.At)
 	if why != "" {
 		return nil, nil
@@ -99,7 +99,7 @@ func (b *build) sendJobTo(job *instance.Going, in string) (*machine.Error, error
 // recorded, one that is not transient, or one at its limit of runs, fails
 // the job before anything is sent. The run is counted in the step as a
 // send's is.
-func (b *build) call(job *instance.Going) {
+func (b *build) call(job *run.Going) {
 	at := job.Call.At
 	file, err := b.p.readLocated(at)
 	if err != nil && !isAltered(err) {
@@ -130,15 +130,15 @@ func (b *build) call(job *instance.Going) {
 		b.counted(at)
 	}
 	message := b.message("call")
-	job.Called = store.RootInstance(file.Client, b.time, message)
-	b.ask(instance.Ask{Kind: instance.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Run: job.Called, Message: message})
+	job.Called = store.RootRun(file.Client, b.time, message)
+	b.ask(run.Ask{Kind: run.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Run: job.Called, Message: message})
 }
 
 // callRun gives a call of a keyed location or a singleton to the run that
 // has the key, or to the run the call starts at a key: the event call, with
 // the input as its data, as a send there goes. The job waits for the answer
 // until its timeout. A call that goes to no run fails the job at once.
-func (b *build) callRun(job *instance.Going, at string, file *located) {
+func (b *build) callRun(job *run.Going, at string, file *located) {
 	keyed := job.Call.Key != nil
 	switch {
 	case !keyed && file.Lifetime == machine.LifetimeKeyed:
@@ -167,20 +167,20 @@ func (b *build) callRun(job *instance.Going, at string, file *located) {
 	}
 	message := b.message("call")
 	if starts {
-		to = store.RootInstance(t.file.Client, b.time, message)
+		to = store.RootRun(t.file.Client, b.time, message)
 		t.holder = to
 		b.counted(at)
 	}
 	job.Answer = true
 	job.Due = b.sendTime().Add(time.Duration(timeout(job)))
 	job.Wake = b.wakeFor(wakeAnswer, job.Full())
-	ask := instance.Ask{Kind: instance.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Key: key, To: to,
+	ask := run.Ask{Kind: run.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Key: key, To: to,
 		Event: &machine.Event{Name: machine.Call, Data: job.Input}, Message: message}
 	if starts {
 		ask.Run = to
 	}
 	b.ask(ask)
-	b.ask(instance.Ask{Kind: instance.AskWake, At: job.Due, What: job.Wake})
+	b.ask(run.Ask{Kind: run.AskWake, At: job.Due, What: job.Wake})
 }
 
 // took notes, in the run that takes a call, the caller it is to answer. The
@@ -190,8 +190,8 @@ func (b *build) took(sender *machine.Address) {
 		return
 	}
 	b.st.Callers = append(b.st.Callers, *sender)
-	if len(b.st.Callers) > instance.MaxCallers {
-		b.unanswered(b.st.Callers[0], fmt.Sprintf("the run %s has %d calls it has not answered, and fails the oldest", b.inst, instance.MaxCallers))
+	if len(b.st.Callers) > run.MaxCallers {
+		b.unanswered(b.st.Callers[0], fmt.Sprintf("the run %s has %d calls it has not answered, and fails the oldest", b.inst, run.MaxCallers))
 	}
 }
 
@@ -202,7 +202,7 @@ func (b *build) unanswered(caller machine.Address, why string) {
 		return
 	}
 	b.st.Callers = slices.Delete(b.st.Callers, i, i+1)
-	b.ask(instance.Ask{Kind: instance.AskAnswer, To: caller.Run, Answer: caller.Job, Message: b.message("answer"),
+	b.ask(run.Ask{Kind: run.AskAnswer, To: caller.Run, Answer: caller.Job, Message: b.message("answer"),
 		Error: &machine.Error{Status: machine.StatusError, Error: why}})
 }
 
@@ -226,7 +226,7 @@ func (b *build) ignoredCalls(ignored []int) {
 // answerCall takes a send to the address of a call the run took: it is that
 // call's answer, and the event's data the calling job's output. One to a
 // call the run has answered, or never took, is not delivered.
-func (b *build) answerCall(ask *instance.Ask, s *machine.Send) {
+func (b *build) answerCall(ask *run.Ask, s *machine.Send) {
 	caller := *s.At
 	i := slices.IndexFunc(b.st.Callers, func(c machine.Address) bool { return c.Run == caller.Run && c.Job == caller.Job })
 	if i < 0 {
@@ -239,15 +239,15 @@ func (b *build) answerCall(ask *instance.Ask, s *machine.Send) {
 	if ask.Message == "" {
 		ask.Message = b.message("answer")
 	}
-	ask.Kind, ask.To, ask.Answer, ask.Output = instance.AskAnswer, caller.Run, caller.Job, s.Data
+	ask.Kind, ask.To, ask.Answer, ask.Output = run.AskAnswer, caller.Run, caller.Job, s.Data
 	b.ask(*ask)
 }
 
 // giveAnswer carries out an answer to a call, or the failure of its job: the
 // result of the calling job, with the blobs the output names copied into the
 // caller's record first. A send job that answered then ends done.
-func (p *pass) giveAnswer(inst string, step *instance.Step, ask *instance.Ask) error {
-	var msg *instance.Message
+func (p *pass) giveAnswer(inst string, step *run.Step, ask *run.Ask) error {
+	var msg *run.Message
 	if ask.Error != nil {
 		msg = jobFailed(ask.To, inst, ask.Answer, asked(inst, step), ask.Error, ask.Final)
 	} else {
@@ -255,8 +255,8 @@ func (p *pass) giveAnswer(inst string, step *instance.Step, ask *instance.Ask) e
 		if err != nil {
 			return err
 		}
-		msg = &instance.Message{Kind: instance.KindResult, Instance: ask.To, From: inst, Cause: asked(inst, step),
-			Result: &instance.Result{Job: ask.Answer, Status: instance.Done, Output: output}}
+		msg = &run.Message{Kind: run.KindResult, Run: ask.To, From: inst, Cause: asked(inst, step),
+			Result: &run.Result{Job: ask.Answer, Status: run.Done, Output: output}}
 	}
 	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
 	if err != nil {
@@ -272,8 +272,8 @@ func (p *pass) giveAnswer(inst string, step *instance.Step, ask *instance.Ask) e
 	if ask.Job == nil {
 		return nil
 	}
-	done := &instance.Message{Kind: instance.KindResult, Instance: inst, From: inst,
-		Result: &instance.Result{Job: ask.Name, Status: instance.Done, Final: true}}
+	done := &run.Message{Kind: run.KindResult, Run: inst, From: inst,
+		Result: &run.Result{Job: ask.Name, Status: run.Done, Final: true}}
 	_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".done"), noEnd, done, p.c.ID.Card)
 	return err
 }
@@ -281,7 +281,7 @@ func (p *pass) giveAnswer(inst string, step *instance.Step, ask *instance.Ask) e
 // called carries out a call job: the start of the run it calls, with the
 // blobs its input names copied into that run's record first. The run counts
 // one level below the caller, and takes nothing else from it.
-func (p *pass) called(inst string, step *instance.Step, ask *instance.Ask) error {
+func (p *pass) called(inst string, step *run.Step, ask *run.Ask) error {
 	st := &step.State
 	input, err := p.handUp(ask.Job.Input, ask.Run)
 	if err != nil {
@@ -290,9 +290,9 @@ func (p *pass) called(inst string, step *instance.Step, ask *instance.Ask) error
 	sender := runOf(inst, st).Address()
 	mac := hmac.New(sha256.New, st.Seed)
 	mac.Write([]byte("call\x00" + ask.Message))
-	msg := &instance.Message{Kind: instance.KindStart, Instance: ask.Run, From: inst, Sender: sender, Cause: asked(inst, step), Start: &instance.Start{
+	msg := &run.Message{Kind: run.KindStart, Run: ask.Run, From: inst, Sender: sender, Cause: asked(inst, step), Start: &run.Start{
 		Location: ask.Location, Input: input, Timeout: ask.Job.Timeout, Seed: mac.Sum(nil),
-		Above: &instance.Above{Depth: st.Above.Depth + 1, CallJob: ask.Name}}}
+		Above: &run.Above{Depth: st.Above.Depth + 1, CallJob: ask.Name}}}
 	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
 	if err != nil || failure == nil {
 		return err
@@ -307,7 +307,7 @@ func (p *pass) called(inst string, step *instance.Step, ask *instance.Ask) error
 // the client's input copied into that run's record. That run answers the
 // client: its first step writes the receipt, and its end the result beside
 // it. A call done again writes the same start.
-func (b *build) callIn(start *arrival, file *located, s *instance.Start) error {
+func (b *build) callIn(start *arrival, file *located, s *run.Start) error {
 	p := b.p
 	answered, err := p.answered(start)
 	if err != nil {
@@ -331,7 +331,7 @@ func (b *build) callIn(start *arrival, file *located, s *instance.Start) error {
 		return err
 	}
 	if r := overCeiling(client, permission.Send, s.Location); r != nil {
-		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: &instance.Receipt{Refused: r.Error(), Denied: denied(r)}})
+		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: &run.Receipt{Refused: r.Error(), Denied: denied(r)}})
 		return nil
 	}
 	switch {
@@ -349,16 +349,16 @@ func (b *build) callIn(start *arrival, file *located, s *instance.Start) error {
 		}
 		return err
 	}
-	run := store.RootInstance(file.Client, start.sent, name)
-	if input, err = p.handUp(input, run); err != nil {
+	id := store.RootRun(file.Client, start.sent, name)
+	if input, err = p.handUp(input, id); err != nil {
 		return err
 	}
 	seed := make([]byte, 32)
 	rand.Read(seed)
-	msg := &instance.Message{Kind: instance.KindStart, Instance: run, Sender: &machine.Address{Client: start.sender},
-		Cause: &instance.Cause{Client: start.sender, Message: base, Principal: start.msg.Principal}, Start: &instance.Start{
+	msg := &run.Message{Kind: run.KindStart, Run: id, Sender: &machine.Address{Client: start.sender},
+		Cause: &run.Cause{Client: start.sender, Message: base, Principal: start.msg.Principal}, Start: &run.Start{
 			Location: s.Location, Input: input, Timeout: s.Timeout, Seed: seed,
-			Above: &instance.Above{CallReceipt: &instance.CallReceipt{Client: start.sender, Message: base}}}}
+			Above: &run.Above{CallReceipt: &run.CallReceipt{Client: start.sender, Message: base}}}}
 	failure, err := p.send(store.Message(p.ctl, p.ctl, name), noEnd, msg, p.c.ID.Card)
 	if err != nil {
 		return err
@@ -388,7 +388,7 @@ func (b *build) noCall(start *arrival, why string) {
 // once.
 func (p *pass) callFailed(a *arrival, why string) error {
 	s := a.msg.Start
-	msg := jobFailed(a.msg.From, a.msg.Instance, s.Above.CallJob, a.msg.Cause, &machine.Error{Status: machine.StatusError, Error: why}, true)
+	msg := jobFailed(a.msg.From, a.msg.Run, s.Above.CallJob, a.msg.Cause, &machine.Error{Status: machine.StatusError, Error: why}, true)
 	if _, err := p.send(a.name+".failed", noEnd, msg, p.c.ID.Card); err != nil {
 		return err
 	}
@@ -400,7 +400,7 @@ func (p *pass) callFailed(a *arrival, why string) error {
 // receipt: the blobs its output names first, and then the result, sealed
 // to the client. A client the controller no longer has a card for is
 // written nothing, and the receipt kept for the result goes.
-func (p *pass) result(ask *instance.Ask) error {
+func (p *pass) result(ask *run.Ask) error {
 	to, err := p.trusted(ask.Sender)
 	if err != nil {
 		return err

@@ -1,8 +1,8 @@
-// Package instance is the two things an instance is in the store: its head,
+// Package run is the two things a run is in the store: its head,
 // which says where it stands, and its record, which is everything that
 // happened to it; and the messages and receipts that pass between a client
 // and the controller about it.
-package instance
+package run
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 	"github.com/zummed/corbie/store"
 )
 
-// The words for where an instance stands. A run that has been sent and not
+// The words for where a run stands. A run that has been sent and not
 // yet taken up is waiting; it has no head.
 const (
 	Waiting   = "waiting"
@@ -29,15 +29,15 @@ const (
 	Cancelled = "cancelled"
 )
 
-// A Head is the small public summary of an instance, signed by the
+// A Head is the small public summary of a run, signed by the
 // controller and sealed to nobody. Apart from its location, key, labels and
-// readers it holds nothing the instance was given or produced.
+// readers it holds nothing the run was given or produced.
 type Head struct {
-	Name    string `json:"name"`    // the instance
+	Name    string `json:"name"`    // the run
 	Machine string `json:"machine"` // what the definition is called
 	Type    string `json:"type"`
 	Status  string `json:"status"`
-	// Failure says how a failed instance failed: error, timeout or denied.
+	// Failure says how a failed run failed: error, timeout or denied.
 	Failure string    `json:"failure,omitzero"`
 	Step    int       `json:"step"`
 	Started time.Time `json:"started"`
@@ -54,11 +54,11 @@ type Head struct {
 	Labels   map[string]string `json:"labels,omitzero"`
 	// Readers are the clients, beside its tree's, its record is sealed to.
 	Readers []string `json:"readers,omitzero"`
-	// Keep is how long the instance is kept after it ends.
+	// Keep is how long the run is kept after it ends.
 	Keep machine.Duration `json:"keep,omitzero"`
 }
 
-// Ended says whether the instance has ended.
+// Ended says whether the run has ended.
 func (h *Head) HasEnded() bool { return h.Status != Running }
 
 // Reads says whether a client reads what is inside a run: the run is in one
@@ -67,12 +67,12 @@ func (h *Head) HasEnded() bool { return h.Status != Running }
 // for a client, which opens only what was sealed to it, and not for a job
 // that runs a command, which the controller reads for with its own key.
 func Reads(run string, head *Head, client string, listed bool) bool {
-	return store.InstanceClient(run) == client || listed && head != nil && slices.Contains(head.Readers, client)
+	return store.RunClient(run) == client || listed && head != nil && slices.Contains(head.Readers, client)
 }
 
 // A Step is one step entry of a record: the events that arrived and what
-// they came from, the state the instance was left in, and what the step
-// asked for. The latest step is the instance's whole state.
+// they came from, the state the run was left in, and what the step
+// asked for. The latest step is the run's whole state.
 type Step struct {
 	Number int       `json:"number"`
 	Time   time.Time `json:"time"`
@@ -117,7 +117,7 @@ func (c Cause) Public() Cause {
 	return c
 }
 
-// State is everything about an instance that is not its history.
+// State is everything about a run that is not its history.
 type State struct {
 	Machine string         `json:"machine"`
 	Type    string         `json:"type"`
@@ -130,12 +130,12 @@ type State struct {
 	Definition blob.Ref          `json:"definition"`
 	Input      any               `json:"input,omitzero"`
 	Labels     map[string]string `json:"labels,omitzero"`
-	// Location is where the instance's machine lives: the location of the
+	// Location is where the run's machine lives: the location of the
 	// file it was started from, or of the run that started it as a child.
 	// Tree is the prefix of the tree that location is in.
 	Location string `json:"location,omitzero"`
 	Tree     string `json:"tree,omitzero"`
-	// Key is the instance's key at a keyed location, while it runs.
+	// Key is the run's key at a keyed location, while it runs.
 	Key string `json:"key,omitzero"`
 	// Counted says a transient run took a key file under its own ID, which
 	// its location's limits: { runs } counts, while it runs.
@@ -143,24 +143,24 @@ type State struct {
 	// Lifetime is the lifetime of the file a root was started from at its
 	// location. A child has none.
 	Lifetime string `json:"lifetime,omitzero"`
-	// Title is what the definition's title filled in to when the instance
+	// Title is what the definition's title filled in to when the run
 	// started.
 	Title string `json:"title,omitzero"`
-	// Seed is the instance's own secret: its keys and random numbers follow
+	// Seed is the run's own secret: its keys and random numbers follow
 	// from it.
 	Seed []byte `json:"seed"`
-	// Keep is how long the instance is kept after it ends.
+	// Keep is how long the run is kept after it ends.
 	Keep machine.Duration `json:"keep,omitzero"`
 	// Hooks are the hooks its definition names, for what it starts.
 	Hooks map[string]*machine.HookSpec `json:"hooks,omitzero"`
-	// Recorded is what the instance read at its first step of the machine
+	// Recorded is what the run read at its first step of the machine
 	// recorded at each location its definition calls in full, by location.
 	Recorded map[string]machine.Recorded `json:"recorded,omitzero"`
 
-	// Above is what the instance was started under.
+	// Above is what the run was started under.
 	Above Above `json:"above"`
 
-	// TimeoutAt is when the instance passes its timeout, if it has one.
+	// TimeoutAt is when the run passes its timeout, if it has one.
 	TimeoutAt time.Time `json:"timeout_at,omitzero"`
 	// Inner is the machine type's own state.
 	Inner jsontext.Value `json:"inner,omitzero"`
@@ -173,14 +173,14 @@ type State struct {
 	Tickets map[string]Ticket `json:"tickets,omitzero"`
 	// Asked counts how many times each name has asked for a job.
 	Asked map[string]int `json:"asked,omitzero"`
-	// JobsStarted counts the jobs the instance has started.
+	// JobsStarted counts the jobs the run has started.
 	JobsStarted int `json:"jobs_started,omitzero"`
-	// Scripts counts the attempts at scripts the instance has sent to
+	// Scripts counts the attempts at scripts the run has sent to
 	// runners, and numbers each: what an attempt adds to the record is
 	// filed under its number, never its name.
 	Scripts int `json:"scripts,omitzero"`
 	// Heard is the name of the last message taken from each of the most
-	// recent MaxHeard senders, oldest first: the instance's parent and each
+	// recent MaxHeard senders, oldest first: the run's parent and each
 	// run that sent to it by address. The controller writes those under
 	// names that sort in the order sent, and may write one again when it
 	// repeats a carry-out: one that does not sort after the last taken from
@@ -189,9 +189,9 @@ type State struct {
 	// Emitted counts, for each job and name, the values of its attempt
 	// given to the machine, so one that arrives twice is given once.
 	Emitted map[string]int `json:"emitted,omitzero"`
-	// Sent counts the events the instance has sent up to its parent.
+	// Sent counts the events the run has sent up to its parent.
 	Sent int `json:"sent,omitzero"`
-	// Used lists the permissions used by every job in the instance and
+	// Used lists the permissions used by every job in the run and
 	// below it.
 	Used []string `json:"used,omitzero"`
 	// Answered remembers, by a short mark, the last few tickets answered, so a
@@ -209,10 +209,10 @@ type State struct {
 // call's job fails.
 const MaxCallers = 256
 
-// Above is what an instance was started under: who started it and the
+// Above is what a run was started under: who started it and the
 // limits that came with the start.
 type Above struct {
-	Parent string `json:"parent,omitzero"` // the instance that started it
+	Parent string `json:"parent,omitzero"` // the run that started it
 	Job    string `json:"job,omitzero"`    // the job of the parent's that it is
 	Depth  int    `json:"depth,omitzero"`  // how many machines are above it
 	// MaxDepth is how many levels the root allows below itself.
@@ -226,9 +226,9 @@ type Above struct {
 	// Hooks are the hooks of each machine above that has some, the nearest
 	// first.
 	Hooks []HooksAbove `json:"hooks,omitzero"`
-	// IsHook says the instance is itself run as a hook.
+	// IsHook says the run is itself run as a hook.
 	IsHook bool `json:"is_hook,omitzero"`
-	// Made says a machine above it, or the instance itself, was made while
+	// Made says a machine above it, or the run itself, was made while
 	// running: its job gave a stored definition. The controller sets it when
 	// it starts a child, and a definition has no say in it.
 	Made bool `json:"made,omitzero"`
@@ -238,14 +238,14 @@ type Above struct {
 	// were at the root's first step, by name. A run a send or a call
 	// started takes those of its own location, never its sender's.
 	Values map[string]string `json:"values,omitzero"`
-	// Keep is the longest the instance may be kept after it ends: no
+	// Keep is the longest the run may be kept after it ends: no
 	// longer than what started it, so a child's record goes no later than
 	// its parent's.
 	Keep machine.Duration `json:"keep,omitzero"`
 	// Readers are the clients, beside the tree's, that its record is sealed
 	// to: those its root's file lists in read:, by name.
 	Readers []string `json:"readers,omitzero"`
-	// Cause is what started the instance: the cause of its start.
+	// Cause is what started the run: the cause of its start.
 	Cause Cause `json:"cause,omitzero"`
 	// CallJob is, for a run a call job started, that job of the calling
 	// run's, which Cause names: the run's end is the job's result.
@@ -261,7 +261,7 @@ type CallReceipt struct {
 	Message string `json:"message"`
 }
 
-// MaxHeard is how many senders an instance remembers the last message of.
+// MaxHeard is how many senders a run remembers the last message of.
 const MaxHeard = 64
 
 // Heard is the last message taken from one sender.
@@ -278,7 +278,7 @@ type HooksAbove struct {
 	Definition blob.Ref                     `json:"definition"`
 	Input      any                          `json:"input,omitzero"`
 	Layers     []permission.Layer           `json:"layers,omitzero"`
-	// Run, Key and Principal are what an expression reads of the instance
+	// Run, Key and Principal are what an expression reads of the run
 	// that declares the hooks.
 	Run       string  `json:"run"`
 	Key       *string `json:"key,omitzero"`
@@ -301,7 +301,7 @@ type Going struct {
 	Attempt int `json:"attempt"` // which attempt this is
 	// Runner is the runner a job was sent to.
 	Runner string `json:"runner,omitzero"`
-	// Child is the instance a machine was started as.
+	// Child is the run a machine was started as.
 	Child string `json:"child,omitzero"`
 	// Called is the run a call job started.
 	Called string `json:"called,omitzero"`
@@ -378,7 +378,7 @@ const (
 	AskWake    = "wake"    // be woken at a time
 	AskReceipt = "receipt" // answer a client's message
 	AskResult  = "result"  // write what became of a run a client called, beside the call's receipt
-	AskEnd     = "end"     // tell the parent the instance has ended
+	AskEnd     = "end"     // tell the parent the run has ended
 	AskFail    = "fail"    // a job failed before anything was sent
 	AskHold    = "hold"    // a job is held for the hooks before it
 	AskNote    = "note"    // something to be seen in the record
@@ -393,7 +393,7 @@ type Ask struct {
 	Name string       `json:"name,omitzero"`
 	Job  *machine.Job `json:"job,omitzero"`
 	// Attempt is which attempt at the job this is, and Number a script's
-	// number in the instance, under which its emits are filed.
+	// number in the run, under which its emits are filed.
 	Attempt int    `json:"attempt,omitzero"`
 	Number  int    `json:"number,omitzero"`
 	Runner  string `json:"runner,omitzero"`
@@ -401,7 +401,7 @@ type Ask struct {
 	// the record is checked against it.
 	Card  identity.Card `json:"card,omitzero"`
 	Child string        `json:"child,omitzero"`
-	// To is the instance an event is sent to; none for an event a root
+	// To is the run an event is sent to; none for an event a root
 	// sends up, which is only written here.
 	To    string         `json:"to,omitzero"`
 	Event *machine.Event `json:"event,omitzero"`
@@ -554,7 +554,7 @@ const (
 	EmitProgress = "progress"
 )
 
-// ReadHead reads an instance's head, wherever it is. An instance whose head
+// ReadHead reads a run's head, wherever it is. A run whose head
 // is among the finished has ended, also when a head is still among the
 // running. A head that moves between the two looks is found.
 func ReadHead(ctx context.Context, s store.Store, ctl identity.Card, name string) (*Head, store.Mark, error) {
@@ -621,8 +621,8 @@ func ReadStep(ctx context.Context, s store.Store, ctl identity.Card, id *identit
 	return &step, nil
 }
 
-// Latest finds an instance's latest step by reading on from a number to the
-// last one there. It gives nil where the instance has no step.
+// Latest finds a run's latest step by reading on from a number to the
+// last one there. It gives nil where the run has no step.
 func Latest(ctx context.Context, s store.Store, ctl identity.Card, id *identity.Identity, name string, from int) (*Step, error) {
 	var latest *Step
 	for number := max(from, 1); ; number++ {
@@ -637,9 +637,9 @@ func Latest(ctx context.Context, s store.Store, ctl identity.Card, id *identity.
 	}
 }
 
-// Current gives an instance's latest step, found from its head. Older steps
+// Current gives a run's latest step, found from its head. Older steps
 // may have been trimmed, so reading always starts from the number the head
-// gives. It gives nil where the instance has no head.
+// gives. It gives nil where the run has no head.
 func Current(ctx context.Context, s store.Store, ctl identity.Card, id *identity.Identity, name string) (*Step, error) {
 	head, _, err := ReadHead(ctx, s, ctl, name)
 	if err != nil || head == nil {
@@ -662,5 +662,5 @@ var ErrOthers = fmt.Errorf("%w of this client's", ErrNoRun)
 
 // Others says a run is in a tree of another client, naming the client.
 func Others(id string) error {
-	return fmt.Errorf("%w: the run is in a tree of the client %s, and its file's read: does not list this client", ErrOthers, store.InstanceClient(id))
+	return fmt.Errorf("%w: the run is in a tree of the client %s, and its file's read: does not list this client", ErrOthers, store.RunClient(id))
 }

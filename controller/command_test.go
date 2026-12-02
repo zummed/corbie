@@ -11,8 +11,8 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -36,9 +36,9 @@ const submitter = `
 `
 
 // failed gives why a run failed, and how.
-func (w *world) failed(run string) (status, text string) {
+func (w *world) failed(id string) (status, text string) {
 	w.t.Helper()
-	step := w.latest(run)
+	step := w.latest(id)
 	if step.State.Error == nil {
 		return step.State.Status, ""
 	}
@@ -56,51 +56,51 @@ func (w *world) xTree() {
 
 // exported runs exporter for a client at a prefix and gives the run and its
 // output: the tree's version and its files.
-func (w *world) exported(c *client.Client, at string) (run string, version string, files map[string]blob.Ref) {
+func (w *world) exported(c *client.Client, at string) (id string, version string, files map[string]blob.Ref) {
 	w.t.Helper()
 	place, _ := w.place(c, exporter, nil)
-	run = w.startAt(c, place, client.Start{Input: map[string]any{"at": at}})
+	id = w.startAt(c, place, client.Start{Input: map[string]any{"at": at}})
 	w.settle()
-	out, _ := w.latest(run).State.Output.(map[string]any)
+	out, _ := w.latest(id).State.Output.(map[string]any)
 	version, _ = out["version"].(string)
 	files = map[string]blob.Ref{}
 	given, _ := out["files"].(map[string]any)
 	for name, value := range given {
 		files[name], _ = blob.AsRef(value)
 	}
-	return run, version, files
+	return id, version, files
 }
 
 // built starts submitter with a tree as a job's process would have built
 // it: the files given are written into the run's record, and the tree is
 // the run's input. change may alter the tree first. place is where
 // submitter is, if it is submitted already. It gives the run.
-func (w *world) built(place, from string, files map[string]string, change func(run string, tree *instance.Submit)) string {
+func (w *world) built(place, from string, files map[string]string, change func(id string, tree *run.Submit)) string {
 	w.t.Helper()
 	if place == "" {
 		place, _ = w.place(w.client, submitter, nil)
 	}
-	run, err := w.client.NewRun()
+	id, err := w.client.NewRun()
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	tree := &instance.Submit{Prefix: "/x", From: from, Source: map[string]instance.SourceFile{}}
+	tree := &run.Submit{Prefix: "/x", From: from, Source: map[string]run.SourceFile{}}
 	for name, contents := range files {
-		ref, err := blob.Write(ctx, w.owner, store.Blob("ctl", run, blob.NewName()), "text/plain", blob.NewKey(), strings.NewReader(contents))
+		ref, err := blob.Write(ctx, w.owner, store.Blob("ctl", id, blob.NewName()), "text/plain", blob.NewKey(), strings.NewReader(contents))
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		tree.Source[name] = instance.SourceFile{File: ref, Hash: contents}
+		tree.Source[name] = run.SourceFile{File: ref, Hash: contents}
 	}
 	if change != nil {
-		change(run, tree)
+		change(id, tree)
 	}
 	data, err := json.Marshal(tree)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.startAt(w.client, place, client.Start{Run: run, Input: map[string]any{"tree": client.InputFile{Name: "tree.json", Contents: strings.NewReader(string(data))}}})
-	return run
+	w.startAt(w.client, place, client.Start{Run: id, Input: map[string]any{"tree": client.InputFile{Name: "tree.json", Contents: strings.NewReader(string(data))}}})
+	return id
 }
 
 // A job exports a tree: the output gives the tree's version and each file,
@@ -111,33 +111,33 @@ func (w *world) built(place, from string, files map[string]string, change func(r
 func Test_ctl_job_exports_and_submits_a_tree(t *testing.T) {
 	w := newWorld(t)
 	w.xTree()
-	run, version, files := w.exported(w.client, "/x")
+	id, version, files := w.exported(w.client, "/x")
 	receipt, held := w.export(w.client, w.c1, "/x", "")
-	if head := w.head(run); head == nil || head.Status != instance.Done || version != receipt.Tree.Version || len(files) != 2 {
-		t.Fatalf("the export ended %+v with %s and %v: %v", head, version, files, w.latest(run).State.Error)
+	if head := w.head(id); head == nil || head.Status != run.Done || version != receipt.Tree.Version || len(files) != 2 {
+		t.Fatalf("the export ended %+v with %s and %v: %v", head, version, files, w.latest(id).State.Error)
 	}
 	for name, ref := range files {
 		contents, err := blob.ReadAll(ctx, w.owner, ref, ref.Size)
-		if err != nil || string(contents) != held[name] || !strings.HasPrefix(ref.At, store.Blobs("ctl", run)+"/") {
+		if err != nil || string(contents) != held[name] || !strings.HasPrefix(ref.At, store.Blobs("ctl", id)+"/") {
 			t.Fatalf("the job was given %s as %q at %s: %v", name, contents, ref.At, err)
 		}
 	}
-	if used := w.latest(run).State.Used; len(used) != 1 || used[0] != "at:/x" {
+	if used := w.latest(id).State.Used; len(used) != 1 || used[0] != "at:/x" {
 		t.Errorf("the export used %v", used)
 	}
 	// A prefix with no tree exports no file and an empty version.
-	if run, version, files := w.exported(w.client, "/none"); w.head(run).Status != instance.Done || version != "" || len(files) != 0 {
-		t.Fatalf("an export where no tree is gave %s and %v: %v", version, files, w.latest(run).State.Error)
+	if id, version, files := w.exported(w.client, "/none"); w.head(id).Status != run.Done || version != "" || len(files) != 0 {
+		t.Fatalf("an export where no tree is gave %s and %v: %v", version, files, w.latest(id).State.Error)
 	}
 
-	run = w.built("", version, map[string]string{"m.yaml": "kept", "notes": "two"}, func(run string, tree *instance.Submit) {
+	id = w.built("", version, map[string]string{"m.yaml": "kept", "notes": "two"}, func(id string, tree *run.Submit) {
 		tree.Directory, tree.Remove, tree.Job = "/srv/x", true, "another"
 	})
 	w.settle()
-	out, _ := w.latest(run).State.Output.(map[string]any)
+	out, _ := w.latest(id).State.Output.(map[string]any)
 	after, held := w.export(w.client, w.c1, "/x", "")
-	if head := w.head(run); head == nil || head.Status != instance.Done || out["version"] != after.Tree.Version || after.Tree.Version == version || out["missing"] == nil {
-		t.Fatalf("the submit ended %+v with %v, and the tree is at %s: %v", head, out, after.Tree.Version, w.latest(run).State.Error)
+	if head := w.head(id); head == nil || head.Status != run.Done || out["version"] != after.Tree.Version || after.Tree.Version == version || out["missing"] == nil {
+		t.Fatalf("the submit ended %+v with %v, and the tree is at %s: %v", head, out, after.Tree.Version, w.latest(id).State.Error)
 	}
 	if held["notes"] != "two" || held["m.yaml"] != "kept" {
 		t.Fatalf("the tree holds %v", held)
@@ -161,21 +161,21 @@ func Test_ctl_job_exports_and_submits_a_tree(t *testing.T) {
 // the job with the reason, and the tree is as it was.
 func Test_ctl_job_submit_is_checked_again(t *testing.T) {
 	for name, wrong := range map[string]struct {
-		change func(w *world, run string, tree *instance.Submit)
+		change func(w *world, id string, tree *run.Submit)
 		from   string
 		status string
 		says   string
 	}{
-		"a tree built for another prefix": {func(w *world, run string, tree *instance.Submit) { tree.Prefix = "/y" }, "", "denied", "the tree was built for /y, and the job submits /x"},
-		"a file outside the record": {func(w *world, run string, tree *instance.Submit) {
+		"a tree built for another prefix": {func(w *world, id string, tree *run.Submit) { tree.Prefix = "/y" }, "", "denied", "the tree was built for /y, and the job submits /x"},
+		"a file outside the record": {func(w *world, id string, tree *run.Submit) {
 			other := w.submit(waiting, nil, nil)
 			w.settle()
-			tree.Source["notes"] = instance.SourceFile{File: w.latest(other).State.Definition, Hash: "h"}
+			tree.Source["notes"] = run.SourceFile{File: w.latest(other).State.Definition, Hash: "h"}
 		}, "", "error", "the file notes is not among the blobs of the job's run: the run that builds a tree submits it"},
-		"a file under .git": {func(w *world, run string, tree *instance.Submit) {
+		"a file under .git": {func(w *world, id string, tree *run.Submit) {
 			tree.Source["sub/.git/config"] = tree.Source["notes"]
 		}, "", "error", `"sub/.git/config" is not the path of a file in a tree`},
-		"a file under the config directory": {func(w *world, run string, tree *instance.Submit) {
+		"a file under the config directory": {func(w *world, id string, tree *run.Submit) {
 			tree.Source[".corbie/config"] = tree.Source["notes"]
 		}, "", "error", `".corbie/config" is not the path of a file in a tree`},
 		"a tree built from another version": {nil, strings.Repeat("0", 64), "error", "and the submit was built from version " + strings.Repeat("0", 64) + ": export the tree again"},
@@ -193,13 +193,13 @@ func Test_ctl_job_submit_is_checked_again(t *testing.T) {
 			default:
 				from = wrong.from
 			}
-			run := w.built("", from, map[string]string{"notes": "two"}, func(run string, tree *instance.Submit) {
+			id := w.built("", from, map[string]string{"notes": "two"}, func(id string, tree *run.Submit) {
 				if wrong.change != nil {
-					wrong.change(w, run, tree)
+					wrong.change(w, id, tree)
 				}
 			})
 			w.settle()
-			status, text := w.failed(run)
+			status, text := w.failed(id)
 			if status != wrong.status || !strings.Contains(text, wrong.says) {
 				t.Fatalf("the run ended %s: %s", status, text)
 			}
@@ -250,9 +250,9 @@ func Test_ctl_command_needs_every_layer(t *testing.T) {
 	}
 	start := func(c *client.Client, src string, s client.Start) string {
 		place, _ := w.place(c, src, nil)
-		run := w.startAt(c, place, s)
+		started := w.startAt(c, place, s)
 		w.settle()
-		return run
+		return started
 	}
 	for name, tried := range map[string]struct {
 		run    string
@@ -282,11 +282,11 @@ func Test_ctl_command_needs_every_layer(t *testing.T) {
 		t.Errorf("the run was shown as %v: %v", out, w.latest(shown).State.Error)
 	}
 	listed := func(c *client.Client) []any {
-		run := start(c, lister, client.Start{})
-		out, _ := w.latest(run).State.Output.(map[string]any)
+		started := start(c, lister, client.Start{})
+		out, _ := w.latest(started).State.Output.(map[string]any)
 		runs, ok := out["runs"].([]any)
 		if !ok {
-			t.Fatalf("the listing gave %v: %v", out, w.latest(run).State.Error)
+			t.Fatalf("the listing gave %v: %v", out, w.latest(started).State.Error)
 		}
 		return runs
 	}
@@ -371,16 +371,16 @@ func Test_ctl_made_machine_runs_no_command(t *testing.T) {
 	w.xTree()
 	r1 := w.newRunner()
 	at, _ := w.place(w.client, job, map[string]string{"make.js": "return 1"})
-	run := w.startAt(w.client, at, client.Start{})
+	id := w.startAt(w.client, at, client.Start{})
 	w.settle()
-	w.made(r1, run, `
+	w.made(r1, id, `
 		flow: made
 		stages:
 		  read: { job: { command: export, input: { at: /x }, allow: [at:/x] } }
 	`)
 	w.settle()
-	st := w.latest(w.child(run)).State
-	if st.Status != instance.Failed || !strings.Contains(st.Error.Error, "runs no command") {
+	st := w.latest(w.child(id)).State
+	if st.Status != run.Failed || !strings.Contains(st.Error.Error, "runs no command") {
 		t.Fatalf("the machine is %s: %+v", st.Status, st.Error)
 	}
 }
@@ -395,7 +395,7 @@ func Test_ctl_job_submit_taken_late_records_nothing(t *testing.T) {
 			w.xTree()
 			before, _ := w.export(w.client, w.c1, "/x", "")
 			place, _ := w.place(w.client, strings.Replace(submitter, "allow: [at:/x] }", "allow: [at:/x], timeout: 2s }", 1), nil)
-			run := w.built(place, before.Tree.Version, map[string]string{"m.yaml": "kept", "notes": "two"}, nil)
+			id := w.built(place, before.Tree.Version, map[string]string{"m.yaml": "kept", "notes": "two"}, nil)
 			// The step asks for the submit, and its message waits in the
 			// controller's inbox.
 			message := ""
@@ -428,7 +428,7 @@ func Test_ctl_job_submit_taken_late_records_nothing(t *testing.T) {
 				if _, err := w.owner.Delete(ctx, message, store.Overwrite); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := w.client.Cancel(ctx, run, time.Hour); err != nil {
+				if _, err := w.client.Cancel(ctx, id, time.Hour); err != nil {
 					t.Fatal(err)
 				}
 				w.settle()
@@ -437,7 +437,7 @@ func Test_ctl_job_submit_taken_late_records_nothing(t *testing.T) {
 				}
 				w.settle()
 			}
-			if head := w.head(run); head == nil || head.Status != want {
+			if head := w.head(id); head == nil || head.Status != want {
 				t.Fatalf("the run is %+v", head)
 			}
 			after, files := w.export(w.client, w.c1, "/x", "")
@@ -459,9 +459,9 @@ func Test_ctl_job_reads_only_runs_in_its_clients_trees(t *testing.T) {
 	w := newWorld(t)
 	c2id := w.party("c2", identity.Client)
 	w.enrol(c2id, permission.Layer{Allow: []string{"all"}}, nil)
-	at, run := w.place(w.clientOf(c2id), strings.Replace(waiting, "lifetime: singleton", "lifetime: singleton\n\tread: [client:c1]", 1), nil)
+	at, id := w.place(w.clientOf(c2id), strings.Replace(waiting, "lifetime: singleton", "lifetime: singleton\n\tread: [client:c1]", 1), nil)
 	w.settle()
-	if shown, err := w.client.Show(ctx, run); err != nil || shown.Location != at {
+	if shown, err := w.client.Show(ctx, id); err != nil || shown.Location != at {
 		t.Fatalf("the client c1 is shown %+v: %v", shown, err)
 	}
 	prefix := at[:strings.LastIndexByte(at, '/')]
@@ -470,7 +470,7 @@ func Test_ctl_job_reads_only_runs_in_its_clients_trees(t *testing.T) {
 		stages:
 		  show: { job: { command: show, input: { run: %q }, allow: ["runs:%s"] } }
 		output: ${stages.show.output}
-	`, run, prefix)
+	`, id, prefix)
 	lister := fmt.Sprintf(`
 		flow: lister
 		stages:
@@ -485,7 +485,7 @@ func Test_ctl_job_reads_only_runs_in_its_clients_trees(t *testing.T) {
 		t.Errorf("the job's show ended %s: %s", status, text)
 	}
 	out, _ := w.latest(ls).State.Output.(map[string]any)
-	if runs, ok := out["runs"].([]any); !ok || len(runs) != 0 || w.head(ls).Status != instance.Done {
+	if runs, ok := out["runs"].([]any); !ok || len(runs) != 0 || w.head(ls).Status != run.Done {
 		t.Errorf("the job's ls ended %s with %v", w.head(ls).Status, out)
 	}
 }
@@ -505,10 +505,10 @@ func Test_ctl_job_submit_is_not_ordered_by_names(t *testing.T) {
 	}
 	// The job's submit is named an hour before the client's.
 	before, _ := w.export(w.client, w.c1, "/x", "")
-	run := w.built("", before.Tree.Version, map[string]string{"m.yaml": "kept", "notes": "two"}, nil)
+	id := w.built("", before.Tree.Version, map[string]string{"m.yaml": "kept", "notes": "two"}, nil)
 	w.settle()
-	if head := w.head(run); head == nil || head.Status != instance.Done {
-		t.Fatalf("the job's submit ended %+v: %v", head, w.latest(run).State.Error)
+	if head := w.head(id); head == nil || head.Status != run.Done {
+		t.Fatalf("the job's submit ended %+v: %v", head, w.latest(id).State.Error)
 	}
 	// A client's submit named before the job's is taken too.
 	behind := w.clientOf(w.c1)
@@ -575,13 +575,13 @@ func Test_ctl_hook_cannot_move_a_command(t *testing.T) {
 		t.Fatalf("the tree gave %+v", r)
 	}
 	place, _ := w.place(w.client, mover, nil)
-	run := w.startAt(w.client, place, client.Start{})
+	id := w.startAt(w.client, place, client.Start{})
 	w.settle()
-	status, text := w.failed(run)
+	status, text := w.failed(id)
 	if status != "denied" || !strings.Contains(text, "at:/y") {
 		t.Fatalf("the run ended %s: %s", status, text)
 	}
-	if out := w.latest(run).State.Output; out != nil {
+	if out := w.latest(id).State.Output; out != nil {
 		t.Errorf("the run gave %v", out)
 	}
 }

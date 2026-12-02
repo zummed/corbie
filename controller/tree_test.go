@@ -17,9 +17,9 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
@@ -66,7 +66,7 @@ func sortedNames(m map[string]string) []string {
 
 // submitTree sends a tree from a client and runs the controller until it
 // comes to rest. It gives the receipt.
-func (w *world) submitTree(c *client.Client, tree *client.Tree) *instance.Receipt {
+func (w *world) submitTree(c *client.Client, tree *client.Tree) *run.Receipt {
 	w.t.Helper()
 	message, err := c.Submit(ctx, tree, 0)
 	if err != nil {
@@ -84,7 +84,7 @@ func (w *world) submitTree(c *client.Client, tree *client.Tree) *instance.Receip
 func (w *world) at(location string) map[string]string {
 	runs := map[string]string{}
 	for _, name := range append(w.list(store.Running("ctl")), w.list(store.Finished("ctl"))...) {
-		head := w.head(store.InstanceOf("ctl", name))
+		head := w.head(store.RunOf("ctl", name))
 		if head != nil && head.Location == location && head.Parent == "" {
 			runs[head.Name] = head.Status
 		}
@@ -135,14 +135,14 @@ func Test_ctl_submit_is_refused_naming_the_tree(t *testing.T) {
 			t.Fatalf("%s: %s", prefix, r.Refused)
 		}
 	}
-	for refused, try := range map[string]func() *instance.Receipt{
-		"/home/x is inside the tree /home":                 func() *instance.Receipt { return w.submitTree(w.client, at("/home/x")) },
-		"the tree /a/b is inside /a":                       func() *instance.Receipt { return w.submitTree(w.client, at("/a", "/a/c")) },
-		"the tree /home belongs to the client c1":          func() *instance.Receipt { return w.submitTree(w.clientOf(c2), at("/home")) },
-		"/ is never a tree":                                func() *instance.Receipt { return w.submitTree(w.client, at("/", "/m")) },
-		"the location /h/a/b is below /h/a":                func() *instance.Receipt { return w.submitTree(w.client, at("/h", "/h/a", "/h/a/b")) },
-		"the location /elsewhere/m is not in the tree /in": func() *instance.Receipt { return w.submitTree(w.client, at("/in", "/elsewhere/m")) },
-		"the location /r/m is below /r":                    func() *instance.Receipt { return w.submitTree(w.client, at("/r", "/r", "/r/m")) },
+	for refused, try := range map[string]func() *run.Receipt{
+		"/home/x is inside the tree /home":                 func() *run.Receipt { return w.submitTree(w.client, at("/home/x")) },
+		"the tree /a/b is inside /a":                       func() *run.Receipt { return w.submitTree(w.client, at("/a", "/a/c")) },
+		"the tree /home belongs to the client c1":          func() *run.Receipt { return w.submitTree(w.clientOf(c2), at("/home")) },
+		"/ is never a tree":                                func() *run.Receipt { return w.submitTree(w.client, at("/", "/m")) },
+		"the location /h/a/b is below /h/a":                func() *run.Receipt { return w.submitTree(w.client, at("/h", "/h/a", "/h/a/b")) },
+		"the location /elsewhere/m is not in the tree /in": func() *run.Receipt { return w.submitTree(w.client, at("/in", "/elsewhere/m")) },
+		"the location /r/m is below /r":                    func() *run.Receipt { return w.submitTree(w.client, at("/r", "/r", "/r/m")) },
 	} {
 		if r := try(); r.Taken || !strings.Contains(r.Refused, refused) {
 			t.Errorf("want %q, the submit gave %+v", refused, r)
@@ -201,7 +201,7 @@ func Test_ctl_submit_receipt_names_what_it_did(t *testing.T) {
 	r := w.submitTree(w.client, w.tree("/h", "/srv/a", files, map[string]string{"work.js": "return 1"}))
 	done := r.Tree
 	if !r.Taken || done.Before != "" || len(done.Locations) != 2 || done.Locations[1].What != "started" ||
-		done.Locations[0] != (instance.Recorded{Location: "/h/uses", Lifetime: "transient", What: "recorded"}) {
+		done.Locations[0] != (run.Recorded{Location: "/h/uses", Lifetime: "transient", What: "recorded"}) {
 		t.Fatalf("the first submit gave %+v %+v", r, done)
 	}
 	if want := []string{"secret TOKEN for /h/uses", "value HOST for /h/uses", "value HOST for /h/waiting"}; !slices.Equal(done.Missing, want) {
@@ -317,15 +317,15 @@ func Test_ctl_a_moved_line_is_recorded(t *testing.T) {
 	transient := strings.Replace(waiting, "lifetime: singleton", "update: restart", 1)
 	w.submitTree(w.client, w.tree("/m", "", map[string]string{"/m": transient}, nil))
 	start := func() string {
-		run, err := w.client.Start(ctx, client.Start{At: "/m"})
+		id, err := w.client.Start(ctx, client.Start{At: "/m"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		return run
+		return id
 	}
-	line := func(run string) string {
-		def, err := machine.Load(ctx, w.owner, w.latest(run).State.Definition)
+	line := func(id string) string {
+		def, err := machine.Load(ctx, w.owner, w.latest(id).State.Definition)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -343,7 +343,7 @@ func Test_ctl_a_moved_line_is_recorded(t *testing.T) {
 	// A changed transient file with update: restart is changed, and its
 	// runs are cancelled and not started again.
 	done = w.submitTree(w.client, w.tree("/m", "", map[string]string{"/m": transient + "\ttitle: changed\n"}, nil)).Tree
-	if done.Locations[0] != (instance.Recorded{Location: "/m", Lifetime: "transient", What: "changed"}) || len(done.Cancelled) != 2 {
+	if done.Locations[0] != (run.Recorded{Location: "/m", Lifetime: "transient", What: "changed"}) || len(done.Cancelled) != 2 {
 		t.Fatalf("the changed file's submit did %+v", done)
 	}
 }
@@ -363,7 +363,7 @@ func Test_ctl_removal_cancels_only_root_runs(t *testing.T) {
 	root := w.submitTree(w.client, w.tree("/r", "", map[string]string{"/r/p": parent, "/r/q": waiting}, nil)).Tree.Locations[0].Run
 	child := ""
 	for _, name := range w.list(store.Running("ctl")) {
-		if head := w.head(store.InstanceOf("ctl", name)); head.Parent == root {
+		if head := w.head(store.RunOf("ctl", name)); head.Parent == root {
 			child = head.Name
 			if head.Location != "/r/p" {
 				t.Fatalf("the child runs at %q", head.Location)
@@ -393,18 +393,18 @@ func Test_ctl_client_starts_its_own_transient_locations(t *testing.T) {
 	held := "flow: held\nstages:\n  s: { job: { script: ./work.js, approve: true } }\n"
 	done := w.submitTree(w.client, w.tree("/t", "", map[string]string{"/t/a": transient, "/t/s": waiting, "/t/k": keyed, "/t/held": held},
 		map[string]string{"work.js": "return 1"})).Tree
-	if done.Locations[1] != (instance.Recorded{Location: "/t/held", Lifetime: "transient", What: "recorded"}) {
+	if done.Locations[1] != (run.Recorded{Location: "/t/held", Lifetime: "transient", What: "recorded"}) {
 		t.Fatalf("a file whose marked job has no hook before it: %+v", done.Locations)
 	}
 	start := func(c *client.Client, at string) string {
-		run, err := c.Start(ctx, client.Start{At: at})
+		id, err := c.Start(ctx, client.Start{At: at})
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		r, err := c.Receipt(ctx, strings.SplitN(run, "/", 2)[1])
+		r, err := c.Receipt(ctx, strings.SplitN(id, "/", 2)[1])
 		if err != nil || r == nil {
-			t.Fatalf("no receipt for %s: %v", run, err)
+			t.Fatalf("no receipt for %s: %v", id, err)
 		}
 		return r.Refused
 	}
@@ -440,19 +440,19 @@ func Test_ctl_values_are_read_at_the_first_step(t *testing.T) {
 	transient := strings.Replace(waiting, "lifetime: singleton", "", 1)
 	w.submitTree(w.client, w.tree("/v", "", map[string]string{"/v/m": transient}, nil))
 	start := func() string {
-		run, err := w.client.Start(ctx, client.Start{At: "/v/m"})
+		name, err := w.client.Start(ctx, client.Start{At: "/v/m"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		return run
+		return name
 	}
-	end := func(run string) *instance.State {
-		if _, err := w.client.Send(ctx, w.to(run), "end", nil, 0); err != nil {
+	end := func(name string) *run.State {
+		if _, err := w.client.Send(ctx, w.to(name), "end", nil, 0); err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		return &w.latest(run).State
+		return &w.latest(name).State
 	}
 	unset := start()
 	if st := end(unset); st.Status != "failed" || !strings.Contains(st.Error.Error, "the value HOST is not set at /v/m or above") {
@@ -460,9 +460,9 @@ func Test_ctl_values_are_read_at_the_first_step(t *testing.T) {
 	}
 	set("/", "far")
 	set("/v", "near")
-	run := start()
+	name := start()
 	set("/v", "later")
-	if st := end(run); st.Status != "done" || st.Output != "near" {
+	if st := end(name); st.Status != "done" || st.Output != "near" {
 		t.Fatalf("the run ended %s with %v: %v", st.Status, st.Output, st.Error)
 	}
 	// A child takes its parent's values.
@@ -514,7 +514,7 @@ func Test_ctl_values_and_secrets_by_location(t *testing.T) {
 		t.Fatalf("the runner was sent %v", jobs)
 	}
 	data, _, _ := w.owner.Read(ctx, jobs[0])
-	var msg instance.Message
+	var msg run.Message
 	if _, err := identity.Read(data, jobs[0], w.ctl.Card, r1, &msg); err != nil {
 		t.Fatal(err)
 	}
@@ -549,7 +549,7 @@ func (w *world) trees() string {
 // stops the controller after a number of writes in the second; a controller
 // that has never run before carries on, late by as much as is given. It
 // gives what is left, the second receipt, and whether the stop happened.
-func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *instance.Receipt, bool) {
+func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *run.Receipt, bool) {
 	w := newWorld(t)
 	plain := "flow: plain\nstages:\n  s: { job: { script: ./one.js } }\n"
 	gone := strings.Replace(waiting, "statechart: waiting", "statechart: gone", 1)
@@ -595,7 +595,7 @@ func Test_ctl_submit_stopped_after_every_write(t *testing.T) {
 		!strings.Contains(want, "files: map[kept.yaml:kept new:new notes:two] kept under 3 names") {
 		t.Fatalf("the submit never stopped left:\n%s", want)
 	}
-	tooLate := instance.MessageLife + identity.ClockAllowance + time.Minute
+	tooLate := run.MessageLife + identity.ClockAllowance + time.Minute
 	for _, late := range []time.Duration{0, tooLate} {
 		for n := int64(0); ; n++ {
 			got, receipt, stopped := submitStory(t, n, late)
@@ -644,12 +644,12 @@ func Test_ctl_submit_reads_only_its_own_uploads(t *testing.T) {
 		}
 	}
 	// A definition in a record of the client's own, named in a submit.
-	run := w.submit(waiting, nil, nil)
+	id := w.submit(waiting, nil, nil)
 	w.settle()
-	ref := w.latest(run).State.Definition
+	ref := w.latest(id).State.Definition
 	name := "20261010T120000.000000Z-000001"
-	msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: "/o",
-		Files: map[string]instance.SubmitFile{"/o": {Definition: ref, Hash: "h"}}}}
+	msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/o",
+		Files: map[string]run.SubmitFile{"/o": {Definition: ref, Hash: "h"}}}}
 	at := store.Message("ctl", "c1", name)
 	data, err := w.c1.Write(at, w.clock(), w.clock().Add(time.Minute), msg, w.ctl.Card)
 	if err != nil {
@@ -664,7 +664,7 @@ func Test_ctl_submit_reads_only_its_own_uploads(t *testing.T) {
 	}
 	// A definition among the uploads that names a script in that record.
 	name = "20261010T120000.000000Z-000002"
-	elsewhere := store.Blob("ctl", run, blob.NewName())
+	elsewhere := store.Blob("ctl", id, blob.NewName())
 	draft := w.tree("/o", "", map[string]string{"/o": "flow: plain\nstages:\n  s: { job: { script: ./one.js } }\n"},
 		map[string]string{"one.js": "return 1"}).Machines[0].Draft
 	def, err := draft.Write(ctx, func(typ string, contents []byte) (blob.Ref, error) {
@@ -677,8 +677,8 @@ func Test_ctl_submit_reads_only_its_own_uploads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg = &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: "/o",
-		Files: map[string]instance.SubmitFile{"/o": {Definition: def, Hash: "h"}}}}
+	msg = &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/o",
+		Files: map[string]run.SubmitFile{"/o": {Definition: def, Hash: "h"}}}}
 	at = store.Message("ctl", "c1", name)
 	if data, err = w.c1.Write(at, w.clock(), w.clock().Add(time.Minute), msg, w.ctl.Card); err != nil {
 		t.Fatal(err)
@@ -767,12 +767,12 @@ func Test_ctl_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
 	}
 	runs := w.at("/s")
 	var running string
-	for run, status := range runs {
-		if status == instance.Running {
-			running = run
+	for id, status := range runs {
+		if status == run.Running {
+			running = id
 		}
 	}
-	if runs[old] != instance.Cancelled || running == "" || w.latest(running).State.Title != "changed" {
+	if runs[old] != run.Cancelled || running == "" || w.latest(running).State.Title != "changed" {
 		t.Fatalf("the runs at /s are %v", runs)
 	}
 }
@@ -812,7 +812,7 @@ func Test_ctl_singleton_waits_for_every_run_it_replaces(t *testing.T) {
 		}
 	}
 	single := r.Tree.Locations[0].Run
-	if w.head(one).Status != instance.Cancelled || w.head(two).Status != instance.Running || w.head(single) != nil {
+	if w.head(one).Status != run.Cancelled || w.head(two).Status != run.Running || w.head(single) != nil {
 		t.Fatalf("with one run still running the runs at /s are %v", w.at("/s"))
 	}
 	w.afresh(inner)
@@ -820,7 +820,7 @@ func Test_ctl_singleton_waits_for_every_run_it_replaces(t *testing.T) {
 		w.settle()
 		w.tick(time.Second)
 	}
-	if runs := w.at("/s"); runs[two] != instance.Cancelled || runs[single] != instance.Running {
+	if runs := w.at("/s"); runs[two] != run.Cancelled || runs[single] != run.Running {
 		t.Fatalf("the runs at /s are %v", runs)
 	}
 }
@@ -840,7 +840,7 @@ func Test_ctl_singleton_waits_for_the_children_of_the_run_it_replaces(t *testing
 	w.settle()
 	var child string
 	for _, name := range w.list(store.Running("ctl")) {
-		if head := w.head(store.InstanceOf("ctl", name)); head != nil && head.Parent == old {
+		if head := w.head(store.RunOf("ctl", name)); head != nil && head.Parent == old {
 			child = head.Name
 		}
 	}
@@ -865,7 +865,7 @@ func Test_ctl_singleton_waits_for_the_children_of_the_run_it_replaces(t *testing
 		t.Fatalf("the submit gave %+v", r)
 	}
 	single := r.Tree.Locations[0].Run
-	if w.head(old).Status != instance.Cancelled || w.head(child).Status != instance.Running || w.head(single) != nil {
+	if w.head(old).Status != run.Cancelled || w.head(child).Status != run.Running || w.head(single) != nil {
 		t.Fatalf("with the child still running the new singleton is %+v", w.head(single))
 	}
 	// The controller's start of the singleton is good for ever: a client
@@ -891,7 +891,7 @@ func Test_ctl_singleton_waits_for_the_children_of_the_run_it_replaces(t *testing
 		w.settle()
 		w.tick(time.Second)
 	}
-	if w.head(child).Status != instance.Cancelled || w.head(single) == nil || w.head(single).Status != instance.Running {
+	if w.head(child).Status != run.Cancelled || w.head(single) == nil || w.head(single).Status != run.Running {
 		t.Fatalf("the runs at /s are %v", w.at("/s"))
 	}
 	if err := w.client.Started(ctx, single, time.Millisecond); err != nil {
@@ -911,14 +911,14 @@ func (r *reading) Read(ctx context.Context, name string) ([]byte, store.Mark, er
 }
 
 // cancels says whether a message in the controller's inbox cancels a run.
-func (w *world) cancels(name, run string) bool {
+func (w *world) cancels(name, id string) bool {
 	data, _, err := w.owner.Read(ctx, name)
 	if err != nil || data == nil {
 		return false
 	}
-	var msg instance.Message
+	var msg run.Message
 	if _, err := identity.Read(data, name, w.ctl.Card, w.ctl, &msg); err != nil {
 		return false
 	}
-	return msg.Kind == instance.KindCancel && msg.Instance == run
+	return msg.Kind == run.KindCancel && msg.Run == id
 }

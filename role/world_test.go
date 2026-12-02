@@ -13,10 +13,10 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 
@@ -128,7 +128,7 @@ func (w *world) submit(src string, files map[string]string, input any) string {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	for r := (*instance.Receipt)(nil); r == nil; {
+	for r := (*run.Receipt)(nil); r == nil; {
 		w.h.call("ctl", w.controller)
 		if r, err = w.client.Receipt(ctx, message); err != nil {
 			w.t.Fatal(err)
@@ -137,11 +137,11 @@ func (w *world) submit(src string, files map[string]string, input any) string {
 			w.t.Fatalf("the submit of %s was refused: %s", at, r.Refused)
 		}
 	}
-	run, err := w.client.Start(ctx, client.Start{At: at, Input: input})
+	id, err := w.client.Start(ctx, client.Start{At: at, Input: input})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return run
+	return id
 }
 
 // changed says how many changes have been made to the store.
@@ -169,20 +169,20 @@ func (w *world) list(under string) []string {
 	return names
 }
 
-func (w *world) head(run string) *instance.Head {
+func (w *world) head(id string) *run.Head {
 	w.t.Helper()
-	head, _, err := instance.ReadHead(ctx, w.owner, w.ctl.Card, run)
+	head, _, err := run.ReadHead(ctx, w.owner, w.ctl.Card, id)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	return head
 }
 
-func (w *world) steps(run string) []*instance.Step {
+func (w *world) steps(id string) []*run.Step {
 	w.t.Helper()
-	var all []*instance.Step
+	var all []*run.Step
 	for n := 1; ; n++ {
-		step, err := instance.ReadStep(ctx, w.owner, w.ctl.Card, w.ctl, run, n)
+		step, err := run.ReadStep(ctx, w.owner, w.ctl.Card, w.ctl, id, n)
 		if err != nil {
 			w.t.Fatal(err)
 		}
@@ -203,24 +203,24 @@ func (w *world) play() {
 	sender := store.Sender{}
 	for _, name := range w.list(store.Inbox("r1")) {
 		data, _, _ := w.owner.Read(ctx, name)
-		var msg instance.Message
+		var msg run.Message
 		value, err := identity.Read(data, name, w.ctl.Card, w.r1, &msg)
 		if err != nil {
 			w.t.Fatalf("%s: %v", name, err)
 		}
 		switch {
-		case !value.Good(w.h.clock()) || msg.Kind != instance.KindJob:
+		case !value.Good(w.h.clock()) || msg.Kind != run.KindJob:
 			w.owner.Delete(ctx, name, store.Overwrite)
 		case w.answered[name]:
 		default:
 			job := msg.Job
-			result := &instance.Result{Job: job.Name, Attempt: job.Attempt, Status: instance.Done, Output: map[string]any{"attempt": float64(job.Attempt)}}
+			result := &run.Result{Job: job.Name, Attempt: job.Attempt, Status: run.Done, Output: map[string]any{"attempt": float64(job.Attempt)}}
 			if strings.HasPrefix(job.Name, "flaky") && job.Attempt == 1 {
 				result.Status, result.Output = machine.StatusError, nil
 				result.Error = &machine.Error{Status: machine.StatusError, Error: "not the first time"}
 			}
 			at := store.Message("ctl", "r1", sender.Next(w.h.clock()))
-			signed, err := w.r1.Write(at, w.h.clock(), time.Time{}, &instance.Message{Kind: instance.KindResult, Instance: job.Instance, Result: result}, w.ctl.Card)
+			signed, err := w.r1.Write(at, w.h.clock(), time.Time{}, &run.Message{Kind: run.KindResult, Run: job.Run, Result: result}, w.ctl.Card)
 			if err != nil {
 				w.t.Fatal(err)
 			}
@@ -266,7 +266,7 @@ func (w *world) outcome() string {
 	var b strings.Builder
 	byMachine := map[string]string{}
 	for _, at := range append(w.list(store.Running("ctl")), w.list(store.Finished("ctl"))...) {
-		inst := store.InstanceOf("ctl", at)
+		inst := store.RunOf("ctl", at)
 		if head := w.head(inst); head != nil {
 			byMachine[head.Machine] = inst
 		}
@@ -279,14 +279,14 @@ func (w *world) outcome() string {
 	for _, name := range machines {
 		inst := byMachine[name]
 		var given, asked []string
-		var last *instance.Step
+		var last *run.Step
 		for _, step := range w.steps(inst) {
 			last = step
 			for _, event := range step.Events {
 				given = append(given, event.Name)
 			}
 			for _, ask := range step.Asks {
-				if ask.Kind == instance.AskReceipt || (ask.Kind == instance.AskWake && (ask.What == "trim" || ask.What == "remove")) {
+				if ask.Kind == run.AskReceipt || (ask.Kind == run.AskWake && (ask.What == "trim" || ask.What == "remove")) {
 					continue
 				}
 				text := ask.Kind + " " + ask.Name

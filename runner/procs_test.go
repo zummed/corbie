@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 )
 
@@ -63,7 +63,7 @@ func standIn(as string, args []string) bool {
 		// then never ends.
 		w := newWorld(nil)
 		_, err := w.leave(w.ctl, "work", `fs.write(input.marker, { text: exec.run(input.program, { args: ["starts-one"] }).out.trim() }); for (;;) {}`,
-			func(j *instance.Job) {
+			func(j *run.Job) {
 				j.Input, j.Timeout = map[string]any{"marker": args[0], "program": program()}, machine.Duration(time.Minute)
 			})
 		if err != nil {
@@ -119,7 +119,7 @@ func Test_run_job_running_at_pass_end_is_stopped_and_answered(t *testing.T) {
 	w := newWorld(t)
 	marker := filepath.Join(t.TempDir(), "running")
 	w.job(w.ctl, "long", `fs.write(input.marker, { text: exec.run(input.program, { args: ["says-its-parent"] }).out.trim() }); for (;;) {}`,
-		func(j *instance.Job) {
+		func(j *run.Job) {
 			j.Input, j.Timeout = map[string]any{"marker": marker, "program": program()}, machine.Duration(8*time.Second)
 		})
 	end := passing(w.runner("all"))
@@ -145,10 +145,10 @@ func Test_run_job_end_stops_what_started_at_the_last_moment(t *testing.T) {
 	// The last thing the script does is start a program that goes on by
 	// itself, and then it returns.
 	w.job(w.ctl, "work", `return exec.run(input.program, { args: ["starts-one"] }).out.trim()`,
-		func(j *instance.Job) { j.Input = map[string]any{"program": program()} })
+		func(j *run.Job) { j.Input = map[string]any{"program": program()} })
 	pass(t, w.runner("all"))
 	got := w.results()["work"]
-	if got == nil || got.Status != instance.Done {
+	if got == nil || got.Status != run.Done {
 		t.Fatalf("the result is %+v", got)
 	}
 	said, _ := got.Output.(string)
@@ -176,12 +176,12 @@ func Test_run_relative_scratch_setting_resolved_once(t *testing.T) {
 		fs.write("a.txt", { text: "written" })
 		const [where, read] = exec.run(input.program, { args: ["says-where-it-is", "a.txt"] }).out.split("\n")
 		return { read, where, files: fs.list(".", { deep: true }).length }`,
-		func(j *instance.Job) { j.Input = map[string]any{"program": program()} })
+		func(j *run.Job) { j.Input = map[string]any{"program": program()} })
 	r := w.runner("all")
 	r.Scratch = "scratch-here"
 	pass(t, r)
 	got := w.results()["work"]
-	if got == nil || got.Status != instance.Done {
+	if got == nil || got.Status != run.Done {
 		t.Fatalf("the result is %+v", got)
 	}
 	out := got.Output.(map[string]any)

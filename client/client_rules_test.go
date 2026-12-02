@@ -13,7 +13,7 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -22,15 +22,15 @@ import (
 func Test_client_listing_never_misses_a_run_that_ends(t *testing.T) {
 	a := arrange(t)
 	ends, other := a.named("ends"), a.named("other")
-	a.head(ends, instance.Running, 1)
-	a.head(other, instance.Running, 1)
+	a.head(ends, run.Running, 1)
+	a.head(other, run.Running, 1)
 	// The run ends after the first of the two listings, as the controller
 	// ends one: its head is written among the finished, and then removed
 	// from the running.
 	listings := 0
 	a.hooked.listed = func(under string, listed []store.Listed) []store.Listed {
 		if listings++; listings == 1 {
-			a.head(ends, instance.Done, 2)
+			a.head(ends, run.Done, 2)
 			if _, err := a.owner.Delete(ctx, store.RunningHead("controller", ends), store.Overwrite); err != nil {
 				t.Error(err)
 			}
@@ -41,9 +41,9 @@ func Test_client_listing_never_misses_a_run_that_ends(t *testing.T) {
 	if err != nil || len(runs) != 2 {
 		t.Fatalf("a run that ended during the listing is missing from it: %+v, %v", runs, err)
 	}
-	for _, run := range runs {
-		if want := map[string]string{ends: instance.Done, other: instance.Running}[run.ID]; run.Status != want {
-			t.Fatalf("%s is listed as %s, want %s", run.ID, run.Status, want)
+	for _, r := range runs {
+		if want := map[string]string{ends: run.Done, other: run.Running}[r.ID]; r.Status != want {
+			t.Fatalf("%s is listed as %s, want %s", r.ID, r.Status, want)
 		}
 	}
 }
@@ -53,9 +53,9 @@ func Test_client_listing_never_misses_a_run_that_ends(t *testing.T) {
 func Test_client_follow_reads_once_more_after_end(t *testing.T) {
 	a := arrange(t)
 	root := a.named("root")
-	a.step(root, 1, instance.Running, a.job("work"))
+	a.step(root, 1, run.Running, a.job("work"))
 	a.emit(root, "work", 1, "the last thing the job said")
-	a.step(root, 2, instance.Done)
+	a.step(root, 2, run.Done)
 	// The store's first listing of the emits does not show the entry yet.
 	listings := 0
 	a.hooked.listed = func(under string, listed []store.Listed) []store.Listed {
@@ -66,9 +66,9 @@ func Test_client_follow_reads_once_more_after_end(t *testing.T) {
 		}
 		return listed
 	}
-	run, told := a.follow(root)
-	if run.Status != instance.Done || !slices.Contains(told, `root emit "the last thing the job said"`) {
-		t.Fatalf("the follow ended %s having been told %v", run.Status, told)
+	r, told := a.follow(root)
+	if r.Status != run.Done || !slices.Contains(told, `root emit "the last thing the job said"`) {
+		t.Fatalf("the follow ended %s having been told %v", r.Status, told)
 	}
 }
 
@@ -79,60 +79,60 @@ func Test_client_receipt_for_another_message_not_believed(t *testing.T) {
 	// The controller refused one start. Whoever keeps the store files that
 	// receipt under another run's start, and under a cancel.
 	refused, good := a.named("0000000001"), a.named("0000000002")
-	message := func(run string) string { return run[strings.IndexByte(run, '/')+1:] }
+	message := func(id string) string { return id[strings.IndexByte(id, '/')+1:] }
 	at := store.Receipt("controller", "client", message(refused))
-	value, err := a.ctl.Write(at, time.Now(), time.Time{}, &instance.Receipt{Refused: "the definition does not pass its check"}, a.ID.Card)
+	value, err := a.ctl.Write(at, time.Now(), time.Time{}, &run.Receipt{Refused: "the definition does not pass its check"}, a.ID.Card)
 	a.put(at, value, err)
-	if run, err := a.Show(ctx, refused); err != nil || run.Status != instance.Failed {
-		t.Fatalf("the refused start is shown as %+v, %v", run, err)
+	if r, err := a.Show(ctx, refused); err != nil || r.Status != run.Failed {
+		t.Fatalf("the refused start is shown as %+v, %v", r, err)
 	}
 	a.put(store.Receipt("controller", "client", message(good)), value, nil)
 	a.put(store.Receipt("controller", "client", "a-cancel"), value, nil)
-	if run, err := a.Show(ctx, good); !errors.Is(err, identity.ErrAltered) {
-		t.Fatalf("a receipt moved from another message was believed: the run is shown as %+v, %v", run, err)
+	if r, err := a.Show(ctx, good); !errors.Is(err, identity.ErrAltered) {
+		t.Fatalf("a receipt moved from another message was believed: the run is shown as %+v, %v", r, err)
 	}
 	if receipt, err := a.Receipt(ctx, "a-cancel"); !errors.Is(err, identity.ErrAltered) {
 		t.Fatalf("a receipt moved from another message was believed: %+v, %v", receipt, err)
 	}
 	// One signed by somebody else is no better.
 	at = store.Receipt("controller", "client", "another")
-	value, err = a.run.Write(at, time.Now(), time.Time{}, &instance.Receipt{Taken: true}, a.ID.Card)
+	value, err = a.run.Write(at, time.Now(), time.Time{}, &run.Receipt{Taken: true}, a.ID.Card)
 	a.put(at, value, err)
 	if receipt, err := a.Receipt(ctx, "another"); !errors.Is(err, identity.ErrAltered) {
 		t.Fatalf("a receipt the controller did not sign was believed: %+v, %v", receipt, err)
 	}
 }
 
-// A step is believed only for the instance and the number the controller
+// A step is believed only for the run and the number the controller
 // signed it for.
 func Test_client_step_moved_between_records_not_believed(t *testing.T) {
 	a := arrange(t)
 	ended, going := a.named("ended"), a.named("going")
-	a.step(ended, 1, instance.Running)
-	a.step(ended, 2, instance.Done)
-	a.step(going, 1, instance.Running)
-	a.head(going, instance.Running, 1)
-	if run, err := a.Show(ctx, going); err != nil || run.Status != instance.Running {
-		t.Fatalf("the run is shown as %+v, %v", run, err)
+	a.step(ended, 1, run.Running)
+	a.step(ended, 2, run.Done)
+	a.step(going, 1, run.Running)
+	a.head(going, run.Running, 1)
+	if r, err := a.Show(ctx, going); err != nil || r.Status != run.Running {
+		t.Fatalf("the run is shown as %+v, %v", r, err)
 	}
 	// Whoever keeps the store moves the other run's last step into this
 	// run's record, where its next step would be.
 	moved, _, err := a.owner.Read(ctx, store.Step("controller", ended, 2))
 	a.put(store.Step("controller", going, 2), moved, err)
-	if run, err := a.Show(ctx, going); !errors.Is(err, identity.ErrAltered) {
-		t.Fatalf("a step moved in from another record was believed: the run is shown as %+v, %v", run, err)
+	if r, err := a.Show(ctx, going); !errors.Is(err, identity.ErrAltered) {
+		t.Fatalf("a step moved in from another record was believed: the run is shown as %+v, %v", r, err)
 	}
 	within, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if run, err := a.Follow(within, going, time.Millisecond, func(client.Entry) {}); !errors.Is(err, identity.ErrAltered) {
-		t.Fatalf("a follow believed a step moved in from another record: %+v, %v", run, err)
+	if r, err := a.Follow(within, going, time.Millisecond, func(client.Entry) {}); !errors.Is(err, identity.ErrAltered) {
+		t.Fatalf("a follow believed a step moved in from another record: %+v, %v", r, err)
 	}
 	// A step of its own under another number is no better.
 	a.owner.Delete(ctx, store.Step("controller", going, 2), store.Overwrite)
 	own, _, err := a.owner.Read(ctx, store.Step("controller", going, 1))
 	a.put(store.Step("controller", going, 2), own, err)
-	if run, err := a.Show(ctx, going); !errors.Is(err, identity.ErrAltered) {
-		t.Fatalf("a step moved to another number was believed: the run is shown as %+v, %v", run, err)
+	if r, err := a.Show(ctx, going); !errors.Is(err, identity.ErrAltered) {
+		t.Fatalf("a step moved to another number was believed: the run is shown as %+v, %v", r, err)
 	}
 }
 
@@ -146,23 +146,23 @@ func Test_client_waiting_status_only_before_taken_up(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run, err := a.Show(ctx, sent); err != nil || run.Status != instance.Waiting || run.Step != 0 || run.Jobs+run.Timers+len(run.Tickets) != 0 {
-		t.Fatalf("a run sent and not taken up is shown as %+v, %v", run, err)
+	if got, err := a.Show(ctx, sent); err != nil || got.Status != run.Waiting || got.Step != 0 || got.Jobs+got.Timers+len(got.Tickets) != 0 {
+		t.Fatalf("a run sent and not taken up is shown as %+v, %v", got, err)
 	}
 
 	l := local(t)
 	shown := func(id string, waits func(*client.Run) bool) *client.Run {
 		t.Helper()
 		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			run, err := l.Show(ctx, id)
+			got, err := l.Show(ctx, id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if run.Status != instance.Waiting && (run.HasEnded() || waits(run)) {
-				return run
+			if got.Status != run.Waiting && (got.HasEnded() || waits(got)) {
+				return got
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("the run never came to wait: %+v", run)
+				t.Fatalf("the run never came to wait: %+v", got)
 			}
 		}
 	}
@@ -182,9 +182,9 @@ func Test_client_waiting_status_only_before_taken_up(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := shown(held, func(r *client.Run) bool { return len(r.Tickets) > 0 })
-	if run.Status != instance.Running || !slices.Equal(run.Tickets, []string{"verdict"}) || run.Timers != 1 {
-		t.Fatalf("a run waiting on a ticket and a timer is shown as %+v", run)
+	got := shown(held, func(r *client.Run) bool { return len(r.Tickets) > 0 })
+	if got.Status != run.Running || !slices.Equal(got.Tickets, []string{"verdict"}) || got.Timers != 1 {
+		t.Fatalf("a run waiting on a ticket and a timer is shown as %+v", got)
 	}
 	// Waiting on a job.
 	busy, err := l.Run(ctx, draft(t, `
@@ -195,9 +195,9 @@ func Test_client_waiting_status_only_before_taken_up(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run = shown(busy, func(r *client.Run) bool { return r.Jobs > 0 })
-	if run.Status != instance.Running || run.Jobs != 1 {
-		t.Fatalf("a run waiting on a job is shown as %+v", run)
+	got = shown(busy, func(r *client.Run) bool { return r.Jobs > 0 })
+	if got.Status != run.Running || got.Jobs != 1 {
+		t.Fatalf("a run waiting on a job is shown as %+v", got)
 	}
 	// A listing gives the same word, and none is listed as waiting. A run
 	// is shown from its record, and its head is written a moment after the
@@ -210,19 +210,19 @@ func Test_client_waiting_status_only_before_taken_up(t *testing.T) {
 		}
 	}
 	for _, row := range rows {
-		if row.Status != instance.Running {
+		if row.Status != run.Running {
 			t.Fatalf("a run that has started is listed as %s", row.Status)
 		}
 	}
-	if rows, _ := l.List(ctx, client.Filter{Status: instance.Waiting}); len(rows) != 0 {
+	if rows, _ := l.List(ctx, client.Filter{Status: run.Waiting}); len(rows) != 0 {
 		t.Fatalf("a run that has started is found by the status waiting: %+v", rows[0])
 	}
 	for _, id := range []string{held, busy} {
 		if _, err := l.Cancel(ctx, id, 0); err != nil {
 			t.Fatal(err)
 		}
-		if run := wait(t, l, id); run.Status != instance.Cancelled {
-			t.Fatalf("the cancelled run ended %s", run.Status)
+		if got := wait(t, l, id); got.Status != run.Cancelled {
+			t.Fatalf("the cancelled run ended %s", got.Status)
 		}
 	}
 }
@@ -251,8 +251,8 @@ func TestUnstartedRunIsWaitingOnlyWhileItsStartIsGood(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run, err := a.Show(ctx, sent); err != nil || run.Status != instance.Waiting {
-		t.Fatalf("a start just sent is shown as %+v, %v", run, err)
+	if r, err := a.Show(ctx, sent); err != nil || r.Status != run.Waiting {
+		t.Fatalf("a start just sent is shown as %+v, %v", r, err)
 	}
 	// A wait for a start to be taken lasts as long as a controller may take
 	// it: its life and twice the clock allowance, since the controller's
@@ -289,7 +289,7 @@ func TestUnstartedRunIsWaitingOnlyWhileItsStartIsGood(t *testing.T) {
 	}
 	// The start's time passes with no controller.
 	a.Now = func() time.Time {
-		return time.Now().Add(instance.MessageLife + 2*identity.ClockAllowance + time.Second)
+		return time.Now().Add(run.MessageLife + 2*identity.ClockAllowance + time.Second)
 	}
 	within, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -297,8 +297,8 @@ func TestUnstartedRunIsWaitingOnlyWhileItsStartIsGood(t *testing.T) {
 		"a wait":   func() (*client.Run, error) { return a.Wait(within, sent, time.Millisecond) },
 		"a follow": func() (*client.Run, error) { return a.Follow(within, sent, time.Millisecond, func(client.Entry) {}) },
 	} {
-		if run, err := wait(); !errors.Is(err, client.ErrNeverTaken) || !strings.Contains(err.Error(), "never taken up") || within.Err() != nil {
-			t.Fatalf("%s on a start past its time gave %+v, %v", what, run, err)
+		if r, err := wait(); !errors.Is(err, client.ErrNeverTaken) || !strings.Contains(err.Error(), "never taken up") || within.Err() != nil {
+			t.Fatalf("%s on a start past its time gave %+v, %v", what, r, err)
 		}
 	}
 }
@@ -388,7 +388,7 @@ func Test_client_start_uploads_side_by_side(t *testing.T) {
 	}
 	u = &uploads{Store: a.hooked}
 	c = client.New(a.ID, a.ctl.Card, u)
-	run, err := c.Start(ctx, client.Start{At: "/wide", Input: input()})
+	id, err := c.Start(ctx, client.Start{At: "/wide", Input: input()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +398,7 @@ func Test_client_start_uploads_side_by_side(t *testing.T) {
 	if u.messages.Load() != 1 || u.openAt.Load() != 0 || u.madeAt.Load() != inputs {
 		t.Fatalf("the start was sent with %d blob writes open and %d of %d made", u.openAt.Load(), u.madeAt.Load(), inputs)
 	}
-	if names, err := a.owner.List(ctx, store.Blobs("controller", run)); err != nil || len(names) != inputs {
+	if names, err := a.owner.List(ctx, store.Blobs("controller", id)); err != nil || len(names) != inputs {
 		t.Fatalf("the run's record holds %d blobs, %v", len(names), err)
 	}
 
@@ -487,7 +487,7 @@ func Test_client_read_lists_clients_that_read_the_records(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := wall.Wait(ctx, id, 20*time.Millisecond)
-	if err != nil || r.Status != instance.Done || fmt.Sprint(r.Output) != "map[kid:MARKER-OUT said:from the wall]" {
+	if err != nil || r.Status != run.Done || fmt.Sprint(r.Output) != "map[kid:MARKER-OUT said:from the wall]" {
 		t.Fatalf("the reader is shown %+v (%v)", r, err)
 	}
 
@@ -496,7 +496,7 @@ func Test_client_read_lists_clients_that_read_the_records(t *testing.T) {
 	if runs, err := other.List(ctx, client.Filter{Finished: true}); err != nil || len(runs) != 0 {
 		t.Errorf("another client lists %v (%v)", runs, err)
 	}
-	if r, err := other.Wait(ctx, id, 20*time.Millisecond); err != nil || r.Status != instance.Done || r.Output != nil {
+	if r, err := other.Wait(ctx, id, 20*time.Millisecond); err != nil || r.Status != run.Done || r.Output != nil {
 		t.Errorf("another client is shown %+v (%v)", r, err)
 	}
 	if _, err := other.Record(ctx, id, func(client.Entry) {}); !errors.Is(err, client.ErrOthers) {
@@ -509,11 +509,11 @@ func Test_client_read_lists_clients_that_read_the_records(t *testing.T) {
 func TestListingByAnEndedStatusTakesInEndedRuns(t *testing.T) {
 	a := arrange(t)
 	ended, going := a.named("ended"), a.named("going")
-	a.step(ended, 1, instance.Done)
-	a.head(ended, instance.Done, 1)
-	a.step(going, 1, instance.Running)
-	a.head(going, instance.Running, 1)
-	runs, err := a.List(ctx, client.Filter{Status: instance.Done})
+	a.step(ended, 1, run.Done)
+	a.head(ended, run.Done, 1)
+	a.step(going, 1, run.Running)
+	a.head(going, run.Running, 1)
+	runs, err := a.List(ctx, client.Filter{Status: run.Done})
 	if err != nil || len(runs) != 1 || runs[0].ID != ended {
 		t.Fatalf("a listing of done runs gave %+v, %v", runs, err)
 	}

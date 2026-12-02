@@ -57,7 +57,7 @@ Any number of copies of a role may run against one store, and any of them may be
 2. A message or a wake is deleted only after the step it led to has been written and acted on. A pass that dies halfway leaves its work to be picked up again, and the first rule makes doing it again harmless.
 3. A step's outcome depends only on what went into it: the definition, the state before, and the events. Two copies that take the same step write the same thing, down to the names of the jobs it asks for.
 
-A runner takes a job by writing a mark only-if-new, so a job is run once. Two copies of a controller may take the same step at the same time. One of them wastes the effort and no harm is done. Two things keep that waste small when many copies run. Each copy starts at a different place in the list of what is waiting, so copies seldom work on the same instance at once. And a copy that finds a step already written, the head up to date and the messages it used gone knows the step was carried out, and does none of it again.
+A runner takes a job by writing a mark only-if-new, so a job is run once. Two copies of a controller may take the same step at the same time. One of them wastes the effort and no harm is done. Two things keep that waste small when many copies run. Each copy starts at a different place in the list of what is waiting, so copies seldom work on the same run at once. And a copy that finds a step already written, the head up to date and the messages it used gone knows the step was carried out, and does none of it again.
 
 ## What is not promised
 

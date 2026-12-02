@@ -1,5 +1,5 @@
 // Package controller advances machines. It reads its inbox and its wakes in
-// the store, takes one step at a time for each instance with something
+// the store, takes one step at a time for each run with something
 // waiting, and writes down the result. Everything it does is a write to the
 // store.
 package controller
@@ -16,14 +16,14 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
 // A Controller brings nothing with it but its key. Who it trusts, its
-// trees, the secrets and values set at locations, and every instance are in
+// trees, the secrets and values set at locations, and every run are in
 // the store.
 type Controller struct {
 	ID    *identity.Identity
@@ -93,17 +93,17 @@ type arrival struct {
 
 	// For a message.
 	mark   store.Mark
-	msg    *instance.Message
+	msg    *run.Message
 	sender string
 	kind   identity.Kind // what the sender is
 	sent   time.Time
 	until  time.Time
 	value  identity.Value
 
-	// job is, for a submit or an export a job's step asked for, the instance
+	// job is, for a submit or an export a job's step asked for, the run
 	// of the job: the message is taken as one from the client that owns that
-	// instance's tree, with a submit's files among the blobs of the
-	// instance's record.
+	// run's tree, with a submit's files among the blobs of the
+	// run's record.
 	job string
 
 	// For a wake.
@@ -168,7 +168,7 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 	waiting := map[string][]*arrival{}
 	sending := &ahead{to: map[sendingTo]string{}, held: map[sendingTo]bool{}, at: map[sendingAt]map[string]bool{}}
 	var order, house []string
-	var kept []*arrival // the instances' own wakes for housekeeping, soonest first
+	var kept []*arrival // the runs' own wakes for housekeeping, soonest first
 	add := func(inst string, a *arrival) {
 		if _, seen := waiting[inst]; !seen {
 			order = append(order, inst)
@@ -182,9 +182,9 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 		var err error
 		switch {
 		case a == nil:
-		case a.msg.Kind == instance.KindSubmit:
+		case a.msg.Kind == run.KindSubmit:
 			err = p.submit(a)
-		case a.msg.Kind == instance.KindSet:
+		case a.msg.Kind == run.KindSet:
 			err = p.setting(a)
 		}
 		if err != nil {
@@ -201,8 +201,8 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 		}
 	}
 	for _, a := range messages {
-		if a != nil && a.msg.Kind != instance.KindSubmit && a.msg.Kind != instance.KindSet && !routed(a) && !p.behind(a, sending) {
-			add(a.msg.Instance, a)
+		if a != nil && a.msg.Kind != run.KindSubmit && a.msg.Kind != run.KindSet && !routed(a) && !p.behind(a, sending) {
+			add(a.msg.Run, a)
 		}
 	}
 	for _, name := range wakes {
@@ -226,7 +226,7 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 		}
 	}
 	// Copies that begin at different moments begin at different places in
-	// the list, so they seldom work on the same instance at once.
+	// the list, so they seldom work on the same run at once.
 	if n := len(order); n > 1 {
 		from := int(p.now.UnixNano() % int64(n))
 		order = append(order[from:len(order):len(order)], order[:from]...)
@@ -249,7 +249,7 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 // Idle says whether a pass has nothing to do but housekeeping: no message
 // is in the inbox, and every wake set is housekeeping's. Asked between two
 // passes, it says that nothing but a message from another party can move
-// an instance.
+// a run.
 func (c *Controller) Idle(ctx context.Context) (bool, error) {
 	return c.resting(ctx, false)
 }
@@ -259,7 +259,7 @@ func (c *Controller) Idle(ctx context.Context) (bool, error) {
 // timer's, a run's timeout or the timeout of a call that waits for its
 // answer, and not yet due. Asked between two passes, it says that no job
 // runs and nothing but the clock or a message from another party can move
-// an instance.
+// a run.
 func (c *Controller) Timed(ctx context.Context) (bool, error) {
 	return c.resting(ctx, true)
 }
@@ -345,23 +345,23 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 	if v.Check(card, name) != nil {
 		return nil, nil
 	}
-	var msg instance.Message
+	var msg run.Message
 	if v.Open(p.c.ID, &msg) != nil || !whole(&msg) {
 		return nil, nil
 	}
-	// A submit, and a set, is for no instance, and only a client sends
+	// A submit, and a set, is for no run, and only a client sends
 	// one; so is a client's send to an address, which the controller routes.
-	clientSend := kind == identity.Client && msg.Kind == instance.KindSend
-	forNone := msg.Kind == instance.KindSubmit || msg.Kind == instance.KindSet
+	clientSend := kind == identity.Client && msg.Kind == run.KindSend
+	forNone := msg.Kind == run.KindSubmit || msg.Kind == run.KindSet
 	// The one submit the controller's own key sends is the owner's removal
 	// of a tree.
-	ownerRemoval := kind == identity.Controller && msg.Kind == instance.KindSubmit && msg.Submit.Remove
-	// A submit the controller's key sends with the instance of a job is that
-	// job's act: a submit or an export, as the client of the instance's tree.
-	jobSubmit := kind == identity.Controller && msg.Kind == instance.KindSubmit && !msg.Submit.Remove && msg.Submit.Job != "" && store.CheckInstance(msg.From) == nil
-	if forNone && (kind != identity.Client && !ownerRemoval && !jobSubmit || msg.Instance != "") ||
-		clientSend && msg.Instance != "" ||
-		!forNone && !clientSend && store.CheckInstance(msg.Instance) != nil {
+	ownerRemoval := kind == identity.Controller && msg.Kind == run.KindSubmit && msg.Submit.Remove
+	// A submit the controller's key sends with the run of a job is that
+	// job's act: a submit or an export, as the client of the run's tree.
+	jobSubmit := kind == identity.Controller && msg.Kind == run.KindSubmit && !msg.Submit.Remove && msg.Submit.Job != "" && store.CheckRun(msg.From) == nil
+	if forNone && (kind != identity.Client && !ownerRemoval && !jobSubmit || msg.Run != "") ||
+		clientSend && msg.Run != "" ||
+		!forNone && !clientSend && store.CheckRun(msg.Run) != nil {
 		return nil, nil
 	}
 	// Only the controller says who sent an event.
@@ -376,32 +376,32 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 		sent = p.now
 	}
 	if jobSubmit {
-		return &arrival{name: name, msg: &msg, sender: store.InstanceClient(msg.From), kind: identity.Client, sent: sent, until: v.Until, value: v, job: msg.From}, nil
+		return &arrival{name: name, msg: &msg, sender: store.RunClient(msg.From), kind: identity.Client, sent: sent, until: v.Until, value: v, job: msg.From}, nil
 	}
 	return &arrival{name: name, msg: &msg, sender: sender, kind: kind, sent: sent, until: v.Until, value: v}, nil
 }
 
 // whole says whether a message carries the part its kind says it does.
 // One that does not is not a message at all.
-func whole(msg *instance.Message) bool {
+func whole(msg *run.Message) bool {
 	switch msg.Kind {
-	case instance.KindSubmit:
+	case run.KindSubmit:
 		return msg.Submit != nil
-	case instance.KindSet:
+	case run.KindSet:
 		return msg.Set != nil
-	case instance.KindStart:
+	case run.KindStart:
 		return msg.Start != nil
-	case instance.KindEvent:
+	case run.KindEvent:
 		return msg.Event != nil && msg.Event.Name != ""
-	case instance.KindSend:
+	case run.KindSend:
 		return msg.Event != nil && msg.Event.Name != "" && msg.To != nil
-	case instance.KindAnswer:
+	case run.KindAnswer:
 		return msg.Answer != nil
-	case instance.KindResult:
+	case run.KindResult:
 		return msg.Result != nil
-	case instance.KindEmit:
+	case run.KindEmit:
 		return msg.Emit != nil
-	case instance.KindCancel, instance.KindNote:
+	case run.KindCancel, run.KindNote:
 		return true
 	}
 	return false
@@ -409,7 +409,7 @@ func whole(msg *instance.Message) bool {
 
 // routed says a message is a client's send to an address, which the
 // controller routes to the run it goes to.
-func routed(a *arrival) bool { return a.kind == identity.Client && a.msg.Kind == instance.KindSend }
+func routed(a *arrival) bool { return a.kind == identity.Client && a.msg.Kind == run.KindSend }
 
 // trusted reads what the controller holds about a party, from where trust
 // is kept, once in this pass.
@@ -466,8 +466,8 @@ func (p *pass) runners() ([]identity.Trust, error) {
 	return runners, nil
 }
 
-// definition reads an instance's stored definition, once in this pass.
-func (p *pass) definition(st *instance.State) (*machine.Definition, error) {
+// definition reads a run's stored definition, once in this pass.
+func (p *pass) definition(st *run.State) (*machine.Definition, error) {
 	return p.definitionAt(st.Definition)
 }
 

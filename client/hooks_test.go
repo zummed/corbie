@@ -7,7 +7,7 @@ import (
 
 func TestHookSaysYesToSomeOfAStepsJobs(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: approvals
 		hooks:
 		  small:
@@ -30,7 +30,7 @@ func TestHookSaysYesToSomeOfAStepsJobs(t *testing.T) {
 
 func TestDenialNobodyHandlesFailsTheMachineAsDenied(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: refused
 		hooks: { never: { before: ./no.js } }
 		stages:
@@ -49,7 +49,7 @@ func TestHookThatFailsOrGivesNoAnswerRefuses(t *testing.T) {
 		`return "maybe"`:        "the hook check gave neither { ok: true } nor { ok: false, note }",
 		`return { ok: "yes" }`:  "the hook check gave neither { ok: true } nor { ok: false, note }",
 	} {
-		r := run(t, l, `
+		r := runToEnd(t, l, `
 			flow: undecided
 			hooks: { check: { before: ./hook.js, when: "${job.approve}" } }
 			stages:
@@ -68,7 +68,7 @@ func TestHookThatFailsOrGivesNoAnswerRefuses(t *testing.T) {
 
 func TestAPermissionThatNeedsAYesHoldsTheJob(t *testing.T) {
 	l := local(t, "all")
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: needs-a-yes
 		hooks: { never: { before: ./no.js, when: "${job.approve}" } }
 		approve: [exec]
@@ -125,7 +125,7 @@ func Test_mach_denial_says_why_a_hook_refused(t *testing.T) {
 		`throw new Error("no")`:                   "the hook check failed: ",
 		`return "maybe"`:                          "the hook check gave neither { ok: true } nor { ok: false, note }",
 	} {
-		r := run(t, l, `
+		r := runToEnd(t, l, `
 			flow: why
 			hooks: { check: { before: ./hook.js } }
 			stages:
@@ -172,11 +172,11 @@ func Test_mach_hook_from_above_filled_from_declaring_machine(t *testing.T) {
 	l := local(t, "all")
 	// The hook, run for the child's job, has the input and the permissions
 	// the parent's input gave it, and nothing from the child's.
-	r := run(t, l, strings.Replace(def, "WORK", "add.js", 1), files, input)
+	r := runToEnd(t, l, strings.Replace(def, "WORK", "add.js", 1), files, input)
 	check(t, r.Status, r.Output, "done", `{"n": 2}`)
 	// What the hook is allowed goes into the hook's job and into no other job
 	// of the machine below.
-	r = run(t, l, strings.Replace(def, "WORK", "sneak.js", 1), files, input)
+	r = runToEnd(t, l, strings.Replace(def, "WORK", "sneak.js", 1), files, input)
 	if r.Failure != "denied" || r.Refused != "env:HOME" {
 		t.Fatalf("a job of the child that reads what only the hook may: %s/%s refused %q: %s", r.Status, r.Failure, r.Refused, r.Error)
 	}
@@ -207,7 +207,7 @@ func Test_mach_a_hook_writes_before_or_after(t *testing.T) {
 // machine made while running, which a script wrote.
 func Test_mach_made_machine_gives_hooks_no_meta(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: top
 		hooks:
 		  see:
@@ -236,7 +236,7 @@ func Test_mach_made_machine_gives_hooks_no_meta(t *testing.T) {
 // declares it: it has the allow list written for the whole of that
 // definition, and its expressions read the run of that machine.
 func Test_mach_hook_from_above_is_a_job_of_the_declaring_definition(t *testing.T) {
-	r := run(t, local(t, "all"), `
+	r := runToEnd(t, local(t, "all"), `
 		flow: declares
 		allow: ["env:HOME"]
 		hooks:
@@ -265,7 +265,7 @@ func Test_mach_hook_from_above_is_a_job_of_the_declaring_definition(t *testing.T
 // A job that restarts after it ended well has again the input it was first
 // given, and its hooks run for that input.
 func Test_mach_restarted_job_has_the_input_first_given(t *testing.T) {
-	r := run(t, local(t), `
+	r := runToEnd(t, local(t), `
 		flow: again
 		hooks:
 		  more:
@@ -283,7 +283,7 @@ func Test_mach_restarted_job_has_the_input_first_given(t *testing.T) {
 // A hook whose when: cannot be evaluated refuses the job, as one that cannot
 // be filled in does.
 func Test_mach_hook_whose_when_cannot_be_evaluated_denies(t *testing.T) {
-	r := run(t, local(t), `
+	r := runToEnd(t, local(t), `
 		flow: guarded
 		hooks:
 		  team:
@@ -302,7 +302,7 @@ func Test_mach_hook_whose_when_cannot_be_evaluated_denies(t *testing.T) {
 func TestAHooksDenialPassesUp(t *testing.T) {
 	l := local(t, "all")
 	for _, when := range []string{"before", "after"} {
-		r := run(t, l, `
+		r := runToEnd(t, l, `
 			flow: f
 			hooks: { look: { `+when+`: ./look.js } }
 			stages:

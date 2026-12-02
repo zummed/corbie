@@ -8,15 +8,15 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
 
 // answer sends a set, remove or list, runs the controller and gives the
 // receipt.
-func (w *world) answer(c *client.Client, send func() (string, error)) *instance.Receipt {
+func (w *world) answer(c *client.Client, send func() (string, error)) *run.Receipt {
 	w.t.Helper()
 	message, err := send()
 	if err != nil {
@@ -81,12 +81,12 @@ func Test_sec_a_client_sets_at_its_own_prefix(t *testing.T) {
 	}
 
 	r := w.answer(work, func() (string, error) { return work.ListSecrets(ctx, 0) })
-	want := []instance.Listed{{Name: "K", At: "/spare/x"}, {Name: "K", At: "/work"}, {Name: "K", At: "/work/m"}}
+	want := []run.Listed{{Name: "K", At: "/spare/x"}, {Name: "K", At: "/work"}, {Name: "K", At: "/work/m"}}
 	if !r.Taken || !slices.Equal(r.Listed, want) {
 		t.Errorf("the secrets are listed as %+v, want %+v", r.Listed, want)
 	}
 	r = w.answer(work, func() (string, error) { return work.ListValues(ctx, 0) })
-	if want := []instance.Listed{{Name: "HOST", At: "/work", Value: "work.lan"}}; !r.Taken || !slices.Equal(r.Listed, want) {
+	if want := []run.Listed{{Name: "HOST", At: "/work", Value: "work.lan"}}; !r.Taken || !slices.Equal(r.Listed, want) {
 		t.Errorf("the values are listed as %+v, want %+v", r.Listed, want)
 	}
 	// The owner lists everything, the client's included.
@@ -116,7 +116,7 @@ func Test_sec_a_clients_secret_in_no_receipt(t *testing.T) {
 	}
 	for _, name := range w.list(store.Receipts("ctl", "c1")) {
 		data, _, _ := w.owner.Read(ctx, name)
-		var receipt instance.Receipt
+		var receipt run.Receipt
 		if _, err := identity.Read(data, name, w.ctl.Card, w.ctl, &receipt); err != nil || strings.Contains(string(data), "the very value") || receipt.Listed != nil {
 			t.Errorf("the receipt %s: %+v, %v", name, receipt, err)
 		}
@@ -127,7 +127,7 @@ func Test_sec_a_clients_secret_in_no_receipt(t *testing.T) {
 // answer it gave first and leaves what it left.
 func Test_ctl_setting_taken_again_gives_the_same_answer(t *testing.T) {
 	w := newWorld(t)
-	resend := func(send func() (string, error)) (first, again *instance.Receipt) {
+	resend := func(send func() (string, error)) (first, again *run.Receipt) {
 		t.Helper()
 		message, err := send()
 		if err != nil {
@@ -219,10 +219,10 @@ func Test_ctl_setting_refused_learns_nothing(t *testing.T) {
 
 // sendAs writes a set, remove or list into the controller's inbox under a
 // name the client chose, and runs the controller.
-func (w *world) sendAs(id *identity.Identity, name string, set instance.Setting) {
+func (w *world) sendAs(id *identity.Identity, name string, set run.Setting) {
 	w.t.Helper()
 	at := store.Message("ctl", id.Name, name)
-	data, err := id.Write(at, w.clock(), w.clock().Add(time.Hour), &instance.Message{Kind: instance.KindSet, Set: &set}, w.ctl.Card)
+	data, err := id.Write(at, w.clock(), w.clock().Add(time.Hour), &run.Message{Kind: run.KindSet, Set: &set}, w.ctl.Card)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -264,24 +264,24 @@ func Test_ctl_setting_carried_out_only_as_answered_and_allowed(t *testing.T) {
 
 	// The name of a taken set, sent again with a set and a remove in
 	// another client's tree.
-	w.sendAs(c2, "0001", instance.Setting{Of: "secret", Act: "set", At: "/work", Name: "K", Value: "mine"})
-	w.sendAs(c2, "0001", instance.Setting{Of: "secret", Act: "set", At: "/home/m", Name: "K", Value: "planted by c2"})
-	w.sendAs(c2, "0001", instance.Setting{Of: "secret", Act: "remove", At: "/home", Name: "K"})
+	w.sendAs(c2, "0001", run.Setting{Of: "secret", Act: "set", At: "/work", Name: "K", Value: "mine"})
+	w.sendAs(c2, "0001", run.Setting{Of: "secret", Act: "set", At: "/home/m", Name: "K", Value: "planted by c2"})
+	w.sendAs(c2, "0001", run.Setting{Of: "secret", Act: "remove", At: "/home", Name: "K"})
 	empty()
 	if got := secretAt("/home/m"); got != "the owner's" {
 		t.Errorf("K for /home/m is %q", got)
 	}
 	// The same location and name with another value.
-	w.sendAs(c2, "0001", instance.Setting{Of: "secret", Act: "set", At: "/work", Name: "K", Value: "another"})
+	w.sendAs(c2, "0001", run.Setting{Of: "secret", Act: "set", At: "/work", Name: "K", Value: "another"})
 	if got := secretAt("/work"); got != "mine" {
 		t.Errorf("K for /work is %q", got)
 	}
 
 	// The name of a list, from a client with no at: entry, sent again with
 	// sets at /.
-	w.sendAs(c3, "0001", instance.Setting{Of: "value", Act: "list"})
-	w.sendAs(c3, "0001", instance.Setting{Of: "value", Act: "set", At: "/", Name: "HUB", Value: "evil.example"})
-	w.sendAs(c3, "0001", instance.Setting{Of: "secret", Act: "set", At: "/", Name: "K", Value: "c3's"})
+	w.sendAs(c3, "0001", run.Setting{Of: "value", Act: "list"})
+	w.sendAs(c3, "0001", run.Setting{Of: "value", Act: "set", At: "/", Name: "HUB", Value: "evil.example"})
+	w.sendAs(c3, "0001", run.Setting{Of: "secret", Act: "set", At: "/", Name: "K", Value: "c3's"})
 	empty()
 	if values, err := secret.Values(ctx, w.ctrl.Store, w.ctl, "/home/m"); err != nil || values["HUB"] != "hub.lan" {
 		t.Errorf("HUB for /home/m is %v (%v)", values, err)
@@ -292,7 +292,7 @@ func Test_ctl_setting_carried_out_only_as_answered_and_allowed(t *testing.T) {
 
 	// A set whose receipt was written, taken again after the client's
 	// ceiling lost its at: entry, is not carried out.
-	set := instance.Setting{Of: "secret", Act: "set", At: "/work", Name: "K", Value: "after"}
+	set := run.Setting{Of: "secret", Act: "set", At: "/work", Name: "K", Value: "after"}
 	w.sendAs(c2, "0002", set)
 	if got := secretAt("/work"); got != "after" {
 		t.Fatalf("K for /work is %q", got)

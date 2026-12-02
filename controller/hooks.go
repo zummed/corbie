@@ -6,15 +6,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 )
 
 // A hook is a job a definition names that runs before a job starts or after
 // it has ended done, for the jobs of its machine and of the machines below
 // it. Each runs once for one job.
 
-// hookSets gives the hooks that run for the instance's jobs, the machine's
+// hookSets gives the hooks that run for the run's jobs, the machine's
 // own first and then those of each machine above, the nearest first, with
 // the input each is filled from and where it is: -1 for the machine's own,
 // and otherwise its place among those from above.
@@ -36,7 +36,7 @@ func (b *build) hasBefore() bool {
 }
 
 // seen is what a hook reads of the job it runs for, as job.
-func (b *build) seen(job *instance.Going) map[string]any {
+func (b *build) seen(job *run.Going) map[string]any {
 	name, _, _ := strings.Cut(job.Name, ".")
 	what := map[string]any{
 		"name":    name,
@@ -86,17 +86,17 @@ func (b *build) seen(job *instance.Going) map[string]any {
 // hookRun is what a hook's expressions read as run: the run of the machine
 // that declares the hook.
 func (b *build) hookRun(level int) machine.Run {
-	run := b.run()
+	r := b.run()
 	if level >= 0 {
 		above := b.st.Above.Hooks[level]
-		run.ID, run.Key, run.Principal = above.Run, above.Key, above.Principal
+		r.ID, r.Key, r.Principal = above.Run, above.Key, above.Principal
 	}
-	return run
+	return r
 }
 
 // hookScope is what the expressions of a hook read: the input of the
 // machine that declares it, the job, and after a job its output.
-func (b *build) hookScope(job *instance.Going, input any, after bool) machine.Scope {
+func (b *build) hookScope(job *run.Going, input any, after bool) machine.Scope {
 	scope := machine.Scope{"input": input, "job": b.seen(job)}
 	if after {
 		scope["output"] = job.Outcome.Data
@@ -108,11 +108,11 @@ func (b *build) hookScope(job *instance.Going, input any, after bool) machine.Sc
 // the order they run: the machine's own in the order of their names, then
 // those of each machine above. A hook's own job takes no hook. A when: that
 // cannot be evaluated is an error that names its hook.
-func (b *build) hooksFor(job *instance.Going, after bool) ([]instance.HookRef, error) {
+func (b *build) hooksFor(job *run.Going, after bool) ([]run.HookRef, error) {
 	if job.Hook != "" {
 		return nil, nil
 	}
-	var refs []instance.HookRef
+	var refs []run.HookRef
 	sets, inputs, levels := b.hookSets()
 	for i, set := range sets {
 		for _, name := range sortedKeys(set) {
@@ -130,7 +130,7 @@ func (b *build) hooksFor(job *instance.Going, after bool) ([]instance.HookRef, e
 					continue
 				}
 			}
-			refs = append(refs, instance.HookRef{Level: levels[i], Name: name, After: after})
+			refs = append(refs, run.HookRef{Level: levels[i], Name: name, After: after})
 		}
 	}
 	return refs, nil
@@ -139,7 +139,7 @@ func (b *build) hooksFor(job *instance.Going, after bool) ([]instance.HookRef, e
 // startHook starts the next hook of a job. One that cannot be started
 // refuses the job as one that said no does. a is the arrival the step is
 // acting on, or nil while a step's requests are taken.
-func (b *build) startHook(job *instance.Going, a *arrival) {
+func (b *build) startHook(job *run.Going, a *arrival) {
 	ref := job.Hooks[0]
 	hook, home, err := b.fillHook(job, ref)
 	if err != nil {
@@ -154,7 +154,7 @@ func (b *build) startHook(job *instance.Going, a *arrival) {
 		b.st.Asked = map[string]int{}
 	}
 	b.st.Asked[hook.Name]++
-	going := &instance.Going{Job: *hook, Asked: b.st.Asked[hook.Name], Attempt: 1, For: job.Key()}
+	going := &run.Going{Job: *hook, Asked: b.st.Asked[hook.Name], Attempt: 1, For: job.Key()}
 	if failure := b.admit(going, home); failure != nil || b.err != nil {
 		if b.err != nil {
 			return
@@ -172,8 +172,8 @@ func (b *build) startHook(job *instance.Going, a *arrival) {
 // definition that declares it, and its job has the layers of that machine
 // and, as a job of that definition does, the lists written for the whole of
 // it.
-func (b *build) fillHook(job *instance.Going, ref instance.HookRef) (*machine.Job, *jobHome, error) {
-	hooks, input, run := b.st.Hooks, b.st.Input, b.hookRun(ref.Level)
+func (b *build) fillHook(job *run.Going, ref run.HookRef) (*machine.Job, *jobHome, error) {
+	hooks, input, r := b.st.Hooks, b.st.Input, b.hookRun(ref.Level)
 	home := &jobHome{beside: b.st.Definition, join: true}
 	if ref.Level >= 0 {
 		above := b.st.Above.Hooks[ref.Level]
@@ -187,7 +187,7 @@ func (b *build) fillHook(job *instance.Going, ref instance.HookRef) (*machine.Jo
 		}
 		// The lists written for the whole definition, and why they could
 		// not be filled in where they could not.
-		if home.allow, err = b.allowOf(home.def, input, run, b.seed("hook-allow", fmt.Sprint(ref.Level))); err != nil {
+		if home.allow, err = b.allowOf(home.def, input, r, b.seed("hook-allow", fmt.Sprint(ref.Level))); err != nil {
 			home.unfilled = err.Error()
 		}
 	} else {
@@ -202,7 +202,7 @@ func (b *build) fillHook(job *instance.Going, ref instance.HookRef) (*machine.Jo
 	}
 	scope := b.hookScope(job, input, ref.After)
 	name := job.Name + "." + ref.Name
-	eval := machine.NewEvaluator(b.time, b.seed("hook", fmt.Sprint(b.step.Number), job.Full(), ref.Name), run)
+	eval := machine.NewEvaluator(b.time, b.seed("hook", fmt.Sprint(b.step.Number), job.Full(), ref.Name), r)
 	filled, err := spec.Fill(eval, scope, place, name)
 	if err != nil {
 		return nil, nil, err
@@ -219,7 +219,7 @@ func (b *build) fillHook(job *instance.Going, ref instance.HookRef) (*machine.Jo
 	return filled, home, nil
 }
 
-// load reads the instance's definition where no step of the machine has
+// load reads the run's definition where no step of the machine has
 // read it and, with lists, the lists written for the whole of it. It gives
 // what is wrong with a definition that cannot be read, which each caller
 // acts on in its own way; an error of the store is the step's. An
@@ -251,7 +251,7 @@ func (b *build) load(lists bool) error {
 // hookEnded acts on how a hook's job ended. { ok: true } is a yes. Any other
 // result, and a failure, is a no. A send returns nothing, so a hook that is
 // one says yes. A hook refused something passes the denial up unchanged.
-func (b *build) hookEnded(hook *instance.Going, outcome machine.Event, a *arrival) {
+func (b *build) hookEnded(hook *run.Going, outcome machine.Event, a *arrival) {
 	b.use(a)
 	b.record(machine.Event{Name: outcome.Name, From: hook.Full(), Data: outcome.Data}, a, true)
 	job, ok := b.st.Jobs[hook.For]
@@ -291,7 +291,7 @@ func (b *build) hookEnded(hook *instance.Going, outcome machine.Event, a *arriva
 
 // commandAgain checks a command whose input a hook gave, as admit checked
 // the job's own. It gives the failure of a command that cannot be done.
-func (b *build) commandAgain(job *instance.Going) *machine.Error {
+func (b *build) commandAgain(job *run.Going) *machine.Error {
 	if err := b.load(false); err != nil {
 		return &machine.Error{Error: err.Error()}
 	}
@@ -308,7 +308,7 @@ func (b *build) commandAgain(job *instance.Going) *machine.Error {
 // it. After a job, a yes gives the machine the job's outcome, with the
 // output the hook gave in place of its own, and a no fails the job with an
 // error. A denial the hook passes up keeps its status.
-func (b *build) hookSaid(job *instance.Going, ref instance.HookRef, failure *machine.Error, replace any, has bool, a *arrival) {
+func (b *build) hookSaid(job *run.Going, ref run.HookRef, failure *machine.Error, replace any, has bool, a *arrival) {
 	if !ref.After {
 		switch {
 		case failure != nil:
@@ -368,9 +368,9 @@ func (b *build) hookSaid(job *instance.Going, ref instance.HookRef, failure *mac
 
 // outcome gives the machine the failure of a job a hook refused: in this
 // step where the step is acting on an arrival, and as a message otherwise.
-func (b *build) outcome(job *instance.Going, failure *machine.Error, a *arrival) {
+func (b *build) outcome(job *run.Going, failure *machine.Error, a *arrival) {
 	if a == nil {
-		b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"), Error: failure})
+		b.ask(run.Ask{Kind: run.AskFail, Name: job.Full(), Message: b.message("fail"), Error: failure})
 		return
 	}
 	b.forget(job)
@@ -382,7 +382,7 @@ func (b *build) outcome(job *instance.Going, failure *machine.Error, a *arrival)
 
 // stop ends a job that is no longer wanted, and the hooks running for it:
 // each is cancelled, its wake is removed, and it is forgotten.
-func (b *build) stop(job *instance.Going) {
+func (b *build) stop(job *run.Going) {
 	b.cancel(job)
 	b.unwakeJob(job)
 	b.forget(job)

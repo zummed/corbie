@@ -8,10 +8,10 @@ The detailed rules behind the [Roles overview](../role.md).
 *Accept:* one binary with one config is started as `corbie start controller`, as `corbie start runner` and as `corbie start controller runner`. The first takes steps and runs no job, the second runs jobs and takes no step, the third does both.
 
 **R-role-02** A pass looks at the store, does everything that is owed, and stops: a controller's pass handles every message in its inbox and every wake that has come due, and no wake that has not; a runner's pass takes every job in its inbox that it can finish, and runs it.
-*Accept:* messages from two clients and two runners, for five instances, are waiting, with one wake due a minute ago and another due in an hour. After one controller's pass each message has led to its step or been refused with a receipt, none is left in the inbox, the first wake has been delivered and is gone, the second is untouched, and the pass returned of its own accord. Four short jobs wait for a runner set to run two at once: one pass runs all four, two at a time, writes four results and leaves the inbox empty.
+*Accept:* messages from two clients and two runners, for five runs, are waiting, with one wake due a minute ago and another due in an hour. After one controller's pass each message has led to its step or been refused with a receipt, none is left in the inbox, the first wake has been delivered and is gone, the second is untouched, and the pass returned of its own accord. Four short jobs wait for a runner set to run two at once: one pass runs all four, two at a time, writes four results and leaves the inbox empty.
 
 **R-role-07** Nothing is carried in memory from one pass to the next: whatever a pass needs, it reads from the store.
-*Accept:* run a workload once with every pass in a process of its own and once with all the passes in one process: the names and the opened contents of everything written are the same. A controller process started for the first time, holding only its key and the store's address, carries on an instance that another copy began: who it trusts, its secrets, the instance's state and what it waits for all come from the store.
+*Accept:* run a workload once with every pass in a process of its own and once with all the passes in one process: the names and the opened contents of everything written are the same. A controller process started for the first time, holding only its key and the store's address, carries on a run that another copy began: who it trusts, its secrets, the run's state and what it waits for all come from the store.
 
 **C-role-05** However much is owed, a pass has a bounded number of store requests open at once. A process has a limit of open files and connections, and a pass that works on everything side by side reaches it. *Test:* `role_pass_bounded_side_by_side`
 
@@ -89,10 +89,10 @@ The detailed rules behind the [Roles overview](../role.md).
 Uses:
 
 - **Store**: a pass lists an inbox and the due wakes and works only through the three ways of writing; a store wakes a role when its inbox is written, by the role's own process, and in a directory by any process on the computer (R-store-67).
-- **Controller**: what a controller's pass does with a message or a wake: the five things done for each instance, in their order, and what a controller stopped at any point leaves (R-ctl-31).
+- **Controller**: what a controller's pass does with a message or a wake: the five things done for each run, in their order, and what a controller stopped at any point leaves (R-ctl-31).
 - **Runner**: what a runner's pass does with a job: the mark that makes a job run once (R-run-04), the script's own process, the result, the number of jobs at once, which jobs it leaves for want of time (C-run-06), and how a cancel reaches the copy that runs a job.
 - **Identity**: the role's key, and who it trusts, read afresh in every pass (C-id-14).
-- **Instances**: the head and the record a killed pass leaves behind (R-inst-12, R-inst-13, C-ctl-16).
+- **Runs**: the head and the record a killed pass leaves behind (R-inst-12, R-inst-13, C-ctl-16).
 - **Plugins**: a serverless host is an extension; it tells a pass how long it may run and calls for passes.
 
 Used by:

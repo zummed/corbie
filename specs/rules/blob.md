@@ -25,7 +25,7 @@ The detailed rules behind the [Blobs overview](../blob.md).
 ## Storage
 
 **R-blob-09** A blob is one value in the store, encrypted, written once and never changed.
-*Accept:* a job returns a file of several hundred megabytes whose contents repeat a marker string. Exactly one name is added under the `blobs/` of the instance's record; read raw, its value holds the marker nowhere. On a memory store that notes every write, every write under any `blobs/` is only-if-new, and nothing but removal ever happens to a blob afterwards.
+*Accept:* a job returns a file of several hundred megabytes whose contents repeat a marker string. Exactly one name is added under the `blobs/` of the run's record; read raw, its value holds the marker nowhere. On a memory store that notes every write, every write under any `blobs/` is only-if-new, and nothing but removal ever happens to a blob afterwards.
 
 **R-blob-12** A blob is complete in the store before anyone is given its reference.
 *Accept:* kill a runner at every write it makes between a script's return and its result, and a client at every write of a start with files. Whenever a result, an emit entry or a start that holds a reference exists in the store, the blob it refers to can be read whole.
@@ -44,11 +44,11 @@ The detailed rules behind the [Blobs overview](../blob.md).
 
 ## Where a blob lives and when it goes
 
-**R-blob-16** Every blob lives inside the record of one instance, with the file recorded at one location, or with a call's result, and goes when that record goes, that file is replaced or removed, or that result is a day old; nothing counts references and nothing extends a blob's life.
-*Accept:* after trees have been submitted and flows, statecharts and agents have run with uploads, calls, job results and children, every blob in the store is under the `blobs/` of an instance's record, of a location or of a receipt, or under `uploads/` for a message not yet taken. After an instance is removed as past keeping, none of its blobs is in the store, and a reference to one of them kept by an application outside Corbie opens nothing. After a file is removed from its tree and the tree submitted, none of the blobs of its location is in the store; after a call's result is removed, none of its blobs is. No value in the store records how many references a blob has, or a time to keep it until.
+**R-blob-16** Every blob lives inside the record of one run, with the file recorded at one location, or with a call's result, and goes when that record goes, that file is replaced or removed, or that result is a day old; nothing counts references and nothing extends a blob's life.
+*Accept:* after trees have been submitted and flows, statecharts and agents have run with uploads, calls, job results and children, every blob in the store is under the `blobs/` of a run's record, of a location or of a receipt, or under `uploads/` for a message not yet taken. After a run is removed as past keeping, none of its blobs is in the store, and a reference to one of them kept by an application outside Corbie opens nothing. After a file is removed from its tree and the tree submitted, none of the blobs of its location is in the store; after a call's result is removed, none of its blobs is. No value in the store records how many references a blob has, or a time to keep it until.
 
-**R-blob-19** A blob made by a job is written into the record of the instance the job is for, and a blob a client supplies with a start into the new instance's record. The controller copies the files a client sends with a submit to their locations, a location's file into the record of each run it starts there, the input a client gives with a call into a tree it does not own into the called run's record, and the blobs that run's output names beside the call's result.
-*Accept:* a job of a child instance returns a file: the blob is under the child's record, not its parent's and not the root's. `corbie run submit` with a file as input leaves the blob under `records/<client>/<the new run's name>/blobs/`. `corbie run submit house --at /home`, where `house/report.yaml` names a script, leaves the definition and the script under `locations/home/report/+/blobs/`; a run started at `/home/report` reads both from its own record's `blobs/`, also after the location's have been replaced. Client `c2` calls `/home/report` with a file in its input and the run returns a file: the input's blob is in the run's record, and the output's under `receipts/c2/<the call's name>/blobs/`.
+**R-blob-19** A blob made by a job is written into the record of the run the job is for, and a blob a client supplies with a start into the new run's record. The controller copies the files a client sends with a submit to their locations, a location's file into the record of each run it starts there, the input a client gives with a call into a tree it does not own into the called run's record, and the blobs that run's output names beside the call's result.
+*Accept:* a job of a child run returns a file: the blob is under the child's record, not its parent's and not the root's. `corbie run submit` with a file as input leaves the blob under `records/<client>/<the new run's name>/blobs/`. `corbie run submit house --at /home`, where `house/report.yaml` names a script, leaves the definition and the script under `locations/home/report/+/blobs/`; a run started at `/home/report` reads both from its own record's `blobs/`, also after the location's have been replaced. Client `c2` calls `/home/report` with a file in its input and the run returns a file: the input's blob is in the run's record, and the output's under `receipts/c2/<the call's name>/blobs/`.
 
 **R-blob-21** A value handed down to a child is read where it is, and a parent keeps what its running children still use.
 *Accept:* a parent passes a file from its own record as input to a child machine, which passes it on to a job: no blob is written for either hand-down, the child's record holds no copy, and the job reads the bytes from the parent's record. A parent that has run for longer than its keep, and whose own state no longer mentions the file, still holds it while the child is running, and the child's next job reads it (R-inst-39).
@@ -69,16 +69,16 @@ The detailed rules behind the [Blobs overview](../blob.md).
 
 **C-blob-20** A value handed up that holds a reference to nothing is still handed up: every blob that is there is copied, and the reference that names none, or names something that is not a blob, goes on as it is. A script can write anything shaped like a reference into its result, and a controller that stopped at one would stop at it on every pass, with the parent never told. *Test:* `blob_reference_to_nothing_handed_up_opens_nothing`
 
-**C-blob-11** When blobs are trimmed from a running instance, a blob named by a stored definition that the current state refers to counts as referred to. A definition made while a machine runs names its scripts, and they would otherwise go while it stays. *Test:* `blob_trim_follows_references_inside_blobs`
+**C-blob-11** When blobs are trimmed from a running run, a blob named by a stored definition that the current state refers to counts as referred to. A definition made while a machine runs names its scripts, and they would otherwise go while it stays. *Test:* `blob_trim_follows_references_inside_blobs`
 
 **C-blob-12** A search for references inside a blob passes over content that only looks like a reference and never fails on it; a reference is followed, kept or copied only in a stored definition, whose scripts and child definitions go with it. A blob holds whatever a job put there, and trimming and copying are not where content is judged. *Test:* `blob_reference_search_passes_over_lookalikes`
 
-**C-blob-14** How old an upload or a blob is is never taken from a file's modification time; it is read from a name that carries the time it was given: an upload's from its instance's name or its message's, a blob's from its own. Backups and copies change file times. *Test:* `blob_age_not_from_file_times`
+**C-blob-14** How old an upload or a blob is is never taken from a file's modification time; it is read from a name that carries the time it was given: an upload's from its run's name or its message's, a blob's from its own. Backups and copies change file times. *Test:* `blob_age_not_from_file_times`
 
 ## Limits
 
 **R-blob-30** A step reads and writes only small blobs; work on large ones is done by jobs.
-*Accept:* a flow whose `each:` names a blob of several hundred megabytes runs on a store that counts bytes by party: the controller fetched none of that blob, a job read it and emitted its items, and the stage started once for each item. A step that could go on only by reading or writing a blob over the limit fails its instance, saying the blob is too large for a step.
+*Accept:* a flow whose `each:` names a blob of several hundred megabytes runs on a store that counts bytes by party: the controller fetched none of that blob, a job read it and emitted its items, and the stage started once for each item. A step that could go on only by reading or writing a blob over the limit fails its run, saying the blob is too large for a step.
 
 **C-blob-15** A job that walks the items of a large blob holds only the part it is reading, and a file inside an archive is read out of the archive when it is asked for. Unpacking a whole archive to reach one file, or reading a whole table to reach its first rows, takes several times its size in memory. *Test:* `blob_item_read_on_demand`
 
@@ -93,13 +93,13 @@ The detailed rules behind the [Blobs overview](../blob.md).
 Uses:
 
 - **Store**: one value for each blob, written only-if-new under the `blobs/` of a record, a location or a receipt, or under `uploads/`; reading a part of a value; a link for a copy in a directory and the bucket's own copy in a bucket; a value sent in parts appears whole or not at all (R-store-09).
-- **Instances**: a blob lives in an instance's record, is trimmed while the instance runs (R-inst-39) and goes when the record goes.
+- **Runs**: a blob lives in a run's record, is trimmed while the run runs (R-inst-39) and goes when the record goes.
 - **Identity**: the sealed messages, entries and receipts that are the only things a reference travels in.
 
 Used by:
 
 - **Controller**: copies up what a child hands to its parent, before the parent is told (R-blob-23); copies uploads to locations and into records, a location's file into each run's record, and a called run's output beside the call's result (R-blob-19); copies a singleton's handed-over value into the run started in its place (R-ctl-133); removes uploads that were never taken as part of housekeeping; reads and writes the small blobs a step needs.
-- **Runner**: reads a job's script, files and input by reference from records; writes the blobs in a job's emits and output into the instance's record.
+- **Runner**: reads a job's script, files and input by reference from records; writes the blobs in a job's emits and output into the run's record.
 - **Client**: uploads a submit's files under `uploads/`, writes a start's input and its files into the record of the run it names (R-inst-65), copies a value from one run to another, shows a blob as type, size and path in the one shape (C-client-16), and fetches contents for whoever may have them.
 - **Machines**: a value handed down is a reference into the parent's record; a value handed up is a reference into the receiver's own.
 - **Flow**: the items of a blob, read by a job.

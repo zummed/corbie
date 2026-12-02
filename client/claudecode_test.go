@@ -172,7 +172,7 @@ func Test_model_made_up_request_names_never_repeat(t *testing.T) {
 	calls := `[{"name":"add","input":{"n":1}},{"name":"add","input":{"n":2}}]`
 	dir := standInProgram(t, printed("", calls), printed("", calls), printed("", calls), printed("done", `[]`))
 	l := local(t, "all")
-	r := run(t, l, strings.Replace(programAgent, "MORE", "", 1), scripts, map[string]any{"question": "q"})
+	r := runToEnd(t, l, strings.Replace(programAgent, "MORE", "", 1), scripts, map[string]any{"question": "q"})
 	if r.Status != "done" {
 		t.Fatalf("the agent ended %s: %s", r.Status, r.Error)
 	}
@@ -189,7 +189,7 @@ func Test_model_local_program_cannot_hold_the_call(t *testing.T) {
 	dir := standInProgram(t)
 	os.WriteFile(filepath.Join(dir, "hang"), nil, 0o600)
 	l := local(t, "all")
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: held
 		stages:
 		  call:
@@ -212,7 +212,7 @@ func Test_model_programs_own_tool_needs_its_whole_group(t *testing.T) {
 	// Under a ceiling that allows one host, browsing is refused, and the
 	// program is not started.
 	l := local(t, "exec", "env", "net:api.example")
-	r := run(t, l, def, scripts, map[string]any{"question": "q"})
+	r := runToEnd(t, l, def, scripts, map[string]any{"question": "q"})
 	if r.Failure != "denied" || r.Refused != "network" || !strings.Contains(r.Layer, "ceiling") {
 		t.Fatalf("under a narrow ceiling: %s/%s refused %q by %q: %s", r.Status, r.Failure, r.Refused, r.Layer, r.Error)
 	}
@@ -240,7 +240,7 @@ func Test_model_programs_own_tool_needs_its_whole_group(t *testing.T) {
 	// Skills are the user's own set-up of the program, and could do
 	// anything: they need everything allowed, and switch its settings on.
 	skilled := strings.Replace(programAgent, "MORE", ", own: [Skill]", 1)
-	if r := run(t, l, skilled, scripts, map[string]any{"question": "q"}); r.Failure != "denied" || r.Refused != "all" {
+	if r := runToEnd(t, l, skilled, scripts, map[string]any{"question": "q"}); r.Failure != "denied" || r.Refused != "all" {
 		t.Fatalf("skills under a ceiling that is not all: %s/%s refused %q", r.Status, r.Failure, r.Refused)
 	}
 	// Tools of its own are for a program: a service on the web has none.

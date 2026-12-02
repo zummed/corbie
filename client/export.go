@@ -11,8 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -68,7 +68,7 @@ func (c *Client) Export(ctx context.Context, prefix string, life, interval time.
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
-	msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: prefix, Export: true}}
+	msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: prefix, Export: true}}
 	message := c.sender.Next(c.Now())
 	if err := c.send(ctx, message, life, msg); err != nil {
 		return nil, err

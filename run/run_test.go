@@ -1,4 +1,4 @@
-package instance
+package run
 
 import (
 	"bytes"
@@ -96,7 +96,7 @@ func TestHeadIsCheckedAgainstTheControllersCard(t *testing.T) {
 	if _, _, err := ReadHead(ctx, w.s, w.ctl.Card, run); !errors.Is(err, identity.ErrAltered) {
 		t.Fatalf("an altered head: %v", err)
 	}
-	// One instance's head under another's name is refused.
+	// One run's head under another's name is refused.
 	other := "c1/20261010T120000.000Z-9999999999"
 	moved, _ := w.ctl.Write(at, now, time.Time{}, &Head{Name: run, Status: Done})
 	w.s.Write(ctx, store.RunningHead("ctl", other), moved, store.Overwrite)

@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -27,7 +27,7 @@ import (
 // the token names. It holds no key and reads no store: each thing the
 // package does is one request to the gateway, which does it.
 func Remote(address, token string) *Client {
-	return &Client{Now: time.Now, remote: &remote{address: strings.TrimSuffix(address, "/"), token: token, receipts: map[string]*instance.Receipt{}}}
+	return &Client{Now: time.Now, remote: &remote{address: strings.TrimSuffix(address, "/"), token: token, receipts: map[string]*run.Receipt{}}}
 }
 
 // A remote is a gateway a client sends to.
@@ -38,7 +38,7 @@ type remote struct {
 	// until WaitReceipt takes it: the gateway answers a message with its
 	// receipt, where a store gives the two apart.
 	mu       sync.Mutex
-	receipts map[string]*instance.Receipt
+	receipts map[string]*run.Receipt
 }
 
 // refused is a request the gateway refused, in the gateway's words. Is says
@@ -117,7 +117,7 @@ func (r *remote) post(ctx context.Context, path string, body, into any) error {
 
 // sent keeps the receipt the gateway answered a message with, and gives the
 // name WaitReceipt takes it by.
-func (r *remote) sent(receipt *instance.Receipt) string {
+func (r *remote) sent(receipt *run.Receipt) string {
 	random := make([]byte, 8)
 	rand.Read(random)
 	name := "gateway-" + hex.EncodeToString(random)
@@ -129,7 +129,7 @@ func (r *remote) sent(receipt *instance.Receipt) string {
 
 // send posts a message to a route, which answers with its receipt.
 func (r *remote) send(ctx context.Context, path string, body any) (string, error) {
-	var receipt instance.Receipt
+	var receipt run.Receipt
 	if err := r.post(ctx, path, body, &receipt); err != nil {
 		return "", err
 	}
@@ -137,7 +137,7 @@ func (r *remote) send(ctx context.Context, path string, body any) (string, error
 }
 
 // receipt takes the receipt of a message this client sent.
-func (r *remote) receipt(message string) (*instance.Receipt, error) {
+func (r *remote) receipt(message string) (*run.Receipt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	receipt, has := r.receipts[message]
@@ -258,7 +258,7 @@ func (r *remote) start(ctx context.Context, start Start) (string, error) {
 	// The gateway answers with the start's receipt, which WaitReceipt takes
 	// by the start's name.
 	var started struct {
-		instance.Receipt
+		run.Receipt
 		ID string `json:"id"`
 	}
 	if err := json.UnmarshalRead(resp.Body, &started); err != nil {
@@ -295,7 +295,7 @@ func (r *remote) submit(ctx context.Context, tree *Tree, life time.Duration) (st
 	}
 	defer resp.Body.Close()
 	var answer struct {
-		instance.Receipt
+		run.Receipt
 		// The gateway's own reading of each file, which this client has made
 		// too.
 		Problems map[string]string `json:"problems"`
@@ -323,7 +323,7 @@ func (r *remote) sendTo(ctx context.Context, to machine.Address, event string, d
 	return r.send(ctx, "/events", body)
 }
 
-func (r *remote) setting(ctx context.Context, life time.Duration, set instance.Setting) (string, error) {
+func (r *remote) setting(ctx context.Context, life time.Duration, set run.Setting) (string, error) {
 	body := lived(map[string]any{"act": set.Act}, life)
 	for name, value := range map[string]string{"at": set.At, "name": set.Name, "value": set.Value} {
 		if value != "" {
@@ -420,8 +420,8 @@ func (r *remote) follow(ctx context.Context, id string, tell func(Entry)) (*Run,
 	})
 	if ctx.Err() != nil {
 		// A follow that is cut short gives the run as it stands.
-		var run Run
-		return &run, r.get(context.WithoutCancel(ctx), "/runs/"+id, &run)
+		var shown Run
+		return &shown, r.get(context.WithoutCancel(ctx), "/runs/"+id, &shown)
 	}
 	return ended, err
 }
@@ -464,7 +464,7 @@ func (w *whole) Read(p []byte) (int, error) {
 // address reads an address as a client writes it. A run is named by its ID,
 // and the gateway finds where it is.
 func (r *remote) addressOf(text string) (machine.Address, error) {
-	if err := store.CheckInstance(text); err != nil {
+	if err := store.CheckRun(text); err != nil {
 		return machine.Address{}, fmt.Errorf("%q is neither a location, which starts with /, nor a run's ID", text)
 	}
 	return machine.Address{Run: text}, nil

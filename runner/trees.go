@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/run"
 )
 
 // A job's process reads and writes out a tree a script builds, under the
@@ -102,7 +102,7 @@ func (c *channel) BuildTree(tree plugin.Tree, files map[string][]byte) ([]plugin
 			kept[name] = *tree.Files[name].Ref
 		}
 	}
-	out, err := instance.WriteTree(context.Background(), tree.At, machines, all, kept, 1, store)
+	out, err := run.WriteTree(context.Background(), tree.At, machines, all, kept, 1, store)
 	if err != nil {
 		return nil, nil, err
 	}

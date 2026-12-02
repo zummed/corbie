@@ -12,22 +12,22 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
 // start makes the start of a new run of a client's at a location, and gives
 // the run and the message.
-func (w *world) start(client, at string) (string, *instance.Message) {
+func (w *world) start(client, at string) (string, *run.Message) {
 	w.t.Helper()
-	run := store.NewInstance(client, w.clock())
-	return run, &instance.Message{Kind: instance.KindStart, Instance: run, Start: &instance.Start{Location: at, InputBlob: w.input(run, "null"), Seed: []byte("seed")}}
+	id := store.NewRun(client, w.clock())
+	return id, &run.Message{Kind: run.KindStart, Run: id, Start: &run.Start{Location: at, InputBlob: w.input(id, "null"), Seed: []byte("seed")}}
 }
 
 // put writes a message into the controller's inbox, signed by one party
 // under a sender's name, sealed to a card, good until a time.
-func (w *world) put(by *identity.Identity, message string, msg *instance.Message, to identity.Card, until time.Time) string {
+func (w *world) put(by *identity.Identity, message string, msg *run.Message, to identity.Card, until time.Time) string {
 	w.t.Helper()
 	at := store.Message("ctl", by.Name, message)
 	data, err := by.Write(at, w.clock(), until, msg, to)
@@ -46,10 +46,10 @@ func Test_id_message_checked_before_contents_read(t *testing.T) {
 	// A start as c1 would send it is taken: what follows differs from it in
 	// one thing each.
 	keptAt, _ := w.place(w.client, kept, nil)
-	run, msg := w.start("c1", keptAt)
+	id, msg := w.start("c1", keptAt)
 	w.put(w.c1, "a-start", msg, w.ctl.Card, good)
 	w.settle()
-	if w.head(run) == nil {
+	if w.head(id) == nil {
 		t.Fatal("a start signed by a client the controller trusts, sealed to the controller and still good was not taken")
 	}
 
@@ -60,40 +60,40 @@ func Test_id_message_checked_before_contents_read(t *testing.T) {
 		receipt string // the name its receipt would have
 	}
 	var all []refused
-	add := func(what, run, at string) {
-		all = append(all, refused{what, run, at, store.Receipt("ctl", "c1", at[strings.LastIndexByte(at, '/')+1:])})
+	add := func(what, id, at string) {
+		all = append(all, refused{what, id, at, store.Receipt("ctl", "c1", at[strings.LastIndexByte(at, '/')+1:])})
 	}
 	// Signed by a party that was never enrolled.
 	stranger := w.party("stranger", identity.Client)
-	run, msg = w.start("stranger", keptAt)
-	add("from a party never enrolled", run, w.put(stranger, "b-start", msg, w.ctl.Card, good))
+	id, msg = w.start("stranger", keptAt)
+	add("from a party never enrolled", id, w.put(stranger, "b-start", msg, w.ctl.Card, good))
 	// Signed with another key under the name of a client that is trusted.
 	forger := w.party("c1", identity.Client)
-	run, msg = w.start("c1", keptAt)
-	add("signed with a key that is not c1's, under c1's name", run, w.put(forger, "c-start", msg, w.ctl.Card, good))
+	id, msg = w.start("c1", keptAt)
+	add("signed with a key that is not c1's, under c1's name", id, w.put(forger, "c-start", msg, w.ctl.Card, good))
 	// The same, and past its time as well: it is not c1's to be answered.
-	run, msg = w.start("c1", keptAt)
-	add("not c1's, and past its time", run, w.put(forger, "d-start", msg, w.ctl.Card, w.clock().Add(-time.Hour)))
+	id, msg = w.start("c1", keptAt)
+	add("not c1's, and past its time", id, w.put(forger, "d-start", msg, w.ctl.Card, w.clock().Add(-time.Hour)))
 	// Signed by c1, and one byte of it changed afterwards.
-	run, msg = w.start("c1", keptAt)
+	id, msg = w.start("c1", keptAt)
 	at := w.put(w.c1, "e-start", msg, w.ctl.Card, good)
 	raw, _, _ := w.owner.Read(ctx, at)
 	lines := bytes.Split(raw, []byte("\n"))
 	lines[1][len(lines[1])/2] ^= 1
 	w.owner.Write(ctx, at, bytes.Join(lines, []byte("\n")), store.Overwrite)
-	add("altered after it was signed", run, at)
+	add("altered after it was signed", id, at)
 	// Signed by c1 for one name in the inbox, and found under another.
-	run, msg = w.start("c1", keptAt)
+	id, msg = w.start("c1", keptAt)
 	at = w.put(w.c1, "f-start", msg, w.ctl.Card, good)
 	raw, _, _ = w.owner.Read(ctx, at)
 	w.owner.Delete(ctx, at, store.Overwrite)
 	moved := store.Message("ctl", "c1", "g-start")
 	w.owner.Write(ctx, moved, raw, store.Overwrite)
-	add("moved to another name", run, moved)
+	add("moved to another name", id, moved)
 	// Signed by c1, and sealed to another controller.
 	elsewhere := w.party("ctl2", identity.Controller)
-	run, msg = w.start("c1", keptAt)
-	add("sealed to another controller", run, w.put(w.c1, "h-start", msg, elsewhere.Card, good))
+	id, msg = w.start("c1", keptAt)
+	add("sealed to another controller", id, w.put(w.c1, "h-start", msg, elsewhere.Card, good))
 
 	w.settle()
 	for _, r := range all {
@@ -110,10 +110,10 @@ func Test_id_message_checked_before_contents_read(t *testing.T) {
 	// One that is c1's own, sealed to the controller and past its time, is
 	// not acted on either; that it came too late is the last thing asked,
 	// and c1 is told.
-	run, msg = w.start("c1", keptAt)
+	id, msg = w.start("c1", keptAt)
 	late := w.put(w.c1, "i-start", msg, w.ctl.Card, w.clock().Add(-time.Hour))
 	w.settle()
-	if r := w.receipt("i-start"); w.head(run) != nil || r == nil || r.Taken || !strings.Contains(r.Refused, "too late") {
+	if r := w.receipt("i-start"); w.head(id) != nil || r == nil || r.Taken || !strings.Contains(r.Refused, "too late") {
 		t.Fatalf("c1's own start, past its time, got %+v", r)
 	}
 	if _, mark, _ := w.owner.Read(ctx, late); mark != store.None {
@@ -121,22 +121,22 @@ func Test_id_message_checked_before_contents_read(t *testing.T) {
 	}
 	// A client's start a second past its time is within the allowance for
 	// clocks, as any party's message is, and is taken.
-	run, msg = w.start("c1", keptAt)
+	id, msg = w.start("c1", keptAt)
 	w.put(w.c1, "j-start", msg, w.ctl.Card, w.clock().Add(-time.Second))
 	w.settle()
-	if r := w.receipt("j-start"); w.head(run) == nil || r == nil || !r.Taken {
+	if r := w.receipt("j-start"); w.head(id) == nil || r == nil || !r.Taken {
 		t.Fatalf("c1's start, a second past its time, got %+v", r)
 	}
 
 	// A message c1 sent, written into the inbox a second time under another
 	// name, is not a second message.
-	run = w.submit(kept, nil, nil)
+	id = w.submit(kept, nil, nil)
 	w.settle()
-	event, _ := w.client.Send(ctx, w.to(run), "tick", nil, 0)
+	event, _ := w.client.Send(ctx, w.to(id), "tick", nil, 0)
 	raw, _, _ = w.owner.Read(ctx, store.Message("ctl", "c1", event))
 	w.owner.Write(ctx, store.Message("ctl", "c1", event+"-again"), raw, store.Overwrite)
 	w.settle()
-	if head := w.head(run); head.Step != 2 || len(w.list(store.Inbox("ctl"))) != 0 {
+	if head := w.head(id); head.Step != 2 || len(w.list(store.Inbox("ctl"))) != 0 {
 		t.Fatalf("an event written a second time under another name moved the run to %+v", head)
 	}
 }
@@ -151,7 +151,7 @@ func Test_id_removal_holds_in_every_copy_at_next_pass(t *testing.T) {
 	copies[1].Now = w.clock
 	var waiting []string
 	for _, c := range copies {
-		run := w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
+		name := w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
 		if _, err := c.Pass(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -159,14 +159,14 @@ func Test_id_removal_holds_in_every_copy_at_next_pass(t *testing.T) {
 		if _, err := c.Pass(ctx); err != nil {
 			t.Fatal(err)
 		}
-		w.result(r1, done, "working", instance.Result{Attempt: 1, Status: instance.Done, Output: "taken"})
+		w.result(r1, done, "working", run.Result{Attempt: 1, Status: run.Done, Output: "taken"})
 		if _, err := c.Pass(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if head := w.head(done); head == nil || head.Status != instance.Done {
+		if head := w.head(done); head == nil || head.Status != run.Done {
 			t.Fatalf("before any removal, a copy left the run as %+v", head)
 		}
-		waiting = append(waiting, run)
+		waiting = append(waiting, name)
 	}
 	keptAt, _ := w.place(w.client, kept, nil)
 	// The client and the runner are removed. They stay on record, marked.
@@ -179,14 +179,14 @@ func Test_id_removal_holds_in_every_copy_at_next_pass(t *testing.T) {
 		before := len(w.list(store.Running("ctl"))) + len(w.list(store.Finished("ctl")))
 		started := w.startAt(w.client, keptAt, client.Start{})
 		w.client.Send(ctx, w.to(waiting[i]), "tick", nil, 0)
-		w.result(r1, waiting[i], "working", instance.Result{Attempt: 1, Status: instance.Done, Output: "from a runner that was removed"})
+		w.result(r1, waiting[i], "working", run.Result{Attempt: 1, Status: run.Done, Output: "from a runner that was removed"})
 		if _, err := c.Pass(ctx); err != nil {
 			t.Fatal(err)
 		}
 		if w.head(started) != nil || len(w.list(store.Running("ctl")))+len(w.list(store.Finished("ctl"))) != before {
 			t.Fatalf("copy %d took a start from a client removed before its pass", i)
 		}
-		if head := w.head(waiting[i]); head.Status != instance.Running || head.Step != 1 || head.Jobs != 1 {
+		if head := w.head(waiting[i]); head.Status != run.Running || head.Step != 1 || head.Jobs != 1 {
 			t.Fatalf("copy %d accepted a result from a runner removed before its pass: %+v", i, head)
 		}
 		if left := w.list(store.Inbox("ctl")); len(left) != 0 {
@@ -199,13 +199,13 @@ func Test_id_removal_holds_in_every_copy_at_next_pass(t *testing.T) {
 	w.enrol(c2, permission.Layer{Allow: []string{"at:/**"}}, nil)
 	oneJobAt, _ := w.place(w.clientOf(c2), oneJob, map[string]string{"work.js": "return 1"})
 	for i, c := range copies {
-		run := w.startAt(w.clientOf(c2), oneJobAt, client.Start{})
+		name := w.startAt(w.clientOf(c2), oneJobAt, client.Start{})
 		for range 3 {
 			if _, err := c.Pass(ctx); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if head := w.head(run); head == nil || head.Status != instance.Done || w.latest(run).State.Output != "error" {
+		if head := w.head(name); head == nil || head.Status != run.Done || w.latest(name).State.Output != "error" {
 			t.Fatalf("copy %d, with its one runner removed, left the run as %+v", i, head)
 		}
 	}
@@ -240,15 +240,15 @@ func (u *unread) Read(ctx context.Context, name string) ([]byte, store.Mark, err
 func Test_ctl_due_wake_not_acted_on_before_inbox_is_read(t *testing.T) {
 	// begin leaves a job's result waiting, a second before the job's due
 	// time, for a controller that next looks an hour later.
-	var run string
+	var id string
 	begin := func() *world {
 		w := newWorld(t)
 		r1 := w.party("r1", identity.Runner)
 		w.enrol(r1, permission.Layer{}, nil)
-		run = w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
+		id = w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
 		w.settle()
 		w.tick(89 * time.Second)
-		w.result(r1, run, "working", instance.Result{Attempt: 1, Status: instance.Done, Output: "in time"})
+		w.result(r1, id, "working", run.Result{Attempt: 1, Status: run.Done, Output: "in time"})
 		w.tick(time.Hour)
 		if due := w.wakes(); len(due) != 1 || !strings.Contains(due[0], "/due.working") {
 			t.Fatalf("the wakes are %v", due)
@@ -259,9 +259,9 @@ func Test_ctl_due_wake_not_acted_on_before_inbox_is_read(t *testing.T) {
 		t.Helper()
 		w.afresh(w.ctrl.Store.(*unread).Store)
 		w.settle()
-		last := w.latest(run)
-		if last.State.Status != instance.Done || last.State.Output != "in time" || len(w.steps(run)) != 2 {
-			t.Fatalf("%s: the run ended %s with %v in %d steps", when, last.State.Status, last.State.Output, len(w.steps(run)))
+		last := w.latest(id)
+		if last.State.Status != run.Done || last.State.Output != "in time" || len(w.steps(id)) != 2 {
+			t.Fatalf("%s: the run ended %s with %v in %d steps", when, last.State.Status, last.State.Output, len(w.steps(id)))
 		}
 	}
 	// The pass lists the inbox and its wakes, and then cannot read the
@@ -273,7 +273,7 @@ func Test_ctl_due_wake_not_acted_on_before_inbox_is_read(t *testing.T) {
 	if _, err := w.ctrl.Pass(ctx); err == nil {
 		t.Fatal("a pass that could not read its inbox ended as if nothing was wrong")
 	}
-	if n := len(w.steps(run)); n != 1 || len(w.wakes()) != 1 {
+	if n := len(w.steps(id)); n != 1 || len(w.wakes()) != 1 {
 		t.Fatalf("a pass that had not read the result acted on the job's due time: %d steps, wakes %v", n, w.wakes())
 	}
 	ended(w, "after a pass that could not read its inbox")
@@ -286,7 +286,7 @@ func Test_ctl_due_wake_not_acted_on_before_inbox_is_read(t *testing.T) {
 	if _, err := w.ctrl.Pass(limited); err == nil {
 		t.Fatal("a pass whose time ran out ended as if it had done everything")
 	}
-	if n := len(w.steps(run)); n != 1 || len(w.wakes()) != 1 {
+	if n := len(w.steps(id)); n != 1 || len(w.wakes()) != 1 {
 		t.Fatalf("a pass that ran out of time before reading the result acted on the job's due time: %d steps, wakes %v", n, w.wakes())
 	}
 	ended(w, "after a pass that ran out of time")

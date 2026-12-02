@@ -27,6 +27,10 @@ A job that runs one of Corbie's commands is written with `command:`:
 written with `client:` is refused: write `command:` in its place. A hook reads
 the command as `job.command`.
 
+A script reads its run's ID as `job.run`: rename `job.instance`. A message
+in the store names its run as `run`, so a store made by an older Corbie is
+made again.
+
 After 0.47.0
 ------------
 

@@ -5,7 +5,7 @@ import "testing"
 // Bytes are one type everywhere: a script's bytes reach a plugin as bytes.
 func TestBytesFromAScriptReachAPluginAsBytes(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: bytes
 		stages:
 		  one: { job: { script: ./bytes.js } }

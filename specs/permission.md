@@ -20,9 +20,18 @@ There are nine kinds.
 | `at` | submitting a tree at the prefix, exporting its files and reading its runs; in a client's ceiling, also sending within it and setting secrets and values there | a prefix, starting with `/` |
 | `runs` | reading the runs at the prefix or under it | a prefix, starting with `/` |
 
-A scope is one of four things, matched the same way wherever it appears: a path, a host, a name, or a location. Any of them may use `*` for a part. A host with no port means every port, a host of `*` means every host, and a host written as an address, `10.0.0.*`, matches no name. An IPv4 address is written with its four parts, and `net:10.*` is refused where it is written. A path is checked where it really points, after links are followed. A link that is removed or moved is checked itself, so a path with no `*` names both the link and where it points.
+A scope is one of four things, matched the same way wherever it appears: a path, a host, a name, or a location. Any of them may use `*` for a part.
 
-A location is a name in the store. Its parts are matched as a path's are, but no link is followed and case counts on every system. No part is empty, `.`, `..` or `+`, and none holds `#`, a backslash or a control character. A location itself, as a tree's prefix, a location sent to or one a secret or value is set at, holds no `*`, which only a pattern holds.
+- A host with no port means every port, and a host of `*` means every host.
+- A host written as an address, `10.0.0.*`, matches no name.
+- An IPv4 address is written with its four parts, and `net:10.*` is refused where it is written.
+- A path is checked where it really points, after links are followed.
+- A link that is removed or moved is checked itself, so a path with no `*` names both the link and where it points.
+
+A location is a name in the store. Its parts are matched as a path's are, but no link is followed and case counts on every system.
+
+- No part of a location is empty, `.`, `..` or `+`, and none holds `#`, a backslash or a control character.
+- A location itself, as a tree's prefix, a location sent to or one a secret or value is set at, holds no `*`, which only a pattern holds.
 
 In a definition a location is read from the tree's prefix by default, and as a full path when it starts with `/`; `../` is refused. In a ceiling or a start's list it starts with `/`.
 
@@ -33,7 +42,9 @@ On Windows:
 - A path and a program's name match in any case, and a program's name matches with or without `.exe` or `.com`.
 - A program named without its extension is found as its `.exe` or `.com`, and never as a batch file, whose arguments cmd.exe reads again as commands.
 
-Kinds are gathered into groups: `network`, `disk`, `exec` and `env`. A group allows every scope of its kinds. `send`, `at` and `runs` are in no group. `all` allows everything, secrets, `send`, `at` and `runs` included, and means the same in every layer. Being allowed a secret is not the same as being sent it: a job is sent only the secrets its definition names (see Secrets).
+Kinds are gathered into groups: `network`, `disk`, `exec` and `env`. A group allows every scope of its kinds, and `send`, `at` and `runs` are in no group.
+
+`all` allows everything, secrets, `send`, `at` and `runs` included, and means the same in every layer. Being allowed a secret is not the same as being sent it: a job is sent only the secrets its definition names (see Secrets).
 
 ## Layers
 
@@ -70,7 +81,9 @@ A machine made while running is not its parent's author's words: a script or a m
 
 Which hooks run for a made machine's jobs, and what it may address, is under Words from outside (see [Machines](machine.md#words-from-outside)).
 
-The scope of a definition's allow entry may be filled from the machine's input, as in `fs.read:${input.dir}/**`. It reads nothing but the input, and since every layer above still applies, an input can choose a place within a limit and never move the limit. What fills a scope names one place: a value that holds `*` or a `..` part is refused. A value set at the run's location fills a scope the same way, as in `net:${values.HUB}` (see secret.md).
+The scope of a definition's allow entry may be filled from the machine's input, as in `fs.read:${input.dir}/**`. It reads nothing but the input, and since every layer above still applies, an input can choose a place within a limit and never move the limit. A value set at the run's location fills a scope the same way, as in `net:${values.HUB}` (see secret.md).
+
+What fills a scope names one place: a value that holds `*` or a `..` part is refused.
 
 ## Where a run's authority comes from
 
@@ -194,19 +207,37 @@ receive: [client:wall]
 
 ## Checking
 
-The check is made at the moment a script acts, and it is made in one place. A plugin never checks a permission and never opens anything by itself. It asks Corbie for a way to connect, a path, a program or a variable, and Corbie checks every layer, notes what was used, and hands over the thing or refuses (see Plugins). A tree is the one thing the controller checks: when it sends a job the tree's files, and again when it takes the tree the job submitted.
+The check is made at the moment a script acts, in one place (see Plugins):
+
+1. A plugin asks Corbie for a way to connect, a path, a program or a variable.
+2. Corbie checks every layer and notes what was used.
+3. Corbie hands over the thing, or refuses.
+
+A plugin never checks a permission and never opens anything by itself. A tree is the one thing the controller checks: when it sends a job the tree's files, and again when it takes the tree the job submitted.
 
 A connection is checked by the name asked for and again by the address it resolves to, and only a checked address is connected to. Where a service hands out further addresses, each is checked the same way.
 
 ## Refusals
 
-A refused call stops the job with the status denied. Every refusal says three things: what was tried, which layer refused it, and what would fix it, down to the line to add or the command to run. The fix for a ceiling names the command and the one line, and never shows the rest of the ceiling. A denial passes up through parent machines unchanged, so the fix reaches whoever can make it.
+A refused call stops the job with the status denied. Every refusal says three things: what was tried, which layer refused it, and what would fix it, down to the line to add or the command to run.
+
+- The fix for a ceiling names the command and the one line, and never shows the rest of the ceiling.
+- A denial passes up through parent machines unchanged, so the fix is shown to whoever can make it.
 
 ## Approval
 
-A definition may list in `approve:` permissions a job may use only after a yes. Before any job in that machine, or in a machine below it, starts, the permissions it declares are read against the list. A job that declares one of them, or a group that contains one, is marked for approval, exactly as a job with `approve: true` is: it starts only after a `before` hook (see Machines). Whether a job is marked depends on what it declares alone, before anything is sent for it.
+A definition may list in `approve:` permissions a job may use only after a yes:
 
-A called run takes only its own file's hooks: one that marks a job and has no `before` hook of its own is refused as it starts. A call and a `job: { send: … }` are jobs, so the caller's `approve: [send:…]` marks them. Each declares only `send:` to the location it names, so `approve: [send:a]` marks a call to `a` and not one to `b` in the same machine. A statechart's send action is no job, and is never held.
+1. Before any job in that machine, or in a machine below it, starts, the permissions it declares are read against the list.
+2. A job that declares one of them, or a group that contains one, is marked for approval, exactly as a job with `approve: true` is.
+3. A marked job starts only after a `before` hook (see Machines).
+
+Whether a job is marked depends on what it declares alone, before anything is sent for it.
+
+- A called run takes only its own file's hooks: one that marks a job and has no `before` hook of its own is refused as it starts.
+- A call and a `job: { send: … }` are jobs, so the caller's `approve: [send:…]` marks them.
+- A call or a send job declares only `send:` to the location it names, so `approve: [send:a]` marks a call to `a` and not one to `b` in the same machine.
+- A statechart's send action is no job, and is never held.
 
 Approval only ever holds. An approved job gets exactly what its layers already allowed, and no hook gives a job what a layer refuses: the input a hook gives a command is checked as the job's own is. A job never stops halfway to wait for a person.
 
@@ -222,11 +253,17 @@ A job with no permissions still has its input and its result, plain computation,
 - A machine as it is stored is at most 4 MiB.
 - A YAML alias may not contain itself, and a file whose aliases make more than about 100 times what it writes, past 1000 values, is refused.
 
-A machine a job made runs only when a job starts it, which takes `machine: ${…}` in a running machine's definition. A script cannot start a machine. Each of its steps is then taken in a process of its own, with a limit on its memory and its time, and a step past either fails that machine and nothing else (see Controller). That process checks the definition again and takes nothing a job's process said on trust. A bug in what it runs gets that process and no more: the controller takes from it only what a definition could say, and works out every name, runner and flag itself.
+A machine a job made runs only when a job starts it, which takes `machine: ${…}` in a running machine's definition. A script cannot start a machine.
+
+Each step of a made machine is taken in a process of its own, with a limit on its memory and its time (see Controller):
+
+- A step past either limit fails that machine and nothing else.
+- That process checks the definition again and takes nothing a job's process said on trust.
+- A bug in what that process runs harms that process and no more: the controller takes from it only what a definition could say, and works out every name, runner and flag itself.
 
 ## What Corbie does not defend against
 
-A script cannot reach outside itself except through the kinds above, and those are checked. Beyond that, these are true and Corbie says so.
+A script acts outside itself only through the kinds above, and those are checked. Beyond that, these are true, and the manual states them.
 
 - A program a job starts does its own reading, writing and connecting, as the runner's user. The permissions govern the start and nothing after. A runner's owner can put a box around started programs (see Runner); Corbie does not build one.
 - A job allowed `runs:/house` reads the record of every run at `/house` or under it in a tree its client owns: each input, output, emit and ticket. A ticket's value is the right to answer it.
@@ -239,7 +276,7 @@ A script cannot reach outside itself except through the kinds above, and those a
 - A job that may read the runner's own files can read the runner's key, and with it every job sent to that runner.
 - A runner takes a job only of a run at or under its prefixes, and the run's location is the controller's word. A controller can send a runner any job it signs.
 - Whoever may read an identity's object in a bucket has that party's keys. Corbie does not check the bucket's policy.
-- A script allowed to reach a secret's destination can learn the secret from the other side.
+- A script allowed to connect to a secret's destination can learn the secret from the other side.
 - A tool that a model's own program runs for itself, where a definition has switched one on, is not checked by Corbie: it has everything its group allows, and only its use is noted (see Models).
 - A plugin is trusted. One that opens something by itself, or uses a library that reads the computer's settings unasked, is a hole, and only review prevents it.
 - Whether a connection is encrypted is known to Corbie when Corbie does the encrypting. Where a service's own protocol does it, that is the plugin's word.
@@ -247,7 +284,7 @@ A script cannot reach outside itself except through the kinds above, and those a
 - A served directory's wire is private to the two computers. Someone on the network between them can see that they talk and how much, and can hold work up or cut it off, and nothing else (see Store).
 - A runner or a client that a served directory's controller trusts can fill every member's disk with values. A client's listing of the records reads every file in them, so many listings at once slow every run. Corbie limits neither (see Store).
 - An owner's expression runs in the controller's own process. Nothing limits its memory, and its one second stops its own code and not a call to something built in, so `'a'.repeat(2**40)` ends the controller and a regular expression that backtracks holds a step without end. An owner can do this to a controller that takes their definitions. Only a definition a client submitted has its expressions run in the controller's own process; a definition a job stored runs in a process of its own (see Controller).
-- An owner's expression is read and compiled in the controller's own process, and nothing stops that. Reading `=>` nested in what stands before another takes twice as long with each, and so does compiling a chain of `&&`, `||` or `??` whose left sides are fixed, so forty of either never finish. 4 MB of brackets ended a client for want of stack in 2.4 seconds, and the controller reads an expression with the same code.
+- An owner's expression is read and compiled in the controller's own process, and nothing stops that. Reading `=>` nested in what comes before another takes twice as long with each, and so does compiling a chain of `&&`, `||` or `??` whose left sides are fixed, so forty of either never finish. 4 MB of brackets ended a client for want of stack in 2.4 seconds, and the controller reads an expression with the same code.
 - Nothing limits what reading a definition costs the process that reads it. An owner's definition costs this to their own client and controller. A job's costs that job, and past its limits the job fails and the runner goes on: 4 MB of brackets in a define ended the job's process, and 20 levels of files that each name the next twice ran to its time limit. These were measured reading and checking each:
 
 ```
@@ -265,7 +302,7 @@ A script cannot reach outside itself except through the kinds above, and those a
 - A secret or a value set through a gateway is read by the gateway's process on its way to the controller.
 - Whoever controls a gateway's computer is every client the gateway acts as: it holds their keys.
 - A gateway trusts its OIDC issuer. Whoever the issuer signs a token for, with the gateway's audience and a client's name in the claim, is that client, and the principal is what the issuer wrote.
-- A principal in a cause is the client's claim. A client writes any principal, or none. A machine that decides by `event.principal` or `run.principal` decides by that claim.
+- A principal in a cause is the client's claim. A client writes any principal, or none. A machine whose expressions read `event.principal` or `run.principal` read that claim.
 - A client browsing the store sees that runs exist, their heads, and how many entries each record has, with their sizes and times. It opens only what is sealed to it.
 - A client a file's `read:` lists reads the tickets of the runs there, and so can answer them, as any client that holds a ticket can.
 - A client taken off `read:` still opens what was sealed to it, and the runs still running keep the list they started with until they end.
@@ -275,7 +312,7 @@ A script cannot reach outside itself except through the kinds above, and those a
 - A step that asks for as much as fits in its 4 MiB delays other machines for as long as carrying it out takes.
 - A host with less memory than four steps' 4 GiB stops a step's process or the whole controller. The step is then taken once more, and its machine fails.
 - A stored definition is read as plain JSON by the controller, to keep or copy what it names and, for a made machine, for what its answer may not say. Each is at most 4 MiB, is read once in a pass, and nothing in it is compiled or evaluated.
-- A value is checked against a shape in time and memory that grow with the size of both, and nothing limits a shape. An owner's shape costs this to the controller. A made machine's shape stops at the step's limits. No step compiles a shape a toolkit's job gives. These were measured, with a value of 256 KiB unless it says otherwise:
+- A value is checked against a shape in time and memory that grow with the size of both, and nothing limits a shape. An owner's shape costs this to the controller. A made machine's shape stops at the step's limits. No step compiles a shape a toolkit's job gives. These were measured with a value of 256 KiB by default:
 
 ```
   a list of texts against items: { type: string }    0.07 µs for each character

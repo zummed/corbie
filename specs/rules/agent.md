@@ -1,11 +1,11 @@
 # Agent
 
-The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`. What an agent shares with every machine type (values, jobs and their names, events, children, hooks, attempts, limits) is under Machines and is not repeated here. The parity cases for agents replace the model with a script of the definition's own, so none of them reaches a model.
+The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`. What an agent shares with every machine type (values, jobs and their names, events, children, hooks, attempts, limits) is under Machines and is not repeated here. The parity cases for agents replace the model with a script of the definition's own, so none of them calls a model.
 
 ## The loop
 
 **R-agent-01** An agent's definition names its model, and may give a system text, a prompt, tools, limits and the shape of its reply.
-*Accept:* an agent written without a model is refused when checked. An agent written with only a model and a prompt is accepted and runs; parity case 84 shows a system text and a prompt reaching the first turn.
+*Accept:* an agent written without a model is refused when checked. An agent written with only a model and a prompt is accepted and runs; parity case 84 shows a system text and a prompt in the first turn.
 
 **R-agent-03** Each turn is one call to the model, made by a job, and the loop repeats until the model answers without asking for a tool.
 *Accept:* parity case 84: one reply, one job, named `turn`, and the agent ends after it. Parity case 85 ends at the third turn, the first that asks for no tool.
@@ -68,7 +68,7 @@ The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`.
 *Accept:* parity case 85: the third turn is shown both errors, and the agent ends well; in the result for the chart's call the model sees `reached gave_up` and the failed final state's output.
 
 **R-agent-29** A tool's call and a toolkit's open take the agent's hooks like any job, and a hook runs once for each. A hook reads the call or the open as `job.tool`: the tool's own name as `name`, the arguments as `args` and what the model `said`; for an open and for a call of a toolkit's tool, the toolkit's name in `tools:` as `toolkit`; for an open, `open: true` and no `name`; and for a toolkit inside a toolkit, the names that lead to it as `path`. A call a hook refuses goes back to the model as denied, with the hook's note.
-*Accept:* parity case 89: the hook runs once for each of the two calls, reads each call's tool, arguments and the model's words, and the refused call reaches the model as denied with the note. `TestAgentHookReadsTheToolOfEachCall`: the hook for a call of `github_create_issue` reads `toolkit: github` and `name: create_issue`, the hook for the open reads `toolkit: github` and `open: true`, and the hook for a call of the definition's own tool `add` reads `name: add` and no toolkit. Parity case 158: the agent's hook reads `toolkit`, `name`, `args` and `said` for a call of a toolkit at a location.
+*Accept:* parity case 89: the hook runs once for each of the two calls, reads each call's tool, arguments and the model's words, and the model is shown the refused call as denied, with the note. `TestAgentHookReadsTheToolOfEachCall`: the hook for a call of `github_create_issue` reads `toolkit: github` and `name: create_issue`, the hook for the open reads `toolkit: github` and `open: true`, and the hook for a call of the definition's own tool `add` reads `name: add` and no toolkit. Parity case 158: the agent's hook reads `toolkit`, `name`, `args` and `said` for a call of a toolkit at a location.
 
 **R-agent-33** A call no hook holds is not held by one in the same turn that is.
 *Accept:* a turn asks for one tool that is marked for approval and one that is not; the second's job is asked for in the same step as the hook's job for the first.
@@ -154,7 +154,7 @@ The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`.
 **R-agent-45** The model refers to a blob by its handle's name; the agent turns names into references before a tool is run, and references into handles before the model sees anything.
 *Accept:* the model calls a tool with the handle's name as an argument that the tool's shape says is a blob; the tool's job is given the reference to that blob. An agent is started with a blob in its input and a prompt that mentions it, and a tool returns another; the first turn's prompt and the later tool result each show a handle where the reference was.
 
-**R-agent-47** A blob's key never reaches a model by any path, including inside the contents of another blob.
+**R-agent-47** A blob's key is never sent to a model by any path, including inside the contents of another blob.
 *Accept:* an agent works with several blobs through its prompt, its system text, its tools' results, previews and its blob tools; the text of no blob's key appears in anything any turn's job was given. Blob A's contents hold a reference to blob B; the model reads A with the range tool, and again with the code tool returning A's contents as text; each time B is shown as a handle and its key is absent.
 
 **R-agent-49** Every agent has tools for working with blobs without reading them whole: one to read a range of items, one to search, and one to run a few lines of code over a blob and get back only the answer; they are ordinary scripts, allowed nothing from the definition's lists.
@@ -173,7 +173,7 @@ The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`.
 
 **C-agent-11** A name is turned into a reference only where a tool's shape asks for a blob. Ordinary text from a model may happen to contain a handle's name. *Test:* `Test_agent_name_becomes_reference_only_where_shape_asks`
 
-**C-agent-12** The code the model writes for the code tool cannot reach the blob's reference or the agent's input. Either holds a key, and whatever the code returns goes to the model. *Test:* `Test_agent_code_tool_hides_reference_from_model_code`
+**C-agent-12** The code the model writes for the code tool cannot read the blob's reference or the agent's input. Either holds a key, and whatever the code returns goes to the model. *Test:* `Test_agent_code_tool_hides_reference_from_model_code`
 
 **C-agent-14** The blob tools get none of the lists written for the whole definition. The code tool runs what the model wrote, and the definition's list could let it read a file, connect, or send a secret, past what its own tools are allowed. *Test:* `Test_agent_blob_tools_get_none_of_the_definitions_permissions`
 
@@ -209,7 +209,7 @@ Uses:
 - **Models.** A turn is a call to a model through the `llm` plugin: the conversation, the tools on offer and the shape wanted go in, every shape in full form; what the model said, the tools it asked for, why it stopped and the tokens used come back. Why it stopped is how a reply cut short is told from one that was finished. What a turn is permitted, the connection and the key, is written by the client when the definition is submitted (R-model-15).
 - **Controller.** Takes the agent's steps, starts each turn and each tool as a job, a tool's send and call included, and runs the hooks before and after each tool's call.
 - **Runner.** Executes the jobs of turns, tools, the blob tools and previews.
-- **Blobs.** A reference stands for a blob everywhere but in front of the model, where a handle stands for it; a large result is a blob in the agent's record, and a preview is in the turn that first shows its handle.
+- **Blobs.** A reference names a blob everywhere but in what the model is shown, where a handle names it; a large result is a blob in the agent's record, and a preview is in the turn that first shows its handle.
 - **Plugins.** The supplied turn script and the blob tools are libraries that come with Corbie.
 
 Used by:

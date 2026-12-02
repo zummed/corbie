@@ -32,7 +32,7 @@ The rules behind [the Runs overview](../runs.md). Area code: `runs`.
 
 **R-runs-16** Waiting on gives each job going its runner, attempt, when it was sent, when its result is due, when it restarts and how many times it has, from the run's latest step, and what its attempt has logged, from the record; and when the run passes its own timeout. *Test:* `Test_runs_waiting_on_gives_a_jobs_facts_and_logs`, `Test_runs_waiting_on_gives_the_runs_timeout`
 
-**R-runs-17** A row that ends a job gives how long the job took, from the step that asked for it to the step that took its end, and the row's details give every value that attempt of the job emitted, with its time. A client's event the machine had no rule for, as the step's receipt for it gives, says so with the states the run was in. *Test:* `Test_runs_a_row_that_ends_a_job_says_how_long_it_took`, `Test_runs_a_jobs_row_shows_what_it_logged`, `Test_runs_an_event_with_no_rule_says_so`
+**R-runs-17** A row that ends a job gives how long the job took, from the step that asked for it to the step that took its end, and the row's details give every value that attempt of the job emitted, with its time. A client's event the machine had no rule for, as the step's receipt for it gives, says the machine had no rule for it, with the states the run was in. *Test:* `Test_runs_a_row_that_ends_a_job_says_how_long_it_took`, `Test_runs_a_jobs_row_shows_what_it_logged`, `Test_runs_an_event_with_no_rule_says_so`
 
 **R-runs-18** Where the UI offers Machines, a run's page says when the definition recorded at its root's location differs now from the definition the root started with, and gives the lines that differ. *Test:* `Test_runs_a_run_says_its_definition_changed`
 

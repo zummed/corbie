@@ -1,6 +1,6 @@
 # Store
 
-The store is the one place Corbie keeps anything. Every party reads and writes it directly. Nothing of Corbie's runs inside it, and nothing of Corbie's stands in front of a directory or a bucket. The one exception is a served directory, described below. Its server keeps nothing of its own with one member, and a log of recent changes with more.
+The store is the one place Corbie keeps anything, and every party reads and writes it directly. Nothing of Corbie's runs inside it, and no request of a party's passes through a process of Corbie's on its way to a directory or a bucket. The one exception is a served directory, described below, whose server keeps nothing of its own with one member, and a log of recent changes with more.
 
 ## Named values
 
@@ -58,7 +58,13 @@ version                                  the layout's version
 
 The version is written once, when the store is first set up, and a Corbie that does not know it refuses to use the store. A store whose version is older is refused the same way: nothing is carried over from it, and `corbie init` sets up a new one. A run's name begins with the client that owns its root's tree and carries the time it was named, so anything that names a run says where its head and record are and how old it is.
 
-A location's entries are under `+` after its path. No part of a location is empty, `.`, `..` or `+`, and none holds `#`. A part that starts with a dot, as `.work` does, is kept after a `#`, as `locations/#.work/`, so that a directory does not hide it. A tree's entry is at its prefix. Secrets and values may be set at a path above a location as well, and those set at `/` are under `locations/+/`. For example, these commands:
+A location's entries are under `+` after its path, and a tree's entry is at its prefix.
+
+- No part of a location is empty, `.`, `..` or `+`, and none holds `#`.
+- A part that starts with a dot, as `.work` does, is kept after a `#`, as `locations/#.work/`, so that a directory does not hide it.
+- Secrets and values may be set at a path above a location, and those set at `/` are under `locations/+/`.
+
+For example, these commands:
 
 ```
 corbie run submit house --at /home
@@ -86,7 +92,9 @@ The layout is drawn so that the right to read or write is only ever a matter of 
 | Client | messages into the controller's inbox; its own uploads; new blobs in the records of its own runs | its own receipts; every head; every record, opening only what is sealed to it |
 | A viewer given heads only | nothing | every head |
 
-Every party can read the layout's version. A runner or a client adds to a record only-if-new: it can never change or remove what is there. A runner is not limited to the records of the jobs it holds, so a runner can add junk to any record. What it adds is signed by it and tied to a job, and readers ignore an entry from a runner that had no such job.
+Every party can read the layout's version. A runner or a client adds to a record only-if-new: it can never change or remove what is there.
+
+A runner is not limited to the records of the jobs it holds, so a runner can add junk to any record. What it adds is signed by it and tied to a job, and readers ignore an entry from a runner that had no such job.
 
 Blobs are encrypted and their keys travel only in sealed messages, so the right to read a blob's bytes gives nothing without its reference. A record's entries are sealed, so a client opens only those sealed to it.
 
@@ -104,11 +112,23 @@ The job's name is inside its sealed entries. A client that lists a record learns
 
 A store is a directory, a directory served to other computers, a bucket or memory, chosen by its address.
 
-A **directory** is for one computer. Every value is a plain file, so a person can look at a run with ordinary tools. A listing reads every file it lists. A change the directory has answered is on disk: a computer that loses power comes back with everything it said it had written, and nothing it said it had deleted. Windows cannot sync a directory, so there a name made or removed just before the power went may be lost, as far as NTFS keeps it. Every party on the computer can read and write all of it. A directory keeps no one out of anything, and Corbie says so.
+A **directory** is for one computer. Every value is a plain file, so a person can look at a run with ordinary tools.
 
-On a file system that ignores case, as macOS's and Windows's do by default, `/Work` and `/work` are one directory. A secret or a value set at one of them is refused while the other has that name set, and so is a remove. A removal of a tree at one of them is refused while a secret or a value is set at the other or under it. A tree submitted at one of them is refused while the other is a tree. Listing the secrets or the values reads every file under `locations/`.
+- A listing reads every file it lists.
+- A change the directory has answered is on disk: a computer that loses power comes back with everything it said it had written, and nothing it said it had deleted.
+- Windows cannot sync a directory, so there a name made or removed just before the power went may be lost, as far as NTFS keeps it.
+- Every party on the computer can read and write all of it.
+- A directory keeps no one out of anything, and `corbie init` and the manual state this.
 
-A **served directory** is for a few computers of one's own, with nothing rented and nothing else installed. A computer that holds the directory and the controller's identity serves it, and is a **member**. A party on another computer reaches it at `corbie://host:port`.
+On a file system that ignores case, as macOS's and Windows's do by default, `/Work` and `/work` are one directory:
+
+- A secret or a value set at one of them is refused while the other has that name set, and so is a remove.
+- A removal of a tree at one of them is refused while a secret or a value is set at the other or under it.
+- A tree submitted at one of them is refused while the other is a tree.
+
+Listing the secrets or the values reads every file under `locations/`.
+
+A **served directory** is for a few computers of one's own, with nothing rented and nothing else installed. A computer that holds the directory and the controller's identity serves it, and is a **member**. A party on another computer connects to it at `corbie://host:port`.
 
 A store has one member by default, and roles on that computer use the directory as it is. A store with more is described under Members.
 
@@ -127,7 +147,12 @@ The address other computers are given is the one `corbie init store` saved, with
 
 `corbie init store --listen` refuses an IPv6 link-local address, `fe80::…`. Only a computer on the same link connects to it, and each writes it with the name of its own network interface. In a store's address the `%` before that name is written `%25`, as in any URL, and an address with another `%` is refused: `corbie://[fe80::1%25eth0]:8372`.
 
-There are no keys to a served directory: a party uses the identity it already has. A served directory's wire is private to the two computers. When a connection is made each end proves its own identity key: the party speaks only to a computer that holds its controller's key, and the server speaks only to a party whose key is the one in the controller's trust list for the name it gives, read afresh for every request, so a party that is removed is turned away from its next request on. The server holds each party to its row of the table, exactly as the table is drawn.
+There are no keys to a served directory: a party uses the identity it already has. A served directory's wire is private to the two computers, and the server limits each party to its row of the table, exactly as the table is drawn.
+
+When a connection is made, each end proves its own identity key:
+
+- The party speaks only to a computer that holds its controller's key.
+- The server speaks only to a party whose key is the one in the controller's trust list for the name it gives, read afresh for every request, so a party that is removed is turned away from its next request on.
 
 Someone on the network between them can see that the two computers talk and how much, and can hold work up or cut it off; they can read nothing, write nothing, change nothing and answer nothing. Nothing of a connection is kept once it ends.
 
@@ -149,11 +174,13 @@ A computer that loses power, or its network link, sends nothing, and the operati
 
 A party sends a request again to the next member of the address, for about ten seconds. A request that takes the server long is waited for, however long.
 
-Off for longer, a job that finished meanwhile cannot say so, and is a timeout when its time is up. A store that must outlive a computer has three members, or is a bucket. A directory with one member copies into a bucket unchanged.
+Off for longer, a job that finished meanwhile cannot write its result, and is a timeout when its time is up. A store that must outlive a computer has three members, or is a bucket. A directory with one member copies into a bucket unchanged.
 
 Only a computer that holds the controller's identity serves, and only a directory. Someone with no identity is not shown a served directory's heads; a watcher there is a client.
 
-A **bucket** is for several computers and for serverless hosts. It needs a service that offers the three ways of writing, ordered listing with each value's ETag, reading part of a value, and copying a value within the store. Corbie names the services it is tested against, says which of them can enforce the table above, and claims nothing more. In a bucket each party holds its own key, and the bucket's policy limits that key to its row of the table. Corbie prints the policy for each party. A policy cannot hold a name to one part, so it lets a runner or a client add names deeper in a record than the layout draws; it never lets one replace or remove anything.
+A **bucket** is for several computers and for serverless hosts. It needs a service that offers the three ways of writing, ordered listing with each value's ETag, reading part of a value, and copying a value within the store. Corbie names the services it is tested against, says which of them can enforce the table above, and claims nothing more.
+
+In a bucket each party holds its own key, and the bucket's policy limits that key to its row of the table. Corbie prints the policy for each party. A policy cannot hold a name to one part, so it lets a runner or a client add names deeper in a record than the layout draws; it never lets one replace or remove anything.
 
 **Memory** is for `corbie test` and Corbie's own tests. It enforces the table as a bucket does, so access rules can be tried without a bucket.
 
@@ -214,7 +241,7 @@ A member has a name and an address:
 - A name is one member's. A card with a member's name is not admitted, and the members take no computer under it.
 - A computer that replaces a lost member, and a member whose directory is lost, joins after `corbie init store --remove <name>` on another member.
 
-Other parties are given `corbie://sw1:8372,sw2:8372,sw3:8372`, and reach the store while one computer of that address is a member and running. Every answer of a member carries the members' addresses as they are now. A runner or a client that is sent other addresses than it has asks those members from then on, saves the address in its trust for the controller, and prints it:
+Other parties are given `corbie://sw1:8372,sw2:8372,sw3:8372`, and can use the store while one computer of that address is a member and running. Every answer of a member carries the members' addresses as they are now. A runner or a client that is sent other addresses than it has asks those members from then on, saves the address in its trust for the controller, and prints it:
 
 ```
 the store's members are now at corbie://sw1:8372,sw2:8372,sw4:8372
@@ -223,11 +250,11 @@ the store's members are now at corbie://sw1:8372,sw2:8372,sw4:8372
 An address named with `--store` or `$CORBIE_STORE` is not saved.
 
 ```
-  the leader stops                   the others elect a leader within seconds, and a party asks them at once
-  the leader loses power or a link   the same, once it has sent the party nothing for three seconds
-  a member cannot reach a majority   it answers no request, and a party that asks it reports that the store cannot be reached
-  a member comes back                it follows the log from where it stopped, or copies the directory again
-  a majority is off                  nothing moves, and what was waiting waits
+  the leader stops                        the others elect a leader within seconds, and a party asks them at once
+  the leader loses power or a link        the same, once it has sent the party nothing for three seconds
+  a member cannot connect to a majority   it answers no request, and a party that asks it reports that the store cannot be reached
+  a member comes back                     it follows the log from where it stopped, or copies the directory again
+  a majority is off                       nothing moves, and what was waiting waits
 ```
 
 A party that no member answers for about ten seconds reports what each member it asked said:
@@ -267,7 +294,7 @@ On a member:
 
 - Only the member's server writes its copy. A person reads the files with ordinary tools, as in any directory.
 - From the moment a second member joins, a party on a member that opens the directory uses the members' servers in its place, and asks the member on its own computer first. No config changes. A controller there is held to the controller's row of the table.
-- `corbie start` starts the store's server first, and the other roles once a majority of the members reach each other.
+- `corbie start` starts the store's server first, and the other roles once a majority of the members are connected to each other.
 - The log is in `.log` at the top of the copy, with the values sent ahead of their entries.
 - A member that cannot apply an entry stops, and stops again at each start. So a change to a name that can hold no value is refused and stops no member: a name under a value, or a name with names under it.
 - With members, a name is UTF-8 and at most 512 bytes, and each of its parts at most 255 bytes and a file name that Windows takes. A change to any other name is refused before it is in the log, except the delete of a name the store holds from when it had one member.
@@ -276,12 +303,21 @@ On a member:
 - A member holds the controller's identity, so it can do everything the controller can.
 - A member's card is no party's: the controller enrols no member's card, and a member's card signs nothing in the store.
 
-Members speak to each other on the wire parties use, and each proves the controller's key. A member counts each of the others by its card's key, so a computer with another card is another member, whatever its name. A change the store has answered is on the disks of a majority of the members. The members' clocks need not agree for any of this.
+Members speak to each other on the wire parties use, and each proves the controller's key. A member counts each of the others by its card's key, so a computer with another card is another member, whatever its name.
+
+A change the store has answered is on the disks of a majority of the members. The members' clocks need not agree for any of this.
 
 ## What the store is trusted with
 
 Whoever runs the store can delete anything and can see every name. They cannot read what is sealed, and cannot alter a value without it showing, because everything that matters is signed by its writer or named in something that is. Corbie trusts the store not to hand back an old value in place of a newer one.
 
-A store that has gone back in time, as a directory restored from a backup has, is still whole and signed, and simply older. Runs that moved since move again and their jobs run again, what was started since is gone, a party enrolled since is unknown, and a party removed since is trusted again. A backup is for a lost disk, not for undoing. A directory is copied with nothing running on it, or from a snapshot, so that the copy is one moment and not several.
+A store that has gone back in time, as a directory restored from a backup has, is still whole and signed, and older:
+
+- Runs that moved since move again, and their jobs run again.
+- What was started since is gone.
+- A party enrolled since is unknown.
+- A party removed since is trusted again.
+
+A backup is for a lost disk, not for undoing. A directory is copied with nothing running on it, or from a snapshot, so that the copy is one moment and not several.
 
 Parties' clocks are trusted to agree within five minutes. Anything that depends on time allows for that much.

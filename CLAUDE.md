@@ -2,11 +2,11 @@
 
 Corbie runs machines (flows, statecharts, toolkits, and the two that call an AI model: agents and decisions) whose work is done by JavaScript jobs on runners. Every party reads and writes one store directly, and nothing important is held in memory.
 
-It is one Go module, one package per area of the design, and the binary in `cmd/corbie`. The UI, `corbie ui`, is the packages under `ui/`.
+It is one Go module, its packages grouped by area of the design, and the binary in `cmd/corbie`. The UI, `corbie ui`, is the packages under `ui/`.
 
 ## Where to start
 
-- `specs/README.md`: the whole system in a page, with one drawing, and the map of areas.
+- `specs/README.md`: the whole system in a page, and the map of areas.
 - `GLOSSARY.md`: the one meaning of each word, in the specs, the code, the manual and what is printed.
 - `specs/<area>.md`: the overview of an area, in prose. These are the authority, and what the author reads.
 - `specs/rules/<area>.md`: the requirements (`R-…`) and constraints (`C-…`) behind an overview. Code is built and tested against these.
@@ -20,8 +20,8 @@ In this order:
 1. Simple. Drop anything that can be dropped.
 2. One path to do each thing. Flag anything that adds a second.
 3. Obvious logic. Prefer the plain way to the clever one.
-4. Simple error handling. The layer that notices passes the error up untouched; one outermost place per step, job or command reports everything that went wrong together. Nothing in between catches, retries or rewords.
-5. Data flowing through functions, where that is sensible: a step is a function of its inputs.
+4. Simple error handling. An error is returned up, wrapped at most once with what failed, and one outermost place per step, job or command reports everything that went wrong together.
+5. Data flowing through functions, where that is sensible: the controller works out a step from what it read, and writes only after.
 
 And these hold everywhere:
 
@@ -35,10 +35,10 @@ And these hold everywhere:
 ## Working on the specs
 
 - An overview describes how things are now. No history, no "previously", no alternatives. Something removed is simply gone.
-- A rule earns its place. It states a behaviour that a definition, a script or a client relies on, or it guards a secret, a record or the owner's computer, or it settles that there is one way. Wording, layout, small edges and what another rule already says are left to the overview and the tests.
-- A rule says nothing its overview does not. If a behaviour is needed and no overview gives it, the overview changes first, and only after the author agrees.
+- A rule earns its place. It states a behaviour that a definition, a script or a client relies on, or it guards a secret, a record or the owner's computer, or it settles that there is one way. Wording, layout, small edges and what another rule already says are left to the overview and the tests. A change that adds rules cuts those it makes redundant.
+- A requirement says nothing its overview does not. A constraint may state an implementation fact, with its reason and its test. If a behaviour is needed and no overview gives it, the overview changes first, and only after the author agrees.
 - A behaviour change updates its overview and its rules in the same commit as the code.
-- Rule IDs are stable and never reused. A cut rule's number disappears.
+- A rule keeps its number. An area's rules take its name as their prefix, and a cut rule's number disappears.
 - A change that a user's definitions, scripts or commands must follow is added to `manual/pages/changes.txt` in the same commit, under the release it comes after.
 - The author thinks visually. Worked examples and concrete runs help more than abstract description. Write as the next section says.
 
@@ -53,7 +53,7 @@ Words:
 - No metaphor and no soft verbs. Not "decides", "reaches", "touches", "meets", "holds on to", "is owed", "stands", "says so". Not "unless it says": write "by default".
 - One word for one thing, the same in the specs, the code, the manual and what is printed. A word with two meanings is a fault, and so is a second word for the same thing. A word is changed everywhere or not at all.
 - Each word's one meaning is in `GLOSSARY.md`, loaded here. A word is added there when it is settled, before it is used.
-- The manual does not use the words `GLOSSARY.md` lists under "Words only the code uses". It says what happens instead.
+- The manual does not use the words `GLOSSARY.md` lists under "Words only the code uses". It says what happens instead. A command's or a path's real name is used as it is.
 
 @GLOSSARY.md
 
@@ -87,7 +87,7 @@ A page of the manual:
 - It answers three things: what the thing is, why a reader wants it, and how to do it.
 - Its first line is `Title: one sentence that says what the page is for.`
 - It gives the definition first, then a real example: the real files, the real command and the output Corbie printed. Every example is run as a test.
-- A mechanism is stated first, in three or four numbered one-line steps, before any example. A simple mechanism must read as simple: one example, and the detail left to the reference page. `manual/pages/approval.txt` is the model.
+- A mechanism is stated first, in three or four numbered one-line steps, before any example. A simple mechanism must read as simple: one example, and the detail left to the reference page. `manual/pages/hooks.txt` is the model.
 - Headings are short and say what the section does. No numbered captions at the top of a page.
 - Another page is named as `corbie manual <page>`. A page ends with what to read next, or with a `Reference` list of pages.
 - A reader should come away with Corbie's few ideas and how they fit: a machine, its jobs, permissions, the three processes and the store, and state kept in the store. `manual/pages/corbie.txt` states them, `manual/pages/first-machine.txt` is the model for a page with an example, and `manual/pages/how-a-run-works.txt` is the model for how few words a page needs.
@@ -99,10 +99,14 @@ A page of the manual:
 - Pure Go, no cgo. Tests need no network, no container, no key and no model. The tests of what a page of the UI draws run in Chrome or Chromium, which they find by its usual name or at `$CHROME`.
 - What a browser is given is embedded in the binary, Solid included. No npm, no bundler and no build step. `mise run solid` replaces Solid's files with a release's, and is the one task that needs npm.
 - `mise run build-noui` builds the binary without the UI.
-- One package per area, named as the area is. An area uses another only as its rules' `Interfaces` section says.
-- Each constraint names its test. Write the test under that name.
-- No references to the specs in code comments. The link between a rule and the code is the commit message.
+- A package belongs to one area: the area's own package, or one under it (`machine/flow`, `controller/delivery`). An area may have several packages, and no package serves two areas.
+- What a package does not offer outside its area is under its `internal/`. A core package imports no `client`, `cmd` or `ui` package.
+- A package is given what it needs as arguments, not through a package variable another package sets.
+- A package is tested through its exported names.
+- Each constraint names its test, `Test_<area>_<words>`. Write the test under that name. A rule names its parity case.
+- No references to the specs in code comments. A constraint links to its test by name; a requirement links to its code by the commit message.
 - Match what is there: the same words the specs use for the same things.
+- Errors: check every error; return it or handle it, never both; wrap it at most once, with what failed (`fmt.Errorf("read %s: %w", name, err)`); test it with `errors.Is` or `errors.As`, never `==` or its text; panic for no error a caller can expect. Nothing retries but where a spec says so.
 - Until version 1, nothing is kept backwards compatible: a schema or a file's shape is changed in place, with no migration and no reading of older files. A store made by an older Corbie is made again.
 
 ## Agent skills
@@ -125,3 +129,4 @@ Single-context: one `GLOSSARY.md` at the root. ADRs go in `docs/adr/` at the roo
 
 - The message starts with the area, and names the rule when one applies: `store: listing reads to the end (C-store-02)`.
 - Refactors and tooling need only the area.
+- Never push straight to `main`: push a branch.

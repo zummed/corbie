@@ -126,7 +126,7 @@ corbie run submit house --at /home
 
 ## Reading these specs
 
-Each area below has an overview in this directory, written to be read. The detailed rules behind an overview are in `rules/`, under the same headings, and say nothing the overview does not. Each area is one module of the code.
+Each area below has an overview in this directory, written to be read. The detailed rules behind an overview are in `rules/`, under the same headings: a requirement says nothing the overview does not, and a constraint may add an implementation fact. Each area is a package of the code, or a directory of packages.
 
 ## Areas
 

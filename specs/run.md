@@ -1,22 +1,28 @@
 # Runs
 
-A run is two things in the store: a head, which says where it stands, and a record, which is everything that happened to it. Nothing else knows anything about a run. To watch one is to read these.
+A run is two things in the store: a head, which gives its status, and a record, which is everything that happened to it. Nothing else knows anything about a run. To watch one is to read these.
 
 ## The head
 
-The head is a small signed summary that the controller rewrites as the run moves. It says what the run is called and what type of machine it is, whether it is running, done, failed or cancelled, which step it has reached, when it started, which run is its parent, and what it is waiting for: how many jobs on runners, how many timers, and the names of any tickets. It also carries its location, its key at a keyed location, the labels its client gave it at the start, the clients its file's `read:` lists, and its cause: what started it.
+The head is a small signed summary that the controller rewrites as the run moves. It says what the run is called and what type of machine it is, whether it is running, done, failed or cancelled, its last step, when it started, which run is its parent, and what it is waiting for: how many jobs on runners, how many timers, and the names of any tickets. It also carries its location, its key at a keyed location, the labels its client gave it at the start, the clients its file's `read:` lists, and its cause: what started it.
 
-The head is sealed to nobody. Anyone the store lets read it can read it and can check the controller's signature. For that reason it holds nothing the run was given or produced: no input, no output, no error text, no log line, no value of a ticket. A location, a key, labels and the clients `read:` lists are the exceptions. A label is the client's own words about the run, chosen knowing they are public, and a child carries its parent's. A location and its `read:` are chosen by its tree's client, and a key by the definition or the client that sends to it, on the same terms.
+The head is sealed to nobody: anyone the store lets read it can read it and can check the controller's signature. It holds nothing the run was given or produced: no input, no output, no error text, no log line, no value of a ticket. These are the exceptions, each chosen knowing it is public:
+
+```
+a label                    the client's own words about the run; a child carries its parent's
+a location and its read:   chosen by its tree's client
+a key                      chosen by the definition or the client that sends to it
+```
 
 The head is a summary and may be a moment behind. The record is the truth, and the controller brings the head up to date after each step.
 
-When a run ends, its head moves from the running heads to the finished ones. It is written among the finished before it is removed from the running, so a run is never without a head. A watcher of what is in progress therefore reads the heads of the work in progress and of the runs that have just ended, however much history is kept. The price is one more write at the end of every run.
+When a run ends, its head is written among the finished heads and then removed from the running ones, so a run is never without a head. A watcher of what is in progress therefore reads the heads of the work in progress and of the runs that have just ended, however much history is kept. The price is one more write at the end of every run.
 
 ## The record
 
 The record is the run's history, kept as entries that are each written once and never changed. The record stays where it is for as long as it exists.
 
-A **step** entry is written by the controller each time the run takes a step. It holds the events that arrived and which messages and wakes they came from, the state the machine was left in, and what the step asked for. Steps are numbered. The first copy of the controller to write a given number has taken that step; any other copy finds the number taken, reads that entry and carries on from there. The latest step is the run's whole state, and its last step holds its result.
+The controller writes a **step** entry each time the run takes a step: the events that arrived and which messages and wakes they came from, the state the machine was left in, and what the step asked for. Steps are numbered: the first copy of the controller to write a given number has taken that step; any other copy finds the number taken, reads that entry and carries on from there. The latest step is the run's whole state, and its last step holds its result.
 
 Each event in a step names its `cause`, which the controller writes:
 
@@ -34,7 +40,7 @@ A principal is the person or the service the client sent the message for:
 - A principal is the client's claim. A client with its own key writes any principal, or none, and the controller does not check it.
 - A head names no principal: its cause is `{ client, message }`. The principal is in the record, for those who may read it.
 - A machine reads the principal of an event as `event.principal` and the principal its run was started for as `run.principal` (see machine.md).
-- A message that reaches no run leaves no cause, so its principal is not kept: a submit that starts no singleton, and a secret or a value that is set.
+- A message for no run leaves no cause, so its principal is not kept: a submit that starts no singleton, and a secret or a value that is set.
 
 A watcher is shown, for each step, the run's `state`, in one shape for every type. It holds nothing the head says.
 
@@ -54,7 +60,7 @@ Everything in a record is sealed so that only the controller, the client that ow
 
 ## How long it is kept
 
-A definition says how long its runs are kept after they end; a week if it says nothing. When that time has passed the controller deletes the record and then the head, and the run is gone. A child's record goes no later than its parent's.
+A definition says how long its runs are kept after they end, a week by default. When that time has passed the controller deletes the record and then the head, and the run is gone. A child's record goes no later than its parent's.
 
 A run that runs for a long time would grow without limit, so its definition's keep also bounds its own history: step and emit entries older than that are removed while it runs. A blob in the record of a running run stays for as long as the current state of that run, or of any run running below it, refers to it. The definition and its scripts always stay.
 
@@ -70,15 +76,30 @@ A run is reported once more when it ends, saying how. For a listing that does no
 
 For a run whose record the watcher may read, it then reads the entries it has not seen. Because entries never change, each is read once.
 
-What a watcher sees depends only on what the store lets it read, and there are three levels. With no access it sees nothing. With access to heads it sees where every run stands and nothing inside any of them, which is what a dashboard or a metrics exporter needs. A client sees where the runs of its trees, and of files whose `read:` lists it, stand and everything inside them.
+What a watcher sees depends only on what the store lets it read:
 
-Watching holds no state anywhere and asks nothing of the controller. A watcher in the same process as the writer is told at once that something was written. In a directory, a watcher in another process on the computer is told when the controller takes a message and when a running head is written or removed, so it is shown each step as it is taken (see Store). Any other watcher looks again at an interval, which is the one setting watching has.
+```
+no access         nothing
+access to heads   the status of every run and nothing inside any of them, for a dashboard or a metrics exporter
+a client          the status of the runs of its trees, and of files whose read: lists it, and everything inside them
+```
+
+Watching holds no state anywhere and asks nothing of the controller.
+
+- A watcher in the same process as the writer is told at once that something was written.
+- In a directory, a watcher in another process on the computer is told when the controller takes a message and when a running head is written or removed, so it is shown each step as it is taken (see Store).
+- Any other watcher looks again at an interval, which is the one setting watching has.
 
 ## Sending
 
 A client acts by writing a message into the controller's inbox: submit a tree, start a run, cancel one, send it an event, answer a ticket. A client has no inbox of its own.
 
-For every message a client sends, the controller writes a receipt under the same name, saying that the message was taken or why it was refused. This is how a client learns that a start was refused before any run existed, and how a client that answers a ticket for a run it did not start learns that its answer was taken. The receipt for an event also names the run that took it and says whether the machine acted on it or had no rule for it. A receipt is sealed to the client that sent the message, and one for a set, remove or list of secrets or values, or for a removal of a tree, to the controller as well (see controller.md). It is kept for a day, a taken call's for longer, as below. A message sent twice gets the same answer twice. Everything else a client learns, it learns from heads, records and the results of its calls.
+For every message a client sends, the controller writes a receipt under the same name, saying that the message was taken or why it was refused. From it a client learns that a start was refused before any run existed, and a client that answers a ticket for a run it did not start learns that its answer was taken. Everything else a client learns, it learns from heads, records and the results of its calls.
+
+- The receipt for an event also names the run that took it and says whether the machine acted on it or had no rule for it.
+- A receipt is sealed to the client that sent the message, and one for a set, remove or list of secrets or values, or for a removal of a tree, to the controller as well (see controller.md).
+- A receipt is kept for a day, a taken call's for longer, as below.
+- A message sent twice gets the same answer twice.
 
 A client chooses a run's name before starting it, because a start's input goes into the run's record before the start is sent: the input's files, then the input itself, which the start names and the controller reads. A run whose record holds nothing was never sent. An application that must survive its own restart notes the name before it sends.
 
@@ -90,6 +111,6 @@ A client's start of a location in a tree it does not own is a call. The client c
 
 The result is sealed to the client that called. The receipt of a taken call is kept while its run is running, and the receipt and the result are deleted together a day after the result is written. When the controller holds no card for the client as the run ends, it writes no result and deletes the receipt.
 
-A message is good for as long as its sender says, a few minutes unless it says otherwise. A controller refuses a message past its time and the clock allowance of five minutes, by its own clock. Until the controller has taken a start there is no receipt and no head, and a client that asks is told the run is waiting to start.
+A message is good for as long as its sender says, by default a few minutes. A controller refuses a message past its time and the clock allowance of five minutes, by its own clock. Until the controller has taken a start there is no receipt and no head, and a client that asks is told the run is waiting to start.
 
 A client waits for a receipt until its message is past its time and twice the clock allowance, since the controller's clock may be five minutes behind its own. A start with no receipt by then was never taken up, and no controller takes it later.

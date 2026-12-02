@@ -21,9 +21,15 @@ output: ${stages.summarise.output}
 
 ## Stages and order
 
-Each stage has a job. A stage that uses another stage's output runs after it, so the arrows of a flow come from its data and are not written separately. `follows:` orders two stages that pass nothing: the stage runs once each stage it names is done or skipped. Stages that do not depend on each other run at the same time. A flow with a cycle is refused, and so is a read of a stage the flow does not have or of a part a stage does not have, in a stage or in `output:`.
+Each stage has a job. The order of a flow comes from the data its stages pass, and is not written separately:
 
-A flow's `output:` is its result, filled in once every stage has settled. It reads the flow's input and its stages. A flow of one stage needs no `output:`, and gives that stage's output. A stage with `each:` is the exception: its flow writes `output:` to read the items, since reading them handles their failures.
+- A stage that uses another stage's output runs after it.
+- `follows:` orders two stages that pass nothing: the stage runs once each stage it names is done or skipped.
+- Stages that do not depend on each other run at the same time.
+
+A flow with a cycle is refused, and so is a read of a stage the flow does not have or of a part a stage does not have, in a stage or in `output:`.
+
+A flow's `output:` is its result, filled in once every stage has settled, and reads the flow's input and its stages. A flow of one stage needs no `output:`, and gives that stage's output. A stage with `each:` is the exception: its flow writes `output:` to read the items, since reading them handles their failures.
 
 ## Skipping
 

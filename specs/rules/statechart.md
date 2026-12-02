@@ -68,7 +68,7 @@ The detailed rules behind the [Statechart overview](../statechart.md). Area code
 
 **C-statechart-03** An event is not offered to a state that was left, or left and entered again, while that same event was being handled. One event otherwise causes two moves. *Test:* `Test_statechart_event_not_offered_to_reentered_state`
 
-**C-statechart-04** A move to a state inside the one that holds the rule does not leave the holder: its timers and its ticket stand. Leaving and entering the holder would restart timers that are meant to keep counting. *Test:* `Test_statechart_move_inward_keeps_holder`
+**C-statechart-04** A move to a state inside the one that holds the rule does not leave the holder: its timers and its ticket are kept. Leaving and entering the holder would restart timers that are meant to keep counting. *Test:* `Test_statechart_move_inward_keeps_holder`
 
 ## Data
 
@@ -87,7 +87,7 @@ The detailed rules behind the [Statechart overview](../statechart.md). Area code
 ## Sending
 
 **R-statechart-45** The only action a chart has is to send an event, to its parent, to one of its children, named by the state or the named job that started it, or to a run by its address; a send to anything else is refused when the definition is checked.
-*Accept:* a chart whose entry, exit or transition holds anything but sends is refused when checked. Parity case 33: the child's send reaches its parent, and the parent's send reaches the child named by its state. A state has the named jobs `a` and `b`, both charts; a send addressed to `b` arrives at `b` and not at `a`. A send to a state whose job is a script, a send to a state with no job and a send to a name the chart does not have are each refused.
+*Accept:* a chart whose entry, exit or transition holds anything but sends is refused when checked. Parity case 33: the child's send arrives at its parent, and the parent's send arrives at the child named by its state. A state has the named jobs `a` and `b`, both charts; a send addressed to `b` arrives at `b` and not at `a`. A send to a state whose job is a script, a send to a state with no job and a send to a name the chart does not have are each refused.
 
 **R-statechart-76** `to:` may be an address, `{ at }`, `{ at, key }` or `{ at, run }`, or exactly one expression that gives one, filled in as the send is made. A key with no location, a key and a run both, a location with `..` or an empty name, and an expression that is not the whole address are refused when the definition is checked.
 *Accept:* parity case 108. *Test:* `Test_statechart_send_fills_each_address_form` and `Test_statechart_send_to_is_checked`
@@ -130,7 +130,7 @@ The detailed rules behind the [Statechart overview](../statechart.md). Area code
 **R-statechart-70** An event with a ticket's name is taken only as that ticket's answer, and one with a timer's name only as that timer being due; a rule under such a name in a state that neither issues or starts it nor holds that state is refused when the definition is checked.
 *Accept:* a state issues `verdict`, has the timer `too_long` and a job, and has a rule for each; an event named `verdict` or `too_long` sent to the run by its address is not delivered and its sender is told, and one sent by the parent or emitted by the state's own job finds no rule. The ticket's answer and the timer each take their rule. A chart with a rule for `verdict` in a state beside the one that issues it is refused, and the refusal names both states and says where the rule belongs.
 
-**R-statechart-64** Each of a state's `timers:` starts when the state is entered and is cancelled when the state is left, and a timer that is due arrives as an event of its name; a timer that had come due when its state was left does nothing, and a timer on a state that holds states stands while any state inside it is active.
+**R-statechart-64** Each of a state's `timers:` starts when the state is entered and is cancelled when the state is left, and a timer that is due arrives as an event of its name; a timer that had come due when its state was left does nothing, and a timer on a state that holds states runs while any state inside it is active.
 *Accept:* parity case 19: the eight-second timer never arrives. Parity case 22's chart is run with both timers due before one step; `first` is entered and `second` never is. Parity case 20.
 
 **R-statechart-69** A time of day is due at its next occurrence after entry; it may be given a weekday and a time zone, and without a zone it is UTC.

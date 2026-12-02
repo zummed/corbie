@@ -27,7 +27,7 @@ states:
 
 ## States
 
-A chart has states, and a state may hold states of its own. Where there is more than one to choose from, `initial:` names the one entered first. State names are unique across a chart, so a state is always referred to by its name alone. The order states are written in means nothing.
+A chart has states, and a state may hold states of its own. Where there is more than one to choose from, `initial:` names the one entered first. State names are unique across a chart, so a state is always referred to by its name alone, and the order states are written in means nothing.
 
 A final state is one with `end:`. It ends the state that holds it, and a final state at the top ends the chart with the output it gives. A final state with `end: failed` fails the chart at once, from any depth, and its output still goes to whatever started the chart.
 
@@ -41,7 +41,7 @@ A state may instead have several named jobs, which all start when it is entered.
 
 A state's `on:` says where to go on each event, by the event's name.
 
-- `done` is the state's jobs finishing, the states inside it reaching a final state, or a state with no job giving its `output:`.
+- `done` is the state's jobs finishing, the states inside it entering a final state, or a state with no job giving its `output:`.
 - `failed` is a job failing.
 - A timer's name is the timer being due.
 - A ticket's name is the ticket's answer.
@@ -51,7 +51,7 @@ A transition names the state to go to, and may have a condition and may send eve
 
 A transition to the state that has the rule, or to a state holding it, leaves that state and enters it again: its jobs and timers start afresh, and it has a new ticket.
 
-An event is taken by at most one rule. A state's `done` is offered to that state only, so a holder's rule for `done` is taken when a final state inside it is reached. Any other event the current state has no rule for is offered to the state that holds it, and so on outward.
+An event is taken by at most one rule. A state's `done` is offered to that state only, so a holder's rule for `done` is taken when a final state inside it is entered. Any other event the current state has no rule for is offered to the state that holds it, and so on outward.
 
 A failure nobody takes fails the chart. Any other event nobody takes is dropped.
 
@@ -170,7 +170,7 @@ states:
 
 `taken` keeps the sender: in the job's `done` and `failed`, `event.from` names the state. `send:**` lets the chart reply to a sender anywhere in its tree.
 
-Such a chart does one piece of work at a time. An event that arrives while it is busy finds no rule and is dropped, unless an active state names it under `defer:`. A client sender's receipt says so; a run sender is told nothing.
+Such a chart does one piece of work at a time. An event that arrives while it is busy finds no rule and is dropped, unless an active state names it under `defer:`. A client sender's receipt says the event was dropped; a run sender is told nothing.
 
 1. An event that no rule takes is kept when an active state names it under `defer:`, and the receipt says the chart acted on it.
 2. Kept events are offered again in the order they arrived, each once no active state defers it, and before any newer event.
@@ -212,7 +212,7 @@ The bridge sends `send: { to: { at: agents/chat, key: "${event.data.thread}" }, 
 2. Further sends to that key go to that run.
 3. When the run ends, the next send to the key starts a fresh one.
 
-- `limits: { runs: N }` caps how many of the location's runs are running at once, as it does at a transient location (see machine.md). With the cap reached, a send to a new key is not delivered and is noted in the sender's record; sends to running keys still go through. There is no default cap.
+- `limits: { runs: N }` caps how many of the location's runs are running at once, as it does at a transient location (see machine.md). At the cap, a send to a new key is not delivered and is noted in the sender's record; sends to running keys still go through. There is no default cap.
 - A run started by a send counts one level below its sender, and fails as it starts if that passes its own file's depth limit.
 - The run's authority comes from its location. The sender adds nothing to it and takes nothing away (see permission.md).
 

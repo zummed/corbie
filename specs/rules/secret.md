@@ -67,7 +67,7 @@ The detailed rules behind the [Secrets overview](../secret.md). Requirements are
 
 ## Handles
 
-**R-secret-31** A script never has a secret's value. It has a handle, which stands for the value and can be put wherever a value goes out: a header, a part of an address, a body, a password, a program's argument or variable, a file.
+**R-secret-31** A script never has a secret's value. It has a handle, which takes the place of the value and can be put wherever a value goes out: a header, a part of an address, a body, a password, a program's argument or variable, a file.
 *Accept:* `secrets.get("GITHUB_TOKEN")` in a job that was sent the secret returns something that is not text, and no statement of the script yields the value. With the entries each needs, a script puts the handle in each of the seven places in turn; a stand-in server, a stand-in program and the file each receive the real value.
 
 **R-secret-33** Text and handles are joined into a new handle, and a handle can be told how its value is to be encoded or escaped.
@@ -76,7 +76,7 @@ The detailed rules behind the [Secrets overview](../secret.md). Requirements are
 **R-secret-35** A handle cannot be turned into a string, compared, measured or read a piece at a time.
 *Accept:* `String(h)`, `` `${h}` ``, `h + ""` and `JSON.stringify({ h })` do not yield the value or any part of it; `h == "guess"` does not say whether the guess is right, even when it is; `h.length` gives nothing; `h[0]`, spreading `h` and looping over `h` give nothing of the value; and no call on a handle or on `secrets` says whether two values are equal, gives the size of a value, or returns a part of one.
 
-**R-secret-40** A plugin can get the real value only together with the way out it asked Corbie for: the connection, the program or the file the value is going into. A plugin that is given a way to connect for a secret cannot use it to reach an address the secret is not bound to.
+**R-secret-40** A plugin can get the real value only together with the way out it asked Corbie for: the connection, the program or the file the value is going into. A plugin that is given a way to connect for a secret cannot use it to connect to an address the secret is not bound to.
 *Accept:* a stand-in plugin built on the public package gets a handle's value only by naming where it is going, and is refused where the secret is not bound to that place; that the value then goes there and nowhere else is the plugin's part. A job is allowed `net:a.example`, `net:b.example` and `secret:K@net:a.example`; the stand-in plugin asks for a way to connect carrying `K` and opens `b.example` with it: the opening is refused, and the plugin gets no value for it.
 
 **R-secret-41** Corbie checks that every secret in a handle may go to the destination, and if one may not, nothing goes.
@@ -91,7 +91,7 @@ The detailed rules behind the [Secrets overview](../secret.md). Requirements are
 
 **C-secret-12** A value is escaped by what wrote the text around it and by nothing else. Whatever sends the text never reads its stated type to guess. A body's stated type does not say how the text around the value was written. *Test:* `Test_secret_escaped_by_what_wrote_the_text`
 
-**C-secret-13** A handle never stands in the part of an address that says where a request goes: its scheme, host, port or user. The check was made for one destination, and a value there would pick another. *Test:* `Test_secret_value_cannot_choose_where_it_goes`
+**C-secret-13** A handle is never put in the part of an address that says where a request goes: its scheme, host, port or user. The check was made for one destination, and a value there would pick another. *Test:* `Test_secret_value_cannot_choose_where_it_goes`
 
 **C-secret-14** A handle is refused in any part of a request that is not sent as written: the headers that say where a request goes and how it is framed, a header's name, the method. A value there is rewritten or dropped on the way. *Test:* `Test_secret_handle_only_where_sent_as_written`
 

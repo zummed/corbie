@@ -2,6 +2,8 @@ package delivery_test
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"path"
 	"slices"
 	"strings"
@@ -73,6 +75,31 @@ func send(name string, to machine.Address, event string, data any) delivery.Ask 
 func runCause(step int) run.Cause { return run.Cause{Run: sender, Step: step} }
 
 func key(at, k string) machine.Address { return machine.Address{At: at, Key: &k} }
+
+// sendJob is send, asked by the send job of the name.
+func sendJob(job, name string, to machine.Address, event string) delivery.Ask {
+	a := send(name, to, event, nil)
+	a.Name, a.Job = job, &machine.Job{Send: &machine.Send{At: &to, Event: event}}
+	return a
+}
+
+// callJob is the sender's call job of a name, which calls an address with
+// an input, as step 3 of its run asks it under the message name.
+func callJob(job, name string, to machine.Address, input any) delivery.Ask {
+	a := send(name, to, "", nil)
+	a.Event, a.Name, a.Job = nil, job, &machine.Job{Call: &to, Input: input, Timeout: machine.Duration(time.Minute)}
+	return a
+}
+
+// read reads the facts of addresses, and fails the test on an error.
+func read(t *testing.T, env delivery.Env, to ...machine.Address) *delivery.Facts {
+	t.Helper()
+	facts := &delivery.Facts{}
+	if err := facts.Read(ctx, env, to); err != nil {
+		t.Fatal(err)
+	}
+	return facts
+}
 
 // decide is Decide, which fails the test on an error.
 func decide(t *testing.T, env delivery.Env, facts *delivery.Facts, a delivery.Ask) run.Ask {
@@ -169,7 +196,7 @@ func Test_controller_send_not_delivered_says_why(t *testing.T) {
 		},
 	}
 	direct := machine.Address{At: "/t/elsewhere", Run: running}
-	big := make([]byte, delivery.MaxMessage)
+	big := make([]byte, 256<<10) // a message is at most 256 KiB
 	for i := range big {
 		big[i] = 'a'
 	}
@@ -251,7 +278,8 @@ func Test_controller_read_gives_what_each_address_needs(t *testing.T) {
 	running(t, env, holder, run.State{Machine: "own", Status: run.Running, Location: "/t/room", Tree: "/t", Key: "k1", Definition: own})
 	running(t, env, ended, run.State{Machine: "own", Status: run.Done, Location: "/t/room", Tree: "/t", Definition: own})
 
-	facts, err := delivery.Read(ctx, env, []machine.Address{
+	facts := &delivery.Facts{}
+	err := facts.Read(ctx, env, []machine.Address{
 		key("/t/room", "k1"), key("/t/room", "k2"), key("/t/room", "k1"),
 		{At: "/t/room", Run: holder}, {At: "/t/room", Run: ended}, {Client: "panel"}, {At: "/t/none"},
 	})
@@ -298,10 +326,7 @@ func Test_controller_carry_writes_the_key_file_then_blobs_then_the_message(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	facts, err := delivery.Read(ctx, env, []machine.Address{key("/t/room", "k1")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	facts := read(t, env, key("/t/room", "k1"))
 	a := send("m.send", key("/t/room", "k1"), "said", map[string]any{"file": file.Value()})
 	ask := decide(t, env, facts, a)
 	*written = nil
@@ -334,10 +359,7 @@ func Test_controller_carry_writes_the_key_file_then_blobs_then_the_message(t *te
 // written to the sender's record.
 func Test_controller_carry_notes_a_send_not_delivered(t *testing.T) {
 	env, written := noting(t)
-	facts, err := delivery.Read(ctx, env, []machine.Address{key("/t/none", "k1")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	facts := read(t, env, key("/t/none", "k1"))
 	a := send("m.send", key("/t/none", "k1"), "said", nil)
 	ask := decide(t, env, facts, a)
 	*written = nil
@@ -370,5 +392,156 @@ func Test_controller_refused_start_is_not_counted(t *testing.T) {
 	started := decide(t, env, facts, send("m2.send", key("/t/room", "k2"), "rang", nil))
 	if !refused.Undelivered || started.Undelivered || started.Run == "" {
 		t.Fatalf("the sends give %+v and %+v", refused, started)
+	}
+}
+
+// A run the step starts is in the facts of every address read later in the
+// step: it has its key, and counts against limits: { runs }.
+func Test_controller_read_later_finds_the_runs_the_step_started(t *testing.T) {
+	env := newEnv(t)
+	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeKeyed, Runs: 1})
+	facts := read(t, env, key("/t/room", "k1"))
+	first := decide(t, env, facts, send("m.send", key("/t/room", "k1"), "said", nil))
+	if err := facts.Read(ctx, env, []machine.Address{key("/t/room", "k1"), key("/t/room", "k2")}); err != nil {
+		t.Fatal(err)
+	}
+	again := decide(t, env, facts, send("m2.send", key("/t/room", "k1"), "said", nil))
+	full := decide(t, env, facts, send("m3.send", key("/t/room", "k2"), "said", nil))
+	if first.Run == "" || again.To != first.Run || again.Run != "" {
+		t.Fatalf("the sends to k1 give %+v and %+v", first, again)
+	}
+	if !full.Undelivered || full.Text != "/t/room is at its limit of 1 runs" {
+		t.Fatalf("the send to k2 gives %+v", full)
+	}
+}
+
+// A call of a transient location starts a run there, named as a send's
+// is, and Carry writes its start: the input, with its blobs copied into
+// that run's record, the job's timeout, a seed made from the sender's, and
+// the calling job, one below the sender. Done again, it writes nothing more.
+func Test_controller_call_of_a_transient_location_starts_a_run(t *testing.T) {
+	env, written := noting(t)
+	def := stored(t, env, sender, "statechart: lookup\ninitial: a\nstates:\n  a: { end: done }\n")
+	put(t, env, store.LocationFile("ctl", "/t/lookup"), delivery.Location{Tree: "/t", Client: "c2", Definition: def, Lifetime: machine.LifetimeTransient})
+	file, err := blob.Write(ctx, env.Store, store.Blob("ctl", sender, blob.NewName()), "text/plain", blob.NewKey(), strings.NewReader("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := read(t, env, machine.Address{At: "/t/lookup"})
+	a := callJob("look", "m.call", machine.Address{At: "/t/lookup"}, map[string]any{"file": file.Value()})
+	ask := decide(t, env, facts, a)
+	if ask.Kind != run.AskCall || ask.Run != "c2/20261010T120000.000Z-a537ae14a8" || ask.To != "" || ask.Name != "look" || ask.Undelivered || ask.Event.Name != machine.Call {
+		t.Fatalf("the answer is %+v", ask)
+	}
+	*written = nil
+	for range 2 {
+		if err := delivery.Carry(ctx, env, a.Origin, &ask); err != nil {
+			t.Fatal(err)
+		}
+	}
+	name := store.Message("ctl", "ctl", "m.call")
+	if copied := store.Blob("ctl", ask.Run, path.Base(file.At)); !slices.Equal(*written, []string{copied, name}) {
+		t.Fatalf("the writes were %v", *written)
+	}
+	msg := opened(t, env, name)
+	mac := hmac.New(sha256.New, []byte("seed"))
+	mac.Write([]byte("call\x00m.call"))
+	switch s := msg.Start; {
+	case msg.Kind != run.KindStart || msg.Run != ask.Run || s == nil || s.Location != "/t/lookup" || s.Timeout != machine.Duration(time.Minute):
+		t.Fatalf("the message is %+v", msg)
+	case s.Above.Depth != 1 || s.Above.CallJob != "look" || !hmac.Equal(s.Seed, mac.Sum(nil)):
+		t.Fatalf("the start is %+v", s)
+	case msg.Sender.Run != sender || msg.Sender.Job != "" || msg.Cause.Step != 3:
+		t.Fatalf("the message is from %+v, for %+v", msg.Sender, msg.Cause)
+	}
+}
+
+// A call of a key is the event call, its data the input, sent there: the
+// sender's address names the calling job.
+func Test_controller_call_of_a_key_is_the_event_call(t *testing.T) {
+	env := newEnv(t)
+	holder := "c2/20261010T110000.000Z-00000000aa"
+	facts := &delivery.Facts{Places: map[delivery.Place]*delivery.Target{{At: "/t/room", Key: "k1"}: {Holder: holder}}}
+	a := callJob("look", "m.call", key("/t/room", "k1"), "hi")
+	ask := decide(t, env, facts, a)
+	if ask.Kind != run.AskCall || ask.To != holder || ask.Key != "k1" || ask.Event.Name != machine.Call || ask.Event.Data != "hi" {
+		t.Fatalf("the answer is %+v", ask)
+	}
+	if err := delivery.Carry(ctx, env, a.Origin, &ask); err != nil {
+		t.Fatal(err)
+	}
+	msg := opened(t, env, store.Message("ctl", "ctl", "m.call"))
+	if msg.Kind != run.KindSend || msg.Run != holder || msg.Event.Name != machine.Call || msg.Sender.Job != "look" || msg.Start == nil || msg.Start.Key != "k1" {
+		t.Fatalf("the message is %+v", msg)
+	}
+}
+
+// A call is checked against receive: as the event call, and a call that
+// starts a run of a flow is its start.
+func Test_controller_call_not_delivered_says_why(t *testing.T) {
+	env := newEnv(t)
+	picky := parse(t, "statechart: picky\nreceive: [/t/other]\ninitial: a\nstates:\n  a: { on: { rang: a } }\n")
+	flow := parse(t, "flow: f\nstages:\n  a: { job: ./a.js }\n")
+	transient := &delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeTransient}
+	facts := &delivery.Facts{Places: map[delivery.Place]*delivery.Target{
+		{At: "/t/picky"}: {File: transient, Definition: picky},
+		{At: "/t/flow"}:  {File: transient, Definition: flow},
+		{At: "/t/none"}:  {},
+	}}
+	for to, why := range map[string]string{
+		"/t/picky": "/t/picky does not receive a call from the run " + sender + " at /t/router",
+		"/t/none":  "nothing is recorded at /t/none",
+		"/t/flow":  "",
+	} {
+		got := decide(t, env, facts, callJob("look", "m.call", machine.Address{At: to}, nil))
+		if got.Undelivered != (why != "") || got.Text != why {
+			t.Errorf("a call of %s gives %+v, not %q", to, got, why)
+		}
+	}
+}
+
+// A send job or a call job that is not delivered fails, with the reason,
+// under the name of its message with .failed, and is not tried again. A
+// send job whose event is written ends done, after its event.
+func Test_controller_carry_fails_a_job_not_delivered(t *testing.T) {
+	env, written := noting(t)
+	facts := &delivery.Facts{Places: map[delivery.Place]*delivery.Target{
+		{At: "/t/none", Key: "k1"}: {},
+		{At: "/t/none"}:            {},
+		{At: "/t/room", Key: "k1"}: {Holder: "c2/20261010T110000.000Z-00000000aa"},
+	}}
+	for _, c := range []struct {
+		a    delivery.Ask
+		want string
+	}{
+		{sendJob("tell", "m.send", key("/t/none", "k1"), "said"), "the event said sent to /t/none#k1 was not delivered: nothing is recorded at /t/none"},
+		{callJob("look", "m.call", machine.Address{At: "/t/none"}, nil), "the call to /t/none was not delivered: nothing is recorded at /t/none"},
+	} {
+		ask := decide(t, env, facts, c.a)
+		*written = nil
+		if err := delivery.Carry(ctx, env, c.a.Origin, &ask); err != nil {
+			t.Fatal(err)
+		}
+		name := store.Message("ctl", "ctl", c.a.Origin.Name+".failed")
+		if !slices.Equal(*written, []string{name}) {
+			t.Fatalf("the writes were %v", *written)
+		}
+		msg := opened(t, env, name)
+		if r := msg.Result; msg.Kind != run.KindResult || msg.Run != sender || r.Job != c.a.Name || r.Status != machine.StatusError ||
+			!r.Final || r.Error.Error != c.want || msg.Cause.Step != 3 {
+			t.Fatalf("the failure is %+v, %+v", msg, msg.Result)
+		}
+	}
+	a := sendJob("tell", "m2.send", key("/t/room", "k1"), "said")
+	ask := decide(t, env, facts, a)
+	*written = nil
+	if err := delivery.Carry(ctx, env, a.Origin, &ask); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{store.Message("ctl", "ctl", "m2.send"), store.Message("ctl", "ctl", "m2.send.done")}; !slices.Equal(*written, want) {
+		t.Fatalf("the writes were %v", *written)
+	}
+	if done := opened(t, env, store.Message("ctl", "ctl", "m2.send.done")); done.Result.Job != "tell" || done.Result.Status != run.Done || !done.Result.Final {
+		t.Fatalf("the result is %+v", done.Result)
 	}
 }

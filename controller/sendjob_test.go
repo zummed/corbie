@@ -13,18 +13,47 @@ import (
 )
 
 // teller is the transient flow at /t/tell. Its first stage sends said to a
-// chat at /t/room, and its second to /t/lost, where no singleton runs.
+// chat at /t/room, and its second to /t/lost, where no singleton runs. Its
+// output reads why the second failed.
 const teller = `
 	flow: tell
 	allow: ["send:**"]
 	stages:
 	  tell: { job: { send: { to: { at: room, key: "chat:1" }, event: said, data: { text: hello } } } }
 	  lost: { job: { send: { to: { at: lost }, event: said, data: { text: lost } } } }
-	output: { told: true }
+	output: { told: true, lost: "${stages.lost.error}" }
 `
 
-// A send job ends done, with no output, once its event is written; one that
-// is not delivered is noted in the record and ends done all the same.
+// sentNamed gives the ask of a run's record that sends to an address for
+// the job of a name.
+func (w *world) sentNamed(id, job string) *run.Ask {
+	w.t.Helper()
+	for _, ask := range w.sentBy(id) {
+		if ask.Name == job {
+			return &ask
+		}
+	}
+	w.t.Fatalf("the run %s sent nothing for the job %s", id, job)
+	return nil
+}
+
+// failedBy gives the error of the failure a run took for a job, and the
+// message it came in.
+func (w *world) failedBy(id, job string) (text, source string) {
+	w.t.Helper()
+	for _, step := range w.steps(id) {
+		for _, event := range step.Events {
+			if event.Name == machine.Failed && event.From == job {
+				data, _ := event.Data.(map[string]any)
+				text, _ = data["error"].(string)
+				return text, event.Source
+			}
+		}
+	}
+	return "", ""
+}
+
+// A send job ends done, with no output, once its event is written.
 func Test_controller_send_job_is_done_once_written(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/tell": teller})
@@ -38,31 +67,20 @@ func Test_controller_send_job_is_done_once_written(t *testing.T) {
 	if len(rooms) != 1 || !slices.Equal(w.told(rooms[0]), []string{"hello"}) {
 		t.Fatalf("the rooms are %v", rooms)
 	}
-	var sent, lost *run.Ask
-	for _, ask := range w.sentBy(id) {
-		switch ask.Name {
-		case "tell":
-			sent = &ask
-		case "lost":
-			lost = &ask
-		}
-	}
-	if sent == nil || sent.To != rooms[0] || sent.Undelivered {
+	sent := w.sentNamed(id, "tell")
+	if sent.To != rooms[0] || sent.Undelivered {
 		t.Fatalf("the record names the send %+v", sent)
 	}
-	if lost == nil || !lost.Undelivered || !strings.Contains(lost.Text, "nothing is recorded at /t/lost") {
-		t.Fatalf("the record names the lost send %+v", lost)
-	}
-	done := map[string]bool{}
+	done := false
 	for _, step := range w.steps(id) {
 		for _, event := range step.Events {
-			if event.Name == machine.Done && event.Data == nil {
-				done[event.From] = true
+			if event.Name == machine.Done && event.Data == nil && event.From == "tell" {
+				done = true
 			}
 		}
 	}
-	if !done["tell"] || !done["lost"] {
-		t.Fatalf("the stages ended done with no output: %v", done)
+	if !done {
+		t.Fatal("the stage did not end done with no output")
 	}
 	// The event is written before the job's result.
 	event, result := -1, -1
@@ -80,6 +98,28 @@ func Test_controller_send_job_is_done_once_written(t *testing.T) {
 	}
 }
 
+// A send job whose event is not delivered fails, with the reason, under
+// the name of the event's message with .failed: nothing is written to the
+// address.
+func Test_controller_send_job_not_delivered_fails_with_the_reason(t *testing.T) {
+	w := newWorld(t)
+	w.rooms(map[string]string{"/t/tell": teller})
+	id := w.startAt(w.client, "/t/tell", client.Start{})
+	w.settle()
+	lost := w.sentNamed(id, "lost")
+	if !lost.Undelivered || lost.Text != "nothing is recorded at /t/lost" {
+		t.Fatalf("the record names the lost send %+v", lost)
+	}
+	want := "the event said sent to /t/lost was not delivered: nothing is recorded at /t/lost"
+	text, source := w.failedBy(id, "lost")
+	if text != want || source != store.Message("ctl", "ctl", lost.Message+".failed") {
+		t.Fatalf("the job failed with %q, from %s", text, source)
+	}
+	if output, _ := w.latest(id).State.Output.(map[string]any); output["lost"] != want {
+		t.Fatalf("the flow's output is %v", w.latest(id).State.Output)
+	}
+}
+
 // A send job whose event is too large to write fails, saying so, and
 // nothing reaches the receiver: no run, and no file for the key.
 func Test_controller_send_job_too_large_to_write_fails(t *testing.T) {
@@ -94,7 +134,7 @@ func Test_controller_send_job_too_large_to_write_fails(t *testing.T) {
 	w.settle()
 	last := w.latest(id)
 	if head := w.head(id); head.Status != run.Failed || last.State.Error == nil ||
-		!strings.Contains(last.State.Error.Error, "the event said could not be sent: it is too large") {
+		!strings.Contains(last.State.Error.Error, "the event said sent to /t/room#chat:1 was not delivered: it is too large") {
 		t.Fatalf("the flow is %s with %+v", head.Status, last.State.Error)
 	}
 	if rooms := w.runsOf("talk"); len(rooms) != 0 {
@@ -154,7 +194,7 @@ func Test_controller_approve_send_holds_a_send_job(t *testing.T) {
 
 // A send job that names no location declares nothing: with approve:
 // [send:room] and allow: [send:room], its send to a client is not held, and
-// it ends done, not delivered.
+// it fails, not delivered.
 func Test_controller_approve_send_holds_no_send_job_without_a_location(t *testing.T) {
 	const tell = `
 		flow: tell
@@ -179,7 +219,7 @@ func Test_controller_approve_send_holds_no_send_job_without_a_location(t *testin
 			}
 		}
 	}
-	if head := w.head(id); head.Status != run.Done || len(sent) != 1 || !sent[0].Undelivered {
+	if head := w.head(id); head.Status != run.Failed || len(sent) != 1 || !sent[0].Undelivered {
 		t.Fatalf("the flow is %s and sent %+v", head.Status, sent)
 	}
 }
@@ -314,27 +354,45 @@ func Test_controller_restart_starts_a_singleton_again_and_notes_kept_events(t *t
 	}
 }
 
-// A send job's event that the receiver refuses is noted in the flow's
-// record, though the flow ended once the event was written: the note is
-// written after its end, and the flow stays done.
-func Test_controller_undelivered_note_reaches_an_ended_sender(t *testing.T) {
-	w := newWorld(t)
-	w.rooms(map[string]string{
+// pokedAfterEnd runs the flow at /t/poke, whose send job gives said to the
+// busy chat for chat:1, which keeps it; once the flow has ended, the chat
+// is cancelled. It gives the flow's run.
+func (w *world) pokedAfterEnd() string {
+	w.t.Helper()
+	sender := w.rooms(map[string]string{
+		"/t/room": busy,
 		"/t/poke": `
 			flow: poke
 			allow: ["send:**"]
 			stages:
-			  poke: { job: { send: { to: { at: picky, key: k1 }, event: said, data: { text: hi } } } }
+			  poke: { job: { send: { to: { at: room, key: "chat:1" }, event: said, data: { text: hi } } } }
 		`,
-		"/t/picky": strings.Replace(talk, "statechart: talk", "statechart: picky\n\treceive: [client:nobody]", 1),
 	})
+	w.say(sender, "say", 1, "one")
+	w.settle()
 	id := w.startAt(w.client, "/t/poke", client.Start{})
 	w.settle()
+	if head := w.head(id); head.Status != run.Done {
+		w.t.Fatalf("the flow is %s", head.Status)
+	}
+	if _, err := w.client.Cancel(ctx, w.runsOf("talk")[0], 0); err != nil {
+		w.t.Fatal(err)
+	}
+	w.settle()
+	return id
+}
+
+// A send job's event that the receiver kept and did not take is noted in
+// the flow's record, though the flow ended once the event was written: the
+// note is written after its end, and the flow stays done.
+func Test_controller_undelivered_note_reaches_an_ended_sender(t *testing.T) {
+	w := newWorld(t)
+	id := w.pokedAfterEnd()
 	if head := w.head(id); head.Status != run.Done {
 		t.Fatalf("the flow is %s", head.Status)
 	}
 	notes := w.keyNotes(id)
-	if len(notes) != 1 || !strings.Contains(notes[0], "the event said sent to /t/picky#k1 was not delivered: /t/picky does not receive said") {
+	if len(notes) != 1 || !strings.Contains(notes[0], "the event said sent to the run ") || !strings.Contains(notes[0], "kept the event under defer:") {
 		t.Fatalf("the ended flow's record says %v", notes)
 	}
 	steps := w.steps(id)
@@ -348,17 +406,7 @@ func Test_controller_undelivered_note_reaches_an_ended_sender(t *testing.T) {
 // note is written after the first, and the head follows the latest step.
 func Test_controller_ended_run_with_a_note_takes_what_comes_later(t *testing.T) {
 	w := newWorld(t)
-	w.rooms(map[string]string{
-		"/t/poke": `
-			flow: poke
-			allow: ["send:**"]
-			stages:
-			  poke: { job: { send: { to: { at: picky, key: k1 }, event: said, data: { text: hi } } } }
-		`,
-		"/t/picky": strings.Replace(talk, "statechart: talk", "statechart: picky\n\treceive: [client:nobody]", 1),
-	})
-	id := w.startAt(w.client, "/t/poke", client.Start{})
-	w.settle()
+	id := w.pokedAfterEnd()
 	if notes := w.keyNotes(id); len(notes) != 1 {
 		t.Fatalf("the ended flow's record says %v", notes)
 	}

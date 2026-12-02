@@ -135,12 +135,12 @@ func Test_client_record_names_calls_clients_and_notes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"w.yaml":     "flow: w\nstages:\n  a: { job: { script: ./five.js } }\noutput: ${stages.a.output}\n",
-		"five.js":    "return 5",
-		"c.yaml":     "flow: c\nallow: [send:w]\nstages:\n  c: { job: { call: w } }\noutput: ${stages.c.output}\n",
-		"picky.yaml": strings.Replace(room, "lifetime: keyed", "lifetime: keyed\nreceive: [client:nobody]", 1),
-		"poke.yaml":  "flow: poke\nallow: [send:picky]\nstages:\n  p: { job: { send: { to: { at: picky, key: k1 }, event: said } } }\n",
-		"echo.yaml":  "statechart: echo\nlifetime: singleton\ninitial: open\nstates:\n  open: { on: { ping: { go: open, send: { to: \"${event.from}\", event: pong } } } }\n",
+		"w.yaml":      "flow: w\nstages:\n  a: { job: { script: ./five.js } }\noutput: ${stages.a.output}\n",
+		"five.js":     "return 5",
+		"c.yaml":      "flow: c\nallow: [send:w]\nstages:\n  c: { job: { call: w } }\noutput: ${stages.c.output}\n",
+		"keeper.yaml": "statechart: keeper\nlifetime: keyed\ninitial: busy\nstates:\n  busy: { defer: [said], on: { free: open } }\n  open: { on: { said: open } }\n",
+		"poke.yaml":   "flow: poke\nallow: [send:keeper]\nstages:\n  p: { job: { send: { to: { at: keeper, key: k1 }, event: said } } }\n",
+		"echo.yaml":   "statechart: echo\nlifetime: singleton\ninitial: open\nstates:\n  open: { on: { ping: { go: open, send: { to: \"${event.from}\", event: pong } } } }\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -159,8 +159,12 @@ func Test_client_record_names_calls_clients_and_notes(t *testing.T) {
 		t.Errorf("the called run printed:\n%s", shown)
 	}
 
+	// The keeper keeps the flow's event, and is cancelled once the flow has
+	// ended: the note is written after the end.
 	id = strings.TrimSpace(m.ok("", "run", "start", "/t/poke"))
 	m.ok("", "run", "show", id, "--wait")
+	shownAt(t, m, "/t/keeper#k1")
+	m.ok("", "run", "cancel", "/t/keeper#k1")
 	until(t, "the note", func() bool {
 		out = m.ok("", "run", "show", id, "--record")
 		return strings.Contains(out, "was not delivered")

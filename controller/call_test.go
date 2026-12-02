@@ -61,7 +61,7 @@ func (w *world) called(id string) []string {
 	var runs []string
 	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
-			if ask.Kind == run.AskCall {
+			if ask.Kind == run.AskCall && !ask.Undelivered {
 				runs = append(runs, ask.Run)
 			}
 		}
@@ -132,21 +132,24 @@ func Test_controller_call_copies_blobs_both_ways(t *testing.T) {
 // A call fails its job when a keyed location is called with no key, when nothing is
 // recorded there, when the run's own layers do not hold send: for it, when
 // the receiver's receive: does not list the caller, and when the called
-// run fails. Nothing of a run is written for a call that no run takes.
+// run fails. A call not delivered fails with the reason, under the name of
+// the call's message with .failed. Nothing of a run is written for a call
+// that no run takes.
 func Test_controller_call_fails_its_job(t *testing.T) {
 	for name, c := range map[string]struct {
-		files  map[string]string
-		denied bool
-		want   string
+		files       map[string]string
+		denied      bool
+		want        string
+		undelivered bool
 	}{
 		"keyed": {files: map[string]string{"/t/lookup": strings.Replace(lookup, "statechart: lookup", "statechart: lookup\n\tlifetime: keyed", 1)},
-			want: "/t/lookup is keyed: a call to it names a key, with key: beside call:"},
+			want: "the call to /t/lookup was not delivered: /t/lookup is keyed: a send to it names a key, as /t/lookup#<key>", undelivered: true},
 		"nothing": {files: map[string]string{"/t/caller": strings.Replace(strings.Replace(caller, "call: lookup", "call: other", 1), "send:lookup", "send:**", 1)},
-			want: "nothing is recorded at /t/other"},
+			want: "the call to /t/other was not delivered: nothing is recorded at /t/other", undelivered: true},
 		"send": {files: map[string]string{"/t/caller": strings.Replace(caller, `allow: ["send:lookup"]`, `allow: ["send:elsewhere"]`, 1)},
 			denied: true, want: "send:/t/lookup"},
 		"receive": {files: map[string]string{"/t/lookup": strings.Replace(lookup, "statechart: lookup", "statechart: lookup\n\treceive: [nobody]", 1)},
-			want: "/t/lookup does not receive a call from the run"},
+			want: "the call to /t/lookup was not delivered: /t/lookup does not receive a call from the run ", undelivered: true},
 		"failed": {files: map[string]string{"/t/lookup": strings.Replace(lookup, "end: done", "end: failed", 1)},
 			want: "end: failed"},
 	} {
@@ -159,6 +162,19 @@ func Test_controller_call_fails_its_job(t *testing.T) {
 			}
 			if c.denied != strings.HasPrefix(failure, machine.StatusDenied) {
 				t.Fatalf("the caller failed %s", failure)
+			}
+			if c.undelivered {
+				var message string
+				for _, step := range w.steps(id) {
+					for _, ask := range step.Asks {
+						if ask.Kind == run.AskCall && ask.Undelivered {
+							message = ask.Message
+						}
+					}
+				}
+				if _, source := w.failedBy(id, "look"); message == "" || source != store.Message("ctl", "ctl", message+".failed") {
+					t.Fatalf("the call %q failed from %s", message, source)
+				}
 			}
 			runs := w.runsOf("lookup")
 			if name == "failed" {
@@ -684,8 +700,8 @@ func Test_controller_limit_runs_counts_calls_in_one_step(t *testing.T) {
 	var failed []string
 	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
-			if ask.Kind == run.AskFail {
-				failed = append(failed, ask.Error.Error)
+			if ask.Kind == run.AskCall && ask.Undelivered {
+				failed = append(failed, ask.Text)
 			}
 		}
 	}

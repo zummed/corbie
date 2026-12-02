@@ -1,12 +1,14 @@
 # R-controller-131: a send job ends done, with no output, once its event is written;
-# one not delivered is noted in the record and fails nothing.
+# one not delivered fails with the reason.
 test: root.yaml
 in: .
 at: /case
 cases:
   send job done once written:
     expect:
-      output: {lower: none, lost: none}
+      output:
+        lower: none
+        lost: {<contains>: 'the event set sent to /case/lost was not delivered: nothing is recorded at /case/lost'}
       record:
         - machine: boiler
           event:

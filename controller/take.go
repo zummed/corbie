@@ -70,12 +70,11 @@ type build struct {
 	time time.Time
 
 	out     taken
-	events  []machine.Event       // those for the machine
-	sources []*arrival            // where each came from
-	index   int                   // how many messages the step has named
-	read    *stepOut              // what the step read of the definition
-	facts   *delivery.Facts       // what each address the step's send actions name has
-	targets map[addressed]*target // what each key the step's calls and send jobs name has
+	events  []machine.Event // those for the machine
+	sources []*arrival      // where each came from
+	index   int             // how many messages the step has named
+	read    *stepOut        // what the step read of the definition
+	facts   delivery.Facts  // what each address the step sends to or calls has
 	// fromLocation says the run starts from its location's file, which its
 	// first step copies into its record.
 	fromLocation bool
@@ -931,11 +930,9 @@ func (b *build) apply(requests []machine.Request) error {
 			to = append(to, b.resolved(r.Send.At))
 		}
 	}
-	facts, err := delivery.Read(b.p.ctx, b.p.env(), to)
-	if err != nil {
+	if err := b.facts.Read(b.p.ctx, b.p.env(), to); err != nil {
 		return err
 	}
-	b.facts = facts
 	// A send to a child waits until the step's jobs have been taken: one
 	// made on entering a state, to that state's own child, is for the child
 	// the same step starts.
@@ -1098,15 +1095,8 @@ func (b *build) admit(job *run.Going, home *jobHome) *machine.Error {
 	var failure *machine.Error
 	var err error
 	switch {
-	case job.IsSend():
-		failure, err = b.sendJobTo(job, home.def.Name)
-	case job.IsCall():
-		var at string
-		if at, failure, err = b.callTo(job, home.def.Name); failure == nil && err == nil {
-			call := *job.Call
-			call.At = at
-			job.Call = &call
-		}
+	case job.IsSend() || job.IsCall():
+		failure, err = b.jobTo(job, home.def.Name)
 	case job.IsCommand():
 		failure, err = b.commandFor(job, home.def.Name)
 	default:
@@ -1210,7 +1200,6 @@ func (b *build) launch(job *run.Going) {
 	full := job.Full()
 	job.Began = b.time
 	if job.IsCall() {
-		b.used(permission.Send + ":" + job.Call.At)
 		b.call(job)
 		return
 	}
@@ -1219,15 +1208,7 @@ func (b *build) launch(job *run.Going) {
 		return
 	}
 	if job.IsSend() {
-		// Its result, done with no output, follows the event, delivered or
-		// not.
-		at, why := b.addressAt(job.Send.At)
-		if why == "" && job.Send.At.Job == "" {
-			b.used(permission.Send + ":" + at)
-		}
-		ask := run.Ask{Kind: run.AskEvent, Name: full, Job: &job.Job, Message: b.message("send"),
-			Event: &machine.Event{Name: job.Send.Event, Data: job.Send.Data}}
-		b.aim(&ask, job.Send, at, why)
+		b.sendJob(job)
 		return
 	}
 	if job.IsMachine() {

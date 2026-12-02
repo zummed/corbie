@@ -1947,14 +1947,12 @@ func Test_controller_later_step_sends_to_the_run_an_earlier_step_started(t *test
 // A send whose run is refused as it starts leaves no file for its key.
 func Test_controller_refused_start_leaves_no_key_file(t *testing.T) {
 	w := newWorld(t)
-	w.rooms(map[string]string{
-		"/t/twice": twice,
-		"/t/room":  strings.Replace(talk, "lifetime: keyed", "lifetime: keyed\n\treceive: [client:b]", 1),
-	})
-	id := w.startAt(w.client, "/t/twice", client.Start{})
-	w.settle()
-	if notes := w.keyNotes(id); len(notes) != 2 || !strings.Contains(notes[0], "does not receive said") || !strings.Contains(notes[1], "does not receive said") {
-		t.Fatalf("the flow's record says %v", notes)
+	w.rooms(map[string]string{"/t/room": strings.Replace(talk, "lifetime: keyed", "lifetime: keyed\n\treceive: [client:b]", 1)})
+	c := w.other("c", "send:/t/**")
+	for _, text := range []string{"one", "two"} {
+		if r := w.clientSend(c, "/t/room#chat:1", "said", map[string]any{"text": text}); r.Taken || !strings.Contains(r.Refused, "does not receive said") {
+			t.Fatalf("the send of %s got %+v", text, r)
+		}
 	}
 	if entry := w.entry("/t/room", "chat:1"); entry != nil {
 		t.Fatalf("the key's file is %+v", entry)

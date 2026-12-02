@@ -8,6 +8,20 @@ refused.
 After 0.49.0
 ------------
 
+A send job whose event is not delivered fails, with the reason, and is not
+tried again. A flow whose stage sends to a location with nothing recorded
+fails, unless it reads that stage's failure.
+
+- A send job that is not delivered fails with `the event <name> sent to
+  <address> was not delivered: <reason>`.
+- A call job that is not delivered fails with `the call to <address> was not
+  delivered: <reason>`.
+- A call of a keyed location with no key gives the reason `<location> is
+  keyed: a send to it names a key, as <location>#<key>`.
+- A run whose `receive:` does not list a caller gives the reason `<location>
+  does not receive a call from <caller>`, at a keyed location and a
+  singleton as at a transient one.
+
 A `*.yaml` file in a tree is a machine when it names its type, in itself or
 in a file it includes, and no directory above it has a name starting with
 `.`. Corbie reads no `.corbieignore`: delete it, and give each machine its

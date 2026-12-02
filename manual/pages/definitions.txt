@@ -335,8 +335,9 @@ for the result or the answer.
   backslash or control character.
 - `at`, `key` and `run` may hold expressions, and `to` may be one expression
   that gives an address. The address is checked once it is filled in.
-- A send job ends `done` once the event is written. It takes `to`, `event`,
-  `data`, `approve`, `meta`, `allow` and `deny`, and nothing else.
+- A send job ends `done` once the event is written, and fails when it is not
+  delivered. It takes `to`, `event`, `data`, `approve`, `meta`, `allow` and
+  `deny`, and nothing else.
 - A call of a transient location starts a run there, and the job's output is
   that run's result. Cancelling the call job cancels the run.
 - A call of a keyed location, with `key:`, or of a singleton gives the run

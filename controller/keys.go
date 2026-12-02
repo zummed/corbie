@@ -1,9 +1,7 @@
 package controller
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"fmt"
 	"strings"
 	"time"
@@ -244,9 +242,6 @@ func (t *target) aim(at string, keyed bool) (to string, starts bool, why string)
 	return "", true, ""
 }
 
-// addressed is one key at one location a step's call or send job goes to.
-type addressed struct{ at, key string }
-
 // sendsTo says a request sends to a run by its address.
 func sendsTo(r machine.Request) bool { return r.Send != nil && r.Send.At != nil }
 
@@ -308,19 +303,18 @@ func ceilingOf(client *identity.Trust) permission.Layer {
 func (b *build) sendTo(s *machine.Send) (denied bool) {
 	event := &machine.Event{Name: s.Event, Data: s.Data}
 	if s.At.Job != "" {
-		at, why := b.addressAt(s.At)
-		b.aim(&run.Ask{Kind: run.AskEvent, Event: event}, s, at, why)
+		b.answerCall(&run.Ask{Kind: run.AskEvent, Event: event}, s)
 		return false
 	}
-	to := b.resolved(s.At)
-	if at := to.At; to.Client == "" && store.CheckLocation(at) == nil {
+	to, ok := b.locationOf(s.At)
+	if ok {
 		if b.read.Unfilled != "" {
 			b.end(run.Failed, nil, b.p.failf("%s", b.read.Unfilled))
 			return true
 		}
 		own := fmt.Sprintf("the definition of %q", b.def.Name)
 		layer := permission.Layer{Name: own, Allow: b.read.Allow, Deny: b.def.Deny, Fix: "add the line %s to the allow list of " + own}
-		refused, err := b.refusedSend(at, append([]permission.Layer{layer}, b.st.Above.Layers...))
+		refused, err := b.refusedSend(to.At, append([]permission.Layer{layer}, b.st.Above.Layers...))
 		if err != nil {
 			b.err = err
 			return true
@@ -329,19 +323,63 @@ func (b *build) sendTo(s *machine.Send) (denied bool) {
 			b.end(run.Failed, nil, refused)
 			return true
 		}
-		b.used(permission.Send + ":" + at)
+		b.used(permission.Send + ":" + to.At)
 	}
-	a := delivery.Ask{Origin: originOf(b.id, b.st, b.step.Number, b.time, b.message("send")), To: to, Event: event}
-	ask, err := delivery.Decide(b.p.env(), b.facts, a)
-	if err != nil {
-		b.err = err
+	ask, ok := b.deliver(delivery.Ask{Origin: b.origin("send"), To: to, Event: event})
+	if !ok {
 		return true
-	}
-	if ask.Run != "" {
-		b.held(ask.Location, ask.Key, ask.Run)
 	}
 	b.ask(ask)
 	return false
+}
+
+// sendJob asks delivery for a send job's event. The job ends done, with no
+// output, once the event is written, and fails when it is not delivered. A
+// send to the address of a call the run took answers the call.
+func (b *build) sendJob(job *run.Going) {
+	s := job.Send
+	event := &machine.Event{Name: s.Event, Data: s.Data}
+	if s.At.Job != "" {
+		b.answerCall(&run.Ask{Kind: run.AskEvent, Name: job.Full(), Job: &job.Job, Message: b.message("send"), Event: event}, s)
+		return
+	}
+	to, ok := b.locationOf(s.At)
+	if ok {
+		b.used(permission.Send + ":" + to.At)
+	}
+	if ask, ok := b.deliver(delivery.Ask{Origin: b.origin("send"), To: to, Event: event, Job: &job.Job, Name: job.Full()}); ok {
+		b.ask(ask)
+	}
+}
+
+// deliver asks delivery where a send or a call of the step goes, once what
+// its address has is read. It says whether it could: the store may fail.
+func (b *build) deliver(a delivery.Ask) (run.Ask, bool) {
+	env := b.p.env()
+	if err := b.facts.Read(b.p.ctx, env, []machine.Address{a.To}); err != nil {
+		b.err = err
+		return run.Ask{}, false
+	}
+	ask, err := delivery.Decide(env, &b.facts, a)
+	if err != nil {
+		b.err = err
+		return run.Ask{}, false
+	}
+	return ask, true
+}
+
+// origin is the step as it asks for a delivery, under the name of a new
+// message.
+func (b *build) origin(what string) delivery.Origin {
+	return originOf(b.id, b.st, b.step.Number, b.time, b.message(what))
+}
+
+// locationOf gives an address with its location read from the run's tree,
+// and says whether a send there needs send: for it: the address names a
+// location a store holds, and no client and no call to answer.
+func (b *build) locationOf(addr *machine.Address) (machine.Address, bool) {
+	to := b.resolved(addr)
+	return to, to.Job == "" && to.Client == "" && store.CheckLocation(to.At) == nil
 }
 
 // resolved gives an address with its location read from the run's tree. One
@@ -402,113 +440,6 @@ func noEvent(to *machine.Address, event string) string {
 // starts: the run it starts is named where it starts one.
 func startBySend(location, key, id string, seed []byte, depth int) *run.Start {
 	return &run.Start{Location: location, Key: key, Run: id, Seed: seed, Above: &run.Above{Depth: depth}}
-}
-
-// aim asks for a send job's event, its layers passed, to the run it goes to:
-// the run with the key or, with none at a keyed location, the run this send
-// starts, worked out once for each key in a step. why says it is not
-// delivered, which is noted in the record. A send job's ask names its
-// message before, since its result follows from it, delivered or not. A
-// send to the address of a call the run took answers the call.
-func (b *build) aim(ask *run.Ask, s *machine.Send, at, why string) {
-	addr := s.At
-	ask.Location, ask.Client = at, addr.Client
-	if at != "" {
-		ask.Key = keyOf(addr)
-	}
-	undelivered := func(format string, args ...any) {
-		ask.Undelivered, ask.Text = true, fmt.Sprintf(format, args...)
-		b.ask(*ask)
-	}
-	if why == "" {
-		why = noEvent(addr, s.Event)
-	}
-	switch {
-	case why != "":
-		undelivered("%s", why)
-		return
-	case addr.Job != "":
-		b.answerCall(ask, s)
-		return
-	}
-	name := func() {
-		if ask.Message == "" {
-			ask.Message = b.message("send")
-		}
-	}
-	if addr.Run != "" {
-		name()
-		ask.Direct, ask.To = true, addr.Run
-		b.ask(*ask)
-		return
-	}
-	keyed := addr.Key != nil
-	t, err := b.targetAt(at, ask.Key)
-	if err != nil {
-		b.err = err
-		return
-	}
-	to, starts, why := t.aim(at, keyed)
-	if why != "" {
-		undelivered("%s", why)
-		return
-	}
-	name()
-	if starts {
-		// Named under the tree's client, from the sender's message, so a
-		// carry-out done again names the same run. A second send in the
-		// step to the key goes to it; one to a transient location starts
-		// another.
-		to = store.RootRun(t.file.Client, b.time, ask.Message)
-		ask.Run = to
-		b.startedAt(at, ask.Key, to)
-	}
-	ask.To = to
-	b.ask(*ask)
-}
-
-// targetAt gives what the store says of { at } or { at, key }, read once in
-// a step.
-func (b *build) targetAt(at, key string) (*target, error) {
-	if b.targets == nil {
-		b.targets = map[addressed]*target{}
-	}
-	if t := b.targets[addressed{at, key}]; t != nil {
-		return t, nil
-	}
-	t, err := b.p.aimAt(at, key, false)
-	if err != nil {
-		return nil, err
-	}
-	b.targets[addressed{at, key}] = t
-	return t, nil
-}
-
-// startedAt notes a run a call or a send job of the step starts at a
-// location, so a later send or call in the step finds it.
-func (b *build) startedAt(at, key, id string) {
-	b.held(at, key, id)
-	b.facts.Started(at, key, id)
-}
-
-// held notes a run the step starts at a location for the step's calls and
-// send jobs: it has the key, and counts against limits: { runs }.
-func (b *build) held(at, key, id string) {
-	for place, t := range b.targets {
-		switch {
-		case place.at != at || t == nil:
-		case key != "" && place.key == key:
-			t.holder = id
-		default:
-			t.runs++
-		}
-	}
-	if place := (addressed{at, key}); key != "" && b.targets[place] == nil {
-		if b.targets == nil {
-			b.targets = map[addressed]*target{}
-		}
-		b.targets[place] = &target{holder: id}
-	}
 }
 
 // ownStart says a message is the one that started the run, here again
@@ -687,67 +618,6 @@ func (p *pass) free(id, at, key string) error {
 	}
 	_, err = p.store.Delete(p.ctx, at, store.OnlyIfUnchanged(mark))
 	return err
-}
-
-// sendJob carries out a send job: its event, and then its result, done with
-// no output. An event that cannot be written fails the job.
-func (p *pass) sendJob(id string, step *run.Step, ask *run.Ask) error {
-	_, failure, err := p.addressed(id, step, ask)
-	if err != nil {
-		return err
-	}
-	if failure != nil {
-		failure.Error = fmt.Sprintf("the event %s could not be sent: %s", ask.Event.Name, failure.Error)
-		return p.failJob(id, ask.Name, ask.Message+".failed", failure)
-	}
-	msg := &run.Message{Kind: run.KindResult, Run: id, From: id,
-		Result: &run.Result{Job: ask.Name, Status: run.Done, Final: true}}
-	_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".done"), noEnd, msg, p.c.ID.Card)
-	return err
-}
-
-// addressed writes an event sent to a run by its address. What the event
-// names is in the record of the run it goes to before that run is told. An
-// event sent to a key carries the start of a run, so one that arrives after
-// the run with the key has ended starts a fresh one, and so does one that
-// starts a run of a transient location. It gives the message, and why it
-// could not be written, if it could not. One that starts a run at a key and
-// cannot be written deletes the key's file written for that run.
-func (p *pass) addressed(id string, step *run.Step, ask *run.Ask) (*run.Message, *machine.Error, error) {
-	if ask.To == "" || ask.Undelivered {
-		return nil, nil, nil // written in the record, and nowhere else
-	}
-	st := &step.State
-	data, err := p.handUp(ask.Event.Data, ask.To)
-	if err != nil {
-		return nil, nil, err
-	}
-	sender := runOf(id, st).Address()
-	if ask.Kind == run.AskCall {
-		// The call's answer goes to the calling job.
-		sender.Job = ask.Name
-	}
-	to := &machine.Address{At: ask.Location}
-	msg := &run.Message{Kind: run.KindSend, Run: ask.To, From: id, To: to, Sender: sender, Cause: asked(id, step),
-		Event: &machine.Event{Name: ask.Event.Name, Data: data}}
-	switch {
-	case ask.Direct:
-		to.Run = ask.To
-	case ask.Key != "" || ask.Run != "":
-		key := ask.Key
-		if key != "" {
-			to.Key = &key
-		}
-		mac := hmac.New(sha256.New, st.Seed)
-		mac.Write([]byte("send\x00" + ask.Message))
-		msg.Start = startBySend(ask.Location, key, ask.Run, mac.Sum(nil), st.Above.Depth+1)
-	}
-	name := store.Message(p.ctl, p.ctl, ask.Message)
-	failure, err := p.send(name, noEnd, msg, p.c.ID.Card)
-	if err == nil && failure != nil && ask.Key != "" && ask.Run != "" {
-		err = p.unreserve(ask.Run, ask.Location, ask.Key, name)
-	}
-	return msg, failure, err
 }
 
 // tell writes a note into a run's record, as a step of the controller's own,

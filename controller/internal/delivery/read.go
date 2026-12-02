@@ -12,11 +12,14 @@ import (
 	"github.com/zummed/corbie/store"
 )
 
-// Read reads what the store says of each address, side by side and once for
-// each. A client's address, and one that names no location or no key, is
-// not read: Decide refuses it before it looks.
-func Read(ctx context.Context, env Env, to []machine.Address) (*Facts, error) {
-	f := &Facts{Places: map[Place]*Target{}, Runs: map[string]*Receiver{}}
+// Read reads what the store says of each address the facts do not hold
+// yet, side by side and once for each. A run the step started is in what
+// is read. A client's address, and one that names no location or no key,
+// is not read: Decide refuses it before it looks.
+func (f *Facts) Read(ctx context.Context, env Env, to []machine.Address) error {
+	if f.Places == nil {
+		f.Places, f.Runs = map[Place]*Target{}, map[string]*Receiver{}
+	}
 	var places []Place
 	var runs []string
 	for _, a := range to {
@@ -50,13 +53,26 @@ func Read(ctx context.Context, env Env, to []machine.Address) (*Facts, error) {
 		}
 		return err
 	})
+	if err != nil {
+		// Nothing of this read is kept: a later read reads it again.
+		for _, place := range places {
+			delete(f.Places, place)
+		}
+		for _, id := range runs {
+			delete(f.Runs, id)
+		}
+		return err
+	}
 	for i, place := range places {
+		for _, s := range f.starts {
+			targets[i].started(place, s)
+		}
 		f.Places[place] = targets[i]
 	}
 	for i, id := range runs {
 		f.Runs[id] = receivers[i]
 	}
-	return f, err
+	return nil
 }
 
 // A reader reads facts for one step, each definition once.

@@ -82,7 +82,7 @@ stages:
     job: { send: { to: { at: devices/boiler }, event: set, data: { target: "${stages.forecast.output.target}" } } }
 ```
 
-- `job: { send: … }` ends `done` once the message is written. A send the receiver refuses, or that finds no run able to take it, is noted as undelivered in the flow's record and fails nothing.
+- `job: { send: … }` ends `done` once the message is written. A send the receiver refuses, or that finds no run able to take it, fails the job with the reason.
 - `job: { call: <location>, input }` starts a run of a `transient` location and waits. The job's output is that run's result. The called run is a root of its own tree's client, counts one level below the flow, and is cancelled when the calling job is cancelled.
 - `job: { call: <location>, key, input }` of a keyed location, or a call of a singleton, gives the run there the event `call`, and the job's output is that run's answer (see machine.md).
 - A call fails if the receiver refuses it, if the called run fails or ends without answering, or if no answer comes within the job's `timeout:`.

@@ -240,16 +240,7 @@ func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
 		return err
 
 	case run.AskCall:
-		if ask.To == "" {
-			return p.called(id, step, ask)
-		}
-		// A call of a keyed location or a singleton is an event sent there.
-		_, failure, err := p.addressed(id, step, ask)
-		if err != nil || failure == nil {
-			return err
-		}
-		failure.Error = "the call could not be made: " + failure.Error
-		return p.failJob(id, ask.Name, ask.Message+".failed", failure)
+		return delivery.Carry(p.ctx, p.env(), originOf(id, st, step.Number, step.Time, ask.Message), ask)
 
 	case run.AskAnswer:
 		return p.giveAnswer(id, step, ask)
@@ -264,10 +255,7 @@ func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
 		return p.carryCommand(id, step, ask)
 
 	case run.AskEvent:
-		if ask.Job != nil {
-			return p.sendJob(id, step, ask)
-		}
-		if ask.Location != "" || ask.Client != "" {
+		if ask.Job != nil || ask.Location != "" || ask.Client != "" {
 			if ask.Message == "" {
 				return nil // a send to a call's address that answers no call: written in the record, and nowhere else
 			}

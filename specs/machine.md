@@ -417,7 +417,7 @@ job: { call: sessions, key: "${input.user}" }
 ```
 
 - A location in an address, a `send:` entry or a `receive:` entry is read from the tree's prefix, unless it starts with `/`, which is a full path into any tree. A name in it is not empty, `.`, `..` or `+`, and holds no `#`, backslash or control character.
-- `job: { send: … }` ends `done`, with no output, once the message is written. An event too large to write, past 256 KiB, fails the job, as any job's message does. Beside `send:` it takes `approve:`, `meta:`, `allow:` and `deny:`, and no other field of a job.
+- `job: { send: … }` ends `done`, with no output, once the message is written. A send that is not delivered fails the job with the reason, an event too large to write, past 256 KiB, among them. Beside `send:` it takes `approve:`, `meta:`, `allow:` and `deny:`, and no other field of a job.
 - `at`, `key` and `run` may hold expressions, and `to` may be one expression that gives an address. An address is checked once it is filled in.
 - `job: { call: <location>, key, input }` calls a location and waits, as the next table says. `call:` and `key:` may hold expressions, and `key:` is given only for a keyed location. A `call:` written as a mapping is refused with its location as `call:` writes it: `stages.read.job.call: a call is written as its location: call: services/weather`.
 - A key is any text of 1 to 256 characters. It is written in the run's head, as a label is, so anyone who can list runs can read it, and it holds no secret.

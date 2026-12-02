@@ -96,6 +96,9 @@ func asked(ask *run.Ask) string {
 		if id == "" {
 			id = ask.To
 		}
+		if ask.Undelivered {
+			return fmt.Sprintf("job %s: a call to %s · undelivered: %s", ask.Name, to, ask.Text)
+		}
 		return fmt.Sprintf("job %s: a call to %s, %s", ask.Name, to, id)
 	case run.AskCommand:
 		return fmt.Sprintf("job %s: a command, %s", ask.Name, ask.Job.Command)

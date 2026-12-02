@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -32,23 +33,27 @@ func Reserve(ctx context.Context, env Env, asks []run.Ask) error {
 
 // Carry carries out what Decide answered for an origin, once Reserve has
 // written the key's file of a run it starts: it copies the blobs the event
-// names into the receiving run's record, then writes the message. A send
-// not delivered, or whose message cannot be written, is noted in the
-// sender's record. Every write is only-if-new or only-if-unchanged, under a
-// name the answer gives, so Carry done again changes nothing.
+// names into the receiving run's record, then writes the message, and a
+// send job's result after it. A send action not delivered, or whose message
+// cannot be written, is noted in the sender's record; a send job or a call
+// job fails. Every write is only-if-new or only-if-unchanged, under a name
+// the answer gives, so Carry done again changes nothing.
 func Carry(ctx context.Context, env Env, o Origin, ask *run.Ask) error {
 	c := &carrier{ctx: ctx, env: env, ctl: env.ID.Name}
 	if ask.Undelivered {
-		return c.note(o, ask, ask.Text)
+		return c.refused(o, ask, ask.Text)
 	}
 	name := store.Message(c.ctl, c.ctl, ask.Message)
-	data, err := blob.CopyAll(ctx, env.Store, ask.Event.Data, c.ctl, store.Blobs(c.ctl, ask.To))
+	data, err := blob.CopyAll(ctx, env.Store, ask.Event.Data, c.ctl, store.Blobs(c.ctl, cmp.Or(ask.To, ask.Run)))
 	if err != nil {
 		return err
 	}
 	why, err := c.write(name, message(o, ask, data))
-	if err != nil || why == "" {
+	if err != nil {
 		return err
+	}
+	if why == "" {
+		return c.done(o, ask)
 	}
 	if ask.Key != "" && ask.Run != "" {
 		// A run whose start was not written holds no key.
@@ -56,7 +61,7 @@ func Carry(ctx context.Context, env Env, o Origin, ask *run.Ask) error {
 			return err
 		}
 	}
-	return c.note(o, ask, why)
+	return c.refused(o, ask, why)
 }
 
 // A carrier carries out one answer.
@@ -66,13 +71,34 @@ type carrier struct {
 	ctl string
 }
 
-// note writes the note that tells the sender why its send was not
-// delivered, under the name of the send's message with .note.
-func (c *carrier) note(o Origin, ask *run.Ask, why string) error {
+// refused tells the sender why its send or its call was not delivered: a
+// send action by a note under the name of its message with .note, and a
+// job by its failure, under that name with .failed, which is not tried
+// again.
+func (c *carrier) refused(o Origin, ask *run.Ask, why string) error {
 	cause := o.Cause
-	msg := &run.Message{Kind: run.KindNote, Run: o.From.Run, From: o.From.Run, Cause: &cause,
-		Note: NotDelivered(message(o, ask, nil), why)}
-	_, err := c.write(store.Message(c.ctl, c.ctl, ask.Message+".note"), msg)
+	text := notDelivered(ask.Event.Name, ask.Kind == run.AskCall, addressOf(ask), why)
+	if ask.Job == nil {
+		msg := &run.Message{Kind: run.KindNote, Run: o.From.Run, From: o.From.Run, Cause: &cause, Note: text}
+		_, err := c.write(store.Message(c.ctl, c.ctl, ask.Message+".note"), msg)
+		return err
+	}
+	msg := &run.Message{Kind: run.KindResult, Run: o.From.Run, From: o.From.Run, Cause: &cause, Result: &run.Result{
+		Job: ask.Name, Status: machine.StatusError, Error: &machine.Error{Status: machine.StatusError, Error: text}, Final: true}}
+	_, err := c.write(store.Message(c.ctl, c.ctl, ask.Message+".failed"), msg)
+	return err
+}
+
+// done ends a send job done, with no output, once its event is written,
+// under the name of its message with .done. A call job waits for the run
+// it called.
+func (c *carrier) done(o Origin, ask *run.Ask) error {
+	if ask.Job == nil || ask.Kind == run.AskCall {
+		return nil
+	}
+	msg := &run.Message{Kind: run.KindResult, Run: o.From.Run, From: o.From.Run,
+		Result: &run.Result{Job: ask.Name, Status: run.Done, Final: true}}
+	_, err := c.write(store.Message(c.ctl, c.ctl, ask.Message+".done"), msg)
 	return err
 }
 

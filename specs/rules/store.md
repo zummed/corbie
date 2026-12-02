@@ -74,7 +74,7 @@ The detailed rules behind the [Store overview](../store.md).
 
 **C-store-08** Each part of a name that another party supplied, such as a sender's name, a blob's name or a job's name, is checked before it is used: not empty, not starting with a dot, and holding no slash and no control character. Such a part could otherwise step out of its place in the layout, and in a directory out of the directory; a listing is one name per line, and a newline in a name is read as two. *Test:* `Test_store_name_part_cannot_leave_its_place`
 
-## Who may touch what
+## Who may read and write what
 
 Each rule here is checked on the memory store opened as the party named, and on a stand-in for a bucket that carries the policy Corbie prints for that party. A directory enforces none of them (R-store-48).
 
@@ -132,7 +132,7 @@ Each rule here is checked on the memory store opened as the party named, and on 
 *Accept:* with a timeout of 300 ms, a client that begins a value and sends no more is answered within seconds, and nothing of the value is in the directory; one that sends a byte every 100 ms for 800 ms has its value written; a connection that asks once and sends no more is closed. With twenty values begun and left unfinished, the controller writes a head at once. `corbie start store --timeout 0` and `corbie start runner --timeout 5m` are mistakes.
 
 **R-store-55** The memory store enforces the table as a bucket does, so under `corbie test` each role works under its own row.
-*Accept:* every acceptance check under "Who may touch what" passes on the memory store with no bucket. Under `corbie test`, a build in which the runner tries to read a step entry is given nothing, and one in which a client writes into another client's record is refused, exactly as each would be on a bucket.
+*Accept:* every acceptance check under "Who may read and write what" passes on the memory store with no bucket. Under `corbie test`, a build in which the runner tries to read a step entry is given nothing, and one in which a client writes into another client's record is refused, exactly as each would be on a bucket.
 
 **C-store-37** A served directory holds each party to its row itself, by the one table the memory store and a bucket's policy are made from, and takes a request only from a name in the controller's trust list, over a connection made with that card's key. Anything looser lets one computer on the network read or remove what is another's. *Test:* `Test_store_served_directory_holds_each_party_to_its_row`
 

@@ -151,7 +151,7 @@ The detailed rules behind the [Runs overview](../run.md).
 
 Uses:
 
-- **Store**: heads under `running/` and `finished/`, records under `records/`, receipts and the results of calls under `receipts/`, the files sent with a message under `uploads/`, each within the table of who may touch what; ordered listing, each name with what a read of it gives; the notice a store gives a watcher (R-store-67).
+- **Store**: heads under `running/` and `finished/`, records under `records/`, receipts and the results of calls under `receipts/`, the files sent with a message under `uploads/`, each within the table of who may read and write what; ordered listing, each name with what a read of it gives; the notice a store gives a watcher (R-store-67).
 - **Identity**: the controller's signature on a head; the sealing of record entries to the controller, the root's client and the clients `read:` lists, and of a receipt and a call's result to the client that sent the message; the signature of a runner on what it emits.
 - **Blobs**: the larger values a record's entries refer to, where they live in the record, and the rules for when a blob in a record goes.
 

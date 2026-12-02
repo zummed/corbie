@@ -81,7 +81,7 @@ write these values, and each file's scripts and machines under `blobs/`:
 <controller>/locations/+/secrets/ANTHROPIC_KEY
 ```
 
-## Who may touch what
+## Who may read and write what
 
 The layout is drawn so that the right to read or write is only ever a matter of paths.
 

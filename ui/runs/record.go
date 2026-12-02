@@ -316,7 +316,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 				r.Cards[k] = cardPath(in, c)
 			}
 			r.Run, r.Step, r.At, r.Time, r.Depth = link, e.Step, e.Time, page.Clock(e.Time, b.day), depth
-			r.Exact = e.Time.Local().Format("2 Jan 2006 15:04:05.000")
+			r.Exact = e.Time.UTC().Format("2 Jan 2006 15:04:05.000")
 			out = append(out, r)
 			return &out[len(out)-1]
 		}

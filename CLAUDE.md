@@ -38,7 +38,7 @@ And these hold everywhere:
 - A rule earns its place. It states a behaviour that a definition, a script or a client relies on, or it guards a secret, a record or the owner's computer, or it settles that there is one way. Wording, layout, small edges and what another rule already says are left to the overview and the tests. A change that adds rules cuts those it makes redundant.
 - A requirement says nothing its overview does not. A constraint may state an implementation fact, with its reason and its test. If a behaviour is needed and no overview gives it, the overview changes first, and only after the author agrees.
 - A behaviour change updates its overview and its rules in the same commit as the code.
-- A rule keeps its number. An area's rules take its name as their prefix, and a cut rule's number disappears.
+- A rule keeps its number. An area's rules take its name as their prefix, a UI area's take `ui-` and its name, and a cut rule's number disappears.
 - A change that a user's definitions, scripts or commands must follow is added to `manual/pages/changes.txt` in the same commit, under the release it comes after.
 - The author thinks visually. Worked examples and concrete runs help more than abstract description. Write as the next section says.
 
@@ -103,8 +103,10 @@ A page of the manual:
 - A package belongs to one area: the area's own package, or one under it (`machine/flow`, `controller/delivery`). An area may have several packages, and no package serves two areas.
 - What a package does not offer outside its area is under its `internal/`. A core package imports no `client`, `cmd` or `ui` package.
 - A package is given what it needs as arguments, not through a package variable another package sets.
+- A registry is allowed: a package adds itself with the registry's `Register` from its `init()`.
+- A process that runs JavaScript keeps time in UTC: goja's `Date` reads `time.Local`, which `machine` sets.
 - A package is tested through its exported names.
-- Each constraint names its test, `Test_<area>_<words>`. Write the test under that name. A rule names its parity case.
+- Each constraint names its test, `Test_<area>_<words>`, or `Test_ui_<area>_<words>` for the UI. Write the test under that name. A rule names its parity case.
 - No references to the specs in code comments. A constraint links to its test by name; a requirement links to its code by the commit message.
 - Match what is there: the same words the specs use for the same things.
 - Errors: check every error; return it or handle it, never both; wrap it at most once, with what failed (`fmt.Errorf("read %s: %w", name, err)`); test it with `errors.Is` or `errors.As`, never `==` or its text; panic for no error a caller can expect. Nothing retries but where a spec says so.

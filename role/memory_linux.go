@@ -11,6 +11,7 @@ import (
 // once and fills nothing. Go reserves about a gigabyte of addresses it never
 // uses, and the system counts addresses.
 func LimitMemory(limit uint64) {
+	// Where no limit is set, on any error here, WatchOwn ends the process: the step runs it everywhere.
 	statm, err := os.ReadFile("/proc/self/statm")
 	if err != nil {
 		return

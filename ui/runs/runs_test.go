@@ -801,7 +801,7 @@ func Test_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
 	if f := rows[6].Facts; rows[6].Kind != "send undelivered" || f[1].Name != "to" || f[1].Text != "client:panel" || f[len(f)-1].Text != "a client has no inbox" {
 		t.Errorf("a reply to a client says %+v as %q", f, rows[6].Kind)
 	}
-	if rows[0].Time != sent.Local().Format("15:04:05") {
+	if rows[0].Time != sent.UTC().Format("15:04:05") {
 		t.Errorf("a step's time is %q", rows[0].Time)
 	}
 	started := rowsOf("a-client/4", []client.Entry{{ID: "a-client/4", Step: 1, Time: sent, Status: "running"}}, byID, nil, at, sent)

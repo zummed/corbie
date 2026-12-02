@@ -46,12 +46,9 @@ type dropped struct {
 	// move says it is an event sent to { at } or { at, key }, which goes on
 	// to the run that has the key.
 	move bool
-	// note says why an event sent to an address was not delivered: its
-	// sender is told.
-	note string
-	// failed says why the run a call job called did not start: the job
-	// fails.
-	failed string
+	// undelivered says why an event sent to an address, or the start of a
+	// run a call starts, was not delivered: delivery tells its sender.
+	undelivered string
 	// call is a client's call of a location in another client's tree: it
 	// is carried out, and then the start is deleted.
 	call *clientCall
@@ -200,19 +197,17 @@ func (b *build) done() (*taken, error) {
 	}
 	// What this step refused or dropped is part of the entry: it is
 	// answered and deleted only once the entry is the one that was written.
-	// An event that moves on, a call that failed and a client's call are
-	// acted on outside the step, as when they are dropped alone.
+	// An event that moves on, a send or a call not delivered and a client's
+	// call are acted on by delivery outside the step, as when they are
+	// dropped alone.
 	var alone []dropped
 	for _, d := range b.out.dropped {
-		if d.move || d.failed != "" || d.call != nil {
+		if d.move || d.undelivered != "" || d.call != nil {
 			alone = append(alone, d)
 			continue
 		}
 		b.step.Used = append(b.step.Used, d.a.name)
-		switch client, message, _ := d.a.client(); {
-		case d.note != "":
-			b.told(d.a, d.note)
-		case d.receipt != nil:
+		if client, message, _ := d.a.client(); d.receipt != nil {
 			b.ask(run.Ask{Kind: run.AskReceipt, Sender: client, Message: message, Receipt: d.receipt})
 		}
 	}
@@ -390,8 +385,8 @@ func (b *build) eventFrom(a *arrival) {
 		b.refuse(a, "the event has no name")
 		return
 	}
-	if machine.Reserved(msg.Event.Name) {
-		b.refuse(a, "no event can be sent under the name %q, which Corbie gives a machine itself", msg.Event.Name)
+	if why := machine.Unsendable(msg.Event.Name); why != "" {
+		b.refuse(a, "%s", why)
 		return
 	}
 	if a.kind != identity.Controller || msg.From == "" || msg.From != b.st.Above.Parent {
@@ -930,11 +925,17 @@ func (b *build) apply(requests []machine.Request) error {
 		b.end(run.Failed, nil, b.p.failf("a machine made while running sends only to its parent and its children, calls nothing and runs no command"))
 		return nil
 	}
-	// What each send action of the step needs is read once, side by side.
+	// What each send action, send job and call job of the step needs is
+	// read once, side by side.
 	var to []machine.Address
 	for _, r := range requests {
-		if sendsTo(r) && r.Send.At.Job == "" {
+		switch {
+		case sendsTo(r):
 			to = append(to, b.resolved(r.Send.At))
+		case r.Job != nil && r.Job.IsSend():
+			to = append(to, b.resolved(r.Job.Send.At))
+		case r.Job != nil && r.Job.IsCall():
+			to = append(to, b.resolved(r.Job.Call))
 		}
 	}
 	if err := b.facts.Read(b.p.ctx, b.p.env(), to); err != nil {
@@ -1390,7 +1391,7 @@ func (b *build) end(status string, output any, e *machine.Error) {
 // unkept notes, in the record of each run that sent one, the events a
 // cancelled run kept to take later: they are not delivered.
 func (b *build) unkept() {
-	at := delivery.AddressText(&machine.Address{At: b.st.Location, Run: b.id})
+	at := &machine.Address{At: b.st.Location, Run: b.id}
 	for _, event := range machine.Kept(b.st.Type, b.st.Inner) {
 		var sender string
 		switch {
@@ -1405,8 +1406,9 @@ func (b *build) unkept() {
 		if sender == "" {
 			continue // a client's: it has no record
 		}
+		kept := &run.Message{Event: &machine.Event{Name: event.Name}, To: at}
 		b.ask(run.Ask{Kind: run.AskTell, To: sender, Message: b.message("tell"),
-			Text: fmt.Sprintf("the event %s sent to %s was not delivered: the run was cancelled while it kept the event under defer:", event.Name, at)})
+			Text: delivery.NotDelivered(kept, "the run was cancelled while it kept the event under defer:")})
 	}
 }
 
@@ -1571,13 +1573,8 @@ func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
 	// A keyed run or a singleton takes its key's file, and a transient run
 	// whose file limits its runs one under its own ID, so that its location
 	// counts it, before the step is written. It is freed as the run ends.
-	st.Counted = st.Lifetime == machine.LifetimeTransient && def.Runs > 0
-	if at, ok := held(b.id, st); ok {
-		b.out.claim, b.out.start = &delivery.Claim{Run: b.id, Start: start.name, At: at}, start
-		if st.Counted {
-			b.out.claim.Limit = def.Runs
-		}
-	}
+	b.out.claim, st.Counted = delivery.Hold(b.id, st, start.name, def.Runs)
+	b.out.start = start
 	b.use(start)
 	b.record(machine.Event{Name: machine.Start, Data: st.Input}, start, false)
 	if given {
@@ -1653,7 +1650,7 @@ func (b *build) ownCopy(s *run.Start, start *arrival, call bool) (gone, refused 
 	case p.blobError(err) != nil:
 		return false, false, p.blobError(err)
 	case start.kind == identity.Client || call:
-		b.noCall(start, fmt.Sprintf("the file at %s is no longer in the store", st.Location))
+		b.notStarted(start, fmt.Sprintf("the file at %s is no longer in the store", st.Location))
 		return false, true, nil
 	}
 	return true, false, nil
@@ -1687,7 +1684,7 @@ func (b *build) above(def *machine.Definition) {
 func (b *build) refusedStart(start *arrival, call bool, problems machine.Problems) bool {
 	switch {
 	case start.callJob():
-		b.noCall(start, fmt.Sprintf("the definition failed its check: %s", strings.ReplaceAll(problems.Error(), "\n", "; ")))
+		b.notStarted(start, fmt.Sprintf("the definition failed its check: %s", strings.ReplaceAll(problems.Error(), "\n", "; ")))
 		return true
 	case start.kind == identity.Client || call:
 		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: &run.Receipt{

@@ -87,14 +87,8 @@ func (p *pass) advance(id string, waiting []*arrival) error {
 				moved[to] = true
 				continue
 			}
-			if d.note != "" {
-				if err := p.undeliver(d.a, d.note); err != nil {
-					return err
-				}
-				continue
-			}
-			if d.failed != "" {
-				if err := p.callFailed(d.a, d.failed); err != nil {
+			if d.undelivered != "" {
+				if err := p.undeliver(d.a, d.undelivered); err != nil {
 					return err
 				}
 				continue

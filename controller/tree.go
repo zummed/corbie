@@ -579,7 +579,7 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 				done.What = didStart
 			}
 			if restart || !running {
-				done.Run = store.RootRun(a.sender, a.sent, base+"\x00"+location)
+				done.Run = delivery.SingletonRun(a.sender, a.sent, base, location)
 			}
 		}
 		d.Done = append(d.Done, done)
@@ -981,16 +981,14 @@ func (p *pass) readLocated(location string) (*delivery.Location, error) {
 }
 
 // notStarted leaves out what would start a run, and tells its sender why:
-// a send by a note, a call job by its failure, and a client by its receipt.
+// delivery tells the sender of a send or a call, and a client's own start
+// is refused in its receipt.
 func (b *build) notStarted(start *arrival, why string) {
-	switch {
-	case start.isSend():
+	if start.isSend() || isCall(start.msg.Start) {
 		b.undeliver(start, why)
-	case isCall(start.msg.Start):
-		b.noCall(start, why)
-	default:
-		b.refuse(start, "%s", why)
+		return
 	}
+	b.refuse(start, "%s", why)
 }
 
 // located gives the start of a run at a location, from the file recorded
@@ -1020,13 +1018,13 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 	}
 	switch {
 	case file == nil:
-		return no("%s", nothingAt(s.Location))
+		return no("%s", delivery.NothingAt(s.Location))
 	case start.kind == identity.Client && file.Client != start.sender:
 		return nil, b.callIn(start, file, &s)
 	case store.RunClient(b.id) != file.Client:
 		return no("%s is in a tree of the client %s, and only that client starts a run there", s.Location, file.Client)
 	case sent && s.Key != "" && file.Lifetime != machine.LifetimeKeyed:
-		return no("%s", notKeyed(s.Location))
+		return no("%s", machine.Addressable(s.Location, file.Lifetime, true))
 	case sent && s.Key == "" && file.Lifetime != machine.LifetimeTransient:
 		return no("%s is not transient", s.Location)
 	case sent:

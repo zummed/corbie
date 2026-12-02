@@ -141,7 +141,7 @@ the job may                     submit /house
 A send or a call is checked on both sides:
 
 1. Every layer of the sender holds a `send:` entry that matches the receiver's location, its client's ceiling included. Otherwise the send is `denied`.
-2. The receiver's `receive:` accepts the sender. Otherwise the send is noted as undelivered in the sender's record, and nothing fails.
+2. The receiver's `receive:` accepts the sender. Otherwise the send is not delivered: a send action is noted in the sender's record and fails nothing, and a send job or a call job fails.
 
 - A statechart's send action is checked against the chart's layers.
 - The runner's ceiling takes no part, since no runner sends.

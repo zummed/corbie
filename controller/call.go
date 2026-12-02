@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -88,7 +87,7 @@ func (b *build) call(job *run.Going) {
 	if ok {
 		b.used(permission.Send + ":" + to.At)
 	}
-	ask, ok := b.deliver(delivery.Ask{Origin: b.origin("call"), To: to, Job: &job.Job, Name: job.Full()})
+	ask, ok := b.deliver(delivery.Sending{Origin: b.origin("call"), To: to, Job: &job.Job, Name: job.Full()})
 	if !ok {
 		return
 	}
@@ -145,37 +144,22 @@ func (b *build) ignoredCalls(ignored []int) {
 	}
 }
 
-// answerCall takes a send to the address of a call the run took: it is that
-// call's answer, and the event's data the calling job's output. One to a
-// call the run has answered, or never took, is not delivered, and so is one
-// whose address the run cannot read or whose event no send may name.
-func (b *build) answerCall(ask *run.Ask, s *machine.Send) {
-	at, why := b.addressAt(s.At)
-	ask.Location, ask.Client = at, s.At.Client
-	if at != "" {
-		ask.Key = keyOf(s.At)
+// answerCall gives what delivery answered for a send: where the send was
+// to the address of a call the run took, the call's answer, and the event's
+// data the calling job's output. One to a call the run has answered, or
+// never took, is not delivered.
+func (b *build) answerCall(ask run.Ask, to machine.Address) run.Ask {
+	if to.Job == "" || ask.Undelivered {
+		return ask
 	}
-	if why == "" {
-		why = noEvent(s.At, s.Event)
+	i := slices.IndexFunc(b.st.Callers, func(c machine.Address) bool { return c.Run == to.Run && c.Job == to.Job })
+	if i < 0 {
+		ask.Undelivered, ask.Text = true, fmt.Sprintf("the job %s of the run %s waits for no answer from this run", to.Job, to.Run)
+		return ask
 	}
-	caller := *s.At
-	i := slices.IndexFunc(b.st.Callers, func(c machine.Address) bool { return c.Run == caller.Run && c.Job == caller.Job })
-	switch {
-	case why != "":
-	case i < 0:
-		ask.Location = caller.At
-		why = fmt.Sprintf("the job %s of the run %s waits for no answer from this run", caller.Job, caller.Run)
-	default:
-		b.st.Callers = slices.Delete(b.st.Callers, i, i+1)
-		if ask.Message == "" {
-			ask.Message = b.message("answer")
-		}
-		ask.Kind, ask.To, ask.Answer, ask.Output = run.AskAnswer, caller.Run, caller.Job, s.Data
-		b.ask(*ask)
-		return
-	}
-	ask.Undelivered, ask.Text = true, why
-	b.ask(*ask)
+	b.st.Callers = slices.Delete(b.st.Callers, i, i+1)
+	ask.Kind, ask.To, ask.Answer, ask.Output = run.AskAnswer, to.Run, to.Job, ask.Event.Data
+	return ask
 }
 
 // giveAnswer carries out an answer to a call, or the failure of its job: the
@@ -256,7 +240,7 @@ func (b *build) callIn(start *arrival, file *delivery.Location, s *run.Start) er
 		return err
 	}
 	to := machine.Address{At: s.Location}
-	if ask, ok := b.deliver(delivery.Ask{Origin: o, To: to, Job: &machine.Job{Call: &to, Input: input, Timeout: s.Timeout}}); ok {
+	if ask, ok := b.deliver(delivery.Sending{Origin: o, To: to, Job: &machine.Job{Call: &to, Input: input, Timeout: s.Timeout}}); ok {
 		b.out.dropped = append(b.out.dropped, dropped{a: start, call: &clientCall{o, ask}})
 	}
 	return nil
@@ -275,30 +259,6 @@ func (p *pass) carryIn(a *arrival, c *clientCall) error {
 		return err
 	}
 	p.later()
-	_, err := p.store.Delete(p.ctx, a.name, store.Overwrite)
-	return err
-}
-
-// noCall leaves out the start of a run a call started that does not start:
-// a call job fails, and a client is told in its receipt.
-func (b *build) noCall(start *arrival, why string) {
-	if start.callJob() {
-		b.out.dropped = append(b.out.dropped, dropped{a: start, failed: why})
-		return
-	}
-	b.refuse(start, "%s", why)
-}
-
-// callFailed fails the job of a call whose run did not start: the caller
-// is given the failure in the run's place. Written under a name that
-// follows from the start's, before the start is deleted, so it is written
-// once.
-func (p *pass) callFailed(a *arrival, why string) error {
-	s := a.msg.Start
-	msg := jobFailed(a.msg.From, a.msg.Run, s.Above.CallJob, a.msg.Cause, &machine.Error{Status: machine.StatusError, Error: why}, true)
-	if _, err := p.send(a.name+".failed", noEnd, msg, p.c.ID.Card); err != nil {
-		return err
-	}
 	_, err := p.store.Delete(p.ctx, a.name, store.Overwrite)
 	return err
 }
@@ -333,29 +293,35 @@ func (p *pass) result(ask *run.Ask) error {
 }
 
 // recorded reads, at a run's first step, the machine recorded at each
-// location the definition calls in full: its description, input, type and
-// lifetime, given only where a call from the run would pass, and otherwise
-// why a call would not. A machine made while running calls nothing, and
-// reads nothing.
+// location the definition calls in full, side by side: its description,
+// input, type and lifetime, given only where a call from the run would
+// pass, and otherwise why a call would not. A machine made while running
+// calls nothing, and reads nothing.
 func (b *build) recorded(def *machine.Definition) error {
-	if b.st.Above.Made {
+	calls := machine.Calls(def)
+	if b.st.Above.Made || len(calls) == 0 {
 		return nil
 	}
-	for _, at := range machine.Calls(def) {
+	to := make([]machine.Address, len(calls))
+	for i, at := range calls {
+		to[i] = machine.Address{At: at}
+	}
+	if err := b.facts.Read(b.p.ctx, b.p.env(), to); err != nil {
+		return err
+	}
+	b.st.Recorded = map[string]machine.Recorded{}
+	for _, at := range calls {
 		r, err := b.recordedAt(def, at)
 		if err != nil {
 			return err
-		}
-		if b.st.Recorded == nil {
-			b.st.Recorded = map[string]machine.Recorded{}
 		}
 		b.st.Recorded[at] = r
 	}
 	return nil
 }
 
-// recordedAt reads the machine recorded at one location, checked as a call
-// to it is: against every layer of the run and the receiver's receive:.
+// recordedAt gives the machine recorded at one location, checked as a call
+// to it is: against every layer of the run, and by delivery.
 func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded, error) {
 	own := fmt.Sprintf("the definition of %q", def.Name)
 	layer := permission.Layer{Name: own, Allow: []string{"send:" + at}, Deny: def.Deny, Fix: "add the line %s to the allow list of " + own}
@@ -366,22 +332,9 @@ func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded
 	if refused != nil {
 		return machine.Recorded{Refused: refused.Error}, nil
 	}
-	file, err := b.p.readLocated(at)
-	if err != nil && !isAltered(err) {
-		return machine.Recorded{}, err
-	}
-	if file == nil {
-		return machine.Recorded{Refused: nothingAt(at)}, nil
-	}
-	target, err := b.p.definitionAt(file.Definition)
-	if errors.Is(err, machine.ErrDefinition) {
-		return machine.Recorded{Refused: fmt.Sprintf("the file at %s: %v", at, err)}, nil
-	}
-	if err != nil {
-		return machine.Recorded{}, err
-	}
-	if sender := b.run().Address(); !machine.ReceivesFrom(target, file.Tree, sender, machine.Call) {
-		return machine.Recorded{Refused: fmt.Sprintf("%s does not receive a call from %s", at, delivery.AddressText(sender))}, nil
+	file, target, why := b.facts.Callable(at, *b.run().Address())
+	if why != "" {
+		return machine.Recorded{Refused: why}, nil
 	}
 	return machine.Recorded{Description: target.Description, Input: target.Input, Type: target.Type, Lifetime: file.Lifetime}, nil
 }

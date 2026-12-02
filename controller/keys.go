@@ -1,10 +1,13 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 
+	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/controller/internal/delivery"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
@@ -159,14 +162,6 @@ func (p *pass) behind(a *arrival, seen *ahead) bool {
 	return true
 }
 
-// nothingAt is why a send, a call or a start goes to no run at a location
-// with no file.
-func nothingAt(at string) string { return fmt.Sprintf("nothing is recorded at %s", at) }
-
-// notKeyed is why a call or a send that names a key goes to no run at a
-// location that is not keyed.
-func notKeyed(at string) string { return machine.Addressable(at, machine.LifetimeTransient, true) }
-
 // sendsTo says a request sends to a run by its address.
 func sendsTo(r machine.Request) bool { return r.Send != nil && r.Send.At != nil }
 
@@ -226,11 +221,6 @@ func ceilingOf(client *identity.Trust) permission.Layer {
 // says so; one that cannot be delivered is noted in the record and fails
 // nothing. A send to the address of a call the run took answers the call.
 func (b *build) sendTo(s *machine.Send) (denied bool) {
-	event := &machine.Event{Name: s.Event, Data: s.Data}
-	if s.At.Job != "" {
-		b.answerCall(&run.Ask{Kind: run.AskEvent, Event: event}, s)
-		return false
-	}
 	to, ok := b.locationOf(s.At)
 	if ok {
 		if b.read.Unfilled != "" {
@@ -250,11 +240,11 @@ func (b *build) sendTo(s *machine.Send) (denied bool) {
 		}
 		b.used(permission.Send + ":" + to.At)
 	}
-	ask, ok := b.deliver(delivery.Ask{Origin: b.origin("send"), To: to, Event: event})
+	ask, ok := b.deliver(delivery.Sending{Origin: b.origin("send"), To: to, Event: &machine.Event{Name: s.Event, Data: s.Data}})
 	if !ok {
 		return true
 	}
-	b.ask(ask)
+	b.ask(b.answerCall(ask, to))
 	return false
 }
 
@@ -263,23 +253,21 @@ func (b *build) sendTo(s *machine.Send) (denied bool) {
 // send to the address of a call the run took answers the call.
 func (b *build) sendJob(job *run.Going) {
 	s := job.Send
-	event := &machine.Event{Name: s.Event, Data: s.Data}
-	if s.At.Job != "" {
-		b.answerCall(&run.Ask{Kind: run.AskEvent, Name: job.Full(), Job: &job.Job, Message: b.message("send"), Event: event}, s)
-		return
-	}
 	to, ok := b.locationOf(s.At)
 	if ok {
 		b.used(permission.Send + ":" + to.At)
 	}
-	if ask, ok := b.deliver(delivery.Ask{Origin: b.origin("send"), To: to, Event: event, Job: &job.Job, Name: job.Full()}); ok {
-		b.ask(ask)
+	r := delivery.Sending{Origin: b.origin("send"), To: to, Event: &machine.Event{Name: s.Event, Data: s.Data}, Job: &job.Job, Name: job.Full()}
+	if ask, ok := b.deliver(r); ok {
+		b.ask(b.answerCall(ask, to))
 	}
 }
 
-// deliver asks delivery where a send or a call of the step goes, once what
-// its address has is read. It says whether it could: the store may fail.
-func (b *build) deliver(a delivery.Ask) (run.Ask, bool) {
+// deliver asks delivery where a send or a call of the step goes. What its
+// address has is read with the step's other addresses, side by side; a job
+// started later, as after its hooks, has its address read here. It says
+// whether it could: the store may fail.
+func (b *build) deliver(a delivery.Sending) (run.Ask, bool) {
 	env := b.p.env()
 	if err := b.facts.Read(b.p.ctx, env, []machine.Address{a.To}); err != nil {
 		b.err = err
@@ -324,43 +312,6 @@ func originOf(id string, st *run.State, step int, at time.Time, name string) del
 		Seed: st.Seed, Depth: st.Above.Depth}
 }
 
-// addressAt gives the location an address names, read from the run's tree,
-// or why a send to it is not delivered.
-func (b *build) addressAt(addr *machine.Address) (at, why string) {
-	switch {
-	case addr.Client != "":
-		return "", "a client has no inbox"
-	case !strings.HasPrefix(addr.At, "/") && b.st.Tree == "":
-		return "", fmt.Sprintf("%s is read from the tree's prefix, and the run is in no tree", addr.At)
-	}
-	at = machine.Resolve(b.st.Tree, addr.At)
-	return at, noLocation(at)
-}
-
-// noLocation says why a send to a location written in full is not
-// delivered: it is no name a store holds.
-func noLocation(at string) string {
-	if err := store.CheckLocation(at); err != nil {
-		return err.Error()
-	}
-	return ""
-}
-
-// noEvent says why an event is not delivered whatever run it would go to,
-// for a run's send and a client's alike: its name is one Corbie gives a
-// machine itself, or its key is no key.
-func noEvent(to *machine.Address, event string) string {
-	if machine.Reserved(event) {
-		return fmt.Sprintf("no event can be sent under the name %q, which Corbie gives a machine itself", event)
-	}
-	if to.Key != nil && to.Job == "" && to.Run == "" {
-		if err := machine.CheckKey(*to.Key); err != nil {
-			return err.Error()
-		}
-	}
-	return ""
-}
-
 // ownStart says a message is the one that started the run, here again
 // from a carry-out done again. Another that would have started it, had it
 // sorted first, is an event like any other.
@@ -385,58 +336,28 @@ func (b *build) sent(a *arrival) {
 	b.give(machine.Event{Name: a.msg.Event.Name, Data: a.msg.Event.Data, Sender: a.msg.Sender}, a)
 }
 
-// undeliver leaves out an event sent to the run by its address, which it
-// does not take: the sender is told why.
+// undeliver leaves out an event sent to an address, or the start of a run
+// a call starts, which no run takes: its sender is told why.
 func (b *build) undeliver(a *arrival, why string) {
-	b.out.dropped = append(b.out.dropped, dropped{a: a, note: why})
+	b.out.dropped = append(b.out.dropped, dropped{a: a, undelivered: why})
 }
 
 // move leaves an event sent to { at } or { at, key } out of a run that
 // cannot take it: it goes on to the run that has the key.
 func (b *build) move(a *arrival) { b.out.dropped = append(b.out.dropped, dropped{a: a, move: true}) }
 
-// told asks for what tells the sender of an event, which a step left out,
-// why it was not delivered.
-func (b *build) told(a *arrival, why string) {
-	if delivery.IsCall(a.msg) {
-		// A call that is not delivered fails its job.
-		b.ask(run.Ask{Kind: run.AskAnswer, To: a.msg.From, Answer: a.msg.Sender.Job, Message: b.message("answer"),
-			Error: &machine.Error{Status: machine.StatusError, Error: delivery.NotDelivered(a.msg, why)}, Final: true})
-		return
-	}
-	if client, message, ok := a.client(); ok {
-		b.ask(run.Ask{Kind: run.AskReceipt, Sender: client, Message: message, Receipt: &run.Receipt{Refused: why}})
-		return
-	}
-	b.ask(run.Ask{Kind: run.AskTell, To: a.msg.From, Message: noteName(a.name), Text: delivery.NotDelivered(a.msg, why)})
-}
-
-// noteName is the name of the note that a message was not delivered.
-func noteName(message string) string {
-	return message[strings.LastIndexByte(message, '/')+1:] + ".note"
-}
-
-// held gives the key's file a run holds, and says whether it holds one: its
-// key's, for a keyed run or a singleton, or its own ID's, for a transient
-// run its location counts.
-func held(id string, st *run.State) (delivery.Place, bool) {
-	switch {
-	case st.Lifetime == machine.LifetimeKeyed || st.Lifetime == machine.LifetimeSingleton:
-		return delivery.Place{At: st.Location, Key: st.Key}, true
-	case st.Counted:
-		return delivery.Place{At: st.Location, Key: id}, true
-	}
-	return delivery.Place{}, false
-}
-
 // claim takes the key's file a run's first step claims, before the step is
-// written. A run that loses writes no step: a send that started it moves on
-// to the run that has the key, and any other start is left. A start its
-// location's limit refuses starts no run.
+// written. A run that loses writes no step, and the copy of its definition
+// is deleted: a send that started it moves on to the run that has the key,
+// and any other start is left. A start its location's limit refuses starts
+// no run.
 func (p *pass) claim(id string, t *taken) (*taken, error) {
-	holder, why, err := delivery.Take(p.ctx, p.env(), *t.claim)
+	holder, why, err := delivery.Take(p.ctx, p.env(), t.claim)
 	if err != nil || holder == "" && why == "" {
 		return t, err
+	}
+	if err := p.unlink(id, t.step.State.Definition); err != nil {
+		return nil, err
 	}
 	b := &build{p: p, id: id}
 	b.out.rest = t.rest
@@ -451,71 +372,46 @@ func (p *pass) claim(id string, t *taken) (*taken, error) {
 	return &b.out, nil
 }
 
-// startsAtKey gives the start of a message to a key that names the run it
-// starts, and says whether it is one.
-func startsAtKey(msg *run.Message) (*run.Start, bool) {
-	s := msg.Start
-	return s, msg.Kind == run.KindSend && msg.To != nil && s != nil && s.Key != "" && s.Run != "" && s.Run == msg.Run
+// unlink deletes the copy of a definition a run that never began made in
+// its record, and what that copy names there.
+func (p *pass) unlink(id string, def blob.Ref) error {
+	named, err := blob.Named(p.ctx, p.store, def)
+	if err != nil && !blob.Unusable(err) && !errors.Is(err, machine.ErrDefinition) {
+		return err
+	}
+	for _, ref := range append(named, def) {
+		if ref.At != store.Blob(p.ctl, id, path.Base(ref.At)) {
+			continue
+		}
+		if _, err := p.store.Delete(p.ctx, ref.At, store.Overwrite); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// tell writes a note into a run's record, as a step of the controller's own,
-// whether or not the run has ended. Its cause is the step the note is about.
-func (p *pass) tell(to, from, message, text string, cause *run.Cause) error {
-	msg := &run.Message{Kind: run.KindNote, Run: to, From: from, Note: text, Cause: cause}
-	_, err := p.send(store.Message(p.ctl, p.ctl, message), noEnd, msg, p.c.ID.Card)
-	return err
-}
-
-// undeliver deletes an event sent to an address that no step took, and then
-// tells its sender why. Another copy may have moved it on since: then it
-// stays, and it has not been lost.
-//
-// A client is answered first, and then the message is deleted: stopped
-// between the two the other way round, the controller would leave it with no
-// answer and nothing waiting that would give one. Before either, the key's
-// file written for the run the message starts is deleted: that run never
-// begins.
+// undeliver tells the sender of an event sent to an address, or of the
+// start of a run a call starts, which no run took, why it was not
+// delivered, and deletes it.
 func (p *pass) undeliver(a *arrival, why string) error {
-	if s, ok := startsAtKey(a.msg); ok {
-		if err := delivery.Free(p.ctx, p.env(), s.Run, delivery.Place{At: s.Location, Key: s.Key}); err != nil {
-			return err
-		}
-	}
-	if client, message, ok := a.client(); ok {
-		if err := p.writeReceipt(client, message, &run.Receipt{Refused: why}); err != nil {
-			return err
-		}
-		_, err := p.store.Delete(p.ctx, a.name, store.OnlyIfUnchanged(a.mark))
-		return err
-	}
-	gone, err := p.store.Delete(p.ctx, a.name, store.OnlyIfUnchanged(a.mark))
-	if err != nil || !gone {
-		return err
-	}
-	if delivery.IsCall(a.msg) {
-		// A call that is not delivered fails its job.
-		failure := &machine.Error{Status: machine.StatusError, Error: delivery.NotDelivered(a.msg, why)}
-		msg := jobFailed(a.msg.From, a.msg.Run, a.msg.Sender.Job, a.msg.Cause, failure, true)
-		_, err := p.send(store.Message(p.ctl, p.ctl, noteName(a.name)), noEnd, msg, p.c.ID.Card)
-		return err
-	}
-	return p.tell(a.msg.From, a.msg.Run, noteName(a.name), delivery.NotDelivered(a.msg, why), a.msg.Cause)
+	return delivery.Refuse(p.ctx, p.env(), p.sent(a), why)
 }
 
 // redirect moves on an event sent to { at } or { at, key } whose run cannot
 // take it: delivery rewrites it in place for the run that has the key now,
-// or the run it starts. One that is not delivered is deleted, and its
-// sender is told why.
+// or the run it starts, or tells its sender why it is not delivered.
 func (p *pass) redirect(a *arrival) error {
-	why, err := delivery.Move(p.ctx, p.env(), delivery.Moved{Name: a.name, Mark: a.mark, Sent: a.sent, Message: a.msg})
-	if err != nil {
+	if err := delivery.Move(p.ctx, p.env(), p.sent(a)); err != nil {
 		return err
-	}
-	if why != "" {
-		return p.undeliver(a, why)
 	}
 	p.later()
 	return nil
+}
+
+// sent is a message the controller wrote for a send or a call, as delivery
+// reads it.
+func (p *pass) sent(a *arrival) delivery.Sent {
+	return delivery.Sent{Name: a.name, Mark: a.mark, Time: a.sent, Message: a.msg}
 }
 
 // route takes a client's send to an address. Delivery names the run it
@@ -553,11 +449,7 @@ func (p *pass) sendFor(a *arrival, o delivery.Origin) error {
 	if err := facts.Read(p.ctx, env, []machine.Address{to}); err != nil {
 		return err
 	}
-	owner := own || to.Run != "" && store.RunClient(to.Run) == a.sender
-	if t := facts.Places[delivery.Place{At: to.At, Key: keyOf(&to)}]; to.Run == "" && t != nil && t.File != nil {
-		owner = t.File.Client == a.sender
-	}
-	if !owner && to.Client == "" && strings.HasPrefix(to.At, "/") && store.CheckLocation(to.At) == nil {
+	if facts.Client(to) != a.sender && to.Client == "" && strings.HasPrefix(to.At, "/") && store.CheckLocation(to.At) == nil {
 		r, err := p.overClientCeiling(a.sender, to.At)
 		if err != nil {
 			return err
@@ -566,7 +458,7 @@ func (p *pass) sendFor(a *arrival, o delivery.Origin) error {
 			return p.writeReceipt(a.sender, a.name, r)
 		}
 	}
-	ask, err := delivery.Decide(env, &facts, delivery.Ask{Origin: o, To: to, Event: a.msg.Event})
+	ask, err := delivery.Decide(env, &facts, delivery.Sending{Origin: o, To: to, Event: a.msg.Event})
 	if err != nil {
 		return err
 	}

@@ -62,10 +62,10 @@ func noting(t *testing.T) (delivery.Env, *[]string) {
 	return delivery.Env{Store: s, ID: id, Now: at, SideBySide: 4}, &written
 }
 
-// send is the sender's ask to send an event to an address, as step 3 of its
+// send is the sender's sending of an event to an address, as step 3 of its
 // run asks it under the message name.
-func send(name string, to machine.Address, event string, data any) delivery.Ask {
-	return delivery.Ask{
+func send(name string, to machine.Address, event string, data any) delivery.Sending {
+	return delivery.Sending{
 		Origin: delivery.Origin{From: machine.Address{At: "/t/router", Run: sender}, Cause: runCause(3),
 			Time: at, Name: name, Seed: []byte("seed"), Depth: 0},
 		To: to, Event: &machine.Event{Name: event, Data: data},
@@ -78,7 +78,7 @@ func runCause(step int) run.Cause { return run.Cause{Run: sender, Step: step} }
 func key(at, k string) machine.Address { return machine.Address{At: at, Key: &k} }
 
 // sendJob is send, asked by the send job of the name.
-func sendJob(job, name string, to machine.Address, event string) delivery.Ask {
+func sendJob(job, name string, to machine.Address, event string) delivery.Sending {
 	a := send(name, to, event, nil)
 	a.Name, a.Job = job, &machine.Job{Send: &machine.Send{At: &to, Event: event}}
 	return a
@@ -86,7 +86,7 @@ func sendJob(job, name string, to machine.Address, event string) delivery.Ask {
 
 // callJob is the sender's call job of a name, which calls an address with
 // an input, as step 3 of its run asks it under the message name.
-func callJob(job, name string, to machine.Address, input any) delivery.Ask {
+func callJob(job, name string, to machine.Address, input any) delivery.Sending {
 	a := send(name, to, "", nil)
 	a.Event, a.Name, a.Job = nil, job, &machine.Job{Call: &to, Input: input, Timeout: machine.Duration(time.Minute)}
 	return a
@@ -103,7 +103,7 @@ func read(t *testing.T, env delivery.Env, to ...machine.Address) *delivery.Facts
 }
 
 // decide is Decide, which fails the test on an error.
-func decide(t *testing.T, env delivery.Env, facts *delivery.Facts, a delivery.Ask) run.Ask {
+func decide(t *testing.T, env delivery.Env, facts *delivery.Facts, a delivery.Sending) run.Ask {
 	t.Helper()
 	got, err := delivery.Decide(env, facts, a)
 	if err != nil {
@@ -562,7 +562,7 @@ func Test_controller_carry_fails_a_job_not_delivered(t *testing.T) {
 		{At: "/t/room", Key: "k1"}: {Holder: "c2/20261010T110000.000Z-00000000aa"},
 	}}
 	for _, c := range []struct {
-		a    delivery.Ask
+		a    delivery.Sending
 		want string
 	}{
 		{sendJob("tell", "m.send", key("/t/none", "k1"), "said"), "the event said sent to /t/none#k1 was not delivered: nothing is recorded at /t/none"},
@@ -672,11 +672,11 @@ func Test_controller_singleton_restart_replaces_the_run_that_has_the_key(t *test
 	}
 }
 
-// fromClient is the ask of the client c3's message of a name, sent at a
+// fromClient is the sending of the client c3's message of a name, sent at a
 // time, to send an event to an address, as the controller asks it under
 // the name it writes the message.
-func fromClient(message string, sent time.Time, to machine.Address, event string, data any) delivery.Ask {
-	return delivery.Ask{
+func fromClient(message string, sent time.Time, to machine.Address, event string, data any) delivery.Sending {
+	return delivery.Sending{
 		Origin: delivery.Origin{From: machine.Address{Client: "c3"}, Cause: run.Cause{Client: "c3", Message: message},
 			Time: sent, Name: "client.c3." + message, Seed: []byte("client seed")},
 		To: to, Event: &machine.Event{Name: event, Data: data},
@@ -757,8 +757,8 @@ func Test_controller_client_names_its_own_run_by_its_id(t *testing.T) {
 		running(t, env, id, run.State{Machine: "room", Status: run.Running, Location: "/t/room", Tree: "/t", Definition: def})
 	}
 	for to, why := range map[machine.Address]string{
-		{Run: own}:   "",
-		{Run: other}: ": a client names a location in full, from /",
+		{Run: own}:                       "",
+		{Run: other}:                     ": a client names a location in full, from /",
 		{At: "t/room", Key: new(string)}: "t/room: a client names a location in full, from /",
 	} {
 		a := fromClient("m", at, to, "said", nil)
@@ -778,7 +778,7 @@ func Test_controller_client_call_starts_a_run_that_answers_its_receipt(t *testin
 	picky := stored(t, env, sender, "statechart: picky\nreceive: [client:c4]\ninitial: a\nstates:\n  a: { end: done }\n")
 	put(t, env, store.LocationFile("ctl", "/t/lookup"), delivery.Location{Tree: "/t", Client: "c2", Definition: def, Lifetime: machine.LifetimeTransient})
 	put(t, env, store.LocationFile("ctl", "/t/picky"), delivery.Location{Tree: "/t", Client: "c2", Definition: picky, Lifetime: machine.LifetimeTransient})
-	call := func(at string) (delivery.Ask, run.Ask) {
+	call := func(at string) (delivery.Sending, run.Ask) {
 		to := machine.Address{At: at}
 		a := fromClient("m", at0, to, "", nil)
 		a.Event, a.Job = nil, &machine.Job{Call: &to, Input: "hi", Timeout: machine.Duration(time.Minute)}
@@ -829,9 +829,8 @@ func Test_controller_move_writes_the_key_file_then_the_message(t *testing.T) {
 		t.Fatal(err)
 	}
 	*written = nil
-	why, err := delivery.Move(ctx, env, delivery.Moved{Name: name, Mark: mark, Sent: at, Message: msg})
-	if err != nil || why != "" {
-		t.Fatalf("not moved: %q, %v", why, err)
+	if err := delivery.Move(ctx, env, delivery.Sent{Name: name, Mark: mark, Time: at, Message: msg}); err != nil {
+		t.Fatalf("not moved: %v", err)
 	}
 	moved := opened(t, env, name)
 	note := store.Message("ctl", "ctl", "m.send.moved."+path.Base(moved.Run))
@@ -853,11 +852,12 @@ func Test_controller_move_writes_the_key_file_then_the_message(t *testing.T) {
 func Test_controller_take_claims_a_key_and_free_lets_it_go(t *testing.T) {
 	env := newEnv(t)
 	first, second := "c2/20261010T110000.000Z-00000000aa", "c2/20261010T110000.000Z-00000000bb"
-	room := delivery.Place{At: "/t/room", Key: "k1"}
+	room := &run.State{Lifetime: machine.LifetimeKeyed, Location: "/t/room", Key: "k1"}
 	at := store.Key("ctl", "/t/room", "k1")
 	take := func(id string) string {
 		t.Helper()
-		holder, why, err := delivery.Take(ctx, env, delivery.Claim{Run: id, Start: "ctl/inbox/ctl/" + id[len(id)-2:], At: room})
+		claim, _ := delivery.Hold(id, room, "ctl/inbox/ctl/"+id[len(id)-2:], 0)
+		holder, why, err := delivery.Take(ctx, env, claim)
 		if err != nil || why != "" {
 			t.Fatalf("%s takes the key: %q, %v", id, why, err)
 		}
@@ -902,8 +902,12 @@ func Test_controller_take_claims_a_key_and_free_lets_it_go(t *testing.T) {
 func Test_controller_take_counts_a_transient_run_against_its_limit(t *testing.T) {
 	env := newEnv(t)
 	first, second := "c2/20261010T110000.000Z-00000000aa", "c2/20261010T110000.000Z-00000000bb"
-	claim := func(id string) delivery.Claim {
-		return delivery.Claim{Run: id, Start: "ctl/inbox/ctl/" + id[len(id)-2:], At: delivery.Place{At: "/t/pad", Key: id}, Limit: 1}
+	claim := func(id string) *delivery.Claim {
+		c, counted := delivery.Hold(id, &run.State{Lifetime: machine.LifetimeTransient, Location: "/t/pad"}, "ctl/inbox/ctl/"+id[len(id)-2:], 1)
+		if !counted {
+			t.Fatal("a transient run with a limit is not counted")
+		}
+		return c
 	}
 	for range 2 {
 		if holder, why, err := delivery.Take(ctx, env, claim(first)); holder != "" || why != "" || err != nil {
@@ -916,5 +920,87 @@ func Test_controller_take_counts_a_transient_run_against_its_limit(t *testing.T)
 	}
 	if file, err := readKey(env, store.Key("ctl", "/t/pad", second)); file != nil || err != nil {
 		t.Fatalf("the refused run has the file %+v: %v", file, err)
+	}
+}
+
+// Refuse tells the sender of a message no run took why, one way for each
+// kind of sender, and deletes the message: a send action, and a send job
+// that ended done once its event was written, by a note named for the
+// message with .note; a call job, whether its event or the start of the
+// run it calls was refused, by its failure named with .failed; a client by
+// its receipt. The key's file of the run the message would start goes.
+func Test_controller_refuse_tells_each_kind_of_sender_one_way(t *testing.T) {
+	env := newEnv(t)
+	c3, err := identity.New("c3", identity.Client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := identity.WriteTrust(ctx, env.Store, env.ID, identity.Trust{Card: c3.Card}); err != nil {
+		t.Fatal(err)
+	}
+	k := "k1"
+	ended := "c2/20261010T100000.000Z-00000000aa"
+	from := &machine.Address{At: "/t/router", Run: sender}
+	job := &machine.Address{At: "/t/router", Run: sender, Job: "look"}
+	cause := &run.Cause{Run: sender, Step: 3}
+	for name, c := range map[string]struct {
+		msg   *run.Message
+		wrote string
+		want  string
+	}{
+		"send": {msg: &run.Message{Kind: run.KindSend, Run: ended, From: sender, Sender: from, Cause: cause,
+			To: &machine.Address{At: "/t/room", Run: ended}, Event: &machine.Event{Name: "said"}},
+			wrote: ".note", want: "the event said sent to the run " + ended + " at /t/room was not delivered: why"},
+		"key": {msg: &run.Message{Kind: run.KindSend, Run: ended, From: sender, Sender: from, Cause: cause,
+			To: &machine.Address{At: "/t/room", Key: &k}, Event: &machine.Event{Name: "said"},
+			Start: &run.Start{Location: "/t/room", Key: k, Run: ended}},
+			wrote: ".note", want: "the event said sent to /t/room#k1 was not delivered: why"},
+		"call": {msg: &run.Message{Kind: run.KindSend, Run: ended, From: sender, Sender: job, Cause: cause,
+			To: &machine.Address{At: "/t/room", Key: &k}, Event: &machine.Event{Name: machine.Call}},
+			wrote: ".failed", want: "the call to /t/room#k1 was not delivered: why"},
+		"start": {msg: &run.Message{Kind: run.KindStart, Run: ended, From: sender, Sender: from, Cause: cause,
+			Start: &run.Start{Location: "/t/pad", Above: &run.Above{CallJob: "look"}}},
+			wrote: ".failed", want: "the call to /t/pad was not delivered: why"},
+		"client": {msg: &run.Message{Kind: run.KindSend, Run: ended, Sender: &machine.Address{Client: "c3"},
+			Cause: &run.Cause{Client: "c3", Message: "m"}, To: &machine.Address{At: "/t/room", Key: &k}, Event: &machine.Event{Name: "said"}},
+			want: "why"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			at := store.Message("ctl", "ctl", "m."+name)
+			put(t, env, at, c.msg)
+			put(t, env, store.Key("ctl", "/t/room", k), keyFile{Key: k, Run: ended, Start: at})
+			_, mark, err := env.Store.Read(ctx, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := delivery.Refuse(ctx, env, delivery.Sent{Name: at, Mark: mark, Time: at0, Message: c.msg}, "why"); err != nil {
+				t.Fatal(err)
+			}
+			if _, mark, _ := env.Store.Read(ctx, at); mark != store.None {
+				t.Fatal("the message is still there")
+			}
+			if file, _ := readKey(env, store.Key("ctl", "/t/room", k)); (file == nil) != (c.msg.Start != nil && c.msg.Start.Key == k) {
+				t.Fatalf("the key's file is %+v", file)
+			}
+			if c.wrote == "" {
+				data, _, err := env.Store.Read(ctx, store.Receipt("ctl", "c3", "m"))
+				var r run.Receipt
+				if _, err2 := identity.Read(data, store.Receipt("ctl", "c3", "m"), env.ID.Card, c3, &r); err != nil || err2 != nil || r.Refused != c.want {
+					t.Fatalf("the receipt is %+v: %v, %v", r, err, err2)
+				}
+				return
+			}
+			told := opened(t, env, at+c.wrote)
+			text := told.Note
+			if told.Result != nil {
+				text = told.Result.Error.Error
+				if told.Result.Job != "look" || !told.Result.Final {
+					t.Fatalf("the failure is %+v", told.Result)
+				}
+			}
+			if told.Run != sender || text != c.want {
+				t.Fatalf("the sender is told %+v: %q", told, text)
+			}
+		})
 	}
 }

@@ -25,6 +25,11 @@ fails, unless it reads that stage's failure.
   what was refused, the layer and the fix, as a client's call has.
 - An event that moves on from a run that has ended to another run is not
   delivered when its message would be larger than 256 KiB.
+- A `send:` action that is not delivered adds a note step to the sender's
+  record, `the event <name> sent to <address> was not delivered: <reason>`.
+  So does one to the address of a call the run has answered or never took.
+- A call job whose called run does not start fails with `the call to
+  <address> was not delivered: <reason>`.
 
 A `*.yaml` file in a tree is a machine when it names its type, in itself or
 in a file it includes, and no directory above it has a name starting with

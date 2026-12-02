@@ -14,9 +14,10 @@ import (
 
 // Read reads what the store says of each address the facts do not hold
 // yet, side by side and once for each. A run the step started is in what
-// is read. A client's address, and one that names no location or no key,
-// is not read: Decide refuses it before it looks. A run named by its ID is
-// read whatever location the address names.
+// is read. A client's address, one that names no location or no key, and
+// the address of a call, are not read: Decide refuses the first two before
+// it looks, and the caller finds the call. A run named by its ID is read
+// whatever location the address names.
 func (f *Facts) Read(ctx context.Context, env Env, to []machine.Address) error {
 	if f.Places == nil {
 		f.Places, f.Runs = map[Place]*Target{}, map[string]*Receiver{}
@@ -25,7 +26,7 @@ func (f *Facts) Read(ctx context.Context, env Env, to []machine.Address) error {
 	var runs []string
 	for _, a := range to {
 		switch {
-		case a.Client != "":
+		case a.Client != "" || a.Job != "":
 		case a.Run != "":
 			if _, seen := f.Runs[a.Run]; !seen {
 				f.Runs[a.Run] = nil
@@ -111,14 +112,21 @@ func (r *reader) place(p Place) (*Target, error) {
 	if t.Definition, err = r.definition(t.File.Definition); err != nil {
 		return nil, err
 	}
-	if t.File.Runs > 0 && t.Holder == "" {
-		names, err := store.Names(s.List(r.ctx, store.Keys(ctl.Name, p.At)))
-		if err != nil {
-			return nil, err
-		}
-		t.Runs = len(names)
+	if t.Holder == "" {
+		err = t.count(r.ctx, r.env, p.At)
 	}
-	return t, nil
+	return t, err
+}
+
+// count counts the key files of a location with limits: { runs }, against
+// which a run the send starts is checked.
+func (t *Target) count(ctx context.Context, env Env, at string) error {
+	if t.File == nil || t.File.Runs == 0 {
+		return nil
+	}
+	names, err := keys(ctx, env, at)
+	t.Runs = len(names)
+	return err
 }
 
 // holder reads the run a key's file names, as running reads it, and, where

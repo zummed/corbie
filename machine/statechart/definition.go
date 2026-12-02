@@ -478,8 +478,8 @@ func (chartType) Check(c *machine.Checker, def *machine.Definition) {
 				if machine.HasExpr(send.Event) || send.Event == "" {
 					c.Problem(at+".event", "%q: the event a send sends has a name, written out", send.Event)
 				}
-				if machine.Reserved(send.Event) {
-					c.Problem(at+".event", "no event can be sent under the name %q, which Corbie gives a machine itself", send.Event)
+				if why := machine.Unsendable(send.Event); why != "" {
+					c.Problem(at+".event", "%s", why)
 				}
 				c.Value(at+".data", send.Data, names...)
 				switch {

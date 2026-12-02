@@ -1,21 +1,31 @@
 // Package delivery works out which run a message sent to an address goes
-// to, and writes it there. A caller reads the facts once, decides each ask
-// from them while writing nothing, and carries out each answer later:
+// to, and writes it there. A caller reads the facts once, decides each
+// sending from them while writing nothing, and carries out each answer
+// later:
 //
 //  1. Facts.Read reads what the store says of each address, side by side.
-//  2. Decide answers an ask from those facts: the run it goes to, a run it
-//     starts, or why it is not delivered.
+//  2. Decide answers a sending from those facts: the run it goes to, a run
+//     it starts, or why it is not delivered.
 //  3. Reserve writes the key's file of each run a step's answers start,
 //     side by side.
 //  4. Carry writes the blobs an event names, then its message, one answer
 //     at a time in the order asked; or it tells the sender why it was not
-//     delivered: a send action by a note, a send job or a call job by its
-//     failure, and a client by its receipt.
+//     delivered.
 //
 // Start writes a singleton's start for a submit: the key's file, then the
 // message. Move moves on an event that the run its message names cannot
-// take. Take takes a run's key's file at its first step, and Free deletes
-// it as the run ends.
+// take, and Refuse tells the sender of a message no run took why. Take
+// takes a run's key's file at its first step, and Free deletes it as the
+// run ends.
+//
+// A sender is told why its send or its call was not delivered one way for
+// each kind of sender:
+//
+//	a send action                  a note in its record, <message>.note
+//	a send job, before it is sent  the job fails, <message>.failed
+//	a send job, after it is done   a note in its record, <message>.note
+//	a call job                     the job fails, <message>.failed
+//	a client                       its receipt
 package delivery
 
 import (
@@ -54,20 +64,21 @@ type Origin struct {
 	From machine.Address
 	// Cause is the step that asks, or the client's message.
 	Cause run.Cause
-	// Time and Name name a run the ask starts: the step's time, or the
-	// client's message's sent time, and the name of the message the ask
-	// writes.
+	// Time and Name name a run the sending starts: the step's time, or the
+	// client's message's sent time, and the name of the message the
+	// sending writes.
 	Time time.Time
 	Name string
-	// Seed seeds a run the ask starts, and Depth is the sender's depth: a
+	// Seed seeds a run the sending starts, and Depth is the sender's depth: a
 	// client has none, and a run it starts is at the top.
 	Seed  []byte
 	Depth int
 }
 
-// An Ask is an event an origin sends to an address, or a call it makes
-// there.
-type Ask struct {
+// A Sending is an event an origin sends to an address, or a call it makes
+// there. A send to the address of a call, with its job, answers that call:
+// Decide checks only its address, and the caller finds the call.
+type Sending struct {
 	Origin Origin
 	To     machine.Address
 	// Event is what a send gives. A call gives the event call, its data the
@@ -119,7 +130,7 @@ type start struct {
 	id    string
 }
 
-// started notes a run a step starts at a place, so a later ask of the step
+// started notes a run a step starts at a place, so a later sending of the step
 // finds it: it holds a key, and counts against limits: { runs }.
 func (f *Facts) started(place Place, id string) {
 	f.starts = append(f.starts, start{place, id})
@@ -140,12 +151,54 @@ func (t *Target) started(at Place, s start) {
 	}
 }
 
-// Decide answers an ask from the facts, as the step records it: the run it
-// goes to (To), a run it starts (Run), or why it is not delivered
+// Client gives the client whose tree an address is in, as the facts read
+// it: a run's own client for a run named by its ID, the client of the tree
+// recorded at any other location, and "" where nothing is recorded.
+func (f *Facts) Client(to machine.Address) string {
+	if to.Run != "" {
+		if store.CheckRun(to.Run) != nil {
+			return ""
+		}
+		return store.RunClient(to.Run)
+	}
+	key := ""
+	if to.Key != nil {
+		key = *to.Key
+	}
+	if t := f.Places[Place{to.At, key}]; t != nil && t.File != nil {
+		return t.File.Client
+	}
+	return ""
+}
+
+// Callable gives what is recorded at { at } and its definition, as the
+// facts read them, where a call from the sender would be taken whatever its
+// input; or why it would not be: nothing is recorded there, its definition
+// cannot be read, or its receive: does not list the sender.
+func (f *Facts) Callable(at string, sender machine.Address) (*Location, *machine.Definition, string) {
+	t := f.Places[Place{At: at}]
+	if t == nil {
+		panic("delivery: Callable of a place not read: " + at)
+	}
+	switch {
+	case t.File == nil:
+		return nil, nil, NothingAt(at)
+	case t.Definition == nil:
+		return nil, nil, fmt.Sprintf("the file at %s cannot be read", at)
+	}
+	start := &run.Message{Kind: run.KindStart, Sender: &sender}
+	if why := (&Receiver{Location: at, Tree: t.File.Tree, Definition: t.Definition}).refuses(start); why != "" {
+		return nil, nil, why
+	}
+	return t.File, t.Definition, ""
+}
+
+// Decide answers a sending from the facts, as the step records it: the run
+// it goes to (To), a run it starts (Run), or why it is not delivered
 // (Undelivered and Text). A call that starts a run of a transient location
 // goes to no run already there, and has no To. A run it starts is noted in
 // the facts. It writes nothing.
-func Decide(env Env, f *Facts, a Ask) (run.Ask, error) {
+func Decide(env Env, f *Facts, a Sending) (run.Ask, error) {
 	ask := run.Ask{Kind: run.AskEvent, Name: a.Name, Job: a.Job, Event: a.Event, Message: a.Origin.Name, Location: a.To.At, Client: a.To.Client}
 	if a.Job != nil && a.Job.IsCall() {
 		ask.Kind, ask.Event = run.AskCall, &machine.Event{Name: machine.Call, Data: a.Job.Input}
@@ -167,10 +220,11 @@ func Decide(env Env, f *Facts, a Ask) (run.Ask, error) {
 	return ask, err
 }
 
-// decide fills in the run an ask goes to, or gives why it is not delivered.
-func decide(env Env, f *Facts, a Ask, ask *run.Ask) (string, error) {
+// decide fills in the run a sending goes to, or gives why it is not
+// delivered.
+func decide(env Env, f *Facts, a Sending, ask *run.Ask) (string, error) {
 	to := a.To
-	if why := addressed(a.Origin, to, ask); why != "" {
+	if why := addressed(a.Origin, to, ask); why != "" || to.Job != "" {
 		return why, nil
 	}
 	var receiver *Receiver
@@ -181,51 +235,57 @@ func decide(env Env, f *Facts, a Ask, ask *run.Ask) (string, error) {
 		}
 		ask.Direct, ask.To, receiver = true, to.Run, r
 	} else {
-		place := Place{to.At, ask.Key}
-		t := f.Places[place]
+		t := f.Places[Place{to.At, ask.Key}]
 		if t == nil {
 			panic("delivery: Decide of a place not read: " + to.At + "#" + ask.Key)
 		}
-		id, starts, why := t.aim(to.At, to.Key != nil)
+		// Named under the tree's client, from the sender's message, so a
+		// carry-out done again names the same run.
+		own := ""
+		if t.File != nil {
+			own = store.RootRun(t.File.Client, a.Origin.Time, a.Origin.Name)
+		}
+		id, starts, why := t.aim(to.At, to.Key != nil, own)
 		if why != "" {
 			return why, nil
 		}
 		if starts {
-			// Named under the tree's client, from the sender's message, so
-			// a carry-out done again names the same run.
-			id = store.RootRun(t.File.Client, a.Origin.Time, a.Origin.Name)
 			ask.Run = id
 		}
-		ask.To, receiver = id, t.Running
+		ask.To, receiver = id, t.receiver(id, to.At)
 		if starts && to.Key == nil && ask.Kind == run.AskCall {
 			ask.To = "" // the call is the run's start
 		}
-		if receiver == nil && t.File != nil {
-			receiver = &Receiver{ID: id, Location: to.At, Tree: t.File.Tree, Definition: t.Definition}
-		}
 	}
-	if receiver != nil {
-		if why := receiver.refuses(message(a.Origin, ask, ask.Event.Data)); why != "" {
+	return admits(env, receiver, store.Message(env.ID.Name, env.ID.Name, ask.Message), ask.Event.Data, blobsOf(env.ID.Name, ask),
+		func(data any) *run.Message { return message(a.Origin, ask, data) })
+}
+
+// admits says why a receiver does not take a message, or why the message
+// is too large to write as Carry and Move write it: with the blobs its data
+// names copied into a directory. It gives "" where it may be written.
+func admits(env Env, r *Receiver, name string, data any, dir string, msg func(data any) *run.Message) (string, error) {
+	if r != nil {
+		if why := r.refuses(msg(data)); why != "" {
 			return why, nil
 		}
 	}
-	// It is measured as Carry writes it, with its blobs copied.
-	written, err := blob.Walk(ask.Event.Data, func(_ string, ref blob.Ref) (any, error) {
-		ref.At = blobsOf(env.ID.Name, ask) + "/" + path.Base(ref.At)
+	written, err := blob.Walk(data, func(_ string, ref blob.Ref) (any, error) {
+		ref.At = dir + "/" + path.Base(ref.At)
 		return ref.Value(), nil
 	})
 	if err != nil {
 		return "", err
 	}
-	data, err := env.ID.Write(store.Message(env.ID.Name, env.ID.Name, ask.Message), env.Now, time.Time{}, message(a.Origin, ask, written), env.ID.Card)
-	return TooLarge(len(data)), err
+	signed, err := env.ID.Write(name, env.Now, time.Time{}, msg(written), env.ID.Card)
+	return TooLarge(len(signed)), err
 }
 
 // blobsOf is where the blobs an answer's event names are copied: the
 // receiving run's record.
 func blobsOf(ctl string, ask *run.Ask) string { return store.Blobs(ctl, cmp.Or(ask.To, ask.Run)) }
 
-// addressed says why an ask is not delivered whatever run it would go to:
+// addressed says why a sending is not delivered whatever run it would go to:
 // the address is a client's or no location, or the event or the key is not
 // one a send may name. A client names a run of its own by its ID alone.
 func addressed(o Origin, to machine.Address, ask *run.Ask) string {
@@ -233,6 +293,8 @@ func addressed(o Origin, to machine.Address, ask *run.Ask) string {
 	switch {
 	case to.Client != "":
 		return "a client has no inbox"
+	case to.Job != "" && (client != "" || ask.Kind == run.AskCall):
+		return "the address of a call is answered only by a send from the run that took the call"
 	case client != "" && to.At == "" && store.CheckRun(to.Run) == nil && store.RunClient(to.Run) == client:
 	case client != "" && !strings.HasPrefix(to.At, "/"):
 		return fmt.Sprintf("%s: a client names a location in full, from /", to.At)
@@ -243,8 +305,8 @@ func addressed(o Origin, to machine.Address, ask *run.Ask) string {
 			return err.Error()
 		}
 	}
-	if event := ask.Event.Name; machine.Reserved(event) && ask.Kind != run.AskCall {
-		return fmt.Sprintf("no event can be sent under the name %q, which Corbie gives a machine itself", event)
+	if why := machine.Unsendable(ask.Event.Name); why != "" && ask.Kind != run.AskCall {
+		return why
 	}
 	if to.Key != nil && to.Run == "" {
 		if err := machine.CheckKey(*to.Key); err != nil {
@@ -256,13 +318,15 @@ func addressed(o Origin, to machine.Address, ask *run.Ask) string {
 
 // aim says where a send to { at } or { at, key } goes: to the run that has
 // the key, or to a run it starts; or why it goes to none. A send to a
-// transient location's { at } always starts one.
-func (t *Target) aim(at string, keyed bool) (to string, starts bool, why string) {
+// transient location's { at } always starts one. A key's file that names
+// the run the send itself starts, which has not begun, is from the same
+// send carried out before a stop: the send starts that run.
+func (t *Target) aim(at string, keyed bool, own string) (to string, starts bool, why string) {
 	switch {
-	case t.Holder != "":
+	case t.Holder != "" && (t.Holder != own || t.Running != nil):
 		return t.Holder, false, ""
 	case t.File == nil:
-		return "", false, fmt.Sprintf("nothing is recorded at %s", at)
+		return "", false, NothingAt(at)
 	}
 	if why := machine.Addressable(at, t.File.Lifetime, keyed); why != "" {
 		return "", false, why
@@ -273,8 +337,25 @@ func (t *Target) aim(at string, keyed bool) (to string, starts bool, why string)
 	if why := atLimit(at, t.File.Runs, t.Runs); why != "" {
 		return "", false, why
 	}
-	return "", true, ""
+	return own, true, ""
 }
+
+// receiver is the run at a place an event goes to, as the event is checked
+// against it: the running run that has the key, or the run of the ID about
+// to start with the location's file. It is nil with no file.
+func (t *Target) receiver(id, at string) *Receiver {
+	switch {
+	case t.Running != nil:
+		return t.Running
+	case t.File != nil:
+		return &Receiver{ID: id, Location: at, Tree: t.File.Tree, Definition: t.Definition}
+	}
+	return nil
+}
+
+// NothingAt is why a send, a call or a start goes to no run at a location
+// with no file.
+func NothingAt(at string) string { return fmt.Sprintf("nothing is recorded at %s", at) }
 
 // atLimit says why a location starts no further run, where as many runs
 // count against its limits: { runs } as it allows.
@@ -285,7 +366,7 @@ func atLimit(at string, limit, running int) string {
 	return ""
 }
 
-// message is the message an ask writes, its event carrying data. An event
+// message is the message an answer writes, its event carrying data. An event
 // sent to a key carries the start of a run, so one that arrives after the
 // run with the key has ended starts a fresh one, and so does one that starts
 // a run of a transient location. A call of a transient location is the
@@ -368,7 +449,7 @@ func (r *Receiver) refuses(msg *run.Message) string {
 	if def == nil {
 		return ""
 	}
-	name, call := msg.Event.Name, IsCall(msg)
+	name, call := msg.Event.Name, isCall(msg)
 	switch {
 	case !machine.Receives(def) && (call || !(msg.Start != nil && msg.Start.Run == r.ID)):
 		// A send that starts a run of a flow or an agent is its start.
@@ -383,9 +464,9 @@ func (r *Receiver) refuses(msg *run.Message) string {
 	return ""
 }
 
-// IsCall says a message is the event call that a call job sent: its sender
+// isCall says a message is the event call that a call job sent: its sender
 // names the job. Only the controller writes the sender.
-func IsCall(msg *run.Message) bool {
+func isCall(msg *run.Message) bool {
 	return msg.Event != nil && msg.Event.Name == machine.Call && msg.Sender != nil && msg.Sender.Job != ""
 }
 
@@ -408,7 +489,7 @@ func AddressText(a *machine.Address) string {
 // NotDelivered is the note that tells the sender of a message why it was
 // not delivered.
 func NotDelivered(msg *run.Message, why string) string {
-	return notDelivered(msg.Event.Name, IsCall(msg), msg.To, why)
+	return notDelivered(msg.Event.Name, isCall(msg), msg.To, why)
 }
 
 // notDelivered says why an event or a call to an address was not delivered.

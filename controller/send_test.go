@@ -710,3 +710,49 @@ func Test_controller_client_send_stopped_after_every_write(t *testing.T) {
 		}
 	}
 }
+
+// A client's send to a free key, stopped after any single write and done
+// again within its life, starts one run, which takes the event once:
+// stopped between the key's file and the message, the send done again
+// writes the start itself.
+func Test_controller_client_send_done_again_after_a_stop_is_delivered(t *testing.T) {
+	for n := int64(0); ; n++ {
+		w := newWorld(t)
+		w.rooms(nil)
+		addr, err := w.client.Address(ctx, "/t/room#chat:9")
+		if err != nil {
+			t.Fatal(err)
+		}
+		message, err := w.client.Send(ctx, addr, "said", map[string]any{"text": "hi"}, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inner := w.ctrl.Store
+		s := &stopping{Store: inner}
+		s.left.Store(n)
+		w.afresh(s)
+		for range 12 {
+			if _, err := w.ctrl.Pass(ctx); err != nil {
+				break
+			}
+		}
+		w.afresh(inner)
+		w.settle()
+		runs := w.runsOf("talk")
+		if len(runs) != 1 || !slices.Equal(w.told(runs[0]), []string{"hi"}) {
+			t.Fatalf("stopped after %d writes the runs are %v", n, runs)
+		}
+		if r := w.receipt(message); r == nil || !r.Taken || r.Run != runs[0] {
+			t.Fatalf("stopped after %d writes the receipt is %+v", n, r)
+		}
+		if left := w.list(store.Inbox("ctl")); len(left) != 0 {
+			t.Fatalf("stopped after %d writes, left waiting: %v", n, left)
+		}
+		if !s.stopped.Load() {
+			if n < 5 {
+				t.Fatalf("the workload took only %d writes", n)
+			}
+			return
+		}
+	}
+}

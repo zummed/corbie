@@ -2,11 +2,18 @@ package delivery
 
 import (
 	"context"
+	"time"
 
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
+
+// SingletonRun names the run of a location's singleton that a submit
+// starts, from the client's message: its sent time and its name.
+func SingletonRun(client string, sent time.Time, message, location string) string {
+	return store.RootRun(client, sent, message+"\x00"+location)
+}
 
 // A Singleton is the run of a location's singleton that a submit starts.
 type Singleton struct {
@@ -27,9 +34,9 @@ type Singleton struct {
 // nothing: one stopped between the two writes finds the runs it waits for
 // in the file.
 func Start(ctx context.Context, env Env, o Origin, s Singleton) error {
-	c := &carrier{ctx: ctx, env: env, ctl: env.ID.Name}
-	name := store.Message(c.ctl, c.ctl, o.Name)
-	file, _, err := c.key(store.Key(c.ctl, s.Location, ""), "")
+	w := newWriter(ctx, env)
+	name := store.Message(w.ctl, w.ctl, o.Name)
+	file, _, err := w.key(store.Key(w.ctl, s.Location, ""), "")
 	if err != nil {
 		return err
 	}
@@ -38,37 +45,37 @@ func Start(ctx context.Context, env Env, o Origin, s Singleton) error {
 	case file != nil && file.Run == s.Run:
 		waits = file.Replaces
 	case len(waits) == 0 && file != nil:
-		if waits, err = c.waits(file); err != nil {
+		if waits, err = w.waits(file); err != nil {
 			return err
 		}
 	}
-	if err := c.reserve(s.Run, Place{At: s.Location}, name, waits, s.Restart); err != nil {
+	if err := w.reserve(s.Run, slot{at: s.Location}, name, waits, s.Restart); err != nil {
 		return err
 	}
 	cause := o.Cause
 	msg := &run.Message{Kind: run.KindStart, Run: s.Run, Cause: &cause,
 		Start: &run.Start{Location: s.Location, Replaces: waits, Seed: seed(o, "start", o.Name)}}
-	_, err = c.write(name, msg)
+	_, err = w.write(name, msg)
 	return err
 }
 
 // waits gives the runs a singleton's start waits for where the submit
 // cancelled none: the run a key's file names, where it has the key, and,
 // while that run's own start is waiting, the runs it waits for.
-func (c *carrier) waits(file *keyFile) ([]string, error) {
-	step, err := c.current(file.Run)
+func (w *writer) waits(file *keyFile) ([]string, error) {
+	step, err := w.current(file.Run)
 	if err != nil || step != nil {
 		if step != nil && step.State.Status == run.Running {
 			return []string{file.Run}, err
 		}
 		return nil, err
 	}
-	data, mark, err := c.env.Store.Read(c.ctx, file.Start)
+	data, mark, err := w.env.Store.Read(w.ctx, file.Start)
 	if err != nil || mark == store.None {
 		return nil, err
 	}
 	var msg run.Message
-	if _, err := identity.Read(data, file.Start, c.env.ID.Card, c.env.ID, &msg); err != nil {
+	if _, err := identity.Read(data, file.Start, w.env.ID.Card, w.env.ID, &msg); err != nil {
 		if altered(err) {
 			return nil, nil
 		}

@@ -24,8 +24,8 @@ import (
 // name the entry gives, so doing any of it again is harmless.
 func (p *pass) finish(id string, step *run.Step) error {
 	// The step that ends a run frees its key's file before anything else.
-	if at, ok := held(id, &step.State); ok && step.State.Status != run.Running {
-		if err := delivery.Free(p.ctx, p.env(), id, at); err != nil {
+	if step.State.Status != run.Running {
+		if err := delivery.Free(p.ctx, p.env(), id, &step.State); err != nil {
 			return err
 		}
 	}
@@ -243,16 +243,15 @@ func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
 		return p.result(ask)
 
 	case run.AskTell:
-		return p.tell(ask.To, id, ask.Message, ask.Text, asked(id, step))
+		msg := &run.Message{Kind: run.KindNote, Run: ask.To, From: id, Note: ask.Text, Cause: asked(id, step)}
+		_, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
+		return err
 
 	case run.AskCommand:
 		return p.carryCommand(id, step, ask)
 
 	case run.AskEvent:
 		if ask.Job != nil || ask.Location != "" || ask.Client != "" {
-			if ask.Message == "" {
-				return nil // a send to a call's address that answers no call: written in the record, and nowhere else
-			}
 			return delivery.Carry(p.ctx, p.env(), originOf(id, st, step.Number, step.Time, ask.Message), ask)
 		}
 		if ask.To == "" || ask.Undelivered {

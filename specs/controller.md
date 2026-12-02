@@ -290,14 +290,19 @@ These sends are not delivered:
 
 | Sender | When the send is not delivered |
 |---|---|
-| a `send:` action | a note in the sender's record, which fails nothing |
-| a send job or a call job | the job fails, and is not tried again |
+| a `send:` action | a note in the sender's record, `<message>.note`, which fails nothing |
+| a send job, before its event is written | the job fails, `<message>.failed`, and is not tried again |
+| a send job, after its event is written | a note in the sender's record, `<message>.note`: the job has ended `done` |
+| a call job | the job fails, `<message>.failed`, and is not tried again |
 | a client | its receipt refuses it |
+
+`<message>` is the name of the message the send or the call writes, so a refusal found as the step is worked out and one found after the message was written have the same name.
 
 - The note and the job's error read `the event <name> sent to <address> was not delivered: <reason>`, or `the call to <address> was not delivered: <reason>`.
 - A send or a call that its step finds undelivered writes no message. The step gives the reason, and the note or the job's failure is written as the step is carried out.
 - A note is written after the sender's end if it has ended.
-- An undelivered message is deleted, and then the note is written: a controller stopped between the two writes no note, and a note written twice, as by a carry-out done again, is in the record once.
+- A message found undelivered after it was written is deleted after its sender is told. A run's event to `{ at }` or `{ at, key }` is deleted first, since another copy of the controller may have moved it on: a controller stopped between the two writes no note.
+- A note or a failure written twice, as by a carry-out done again, is in the record once.
 
 Events from one run to one run arrive once each, in the order sent, and nothing is promised between two senders.
 

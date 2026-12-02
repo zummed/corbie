@@ -811,7 +811,8 @@ func Test_controller_call_of_a_keyed_run_is_answered(t *testing.T) {
 }
 
 // A second send to a caller's address is not delivered: the call has had
-// its answer.
+// its answer, and the sender's record notes it, as every send not
+// delivered is.
 func Test_controller_call_is_answered_once(t *testing.T) {
 	w := newWorld(t)
 	waits := `
@@ -852,6 +853,18 @@ func Test_controller_call_is_answered_once(t *testing.T) {
 	}
 	if undelivered != 1 {
 		t.Fatalf("%d answers were not delivered", undelivered)
+	}
+	var notes []string
+	for _, step := range w.steps(to[0]) {
+		for _, ask := range step.Asks {
+			if ask.Kind == run.AskNote {
+				notes = append(notes, ask.Text)
+			}
+		}
+	}
+	want := fmt.Sprintf("the event two sent to /t/caller was not delivered: the job a of the run %s waits for no answer from this run", id)
+	if !slices.Equal(notes, []string{want}) {
+		t.Fatalf("the record notes %q", notes)
 	}
 }
 
@@ -1009,5 +1022,57 @@ func Test_controller_refused_call_is_not_restarted(t *testing.T) {
 				t.Fatalf("the refused call was made %d times: %s", calls, w.failure(id))
 			}
 		})
+	}
+}
+
+// A call whose run does not start, found once the call was sent, fails its
+// job one way: `the call to <address> was not delivered: <reason>`, under
+// the name of the call's message with .failed.
+func Test_controller_call_refused_after_it_was_sent_fails_one_way(t *testing.T) {
+	w := newWorld(t)
+	if r := w.submitTree(w.client, w.tree("/t", "/srv/t", map[string]string{"/t/caller": caller, "/t/lookup": lookup}, nil)); !r.Taken {
+		t.Fatalf("the tree was refused: %s", r.Refused)
+	}
+	id := w.startAt(w.client, "/t/caller", client.Start{Input: 1})
+	var message string
+	for range 4 {
+		w.pass()
+		for _, step := range w.steps(id) {
+			for _, ask := range step.Asks {
+				if ask.Kind == run.AskCall {
+					message = ask.Message
+				}
+			}
+		}
+		if message != "" {
+			break
+		}
+	}
+	if message == "" || len(w.runsOf("lookup")) > 0 {
+		t.Fatalf("the caller called %q, and the runs are %v", message, w.runsOf("lookup"))
+	}
+	// The file at /t/lookup loses its definition before the called run
+	// begins.
+	file := store.LocationFile("ctl", "/t/lookup")
+	raw, _, err := w.owner.Read(ctx, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded map[string]any
+	if _, err := identity.Read(raw, file, w.ctl.Card, w.ctl, &recorded); err != nil {
+		t.Fatal(err)
+	}
+	def, ok := blob.AsRef(recorded["definition"])
+	if !ok {
+		t.Fatalf("the file at /t/lookup is %v", recorded)
+	}
+	if _, err := w.owner.Delete(ctx, def.At, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	text, source := w.failedBy(id, "look")
+	if text != "the call to /t/lookup was not delivered: the file at /t/lookup is no longer in the store" ||
+		source != store.Message("ctl", "ctl", message+".failed") {
+		t.Fatalf("the call failed with %q from %s", text, source)
 	}
 }

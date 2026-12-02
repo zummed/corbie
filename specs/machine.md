@@ -158,7 +158,7 @@ Every run has a location, and its authority comes from it: its file's `allow:` a
 
 - A child started by `machine:` runs at its parent's location.
 - A machine made while running has no file of its own. It runs at the location of the job that starts it, narrowed by that job's list.
-- `limits: { runs: N }` on a keyed or transient file caps how many runs at its location are running at once. At the cap a send that would start a run is noted as undelivered, a call fails with the reason, and a client's start is refused in its receipt. N is at least 1, and `runs` on a singleton is refused.
+- `limits: { runs: N }` on a keyed or transient file caps how many runs at its location are running at once. At the cap a send action that would start a run is noted as undelivered, a send job or a call fails with the reason, and a client's start is refused in its receipt. N is at least 1, and `runs` on a singleton is refused.
 - `read: [client:wall]` lists the clients, beside the tree's, that read the runs at the location (see permission.md).
 - `lifetime:`, `update:`, `receive:`, `read:` and `limits: { runs: }` belong to a file at a location, and are refused in a machine written in place or made while running.
 
@@ -490,13 +490,13 @@ on:
 | What happens to a send | Result |
 |---|---|
 | the sender's own layers refuse it | `denied` |
-| the receiver's `receive:` refuses it | noted as undelivered in the sender's record |
-| no running statechart can take it: it names a run that is no statechart's, a run that has ended, or a key that is empty or past 256 characters | noted as undelivered |
-| it would start a run at a location at its `limits: { runs: }` | noted as undelivered |
-| a run kept it under `defer:` and was cancelled or restarted | noted as undelivered |
-| it is named `start`, `done`, `failed`, `timer`, `call`, a timer's name or a ticket's name | noted as undelivered |
+| the receiver's `receive:` refuses it | not delivered |
+| no running statechart can take it: it names a run that is no statechart's, a run that has ended, or a key that is empty or past 256 characters | not delivered |
+| it would start a run at a location at its `limits: { runs: }` | not delivered |
+| a run kept it under `defer:` and was cancelled or restarted | not delivered |
+| it is named `start`, `done`, `failed`, `timer`, `call`, a timer's name or a ticket's name | not delivered |
 
-An undelivered send fails nothing, and the sender goes on. Its note is written in the sender's record even after the sender has ended.
+A send action not delivered is noted in the sender's record, fails nothing, and the sender goes on; the note is written even after the sender has ended. A send job or a call job not delivered fails with the reason (see controller.md).
 
 A run started by a send or a call:
 

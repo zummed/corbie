@@ -53,6 +53,15 @@ func Reserved(name string) bool {
 	return name == Start || name == Done || name == Failed || name == Timer || name == Call
 }
 
+// Unsendable says why no event can be sent under a name, or "": Corbie gives
+// a machine that name itself.
+func Unsendable(name string) string {
+	if !Reserved(name) {
+		return ""
+	}
+	return fmt.Sprintf("no event can be sent under the name %q, which Corbie gives a machine itself", name)
+}
+
 // The ways a job fails.
 const (
 	StatusError     = "error"

@@ -148,7 +148,7 @@ corbie run submit house --at /home
 - The controller writes the sender into `event.from`, here `{ at: /home/thermostats/kitchen, run: <ID> }`. A reply is a send to that address, which the boiler's `allow:` must then hold as `send:thermostats/*`.
 - In `applying`'s `on:` rules, `event` is the job's result, not the `set`. A chart that replies after its job keeps the sender in a state's `output:` first (see statechart.md, "A chart that waits for work").
 - A send to a transient location's `{ at }` starts a new run with the event's data as its input, as a send to a key no one else names does. A statechart is then given the event; any other machine takes no sent event and is given only the start.
-- A send the sender's own layers refuse is `denied`. A send the receiver refuses is noted in the sender's record and fails nothing.
+- A send the sender's own layers refuse is `denied`. A send action the receiver refuses is noted in the sender's record and fails nothing; a send job or a call job it refuses fails.
 
 ## Reading these specs
 

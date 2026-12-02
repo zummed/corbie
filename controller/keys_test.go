@@ -179,11 +179,7 @@ func (w *world) keyNotes(id string) []string {
 	var notes []string
 	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
-			switch {
-			case ask.Kind == run.AskNote:
-				notes = append(notes, ask.Text)
-			case ask.Kind == run.AskEvent && ask.Undelivered && ask.Name == "" && ask.Message == "":
-				// A send with a message has its note, which says why.
+			if ask.Kind == run.AskNote {
 				notes = append(notes, ask.Text)
 			}
 		}
@@ -600,6 +596,35 @@ func Test_controller_two_senders_race_for_one_key(t *testing.T) {
 	got := w.told(runs[0])
 	if len(got) != 4 || slices.Index(got, "a1") > slices.Index(got, "a2") || slices.Index(got, "b1") > slices.Index(got, "b2") {
 		t.Fatalf("the run was told %v", got)
+	}
+}
+
+// A run that loses its key to another as it starts writes no step, and
+// leaves nothing in its record: the copy of its definition is deleted.
+func Test_controller_run_that_loses_its_key_leaves_no_definition(t *testing.T) {
+	w := newWorld(t)
+	first := w.rooms(nil)
+	second := w.router()
+	w.say(first, "say", 1, "a")
+	w.say(second, "say", 1, "b")
+	w.settle()
+	if runs := w.runsOf("talk"); len(runs) != 1 {
+		t.Fatalf("the runs are %v", runs)
+	}
+	stepped, left := map[string]bool{}, map[string][]string{}
+	for _, name := range w.list(store.Records("ctl")) {
+		id := store.RunOf("ctl", name)
+		switch {
+		case strings.HasPrefix(name, store.Steps("ctl", id)+"/"):
+			stepped[id] = true
+		case strings.HasPrefix(name, store.Blobs("ctl", id)+"/"):
+			left[id] = append(left[id], name)
+		}
+	}
+	for id, names := range left {
+		if !stepped[id] {
+			t.Errorf("the run %s, which never began, left %v", id, names)
+		}
 	}
 }
 

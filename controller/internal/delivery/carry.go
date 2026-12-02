@@ -36,7 +36,7 @@ func Reserve(ctx context.Context, env Env, asks []run.Ask) error {
 // names into the receiving run's record, then writes the message, and a
 // send job's result after it. A send action not delivered, or whose message
 // cannot be written, is noted in the sender's record; a send job or a call
-// job fails. Every write is only-if-new or only-if-unchanged, under a name
+// job fails, and a client's receipt refuses it. Every write is only-if-new or only-if-unchanged, under a name
 // the answer gives, so Carry done again changes nothing.
 func Carry(ctx context.Context, env Env, o Origin, ask *run.Ask) error {
 	c := &carrier{ctx: ctx, env: env, ctl: env.ID.Name}
@@ -72,10 +72,13 @@ type carrier struct {
 }
 
 // refused tells the sender why its send or its call was not delivered: a
-// send action by a note under the name of its message with .note, and a
-// job by its failure, under that name with .failed, which is not tried
-// again.
+// send action by a note under the name of its message with .note, a job by
+// its failure, under that name with .failed, which is not tried again, and
+// a client by its receipt.
 func (c *carrier) refused(o Origin, ask *run.Ask, why string) error {
+	if o.From.Client != "" {
+		return c.receipt(o, why)
+	}
 	cause := o.Cause
 	text := notDelivered(ask.Event.Name, ask.Kind == run.AskCall, addressOf(ask), why)
 	if ask.Job == nil {
@@ -86,6 +89,27 @@ func (c *carrier) refused(o Origin, ask *run.Ask, why string) error {
 	msg := &run.Message{Kind: run.KindResult, Run: o.From.Run, From: o.From.Run, Cause: &cause, Result: &run.Result{
 		Job: ask.Name, Status: machine.StatusError, Error: &machine.Error{Status: machine.StatusError, Error: text}, Final: true}}
 	_, err := c.write(store.Message(c.ctl, c.ctl, ask.Message+".failed"), msg)
+	return err
+}
+
+// receipt refuses a client's message in its receipt, sealed to the client
+// and good for a day. A client the controller holds no card for is written
+// nothing.
+func (c *carrier) receipt(o Origin, why string) error {
+	id, s := c.env.ID, c.env.Store
+	client, err := identity.ReadTrust(c.ctx, s, id.Card, o.From.Client)
+	if err != nil || client == nil {
+		if altered(err) {
+			err = nil
+		}
+		return err
+	}
+	name := store.Receipt(c.ctl, o.From.Client, o.Cause.Message)
+	data, err := id.Write(name, c.env.Now, c.env.Now.Add(run.ReceiptLife), &run.Receipt{Refused: why}, client.Card)
+	if err != nil {
+		return err
+	}
+	_, err = s.Write(c.ctx, name, data, store.OnlyIfNew)
 	return err
 }
 

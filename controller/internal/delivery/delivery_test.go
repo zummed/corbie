@@ -545,3 +545,131 @@ func Test_controller_carry_fails_a_job_not_delivered(t *testing.T) {
 		t.Fatalf("the result is %+v", done.Result)
 	}
 }
+
+// fromClient is the ask of the client c3's message of a name, sent at a
+// time, to send an event to an address, as the controller asks it under
+// the name it writes the message.
+func fromClient(message string, sent time.Time, to machine.Address, event string, data any) delivery.Ask {
+	return delivery.Ask{
+		Origin: delivery.Origin{From: machine.Address{Client: "c3"}, Cause: run.Cause{Client: "c3", Message: message},
+			Time: sent, Name: "client.c3." + message, Seed: []byte("client seed")},
+		To: to, Event: &machine.Event{Name: event, Data: data},
+	}
+}
+
+// A client's send to a free key starts a run at the top, named from the
+// message's sent time and name and seeded from its origin. Delivered again
+// from what the store holds then, it gives the same run and seed.
+func Test_controller_client_send_starts_the_same_run_each_time(t *testing.T) {
+	env := newEnv(t)
+	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeKeyed})
+	sent := time.Date(2026, 10, 10, 11, 30, 0, 0, time.UTC)
+	a := fromClient("m", sent, key("/t/room", "k1"), "said", "hi")
+	name := store.Message("ctl", "ctl", "client.c3.m")
+	var msgs []*run.Message
+	for range 2 {
+		ask := decide(t, env, read(t, env, key("/t/room", "k1")), a)
+		if err := delivery.Carry(ctx, env, a.Origin, &ask); err != nil {
+			t.Fatal(err)
+		}
+		msgs = append(msgs, opened(t, env, name))
+		if _, err := env.Store.Delete(ctx, name, store.Overwrite); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, again := msgs[0], msgs[1]
+	switch {
+	case first.Run != store.RootRun("c2", sent, "client.c3.m") || first.Start == nil || first.Start.Run != first.Run || first.Start.Above.Depth != 0:
+		t.Fatalf("the message is %+v", first)
+	case first.Sender.Client != "c3" || first.Cause.Client != "c3" || first.Cause.Message != "m":
+		t.Fatalf("the message is from %+v, for %+v", first.Sender, first.Cause)
+	case again.Run != first.Run || !slices.Equal(again.Start.Seed, first.Start.Seed):
+		t.Fatalf("delivered again, the message is %+v, %+v", again, again.Start)
+	}
+}
+
+// A client's send that is not delivered writes no message: the client's
+// receipt refuses it with the reason, sealed to the client, and is good for
+// a day.
+func Test_controller_carry_refuses_a_client_send_in_its_receipt(t *testing.T) {
+	env, written := noting(t)
+	c3, err := identity.New("c3", identity.Client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := identity.WriteTrust(ctx, env.Store, env.ID, identity.Trust{Card: c3.Card}); err != nil {
+		t.Fatal(err)
+	}
+	a := fromClient("m", at, key("/t/none", "k1"), "said", nil)
+	ask := decide(t, env, read(t, env, key("/t/none", "k1")), a)
+	*written = nil
+	if err := delivery.Carry(ctx, env, a.Origin, &ask); err != nil {
+		t.Fatal(err)
+	}
+	name := store.Receipt("ctl", "c3", "m")
+	if !slices.Equal(*written, []string{name}) {
+		t.Fatalf("the writes were %v", *written)
+	}
+	data, _, err := env.Store.Read(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r run.Receipt
+	v, err := identity.Read(data, name, env.ID.Card, c3, &r)
+	if err != nil || r.Taken || r.Refused != "nothing is recorded at /t/none" || !v.Until.Equal(at.Add(run.ReceiptLife)) {
+		t.Fatalf("the receipt is %+v, until %v: %v", r, v.Until, err)
+	}
+}
+
+// A client names a run of its own by its ID alone, and any other address
+// by its location in full, from /.
+func Test_controller_client_names_its_own_run_by_its_id(t *testing.T) {
+	env := newEnv(t)
+	own, other := "c3/20261010T100000.000Z-00000000aa", "c2/20261010T100000.000Z-00000000bb"
+	def := stored(t, env, own, "statechart: room\ninitial: a\nstates:\n  a: { on: { said: a } }\n")
+	for _, id := range []string{own, other} {
+		running(t, env, id, run.State{Machine: "room", Status: run.Running, Location: "/t/room", Tree: "/t", Definition: def})
+	}
+	for to, why := range map[machine.Address]string{
+		{Run: own}:   "",
+		{Run: other}: ": a client names a location in full, from /",
+		{At: "t/room", Key: new(string)}: "t/room: a client names a location in full, from /",
+	} {
+		a := fromClient("m", at, to, "said", nil)
+		got := decide(t, env, read(t, env, to), a)
+		if got.Undelivered != (why != "") || got.Text != why || why == "" && (got.To != own || !got.Direct) {
+			t.Errorf("a send to %+v gives %+v, not %q", to, got, why)
+		}
+	}
+}
+
+// A client's call of a transient location starts a run at the top, which
+// answers the call's receipt, with the client's input and timeout. One
+// whose receive: does not list the client is not delivered.
+func Test_controller_client_call_starts_a_run_that_answers_its_receipt(t *testing.T) {
+	env := newEnv(t)
+	def := stored(t, env, sender, "statechart: lookup\nreceive: [client:c3]\ninitial: a\nstates:\n  a: { end: done }\n")
+	picky := stored(t, env, sender, "statechart: picky\nreceive: [client:c4]\ninitial: a\nstates:\n  a: { end: done }\n")
+	put(t, env, store.LocationFile("ctl", "/t/lookup"), delivery.Location{Tree: "/t", Client: "c2", Definition: def, Lifetime: machine.LifetimeTransient})
+	put(t, env, store.LocationFile("ctl", "/t/picky"), delivery.Location{Tree: "/t", Client: "c2", Definition: picky, Lifetime: machine.LifetimeTransient})
+	call := func(at string) (delivery.Ask, run.Ask) {
+		to := machine.Address{At: at}
+		a := fromClient("m", at0, to, "", nil)
+		a.Event, a.Job = nil, &machine.Job{Call: &to, Input: "hi", Timeout: machine.Duration(time.Minute)}
+		return a, decide(t, env, read(t, env, to), a)
+	}
+	if _, refused := call("/t/picky"); !refused.Undelivered || refused.Text != "/t/picky does not receive a call from client:c3" {
+		t.Fatalf("the call of /t/picky gives %+v", refused)
+	}
+	a, ask := call("/t/lookup")
+	if err := delivery.Carry(ctx, env, a.Origin, &ask); err != nil {
+		t.Fatal(err)
+	}
+	msg := opened(t, env, store.Message("ctl", "ctl", "client.c3.m"))
+	switch s := msg.Start; {
+	case msg.Kind != run.KindStart || msg.Run != store.RootRun("c2", at0, "client.c3.m") || s.Input != "hi" || s.Timeout != machine.Duration(time.Minute):
+		t.Fatalf("the message is %+v", msg)
+	case s.Above.Depth != 0 || s.Above.CallJob != "" || s.Above.CallReceipt == nil || *s.Above.CallReceipt != (run.CallReceipt{Client: "c3", Message: "m"}):
+		t.Fatalf("the start is above %+v", s.Above)
+	}
+}

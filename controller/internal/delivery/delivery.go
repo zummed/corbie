@@ -10,7 +10,7 @@
 //  4. Carry writes the blobs an event names, then its message, one answer
 //     at a time in the order asked; or it tells the sender why it was not
 //     delivered: a send action by a note, a send job or a call job by its
-//     failure.
+//     failure, and a client by its receipt.
 package delivery
 
 import (
@@ -40,17 +40,19 @@ type Env struct {
 }
 
 // An Origin is what asks for a delivery, from which a run it starts is
-// named and seeded.
+// named and seeded: a run's step, or a client's message.
 type Origin struct {
 	// From is the sender: a run's address, or a client.
 	From machine.Address
 	// Cause is the step that asks, or the client's message.
 	Cause run.Cause
-	// Time and Name name a run the ask starts: the step's time and the name
-	// of the message the ask writes.
+	// Time and Name name a run the ask starts: the step's time, or the
+	// client's message's sent time, and the name of the message the ask
+	// writes.
 	Time time.Time
 	Name string
-	// Seed seeds a run the ask starts, and Depth is the sender's depth.
+	// Seed seeds a run the ask starts, and Depth is the sender's depth: a
+	// client has none, and a run it starts is at the top.
 	Seed  []byte
 	Depth int
 }
@@ -65,7 +67,8 @@ type Ask struct {
 	Event *machine.Event
 	// Job is the send job or the call job that asks, and Name its full
 	// name: a refusal fails it. A send action has none, and a refusal of
-	// it is noted in the sender's record.
+	// it is noted in the sender's record. A client's call is a call job
+	// with no name, which its receipt answers.
 	Job  *machine.Job
 	Name string
 }
@@ -158,7 +161,7 @@ func Decide(env Env, f *Facts, a Ask) (run.Ask, error) {
 // decide fills in the run an ask goes to, or gives why it is not delivered.
 func decide(env Env, f *Facts, a Ask, ask *run.Ask) (string, error) {
 	to := a.To
-	if why := addressed(to, ask); why != "" {
+	if why := addressed(a.Origin, to, ask); why != "" {
 		return why, nil
 	}
 	var receiver *Receiver
@@ -204,16 +207,21 @@ func decide(env Env, f *Facts, a Ask, ask *run.Ask) (string, error) {
 
 // addressed says why an ask is not delivered whatever run it would go to:
 // the address is a client's or no location, or the event or the key is not
-// one a send may name.
-func addressed(to machine.Address, ask *run.Ask) string {
+// one a send may name. A client names a run of its own by its ID alone.
+func addressed(o Origin, to machine.Address, ask *run.Ask) string {
+	client := o.From.Client
 	switch {
 	case to.Client != "":
 		return "a client has no inbox"
+	case client != "" && to.At == "" && store.CheckRun(to.Run) == nil && store.RunClient(to.Run) == client:
+	case client != "" && !strings.HasPrefix(to.At, "/"):
+		return fmt.Sprintf("%s: a client names a location in full, from /", to.At)
 	case !strings.HasPrefix(to.At, "/"):
 		return fmt.Sprintf("%s is read from the tree's prefix, and the run is in no tree", to.At)
-	}
-	if err := store.CheckLocation(to.At); err != nil {
-		return err.Error()
+	default:
+		if err := store.CheckLocation(to.At); err != nil {
+			return err.Error()
+		}
 	}
 	if event := ask.Event.Name; machine.Reserved(event) && ask.Kind != run.AskCall {
 		return fmt.Sprintf("no event can be sent under the name %q, which Corbie gives a machine itself", event)
@@ -266,9 +274,13 @@ func AtLimit(at string, limit, running int) string {
 func message(o Origin, ask *run.Ask, data any) *run.Message {
 	sender, cause := o.From, o.Cause
 	if ask.Kind == run.AskCall && ask.To == "" {
+		// A run a client calls answers the call's receipt.
+		above := &run.Above{Depth: o.below(), CallJob: ask.Name}
+		if o.From.Client != "" {
+			above.CallReceipt = &run.CallReceipt{Client: o.From.Client, Message: o.Cause.Message}
+		}
 		return &run.Message{Kind: run.KindStart, Run: ask.Run, From: o.From.Run, Sender: &sender, Cause: &cause, Start: &run.Start{
-			Location: ask.Location, Input: data, Timeout: ask.Job.Timeout, Seed: seed(o, "call", ask.Message),
-			Above: &run.Above{Depth: o.Depth + 1, CallJob: ask.Name}}}
+			Location: ask.Location, Input: data, Timeout: ask.Job.Timeout, Seed: seed(o, "call", ask.Message), Above: above}}
 	}
 	if ask.Kind == run.AskCall {
 		sender.Job = ask.Name
@@ -276,9 +288,18 @@ func message(o Origin, ask *run.Ask, data any) *run.Message {
 	msg := &run.Message{Kind: run.KindSend, Run: ask.To, From: o.From.Run, To: addressOf(ask), Sender: &sender, Cause: &cause,
 		Event: &machine.Event{Name: ask.Event.Name, Data: data}}
 	if !ask.Direct && (ask.Key != "" || ask.Run != "") {
-		msg.Start = &run.Start{Location: ask.Location, Key: ask.Key, Run: ask.Run, Seed: seed(o, "send", ask.Message), Above: &run.Above{Depth: o.Depth + 1}}
+		msg.Start = &run.Start{Location: ask.Location, Key: ask.Key, Run: ask.Run, Seed: seed(o, "send", ask.Message), Above: &run.Above{Depth: o.below()}}
 	}
 	return msg
+}
+
+// below is the depth of a run an origin starts: one below a run, and at
+// the top for a client.
+func (o Origin) below() int {
+	if o.From.Client != "" {
+		return 0
+	}
+	return o.Depth + 1
 }
 
 // seed is the seed of a run an origin starts: an HMAC of the sender's seed.

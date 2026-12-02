@@ -274,6 +274,7 @@ The sender's record names the run the step named, or the run the send started, a
 
 - A run that ended first passes the event on. When the event goes to another run than the one the step named, as when another send took the key first, a note in the sender's record names the run that took it, one note for each move.
 - A client's send is routed the same way, and its receipt names the run that took it.
+- A client's send or call that its ceiling refuses is `denied` in its receipt, with what was refused, the layer and the fix.
 - The tree's client names a run of its own by its ID alone.
 
 These sends are not delivered:

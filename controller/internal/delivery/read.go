@@ -15,7 +15,8 @@ import (
 // Read reads what the store says of each address the facts do not hold
 // yet, side by side and once for each. A run the step started is in what
 // is read. A client's address, and one that names no location or no key,
-// is not read: Decide refuses it before it looks.
+// is not read: Decide refuses it before it looks. A run named by its ID is
+// read whatever location the address names.
 func (f *Facts) Read(ctx context.Context, env Env, to []machine.Address) error {
 	if f.Places == nil {
 		f.Places, f.Runs = map[Place]*Target{}, map[string]*Receiver{}
@@ -24,12 +25,13 @@ func (f *Facts) Read(ctx context.Context, env Env, to []machine.Address) error {
 	var runs []string
 	for _, a := range to {
 		switch {
-		case a.Client != "" || store.CheckLocation(a.At) != nil:
+		case a.Client != "":
 		case a.Run != "":
 			if _, seen := f.Runs[a.Run]; !seen {
 				f.Runs[a.Run] = nil
 				runs = append(runs, a.Run)
 			}
+		case store.CheckLocation(a.At) != nil:
 		case a.Key != nil && machine.CheckKey(*a.Key) != nil:
 		default:
 			place := Place{At: a.At}

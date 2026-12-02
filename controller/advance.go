@@ -95,6 +95,12 @@ func (p *pass) advance(id string, waiting []*arrival) error {
 				}
 				continue
 			}
+			if d.call != nil {
+				if err := p.carryIn(d.a, d.call); err != nil {
+					return err
+				}
+				continue
+			}
 			if d.receipt != nil {
 				if err := p.receipt(d.a, d.receipt); err != nil {
 					return err

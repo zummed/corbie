@@ -256,6 +256,9 @@ func Test_controller_other_client_needs_send_and_receive(t *testing.T) {
 	if r := w.clientSend(without, "/t/room#k", "said", map[string]any{"text": "x"}); r.Taken || !strings.Contains(r.Refused, "send:/t/room") ||
 		!strings.Contains(r.Refused, "corbie controller enrol b --allow send:/t/room") {
 		t.Fatalf("b with no send: got %+v", r)
+	} else if d := r.Denied; d == nil || d.Status != machine.StatusDenied || d.Refused != "send:/t/room" ||
+		!strings.Contains(d.Layer, `the ceiling of the client "b"`) || !strings.Contains(d.Fix, "--allow send:/t/room") {
+		t.Fatalf("b's send its ceiling refuses is denied as %+v", d)
 	}
 	b := w.other("b", "send:/t/**")
 	if r := w.clientSend(b, "/t/room#k", "said", map[string]any{"text": "one"}); !r.Taken {

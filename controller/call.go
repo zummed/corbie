@@ -1,11 +1,9 @@
 package controller
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/zummed/corbie/blob"
@@ -216,36 +214,30 @@ func (p *pass) giveAnswer(id string, step *run.Step, ask *run.Ask) error {
 }
 
 // callIn takes a client's start of a location in a tree another client
-// owns: it is a call. The controller checks the client's ceiling first,
-// then the location's lifetime, and writes to itself the start of a run named under the tree's client, with
-// the client's input copied into that run's record. That run answers the
-// client: its first step writes the receipt, and its end the result beside
-// it. A call done again writes the same start.
+// owns: it is a call. The controller checks the client's ceiling, the
+// location's lifetime and the start, and asks delivery for the call, which
+// is carried out once the start is left out: a run named under the tree's
+// client starts with the client's input, its blobs copied into that run's
+// record, or the receipt refuses the call. That run answers the client: its
+// first step writes the receipt, and its end the result beside it. It
+// writes nothing, and a call done again writes the same start.
 func (b *build) callIn(start *arrival, file *delivery.Location, s *run.Start) error {
 	p := b.p
-	answered, err := p.answered(start)
+	o := p.clientOrigin(start)
+	done, err := p.already(start, o.Name)
 	if err != nil {
 		return err
 	}
-	base := start.name[strings.LastIndexByte(start.name, '/')+1:]
-	name := clientPrefix + start.sender + "." + base
-	if !answered {
-		_, mark, err := p.store.Read(p.ctx, store.Message(p.ctl, p.ctl, name))
-		if err != nil {
-			return err
-		}
-		answered = mark != store.None
-	}
-	if answered {
+	if done {
 		b.drop(start)
 		return nil
 	}
-	client, err := p.trusted(start.sender)
-	if err != nil || client == nil {
+	r, err := p.overClientCeiling(start.sender, s.Location)
+	if err != nil {
 		return err
 	}
-	if r := overCeiling(client, permission.Send, s.Location); r != nil {
-		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: &run.Receipt{Refused: r.Error(), Denied: denied(r)}})
+	if r != nil {
+		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: r})
 		return nil
 	}
 	switch {
@@ -263,27 +255,28 @@ func (b *build) callIn(start *arrival, file *delivery.Location, s *run.Start) er
 		}
 		return err
 	}
-	id := store.RootRun(file.Client, start.sent, name)
-	if input, err = p.handUp(input, id); err != nil {
-		return err
+	to := machine.Address{At: s.Location}
+	if ask, ok := b.deliver(delivery.Ask{Origin: o, To: to, Job: &machine.Job{Call: &to, Input: input, Timeout: s.Timeout}}); ok {
+		b.out.dropped = append(b.out.dropped, dropped{a: start, call: &clientCall{o, ask}})
 	}
-	seed := make([]byte, 32)
-	rand.Read(seed)
-	msg := &run.Message{Kind: run.KindStart, Run: id, Sender: &machine.Address{Client: start.sender},
-		Cause: &run.Cause{Client: start.sender, Message: base, Principal: start.msg.Principal}, Start: &run.Start{
-			Location: s.Location, Input: input, Timeout: s.Timeout, Seed: seed,
-			Above: &run.Above{CallReceipt: &run.CallReceipt{Client: start.sender, Message: base}}}}
-	failure, err := p.send(store.Message(p.ctl, p.ctl, name), noEnd, msg, p.c.ID.Card)
-	if err != nil {
+	return nil
+}
+
+// A clientCall is a client's call as delivery answered it.
+type clientCall struct {
+	origin delivery.Origin
+	ask    run.Ask
+}
+
+// carryIn carries out a client's call that a step left out, and then
+// deletes the client's start.
+func (p *pass) carryIn(a *arrival, c *clientCall) error {
+	if err := delivery.Carry(p.ctx, p.env(), c.origin, &c.ask); err != nil {
 		return err
-	}
-	if failure != nil {
-		b.refuse(start, "the call could not be made: %s", failure.Error)
-		return nil
 	}
 	p.later()
-	b.drop(start)
-	return nil
+	_, err := p.store.Delete(p.ctx, a.name, store.Overwrite)
+	return err
 }
 
 // noCall leaves out the start of a run a call started that does not start:

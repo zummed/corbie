@@ -21,6 +21,8 @@ fails, unless it reads that stage's failure.
 - A run whose `receive:` does not list a caller gives the reason `<location>
   does not receive a call from <caller>`, at a keyed location and a
   singleton as at a transient one.
+- An event that moves on from a run that has ended to another run is not
+  delivered when its message would be larger than 256 KiB.
 
 A `*.yaml` file in a tree is a machine when it names its type, in itself or
 in a file it includes, and no directory above it has a name starting with

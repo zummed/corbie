@@ -545,3 +545,49 @@ func Test_controller_carry_fails_a_job_not_delivered(t *testing.T) {
 		t.Fatalf("the result is %+v", done.Result)
 	}
 }
+
+// An event moved on from a run that has ended, where no run has the key,
+// starts a run whose key's file is written before the message is rewritten
+// in place to name it, and then the sender is told the run it went to. The
+// run is not the ended one, though both are named at the same moment from
+// the same message.
+func Test_controller_move_writes_the_key_file_then_the_message(t *testing.T) {
+	env, written := noting(t)
+	room := stored(t, env, sender, "statechart: room\ninitial: a\nstates:\n  a: { on: { said: a } }\n")
+	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Definition: room, Lifetime: machine.LifetimeKeyed})
+	ended := store.RootRun("c2", at, "m.send")
+	running(t, env, ended, run.State{Machine: "room", Status: run.Done, Location: "/t/room", Tree: "/t", Definition: room})
+	k := "k1"
+	name := store.Message("ctl", "ctl", "m.send")
+	msg := &run.Message{Kind: run.KindSend, Run: ended, From: sender, To: &machine.Address{At: "/t/room", Key: &k},
+		Sender: &machine.Address{At: "/t/router", Run: sender}, Cause: &run.Cause{Run: sender, Step: 3},
+		Event: &machine.Event{Name: "said", Data: "late"},
+		Start: &run.Start{Location: "/t/room", Key: k, Run: ended, Seed: []byte("seed"), Above: &run.Above{Depth: 1}}}
+	data, err := env.ID.Write(name, at, time.Time{}, msg, env.ID.Card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Store.Write(ctx, name, data, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
+	_, mark, err := env.Store.Read(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*written = nil
+	why, err := delivery.Move(ctx, env, delivery.Moved{Name: name, Mark: mark, Sent: at, Message: msg})
+	if err != nil || why != "" {
+		t.Fatalf("not moved: %q, %v", why, err)
+	}
+	moved := opened(t, env, name)
+	note := store.Message("ctl", "ctl", "m.send.moved."+path.Base(moved.Run))
+	switch {
+	case moved.Run == ended || moved.Start.Run != moved.Run || string(moved.Start.Seed) != "seed":
+		t.Fatalf("the message is %+v, with the start %+v", moved, moved.Start)
+	case !slices.Equal(*written, []string{store.Key("ctl", "/t/room", k), name, note}):
+		t.Fatalf("the writes were %v", *written)
+	}
+	if told := opened(t, env, note); told.Run != sender || told.Note != "the event said sent to /t/room#k1 went to the run "+moved.Run+", not "+ended {
+		t.Fatalf("the note is %+v", told)
+	}
+}

@@ -665,98 +665,19 @@ func (p *pass) undeliver(a *arrival, why string) error {
 }
 
 // redirect moves on an event sent to { at } or { at, key } whose run cannot
-// take it: the run has ended, never began, or lost the key to another. It
-// goes to the run that has the key now or, with none at a keyed location,
-// to the run it starts. An event with neither has nowhere to go, and its
-// sender is told. The message stays under its name, and sorts as it did,
-// so it is rewritten in one write and nothing can come of a stop before or
-// after it.
+// take it: delivery rewrites it in place for the run that has the key now,
+// or the run it starts. One that is not delivered is deleted, and its
+// sender is told why.
 func (p *pass) redirect(a *arrival) error {
-	msg := *a.msg
-	keyed := msg.To.Key != nil
-	t, err := p.aimAt(msg.To.At, keyOf(msg.To), true)
+	why, err := delivery.Move(p.ctx, p.env(), delivery.Moved{Name: a.name, Mark: a.mark, Sent: a.sent, Message: a.msg})
 	if err != nil {
 		return err
 	}
-	id, starts := t.holder, false
-	switch {
-	case id != "" && id == msg.Run:
-		p.later() // it has the key after all: the next pass gives it the event
-		return nil
-	case id == "":
-		from := ""
-		if keyed && msg.Start != nil {
-			if from, err = p.startedBy(&msg); err != nil {
-				return err
-			}
-		}
-		if from != "" && from == msg.Run && msg.Start.Run == from {
-			p.later() // the run that won has ended: the next pass starts this one
-			return nil
-		}
-		_, _, why := t.aim(msg.To.At, keyed)
-		if why != "" || msg.Start == nil {
-			if why == "" {
-				why = "no running run has the key"
-			}
-			return p.undeliver(a, why)
-		}
-		start := *msg.Start
-		if start.Run = from; from == "" {
-			start.Run = store.RootRun(t.file.Client, p.now, a.name[strings.LastIndexByte(a.name, '/')+1:])
-		}
-		msg.Start, id, starts = &start, start.Run, true
-	case keyed && t.unbegun && msg.Start != nil:
-		// The run that has the key has not begun, and its start may have
-		// been sent after this event: the run begins with whichever of the
-		// two sorts first, so the sender's events reach it in order.
-		start := *msg.Start
-		start.Run, msg.Start = id, &start
-	}
-	data, err := p.handUp(msg.Event.Data, id)
-	if err != nil {
-		return err
-	}
-	before := msg.Run
-	msg.Run, msg.Event = id, &machine.Event{Name: msg.Event.Name, Data: data}
-	signed, err := p.c.ID.Write(a.name, p.now, noEnd, &msg, p.c.ID.Card)
-	if err != nil {
-		return err
+	if why != "" {
+		return p.undeliver(a, why)
 	}
 	p.later()
-	written, err := p.store.Write(p.ctx, a.name, signed, store.OnlyIfUnchanged(a.mark))
-	if err != nil || !written {
-		return err
-	}
-	if starts {
-		if err := p.reserve(id, msg.Start.Location, msg.Start.Key, a.name); err != nil {
-			return err
-		}
-	}
-	// The sender's record names the run the event was aimed at: it is told
-	// the run the event went to, in a note named for that run, so an event
-	// moved twice is noted twice. A client's receipt names that run itself.
-	if _, _, ok := a.client(); ok || id == before {
-		return nil
-	}
-	base, tail := a.name[strings.LastIndexByte(a.name, '/')+1:], id[strings.LastIndexByte(id, '/')+1:]
-	return p.tell(msg.From, id, base+".moved."+tail, fmt.Sprintf("the event %s sent to %s went to the run %s, not %s", msg.Event.Name, delivery.AddressText(msg.To), id, before), msg.Cause)
-}
-
-// startedBy gives the run a moved event to a key starts where no run has
-// the key: the run its start names, or else the run it went to, where that
-// has not begun. With both begun, it gives "", and the event starts a fresh
-// run.
-func (p *pass) startedBy(msg *run.Message) (string, error) {
-	for _, id := range []string{msg.Start.Run, msg.Run} {
-		if id == "" {
-			continue
-		}
-		if begun, err := p.begun(id); err != nil || !begun {
-			return id, err
-		}
-	}
-	return "", nil
+	return nil
 }
 
 // route takes a client's send to an address. The controller checks it as

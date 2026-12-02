@@ -357,6 +357,10 @@ The message of an event sent to a key is deleted only when a step of a running r
 
 A run that cannot take the message, because it has ended, never began or lost the key, leaves it in the inbox. The controller rewrites it in place, one write, to name the run that has the key or, with none at a keyed location, the run it starts: the run it was sent to, where that never began, or a fresh one. A message rewritten in place keeps its name, so it sorts as it did.
 
+1. The controller names a fresh run from the message's time, its name and the run it moves from, so the fresh run is never that run.
+2. It checks `limits: { runs }`, the receiver's `receive:` and the message's size, as for a send. A message that fails one is not delivered.
+3. It writes the key's file of the run the message starts, then the blobs the event names, then the message.
+
 An event moved on to a run whose start is still waiting can start that run, and the run begins with whichever of the two sorts first. So when a sender's event is on its way to a run that has ended and its later event starts a run, that run takes the earlier event first.
 
 A run's own start written again by a carry-out, after the run began, is deleted. Another message that would have started the run is an event like any other.

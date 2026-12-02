@@ -2051,3 +2051,80 @@ func Test_controller_send_not_delivered_is_noted_one_way(t *testing.T) {
 		t.Fatalf("the record notes %q", notes)
 	}
 }
+
+// An event moved on from a run that has ended, where the run it was sent to
+// started, took another event first and ended, starts a fresh run. The fresh
+// run is named from the message and the ended run, never as the ended run,
+// also with the clock where it was when the ended run was named.
+func Test_controller_moved_event_starts_a_run_that_is_not_the_ended_run(t *testing.T) {
+	w := newWorld(t)
+	sender := w.rooms(nil)
+	w.say(sender, "say", 1, "one")
+	w.settle()
+	gone := w.runsOf("talk")[0]
+	inner := w.ctrl.Store
+	var held atomic.Bool
+	held.Store(true)
+	released := map[string]bool{}
+	w.afresh(&hiding{Store: inner, hide: func(n string) bool {
+		return held.Load() && !released[n] && w.keyedTo(n, "/t/room")
+	}})
+	w.say(sender, "say", 1, "bye")
+	w.settle()
+	w.say(sender, "say", 1, "bye")
+	w.settle()
+	asks := w.sentBy(sender)
+	released[store.Message("ctl", "ctl", asks[len(asks)-2].Message)] = true
+	w.settle()
+	w.say(sender, "say", 1, "three")
+	w.settle()
+	held.Store(false)
+	w.settle()
+	runs := w.runsOf("talk")
+	if len(runs) != 3 {
+		t.Fatalf("the runs are %v", runs)
+	}
+	// The runs sort by what each was told: bye, one bye, three.
+	next, fresh := runs[0], runs[2]
+	if runs[1] != gone || !slices.Equal(w.told(next), []string{"bye"}) || !slices.Equal(w.told(fresh), []string{"three"}) {
+		t.Fatalf("the runs are %v", runs)
+	}
+	notes := w.keyNotes(sender)
+	if len(notes) != 2 || !strings.Contains(notes[0], "went to the run "+next+", not "+gone) || !strings.Contains(notes[1], "went to the run "+fresh+", not "+next) {
+		t.Fatalf("the record says %v", notes)
+	}
+}
+
+// An event too large to be a message, moved on from a run that has ended, is
+// not delivered, as any other send that is too large: its sender's record
+// says so, and no run starts.
+func Test_controller_moved_event_too_large_is_not_delivered(t *testing.T) {
+	w := newWorld(t)
+	sender := w.rooms(nil)
+	w.say(sender, "say", 1, "one")
+	w.settle()
+	ended := w.runsOf("talk")[0]
+	w.say(sender, "say", 1, "bye")
+	w.settle()
+	key := "chat:1"
+	w.put(w.ctl, store.LinkMessage(sender, 99, 1, "send"), &run.Message{Kind: run.KindSend, Run: ended, From: sender,
+		To:     &machine.Address{At: "/t/room", Key: &key},
+		Sender: &machine.Address{At: "/t/router", Run: sender},
+		Event:  &machine.Event{Name: "said", Data: map[string]any{"chat": float64(1), "text": strings.Repeat("a", 300<<10)}},
+		Start:  &run.Start{Location: "/t/room", Key: key, Seed: make([]byte, 32), Above: &run.Above{Depth: 1}}},
+		w.ctl.Card, time.Time{})
+	w.settle()
+	if runs := w.runsOf("talk"); len(runs) != 1 {
+		t.Fatalf("the runs are %v", runs)
+	}
+	notes := w.keyNotes(sender)
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "the event said sent to /t/room#chat:1 was not delivered: it is too large") {
+		t.Fatalf("the record says %v", notes)
+	}
+	if entry := w.entry("/t/room", key); entry != nil {
+		t.Fatalf("the key is held by %+v", entry)
+	}
+	if left := w.list(store.Inbox("ctl")); len(left) != 0 {
+		t.Fatalf("left waiting: %v", left)
+	}
+}

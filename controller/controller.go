@@ -41,6 +41,9 @@ type Controller struct {
 	Command []string
 	// StepTime is how long that process may run.
 	StepTime time.Duration
+	// Reads shows runs to a job that runs ls or show. Without it, such a
+	// job fails.
+	Reads Reads
 }
 
 // New makes a controller on a store.

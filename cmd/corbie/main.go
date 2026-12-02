@@ -19,5 +19,5 @@ func main() {
 		runner.JobMain()
 		return
 	}
-	os.Exit(cli.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(cli.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, ui...))
 }

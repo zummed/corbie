@@ -65,6 +65,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.ctrl = controller.New(w.ctl, ctlStore)
+	w.ctrl.Reads = client.Reads()
 	w.ctrl.Now = w.clock
 	w.enrol(w.c1, permission.Layer{Allow: []string{"all"}}, nil)
 	w.client = w.clientOf(w.c1)

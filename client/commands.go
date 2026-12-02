@@ -15,13 +15,10 @@ import (
 	"github.com/zummed/corbie/store"
 )
 
-// The controller shows runs to a job that runs a command by the code
-// that shows them to a client: a Client with the controller's key, which
-// reads as the client that owns the tree of the job's run.
-func init() {
-	controller.ListRuns = listFor
-	controller.ShowRun = showFor
-}
+// Reads is how a controller shows runs to a job that runs a command: by the
+// code that shows them to a client, a Client with the controller's key,
+// which reads as the client that owns the tree of the job's run.
+func Reads() controller.Reads { return controller.Reads{List: listFor, Show: showFor} }
 
 // readingAs gives a Client that holds the controller's key and reads the
 // runs a named client reads.

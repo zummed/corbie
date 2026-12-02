@@ -49,6 +49,9 @@ type Job struct {
 	// runner searches what the job's process prints, which the process
 	// cannot do for itself, and learns the forms this way.
 	Noted func(form, names string)
+	// Manual gives the pages of the manual the binary carries, in the
+	// manual's order.
+	Manual func() []ManualPage
 
 	mu      sync.Mutex
 	closers []func()

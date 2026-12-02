@@ -14,6 +14,7 @@ import (
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/manual"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
 	"github.com/zummed/corbie/role"
@@ -50,7 +51,7 @@ func JobMain() {
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := &channel{wire: w, answers: make(chan *piece, 1)}
 	job := &plugin.Job{Context: ctx, Perms: &permission.Set{Layers: b.Layers, Scratch: b.Scratch}, Scratch: b.Scratch,
-		Wrapper: b.Wrapper, SearchPath: b.SearchPath, Secrets: b.Job.Secrets, Channel: ch, Noted: ch.noted}
+		Wrapper: b.Wrapper, SearchPath: b.SearchPath, Secrets: b.Job.Secrets, Channel: ch, Noted: ch.noted, Manual: manualPages}
 	e := newEngine(b, job, ch)
 	// A stop interrupts the script, and ends the call the script is
 	// waiting in, if it is in one: an interrupt reaches only script code.
@@ -202,4 +203,14 @@ func (c *channel) Define(source string, files map[string]string) (blob.Ref, erro
 // failed makes the result of a job that failed.
 func failed(e *machine.Error) *run.Result {
 	return &run.Result{Status: e.Status, Error: e}
+}
+
+// manualPages gives the pages of the manual the binary carries, as the
+// plugin manual gives them to a script.
+func manualPages() []plugin.ManualPage {
+	var out []plugin.ManualPage
+	for _, p := range manual.Pages() {
+		out = append(out, plugin.ManualPage{Name: p.Name, Group: p.Group, Summary: p.Summary, Text: p.Text})
+	}
+	return out
 }

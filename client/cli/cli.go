@@ -145,8 +145,10 @@ func (e *Env) Context() context.Context { return e.ctx }
 var errRunFailed = errors.New("the run did not end well")
 
 // Main runs the command line and gives its exit status: 0 for success, 2
-// for a mistake in how the command was written, 1 for failure.
-func Main(args []string, in io.Reader, out, errOut io.Writer) int {
+// for a mistake in how the command was written, 1 for failure. more are
+// the binary's commands beside Corbie's own, such as corbie ui.
+func Main(args []string, in io.Reader, out, errOut io.Writer, more ...Command) int {
+	Commands = append(Commands, more...)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return Run(ctx, args, in, out, errOut)

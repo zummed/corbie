@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
@@ -315,7 +316,9 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 			}
 			notice, stop := s.Notice(store.Inbox(id.Name))
 			defer stop()
-			pass := e.warned(name, set.interval, controller.New(id, s).Pass, map[string]store.Store{"": s})
+			ctl := controller.New(id, s)
+			ctl.Reads = client.Reads()
+			pass := e.warned(name, set.interval, ctl.Pass, map[string]store.Store{"": s})
 			running = append(running, role.Role{Name: name, Pass: pass, Interval: set.interval, Notice: notice})
 			e.Say("controller %s  (%s)", id.Name, id.Fingerprint())
 		case "runner":

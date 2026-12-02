@@ -37,17 +37,17 @@ import (
 // ls and show send no message: the carry-out reads the runs as that client
 // reads them, by the client's own code, and writes the job's result.
 
-// Reads is how the controller shows runs to a job: as the client package
-// shows them to a client. That package sets both, since it uses this one.
-var (
-	// ListRuns gives the runs a client reads at a prefix or under it, the
+// Reads is how a controller shows runs to a job that runs ls or show: as
+// the client package shows them to a client, which gives them.
+type Reads struct {
+	// List gives the runs a client reads at a prefix or under it, the
 	// newest first and at most limit of them.
-	ListRuns func(ctx context.Context, s store.Store, ctl *identity.Identity, as, at string, limit int) (any, error)
-	// ShowRun gives one run as a client is shown it, and with record its
+	List func(ctx context.Context, s store.Store, ctl *identity.Identity, as, at string, limit int) (any, error)
+	// Show gives one run as a client is shown it, and with record its
 	// record too, as JSON of at most max bytes. refused is why that client
 	// is shown no such run, or that its record is larger.
-	ShowRun func(ctx context.Context, s store.Store, ctl *identity.Identity, as, id string, record bool, max int) (run any, entries []byte, refused, err error)
-)
+	Show func(ctx context.Context, s store.Store, ctl *identity.Identity, as, id string, record bool, max int) (run any, entries []byte, refused, err error)
+}
 
 // DefaultRuns is how many runs a job's ls gives by default, and MostRuns the
 // most its limit asks for.
@@ -230,8 +230,9 @@ func (p *pass) built(id string, job *machine.Job) (*run.Submit, *machine.Error, 
 // run's record is given as a blob in the run's record.
 func (p *pass) read(id string, step *run.Step, ask *run.Ask) (any, *machine.Error, error) {
 	job := ask.Job
-	if ListRuns == nil || ShowRun == nil {
-		return nil, p.failf("this controller was built without the client's code that shows a run"), nil
+	reads := p.c.Reads
+	if reads.List == nil || reads.Show == nil {
+		return nil, p.failf("this controller was not given the client's code that shows a run"), nil
 	}
 	as := store.RunClient(id)
 	input, _ := job.Input.(map[string]any)
@@ -240,14 +241,14 @@ func (p *pass) read(id string, step *run.Step, ask *run.Ask) (any, *machine.Erro
 		if n, ok := input["limit"].(float64); ok {
 			limit = int(n)
 		}
-		runs, err := ListRuns(p.ctx, p.store, p.c.ID, as, commandInput(job, "at"), limit)
+		runs, err := reads.List(p.ctx, p.store, p.c.ID, as, commandInput(job, "at"), limit)
 		if err != nil {
 			return nil, nil, err
 		}
 		return map[string]any{"runs": runs}, nil, nil
 	}
 	record, _ := input["record"].(bool)
-	found, entries, refused, err := ShowRun(p.ctx, p.store, p.c.ID, as, commandInput(job, "run"), record, maxBuilt)
+	found, entries, refused, err := reads.Show(p.ctx, p.store, p.c.ID, as, commandInput(job, "run"), record, maxBuilt)
 	if err != nil {
 		return nil, nil, err
 	}

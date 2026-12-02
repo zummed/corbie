@@ -49,7 +49,7 @@ Submit a tree
 - The gateway reads the files as `corbie run submit` reads a directory (`corbie manual a-directory`).
 - The answer is `{ "taken", "refused", "tree", "problems", "no_type" }`, which `corbie run submit --json` prints too.
   `tree` holds `locations`, `cancelled`, `before`, `missing` and `untrusted`.
-- `problems` gives what is wrong with each file that is no machine, by its location. Its location keeps what was recorded before.
+- `problems` gives what is wrong with each file that has a problem, by its location. Its location keeps what was recorded before.
 - `no_type` gives the path of each `*.yaml` that names no type.
 
 `POST /trees/remove` removes the tree at `at`, with its runs and the secrets and values set at `at` or under it.

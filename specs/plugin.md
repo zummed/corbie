@@ -101,7 +101,7 @@ A server that has the Skills extension, `io.modelcontextprotocol/skills`, gives 
 
 ## Trees
 
-A script changes a tree's files and builds the tree with the plugin `trees`. The script needs no permission: a job with `command: export` gave it the files, and a job with `command: submit` submits what it built (see [Machines](machine.md#a-command)).
+A script changes a tree's files and builds the tree with the plugin `trees`. The script needs no permission: a job with `command: export` gave it the files, and a job with `command: submit` submits what it built (see [Machines](machine.md#a-job-that-runs-a-command)).
 
 ```yaml
 # builder/change.yaml                   location /builder/change
@@ -128,7 +128,7 @@ return trees.build(input.tree, { files: { [input.path]: input.text } })
 
 1. `tree` is the output of a job with `command: export`. `files` maps a path to a file's text, or to null for a file to remove.
 2. The plugin puts `files` over the tree's files and reads them in the job's process, as a client's submit reads a directory, under the job's time and memory limits.
-3. `problems` gives what is wrong with each file that is no machine: its path and the text.
+3. `problems` gives what is wrong with each file that has a problem: its path and the text.
 4. With no problem, `tree` is a blob that holds the tree written out, its prefix and the version it was built from.
 
 - The submit is refused when the tree is at another version than the one it was built from, so a flow that is refused reads the tree again.

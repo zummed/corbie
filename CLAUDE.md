@@ -119,7 +119,7 @@ The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 
 ### Domain docs
 
-Single-context: one `GLOSSARY.md` and one `docs/adr/` at the root. See `docs/agents/domain.md`.
+Single-context: one `GLOSSARY.md` at the root. ADRs go in `docs/adr/` at the root, which the first ADR makes. See `docs/agents/domain.md`.
 
 ## Commits
 

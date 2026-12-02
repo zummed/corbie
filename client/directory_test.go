@@ -320,12 +320,15 @@ func TestLinkedContextReads(t *testing.T) {
 
 // A *.yaml file is a machine when it names its type, in itself or in a file
 // it includes. Every other one has no location and no problem, and is given
-// as a file with no type. A file read alone must name its type.
+// as a file with no type. A file that is not YAML, or whose include cannot
+// be read, is a machine with that problem. A file read alone must name its
+// type.
 func TestAFileWithATypeIsAMachine(t *testing.T) {
 	data := map[string]string{"notes.yaml": "# for later\n", "empty.yaml": "", "list.yaml": "- a\n", "people.yaml": "people: {}\n",
 		"toolkits/orders/toolkit.yaml": "description: The orders app.\n", "docker-compose.yaml": "services: {}\n",
 		"shared/flow.yaml": "flow: placed\nstages:\n  s: { job: { script: ./s.js } }\n", "shared/s.js": "return 1",
-		"placed.yaml": "include: shared/flow.yaml\n", "two.yaml": "flow: a\nstatechart: b\n"}
+		"placed.yaml": "include: shared/flow.yaml\n", "two.yaml": "flow: a\nstatechart: b\n",
+		"lost.yaml": "include: shared/missing.yaml\n", "broken.yaml": "a: [\n"}
 	dir := house(t, data)
 	tree, err := client.ReadTree(dir, "/x")
 	if err != nil {
@@ -338,7 +341,11 @@ func TestAFileWithATypeIsAMachine(t *testing.T) {
 			got[m.Path] = m.Problem.Error()
 		}
 	}
-	want := map[string]string{"placed.yaml": "", "shared/flow.yaml": "", "two.yaml": "it gives more than one type, flow: a at line 1, statechart: b at line 2: a machine has one"}
+	if lost := got["lost.yaml"]; !strings.HasPrefix(lost, `line 1: include: "shared/missing.yaml" cannot be read: `) || !strings.Contains(lost, "no such file") {
+		t.Fatalf("the file whose include is missing read %q", lost)
+	}
+	delete(got, "lost.yaml")
+	want := map[string]string{"broken.yaml": "this is not YAML that can be read: line 2: did not find expected node content", "placed.yaml": "", "shared/flow.yaml": "", "two.yaml": "it gives more than one type, flow: a at line 1, statechart: b at line 2: a machine has one"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("read %q", got)
 	}

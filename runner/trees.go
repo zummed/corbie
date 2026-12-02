@@ -77,7 +77,7 @@ func (c *channel) BuildTree(tree plugin.Tree, files map[string][]byte) ([]plugin
 		}
 		return read[name], nil
 	}
-	machines, _ := machine.ReadTree(tree.At, tree.File, slices.Collect(maps.Keys(held)), load)
+	machines, _, _ := machine.ReadTree(tree.At, tree.File, slices.Collect(maps.Keys(held)), load)
 	var problems []plugin.TreeProblem
 	for _, m := range machines {
 		if m.Problem != nil {

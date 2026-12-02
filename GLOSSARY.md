@@ -38,7 +38,7 @@ An item of an **agent**'s `tools:` or a **toolkit**'s list: a **job** written in
 The `description:` of a **machine** or a **tool**: what it is for.
 
 **Job**:
-The work a **stage**, a **state**, a **tool** or a **hook** asks for: a **script**, a **machine**, a **send** or a **command**.
+The work a **stage**, a **state**, a **tool** or a **hook** asks for: a **script**, a **machine**, a **send**, or a **command** it runs.
 
 **Script**:
 A JavaScript **job**, which a **runner** executes with the **permissions** the job was given.
@@ -47,7 +47,7 @@ A JavaScript **job**, which a **runner** executes with the **permissions** the j
 A **job** that delivers an **event** to an **address** and returns nothing.
 
 **Command**:
-A **job** (`command:`) that runs one of Corbie's commands, export, submit, ls or show, which the **controller** carries out as the **client** of the **run**'s **tree**.
+One of Corbie's commands, as the command line runs it. A **job** with `command:` runs export, submit, ls or show, which the **controller** carries out as the **client** of the **run**'s **tree**.
 
 **Hook**:
 A named item of a definition's `hooks:`: a `before:` **job** that must return `{ ok: true }` before another job starts, and an `after:` job that runs when another job is done. It applies to the jobs of its **machine** and of the machines below it.

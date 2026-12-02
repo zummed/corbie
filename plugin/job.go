@@ -64,7 +64,7 @@ type Channel interface {
 	WriteBlob(typ string, size int64, contents io.Reader) (blob.Ref, error)
 	Define(source string, files map[string]string) (blob.Ref, error)
 	// BuildTree reads a tree with files written over its own, a nil file
-	// removed. It gives what is wrong with each file that is no machine or,
+	// removed. It gives what is wrong with each file that has a problem or,
 	// with nothing wrong, the tree written out, as a blob the job made.
 	BuildTree(tree Tree, files map[string][]byte) (problems []TreeProblem, built *blob.Ref, err error)
 }

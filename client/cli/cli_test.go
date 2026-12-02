@@ -748,6 +748,7 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 		"ask.yaml":      "flow: ask\nstages:\n  a: { job: { call: answer, input: { n: 2 }, allow: [send:answer] } }\noutput: ${stages.a.output}\n",
 		"answer.yaml":   "flow: answer\ninput: { n: number }\nstages:\n  a: { job: { script: ./double.js, input: { n: \"${input.n}\" } } }\noutput: ${stages.a.output}\n",
 		"double.js":     "return input.n * 2",
+		"data.yml":      "flow: data\nstages:\n  a: { job: ./double.js }\n",
 		"notes.yaml":    "- later\n",
 		".parts/x.yaml": "flow: x\nstages:\n  a: { job: ./double.js }\n",
 	})
@@ -762,6 +763,8 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 		{filepath.Join(dir, "double.js"), dir, "a script file runs alone"},
 		{filepath.Join(dir, "notes.yaml"), dir, "it names no type"},
 		{filepath.Join(dir, ".parts", "x.yaml"), dir, "it is under a directory whose name starts with ."},
+		{filepath.Join(dir, "gone.yaml"), dir, "the directory has no file gone.yaml"},
+		{filepath.Join(dir, "data.yml"), dir, "it is no *.yaml file"},
 		{ask, t.TempDir(), "is not in"},
 		{dir, dir, "a directory or a test file takes no flag of a start"},
 	} {

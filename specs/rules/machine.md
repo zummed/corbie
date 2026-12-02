@@ -114,7 +114,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-35** A job of either kind has an input, the permissions it may use, a limit on time, and optionally a restart policy, written the same way for both; a script also has a limit on memory and tags that choose its runners.
 *Accept:* a script job written with all six is sent, carrying that input, those permissions and both limits, to a runner holding the tags; a machine job written with an input, a time limit and a restart policy behaves as parity cases 30, 98 and 62 show, and a machine job written with memory or tags is refused when checked.
 
-**R-mach-175** A job may be a command: `command:` names `export`, `submit`, `ls` or `show`, written out, and the job takes `input:`, `allow:`, `deny:`, `timeout:`, `approve:` and `meta:` and nothing else. A hook is no command, and a machine made while running that asks for one fails.
+**R-mach-175** A job may run a command: `command:` names `export`, `submit`, `ls` or `show`, written out, and the job takes `input:`, `allow:`, `deny:`, `timeout:`, `approve:` and `meta:` and nothing else. A hook runs no command, and a machine made while running that asks for a job that runs one fails.
 *Accept:* `TestJobsCommandIsWrittenOutAndRefusedWhenStale` and `Test_ctl_made_machine_runs_no_command`.
 
 **R-mach-136** A program using Corbie as a library can list a definition's jobs, each with its place.

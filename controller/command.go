@@ -118,18 +118,19 @@ func (b *build) commandFor(job *instance.Going, in string) (*machine.Error, erro
 	default:
 		return b.p.failf("%q is no command: the commands are %s", job.Command, strings.Join(machine.Commands, ", ")), nil
 	}
+	// A refusal names the command, as a person who reads it wrote it.
 	refused, err := b.refused(kind, value, layersOf(b.st, &job.Job, in))
+	if err == nil && refused == nil && kind == permission.At {
+		var why string
+		if why, err = b.p.refusePrefix(client, value); why != "" {
+			refused = &machine.Error{Status: machine.StatusDenied, Error: fmt.Sprintf("the job names the tree %s: %s", value, why)}
+		}
+	}
+	if refused != nil {
+		refused.Error = "command " + job.Command + ": " + refused.Error
+	}
 	if err != nil || refused != nil {
 		return refused, err
-	}
-	if kind == permission.At {
-		why, err := b.p.refusePrefix(client, value)
-		if err != nil {
-			return nil, err
-		}
-		if why != "" {
-			return &machine.Error{Status: machine.StatusDenied, Error: fmt.Sprintf("the job names the tree %s: %s", value, why)}, nil
-		}
 	}
 	job.Needs = kind + ":" + value
 	return nil, nil

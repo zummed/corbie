@@ -463,14 +463,17 @@ func recordIn(e *Env, file, dir string) (*client.Tree, *client.Machine, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	i := slices.IndexFunc(tree.Machines, func(m *client.Machine) bool { return m.Path == filepath.ToSlash(rel) })
+	i := slices.IndexFunc(tree.Machines, func(m *client.Machine) bool { return m.Path == rel })
 	switch {
 	case !inside:
 		return nil, nil, Mistake("%s is not in %s", file, dir)
-	case i < 0 && slices.Contains(tree.NoType, filepath.ToSlash(rel)):
+	case i >= 0:
+	case machine.NoLocation(rel) != "":
+		return nil, nil, Mistake("%s is no machine of the tree in %s: it %s", file, dir, machine.NoLocation(rel))
+	case slices.Contains(tree.NoType, rel):
 		return nil, nil, Mistake("%s is no machine of the tree in %s: it names no type", file, dir)
-	case i < 0:
-		return nil, nil, Mistake("%s is no machine of the tree in %s: it is under a directory whose name starts with .", file, dir)
+	default:
+		return nil, nil, Mistake("%s is no machine of the tree in %s: the directory has no file %s", file, dir, rel)
 	}
 	if err := reportProblems(e, tree); err != nil {
 		return nil, nil, err

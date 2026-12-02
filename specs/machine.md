@@ -137,9 +137,10 @@ $ corbie run submit house --at /home
 /home/devices/boiler     singleton   started <id>
 /home/rooms/thermostat   keyed       recorded
 /home/services/weather   transient   recorded
+no type: shared/base.yaml
 ```
 
-The submit starts the boiler's run. The thermostat starts a run for each room a send names, and the weather service one for each call or send. `house/shared/base.yaml` names no type, so it has no location and is printed as `no type`.
+The submit starts the boiler's run. The thermostat starts a run for each room a send names, and the weather service one for each call or send. `house/shared/base.yaml` names no type, so it has no location and is printed after the rows.
 
 Every run has a location, and its authority comes from it: its file's `allow:` and `hooks:`, its tree client's ceiling, and the secrets and values set at its location or above (see permission.md and secret.md).
 
@@ -298,7 +299,7 @@ A `default` that `properties` and `items` do not lead to from the top, such as o
 
 ## Jobs
 
-A machine contains jobs, which do its work. A job is a script, a machine, a send, or a command. A machine is named by its file (`machine:`) or by its location (`call:`), a send delivers an event and returns nothing, and a command is one of Corbie's commands, which the controller carries out as the client of the run's tree.
+A machine contains jobs, which do its work. A job is a script, a machine or a send, or it runs a command. A machine is named by its file (`machine:`) or by its location (`call:`), a send delivers an event and returns nothing, and a job with `command:` runs one of Corbie's commands, which the controller carries out as the client of the run's tree.
 
 | Job | What runs |
 |---|---|
@@ -306,7 +307,7 @@ A machine contains jobs, which do its work. A job is a script, a machine, a send
 | `machine: ./child.yaml` | the machine of that file, as a child run |
 | `call: services/weather` | the machine at that location, as a run of its own whose result is the job's output, or the run there that answers the call (see Sending and calling) |
 | `send: { to, event, data }` | nothing: the job delivers the event to a run and returns nothing |
-| `command: submit` | no script: the controller runs the command of that name, as the client of the run's tree (see A command) |
+| `command: submit` | no script: the controller runs the command of that name, as the client of the run's tree (see A job that runs a command) |
 
 A script or a machine has an input, the permissions it may use, a limit on time, and optionally a restart policy. A script also has a limit on memory and tags that choose which runners may take it.
 
@@ -471,7 +472,7 @@ A run started by a send or a call:
 
 For what a machine made while running may address, see [Words from outside](#words-from-outside).
 
-## A command
+## A job that runs a command
 
 A job with `command:` names one of Corbie's commands, by the name the command line has for it. The controller carries it out as the client that owns the tree of the job's run, by the code that takes that client's own message, and the job's output is what the client would be given.
 

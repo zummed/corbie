@@ -63,20 +63,33 @@ func TreePath(name string) error {
 	return nil
 }
 
-// Located says whether a file of a tree's directory, by its path from it,
-// may be a machine at a location: a *.yaml file, no test file, with no
-// directory above it whose name starts with a dot. It is a machine when it
-// names its type.
-func Located(file string) bool {
-	if !strings.HasSuffix(file, ".yaml") || IsTestFile(file) {
-		return false
+// NoLocation says why a file of a tree's directory, by its path from it,
+// has no location whatever it holds, as "is a test file", or gives "" for a
+// file that may have one: a *.yaml file, no test file, under no directory
+// whose name starts with a dot. Such a file is a machine when it names its
+// type.
+func NoLocation(file string) string {
+	switch {
+	case underDot(file):
+		return "is under a directory whose name starts with ."
+	case !strings.HasSuffix(file, ".yaml"):
+		return "is no *.yaml file"
+	case IsTestFile(file):
+		return "is a test file"
 	}
+	return ""
+}
+
+// underDot says whether a file of a tree's directory, by its path from it,
+// is under a directory whose name starts with a dot. No file there is a
+// machine, and no test file there is run with the tree.
+func underDot(file string) bool {
 	for at := path.Dir(path.Clean(file)); at != "."; at = path.Dir(at) {
 		if strings.HasPrefix(path.Base(at), ".") {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // Place checks the locations of a tree's machines at a prefix. A location's
@@ -108,18 +121,18 @@ func Place(at string, machines []*TreeFile) {
 // from the tree's directory, as a submit of the directory reads them. load
 // gives a file by its path. A file that cannot be read as a machine, or
 // whose path gives no location, is given with its Problem. noType is each
-// *.yaml file that names no type, and so is no machine. only is, for a tree
-// of one file, that file: its machine is at the prefix, and must name its
-// type.
-func ReadTree(at, only string, paths []string, load func(string) ([]byte, error)) (machines []*TreeFile, noType []string) {
+// *.yaml file that names no type, and so is no machine. tests is each test
+// file that is run with the tree. only is, for a tree of one file, that
+// file: its machine is at the prefix, and must name its type.
+func ReadTree(at, only string, paths []string, load func(string) ([]byte, error)) (machines []*TreeFile, noType, tests []string) {
 	if only != "" {
 		m := &TreeFile{Path: only, Location: at}
 		if src, err := load(only); err != nil {
 			m.Problem = err
 		} else {
-			m.Draft, m.Problem = ParseAt(only, src, load, nil)
+			m.Draft, m.Problem = ParseAt(only, src, load, false)
 		}
-		return []*TreeFile{m}, nil
+		return []*TreeFile{m}, nil, nil
 	}
 	// The files are read in the order a walk of the directory gives them:
 	// by each name on the way, so that a directory's files follow it.
@@ -127,14 +140,17 @@ func ReadTree(at, only string, paths []string, load func(string) ([]byte, error)
 		return slices.Compare(strings.Split(a, "/"), strings.Split(b, "/"))
 	})
 	for _, file := range paths {
-		if !Located(file) {
+		if IsTestFile(file) && !underDot(file) {
+			tests = append(tests, file)
+		}
+		if NoLocation(file) != "" {
 			continue
 		}
 		m := &TreeFile{Path: file, Location: at + "/" + strings.TrimSuffix(file, ".yaml")}
 		if src, err := load(file); err != nil {
 			m.Problem = err
 		} else {
-			m.Draft, m.Problem = ParseAt(file, src, load, Located)
+			m.Draft, m.Problem = ParseAt(file, src, load, true)
 		}
 		if m.Problem == errNoType {
 			noType = append(noType, file)
@@ -143,7 +159,7 @@ func ReadTree(at, only string, paths []string, load func(string) ([]byte, error)
 		machines = append(machines, m)
 	}
 	Place(at, machines)
-	return machines, noType
+	return machines, noType, tests
 }
 
 // Allows gives every allow entry a draft writes: the definition's, each

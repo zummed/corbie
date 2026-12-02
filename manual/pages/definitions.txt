@@ -210,19 +210,19 @@ send that needs its result.
 Jobs
 ----
 
-A machine contains jobs. A job is a script, a machine, a send, or a command. A
-machine is named by its file (`machine:`) or by its location (`call:`), a send
-delivers an event and returns nothing, and a command (`command:`) is one of
-Corbie's commands, which the controller carries out. A runner executes a script; a machine named
-by its file runs as a child run, and one named by its location as a run of its
-own whose result is the job's output.
+A machine contains jobs. A job is a script, a machine or a send, or it runs a
+command. A machine is named by its file (`machine:`) or by its location
+(`call:`), a send delivers an event and returns nothing, and a job with
+`command:` runs one of Corbie's commands, which the controller carries out. A
+runner executes a script; a machine named by its file runs as a child run, and
+one named by its location as a run of its own whose result is the job's output.
 
   script: ./fetch.js           a script file
   machine: ./child.yaml        a definition file, or a definition written in place
   send: { to, event, data }    an event sent to a run by its address
   call: services/weather      a location whose run the job calls and waits for, as below
   key: "${input.user}"         with call: of a keyed location, the key of the run it calls
-  command: export              a command, run as the client that owns the run's tree, as below
+  command: export              one of Corbie's commands, run as the client that owns the run's tree, as below
   input: { url: "${item}" }    the input of the script, the child run, the called run or the command
   allow: [net:example.com]     for a script, what the job may do, with the definition's `allow:`;
                                for a machine, a limit on everything the child run does
@@ -393,8 +393,8 @@ records, tickets and files, and those of the runs below them.
 - A run keeps the list it started with.
 - A client the controller does not trust reads nothing. The submit prints its name.
 
-A command
----------
+A job that runs a command
+-------------------------
 
 A job with `command:` does what the command of that name does, as the client
 that owns the tree of the job's run. The controller carries it out, and no
@@ -536,7 +536,7 @@ outside. It names no hook and no address.
   starts. The hooks above it that were not made while running run for its
   jobs, and its jobs give them no `meta`.
 - A machine made while running sends only to its parent and its children. A
-  send to an address, a call or a command fails it.
+  send to an address, a call or a job that runs a command fails it.
 - A machine made while running writes the names of its jobs and tools. Write a
   hook for its jobs with `when: "${job.approve}"`, and not with a name.
 - The entries a toolkit's job gives are words from outside too. Corbie keeps

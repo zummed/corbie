@@ -376,6 +376,7 @@ A `*.yaml` file is a machine when it names its type, in itself or in a file it i
 - A file with no type, such as `shared/base.yaml` or `docker-compose.yaml`, has no location: nothing runs there, and a send or a call to its path is to no location. A machine still includes it and reads it with `files:`.
 - A file under a directory whose name starts with `.`, such as `.packs/` or `.github/`, has no location whatever it holds. A machine still includes it, runs it with `machine:` and reads it with `files:`.
 - The submit prints each `*.yaml` it read with no type, as `no type: shared/base.yaml`, after the rows.
+- A `*.yaml` file that is not YAML, or whose include cannot be read, is a machine with a problem, and the submit fails.
 - A file whose type is removed after a submit is no machine, so the next submit removes its location and cancels its runs.
 - A file whose name ends in `.test.yaml` is a test file (see Test files). It has no location, and a submit sends nothing of it.
 - A file given alone, to `corbie run submit <file>` or `corbie test <file>`, is a tree of its own, and must name its type.
@@ -466,7 +467,6 @@ the removal is in the controller's inbox; the controller acts on it when it next
 - A submit at a prefix inside or above another tree is refused, naming that tree. `/` is never a tree.
 - A submit at a tree another client owns is refused, naming the owner.
 - A submit at a prefix that no `at:` entry of the client's ceiling matches is refused.
-- A file under a directory whose name starts with a dot is read as any other: `.work/review.yaml` submitted at `/project` is at `/project/.work/review`.
 - A file beside a directory of the same name, as `boiler.yaml` beside `boiler/x.yaml`, is refused with the files below it, because a location has nothing below it. They are reported among the files with problems.
 - A file with a problem is reported, and its location keeps what was recorded before. A problem with one file leaves the rest done. With `--json` the command prints `{ taken, refused, tree, problems, no_type }`, as a gateway answers a submit: `tree` is what the submit did, `problems` gives each problem's text by location, and `no_type` each `*.yaml` with no type.
 - A file that marks a job for approval and has no `before` hook is recorded, since it may run as another machine's child under that machine's hooks. A run started at its location is refused.
@@ -644,7 +644,7 @@ A submit is an upload form: the prefix, and each file of the directory by its pa
 
 1. The gateway writes the files into a directory of its own computer.
 2. It reads them as `corbie run submit` reads a directory, and sends the submit as the caller's client.
-3. It answers with the receipt, and what is wrong with each file that is no machine, by its location.
+3. It answers with the receipt, and what is wrong with each file that has a problem, by its location.
 
 `GET /trees?at=<prefix>` gives the tree's files to the tree's client, as `{ version, files }`. Each file is `{ text }`, or `{ base64 }` where its bytes are no UTF-8 text. `corbie run export` and `corbie run diff` through a gateway ask this route.
 

@@ -22,9 +22,10 @@ type.
 - `corbie add` writes no `.corbieignore`. `.packs/` starts with `.`, so
   none of its files has a location.
 
-A job that runs one of Corbie's commands writes `command:` where it wrote
-`client:`, which is refused: `command: export`, `command: submit`,
-`command: ls` or `command: show`. A hook reads it as `job.command`.
+A job that runs one of Corbie's commands is written with `command:`:
+`command: export`, `command: submit`, `command: ls` or `command: show`. A job
+written with `client:` is refused: write `command:` in its place. A hook reads
+the command as `job.command`.
 
 After 0.47.0
 ------------

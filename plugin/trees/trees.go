@@ -96,7 +96,7 @@ Options:
           to remove; the tree's other files stay
 
 Returns:
-  problems   what is wrong with each file that is no machine: { path, text }
+  problems   what is wrong with each file that has a problem: { path, text }
   tree       with no problem, the tree written out, as a blob: the input.tree of a
              job with command: submit
 

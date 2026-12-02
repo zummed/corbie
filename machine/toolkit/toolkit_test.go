@@ -228,7 +228,7 @@ func parseOrders(src string) (*machine.Definition, error) {
 		}
 		return []byte(text), nil
 	}
-	draft, err := machine.ParseAt("kits/orders.yaml", []byte(src), load, func(string) bool { return true })
+	draft, err := machine.ParseAt("kits/orders.yaml", []byte(src), load, true)
 	if err != nil {
 		return nil, err
 	}

@@ -5,10 +5,10 @@ What it is
 
 A machine is a YAML definition. It contains jobs, and it defines the control
 flow between them: which jobs run, in what order and under what conditions. A
-job is a script, a machine, a send, or a command. A machine is named by its
-file (`machine:`) or by its location (`call:`), a send delivers an event and
-returns nothing, and a command (`command:`) is one of Corbie's commands, which
-the controller carries out.
+job is a script, a machine or a send, or it runs a command. A machine is named
+by its file (`machine:`) or by its location (`call:`), a send delivers an event
+and returns nothing, and a job with `command:` runs one of Corbie's commands,
+which the controller carries out.
 
     # title.yaml
     flow: fetch-title

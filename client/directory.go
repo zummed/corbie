@@ -68,35 +68,17 @@ func ReadTree(dir, at string) (*Tree, error) {
 		return nil, fmt.Errorf("--at %s: %w", at, err)
 	}
 	t := &Tree{Prefix: at, Directory: full, Files: map[string][]byte{}}
-	// The files that may be machines, by their paths: which of them are,
-	// and what each reads, is the same for a directory and for a tree a job
-	// builds.
+	// Which files are machines, and what each reads, is the same for a
+	// directory and for a tree a job builds.
 	var paths []string
-	err = filepath.WalkDir(full, func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(full, name)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		switch {
-		case d.IsDir() && rel != "." && strings.HasPrefix(d.Name(), "."):
-			return filepath.SkipDir
-		case d.IsDir() || !strings.HasSuffix(d.Name(), ".yaml"):
-			return nil
-		case IsTest(d.Name()):
-			t.Tests = append(t.Tests, rel)
-			return nil
-		}
+	err = walkTree(full, func(rel string, _ fs.DirEntry) error {
 		paths = append(paths, rel)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	t.Machines, t.NoType = machine.ReadTree(at, "", paths, loader(full, t.Files))
+	t.Machines, t.NoType, t.Tests = machine.ReadTree(at, "", paths, loader(full, t.Files))
 	if err := readAll(full, t.Files); err != nil {
 		return nil, err
 	}
@@ -114,24 +96,33 @@ func DirectoryFiles(dir string) (map[string][]byte, error) {
 // readAll reads every file in dir and below it into files, by its path from
 // dir, but for .git and the config directory. A link is no file.
 func readAll(dir string, files map[string][]byte) error {
+	return walkTree(dir, func(rel string, d fs.DirEntry) error {
+		if !d.Type().IsRegular() || files[rel] != nil {
+			return nil
+		}
+		var err error
+		files[rel], err = os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		return err
+	})
+}
+
+// walkTree calls each with every entry in dir and below it that is no
+// directory, by its path from dir, but for .git and the config directory.
+func walkTree(dir string, each func(rel string, d fs.DirEntry) error) error {
 	return filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
+		switch {
+		case err != nil:
 			return err
-		}
-		if !machine.TreeName(d.Name()) && d.IsDir() {
+		case !machine.TreeName(d.Name()) && d.IsDir():
 			return filepath.SkipDir
-		}
-		if !machine.TreeName(d.Name()) {
+		case !machine.TreeName(d.Name()), d.IsDir():
 			return nil
 		}
 		rel, err := filepath.Rel(dir, name)
-		if err != nil || !d.Type().IsRegular() {
+		if err != nil {
 			return err
 		}
-		if rel = filepath.ToSlash(rel); files[rel] == nil {
-			files[rel], err = os.ReadFile(name)
-		}
-		return err
+		return each(filepath.ToSlash(rel), d)
 	})
 }
 
@@ -160,7 +151,7 @@ func ReadFile(dir, rel, at string, job ScriptJob) (*Tree, error) {
 			return nil, err
 		}
 	} else {
-		t.Machines, _ = machine.ReadTree(at, rel, nil, loader(dir, t.Files))
+		t.Machines, _, _ = machine.ReadTree(at, rel, nil, loader(dir, t.Files))
 	}
 	return t, nil
 }

@@ -217,7 +217,7 @@ func Test_ctl_job_submit_is_checked_again(t *testing.T) {
 // A job runs a command only where every layer holds the permission it
 // needs: the job's own list, a start's list and the client's ceiling. It
 // acts as the client that owns its run's tree, so a tree and a run of
-// another client are refused it.
+// another client are refused it. A denial names the command.
 func Test_ctl_command_needs_every_layer(t *testing.T) {
 	w := newWorld(t)
 	w.xTree()
@@ -259,11 +259,11 @@ func Test_ctl_command_needs_every_layer(t *testing.T) {
 		status string
 		says   string
 	}{
-		"no at: in the job's list":   {start(w.client, unallowed, client.Start{Input: map[string]any{"at": "/x"}}), "denied", "at:/x"},
-		"no at: in the start's list": {start(w.client, exporter, client.Start{Input: map[string]any{"at": "/x"}, Allow: &permission.Layer{Allow: []string{"network"}}}), "denied", "at:/x"},
-		"another client's tree":      {start(c2, exporter, client.Start{Input: map[string]any{"at": "/x"}}), "denied", "the tree /x belongs to the client c1"},
+		"no at: in the job's list":   {start(w.client, unallowed, client.Start{Input: map[string]any{"at": "/x"}}), "denied", "command export: at:/x was refused by"},
+		"no at: in the start's list": {start(w.client, exporter, client.Start{Input: map[string]any{"at": "/x"}, Allow: &permission.Layer{Allow: []string{"network"}}}), "denied", "command export: at:/x was refused by"},
+		"another client's tree":      {start(c2, exporter, client.Start{Input: map[string]any{"at": "/x"}}), "denied", "command export: the job names the tree /x: the tree /x belongs to the client c1"},
 		"another client's run":       {start(c2, shower, client.Start{Input: map[string]any{"run": own}}), "error", "no such run of this client's: the run is in a tree of the client c1"},
-		"no runs: in the job's list": {start(w.client, strings.Replace(shower, `, allow: ["runs:/x"]`, "", 1), client.Start{Input: map[string]any{"run": own}}), "denied", "runs:/x/m"},
+		"no runs: in the job's list": {start(w.client, strings.Replace(shower, `, allow: ["runs:/x"]`, "", 1), client.Start{Input: map[string]any{"run": own}}), "denied", "command show: runs:/x/m was refused by"},
 		"a run that is none":         {start(w.client, shower, client.Start{Input: map[string]any{"run": "c1/20261010T120000.000Z-0000000000"}}), "error", "there is no such run"},
 	} {
 		if status, text := w.failed(tried.run); status != tried.status || !strings.Contains(text, tried.says) {
@@ -272,7 +272,7 @@ func Test_ctl_command_needs_every_layer(t *testing.T) {
 	}
 	// A ceiling that lacks the tree's prefix refuses the command.
 	narrow := w.clientOf(narrowID)
-	if status, text := w.failed(start(narrow, exporter, client.Start{Input: map[string]any{"at": "/x"}})); status != "denied" || !strings.Contains(text, "the ceiling of the client") {
+	if status, text := w.failed(start(narrow, exporter, client.Start{Input: map[string]any{"at": "/x"}})); status != "denied" || !strings.Contains(text, "command export: at:/x was refused by the ceiling of the client") {
 		t.Errorf("under a narrow ceiling the run ended %s: %s", status, text)
 	}
 	// The tree's client is shown its run and lists it; another client's

@@ -100,7 +100,7 @@ shop$ corbie client card | ssh ctl corbie controller enrol - --ceiling "at:/shop
 
 ## A job that runs a command
 
-A job with `command:` runs a command as the client that owns its run's tree, where every layer of the job holds the permission the command needs (see [Machines](machine.md#a-command)).
+A job with `command:` runs a command as the client that owns its run's tree, where every layer of the job holds the permission the command needs (see [Machines](machine.md#a-job-that-runs-a-command)).
 
 ```
 the job in /builder/change      command: submit, input: { at: /house }, allow: [at:/house]
@@ -115,6 +115,7 @@ the job may                     submit /house
 | `runs:<prefix>` | `ls` and `show` of the runs at the prefix or under it |
 
 - The job acts as the client that owns the tree of its run. A tree another client owns is refused, and so is a run in another client's tree, also one whose file's `read:` lists that client.
+- A refusal names the command, as `command submit: at:/house was refused by the job "submit" in the definition of "change"`, and the line to add.
 - An `at:` entry is a `runs:` entry for its prefix, so a job allowed to submit a tree reads its runs.
 - A job allowed `runs:` and no `at:` reads runs and changes nothing.
 - The runner's ceiling takes no part, and holds neither kind: the controller carries the command out.

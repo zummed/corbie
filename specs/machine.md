@@ -1,18 +1,25 @@
 # Machines
 
-A machine is a definition that Corbie runs. There are five types: flow, statechart, agent, decision and toolkit. Flow, statechart and toolkit each have an area, and agent and decision, which call a model, share one. This area is what they all share: how a machine runs, how a definition is written, where it lives, what a machine can receive, and the hooks that run before and after its jobs.
+A machine is a definition that Corbie runs, of one of five types: flow, statechart, agent, decision and toolkit. Flow, statechart and toolkit each have an area, and agent and decision, which call a model, share one. This area gives what every type shares: how a machine runs, how a definition is written, where it lives, what a machine can receive, and the hooks that run before and after its jobs.
 
 ## Steps
 
-A machine runs as a series of steps and never as one long process. A step is given the definition, the state the machine was left in, and the events that have arrived since. It returns the new state and a list of requests. That is all a step does. The work it asks for is done by its jobs, which are scripts and other machines. Steps of one run happen one at a time and in order.
+A machine runs as a series of steps, never as one long process. Steps of one run are taken one at a time, in order.
+
+```
+  a step is given   the definition, the state the machine was left in, and the events that arrived since
+  a step returns    the new state and a list of requests
+```
+
+A step does nothing else: its jobs, which are scripts and other machines, do the work it asks for.
 
 Because a step depends on nothing but what it is given, taking the same step twice gives the same answer, and everything a machine has ever done can be read back from its record.
 
-A machine runs until it reaches an end of its own, is cancelled, or passes its timeout if it has one. One with no timeout may run for ever. Waiting costs nothing: a machine that is waiting is just a record in the store.
+A machine runs until a step of its own ends it, it is cancelled, or it passes its timeout. One with no timeout may run for ever. A machine that is waiting costs nothing: it is a record in the store.
 
 ## Definitions
 
-A definition is data, written in YAML. Exactly one of its fields is `flow:`, `statechart:`, `agent:`, `decision:` or `toolkit:`, which gives its type and its name. That field may be written anywhere in the mapping, or come from a file the definition includes, and a definition with none or with two is refused. It may give the shape of its input, how long its runs are kept, and its limits.
+A definition is data, written in YAML, and may give the shape of its input, how long its runs are kept, and its limits. Exactly one of its fields is `flow:`, `statechart:`, `agent:`, `decision:` or `toolkit:`, which gives its type and its name, written anywhere in the mapping or in a file the definition includes. A definition with none or with two is refused.
 
 A definition may carry `meta:`, with any value. Corbie keeps it with the stored definition, never reads it, and fills in no expression in it. An application keeps its own data there, such as when to start the machine.
 
@@ -26,7 +33,7 @@ title: "${input.channel}: ${input.said}"     # a run's title: "#testing: give me
 
 A title that cannot be filled in fails the run at its first step, as an input that does not fit does.
 
-Definitions are meant to be written by people and by models, so each type offers short forms where they read better. Each short form has one meaning and one place it can be written. When a client sends a definition, every short form is filled out into one full form, and only the full form is stored and run. The same filling-out is how a type offers a convenience over something Corbie already does: where a feature can be expressed as a short form over an existing mechanism it is, and the machine that runs never learns of it.
+People and models write definitions, so each type offers short forms where they read better, each with one meaning and one place it can be written. When a client sends a definition, it fills out every short form into one full form, and only the full form is stored and run. A type offers a convenience over something Corbie already does as a short form over the existing mechanism, and the machine that runs never learns of it.
 
 What a definition may hold is said once. Each mapping in it has a shape: the definition itself, a job, an agent's model, a state. A shape is the mapping's fields, with the kind of value each takes and what each is for.
 
@@ -86,14 +93,14 @@ allow: ["fs.read:${input.dir}/**"]
 
 The client writes the definition out before it sends it:
 
-1. It reads each file the definition names. A file holds any fields. One may give the type, which the definition takes, and a definition that writes a type too writes the same one. `base.yaml` gives none, so in a tree it is no machine (see Locations).
+1. It reads each file the definition names, which holds any fields. A file may give the type, which the definition takes, and a definition that writes a type too writes the same one. `base.yaml` gives none, so in a tree it is no machine (see Locations).
 2. In a mapping, it merges in the included fields at every depth. `family.yaml`'s `model:` gets `name` and `secret` from `base.yaml`, and keeps its own `effort`.
 3. In a list or a text, it replaces an item `{ include: <file> }` with that file's list or text, and `{ include: <file>#<path> }` with the value at that path.
 4. It sends the result, which holds no `include:` and keeps each value's file and line.
 
 - A value the including file writes wins over an included one, at every depth. A file's values win over those of the files it includes, and an earlier file's over a later one's. A file merged in whole by two routes is merged once; a `#path` item is always replaced.
 - A list or a text the including file writes replaces the included one whole. `family.yaml`'s `allow:` replaces `base.yaml`'s, so it takes the base's items back with `#allow`.
-- Nothing an include gives can be taken away. A file takes only part of another by naming each part with `#path`: `tools: { read: { include: ./tools.yaml#read } }` takes one tool, and a tool added to `tools.yaml` later does not reach it.
+- Nothing an include gives can be taken away. A file takes only part of another by naming each part with `#path`: `tools: { read: { include: ./tools.yaml#read } }` takes one tool, and a tool added to `tools.yaml` later is not added to it.
 - A text may be a list of pieces, each a text or `{ include: … }`, joined by one empty line. A single `{ include: file.md }` in a text field is a text of one piece.
 - `${…}` in an included text is an expression, filled in at run time like any text. A literal `${` is written `${'${'}`.
 - An included file is part of the machine that includes it. Its expressions read that machine's `input`, `values` and `run`, its secret names are looked up at that machine's location, and that machine's `allow:`, `deny:` and `approve:` cover its jobs.
@@ -114,15 +121,20 @@ allow:
 - A file is read as a definition is: a number is a number, and a value YAML would read as a date stays the text written. An empty file is refused.
 - A path in a file reads as any path does, and `./` from that file's own directory. What a shape gives as a value, such as `input:` or `meta:`, stays as it is written, whatever it holds.
 - A problem in an included file names that file: `tools/lights.yaml:4: tools.lights.colour: …`.
-- More than 1,000 includes written out by one definition, and what is below it, are refused. A file reached by two routes counts each time, though its values are merged once.
+- More than 1,000 includes written out by one definition, and what is below it, are refused. A file included by two routes counts each time, though its values are merged once.
 
-A definition is checked as a whole, and everything wrong with it is reported together. Each problem names its place and the line of the value written nearest it, and its file when the problem is in another file, as a path from the definition's directory: `line 8: tools.tell.does: …`, `kids/kid.yaml:2: value: …`. A stored definition has no lines, so the controller's check gives none. The client checks it before sending, so mistakes are found at once, and the controller checks it again with the same code, because it does not take a client's word.
+A definition is checked as a whole, and everything wrong with it is reported together. Each problem names its place, the line of the value written nearest it, and its file when the problem is in another file, as a path from the definition's directory: `line 8: tools.tell.does: …`, `kids/kid.yaml:2: value: …`.
+
+- The client checks a definition before sending it, so mistakes are found at once.
+- The controller checks it again with the same code, since it does not take a client's word. A stored definition has no lines, so the controller's check gives none.
 
 A run never changes its definition. A machine that wants to change how it works changes a child's definition and starts the child again.
 
 ## Locations
 
-A client submits a directory at a prefix, and the directory becomes a tree (see client.md). Each `*.yaml` in it that names its type, in itself or in a file it includes, is a machine with a location: its path under the prefix, without `.yaml`. A file with no type, and every file under a directory whose name starts with `.`, has none: nothing runs there and nothing can be sent to it. A machine still includes it and reads it with `files:`, and runs one that has a type as a child. A test file, whose name ends in `.test.yaml`, has none either: it is no machine, and `corbie test` runs its cases (see client.md).
+A client submits a directory at a prefix, and the directory becomes a tree (see client.md). Each `*.yaml` in it that names its type, in itself or in a file it includes, is a machine with a location: its path under the prefix, without `.yaml`.
+
+A file with no type, and every file under a directory whose name starts with `.`, has no location: nothing runs there and nothing can be sent to it. A machine still includes such a file and reads it with `files:`, and runs one that has a type as a child. A test file, whose name ends in `.test.yaml`, has none either: it is no machine, and `corbie test` runs its cases (see client.md).
 
 `lifetime:` says how runs start at a location:
 
@@ -194,7 +206,13 @@ A run keeps the definition it started with, and a submit changes what new runs g
 
 ## Values
 
-Any value in a definition may be an expression, written `${…}`. A value that is exactly one expression takes the expression's value, whatever its type. Text with expressions inside it is text with the values filled in. Everything else is literal.
+Any value in a definition may be an expression, written `${…}`:
+
+```
+  exactly one expression        the expression's value, whatever its type
+  text with expressions in it   the text with the values filled in
+  anything else                 literal
+```
 
 A condition, such as `when:`, is exactly one expression. It holds unless its value is false, null, zero or empty text.
 
@@ -317,7 +335,15 @@ A `timeout:` with an expression is filled in when its job is asked for, and `lim
 
 A job may be written where it is used or kept in its own file. A script is a file named by its path, and its job lists the files the script loads; a client sends them along with the definition.
 
-The context is the directory a client submits as a tree. For a single file it is the directory the client submits from, or the file's own directory for a file outside it. Every file a definition names is in it or below it, and nothing outside it is read. A machine made while running has the files it was given as its context.
+The context is where a definition's files are read from:
+
+```
+  a tree                         the directory the client submits as the tree
+  a single file                  the directory the client submits from, or the file's own directory for a file outside it
+  a machine made while running   the files it was given
+```
+
+Every file a definition names is in the context or below it, and nothing outside it is read.
 
 | A path written as | Is read from |
 |---|---|
@@ -347,7 +373,15 @@ The record and every watcher use these names.
 
 ## Events
 
-Everything that reaches a machine is an event, and every event has the same shape: a name, where it came from, and its data. A machine is started by a `start` event carrying its input. A job that ends well arrives as `done`, and its data is its output. One that does not arrives as `failed`, and its data is its error together with whatever output it still gave. A timer arrives under the timer's name. An answer to a ticket arrives under the ticket's name, and is marked as an answer, which no other event can be.
+Everything a machine is given is an event, and every event has the same shape: a name, where it came from, and its data.
+
+```
+  start             the machine is started; its data is the input
+  done              a job ended well; its data is the job's output
+  failed            a job did not end well; its data is its error and whatever output it still gave
+  a timer's name    the timer came due
+  a ticket's name   an answer to the ticket, marked as an answer, which no other event can be
+```
 
 A job can also send events up while it is still going. A script does it by emitting a named value, and a child machine by sending an event to its parent. The two are the same thing and arrive the same way, as an event with that name from that job.
 
@@ -443,7 +477,7 @@ The controller writes the principal a client sent an event for into `event.princ
 
 - An event to the run's address and an answer to a ticket each have `event.principal`.
 - Both are empty when the client named no principal, and for what another run sent or started.
-- A principal is the client's claim. A machine that decides by one trusts every client its `receive:` admits, and every client that holds its ticket.
+- A principal is the client's claim. A machine whose conditions read one trusts every client its `receive:` admits, and every client that holds its ticket.
 
 ```yaml
 on:
@@ -504,11 +538,15 @@ A flow reads a tree, changes it in a script and submits it in three stages (see 
 
 ## Children
 
-Larger machines are built from smaller ones. A child is started by a job and its ending is one event to its parent. A child never outlives its parent: when a machine ends or is cancelled, every script job and every machine below it is cancelled too. A run started by a send or a call is a root and no child of its sender.
+Larger machines are built from smaller ones: a job starts a child, and the child's ending is one event to its parent. A child never outlives its parent: when a machine ends or is cancelled, every script job and every machine below it is cancelled. A run started by a send or a call is a root and no child of its sender.
 
-A definition can be made while a machine runs, by a script or by an agent, and run as a child. It is filled out, checked and stored exactly as one sent by a client is, in the process of the job that defines it (see Runner). It is checked again when a job starts it, as any definition is, and whether its marked jobs have a `before` hook, since that depends on what is above it. Each of its steps is taken in a process of its own (see Controller).
+A script or an agent can make a definition while a machine runs, and run it as a child:
 
-By default a root may have sixteen levels of machines below it, and a hook that is a machine uses a level like any child. A definition may also limit how many jobs a run starts. A job past either limit fails and is not restarted.
+1. The definition is filled out, checked and stored exactly as one sent by a client is, in the process of the job that defines it (see Runner).
+2. It is checked again when a job starts it, as any definition is, with whether its marked jobs have a `before` hook, since that depends on what is above it.
+3. Each of its steps is taken in a process of its own (see Controller).
+
+By default a root may have sixteen levels of machines below it, and a hook that is a machine uses a level like any child. A definition may limit how many jobs a run starts. A job past either limit fails and is not restarted.
 
 ## Waiting on the outside
 
@@ -675,14 +713,16 @@ hooks:
 
 A definition made while running, which a script or a model wrote, is words from outside: no owner wrote it. It names no hook and no address, and each of its steps is taken in a process of its own (see Controller).
 
-- A machine made while running may address only its parent and its children. The hooks above it that were not made while running are for its jobs, and it gives hooks no `meta`. It writes the names of its jobs and tools, so a hook whose `when:` reads `job.name` or `job.tool` may not run for them, and one whose `when:` reads `job.approve`, which the controller works out, does. One that writes `hooks:` fails as it starts, and one that sends to an address or calls a location fails then.
+- A machine made while running may address only its parent and its children. One that sends to an address or calls a location fails then.
+- The hooks above a machine made while running that were not made while running are for its jobs, and it gives hooks no `meta`. One that writes `hooks:` fails as it starts.
+- A machine made while running writes the names of its jobs and tools, so a hook whose `when:` reads `job.name` or `job.tool` may not run for them. One whose `when:` reads `job.approve`, which the controller works out, does.
 - The tools and toolkits a toolkit's job gives are words from outside too. Corbie keeps each one's kind, its name, its description and the shape of its arguments, as data: no step compiles them, and nothing else is read from them (see toolkit.md).
 
 ## Failure
 
 A job fails with an error, by running out of time, by being denied, or by being cancelled. A denial says what was refused, which layer refused it and what would fix it, and passes through a machine to its parent unchanged.
 
-Nothing runs again unless its job says `restart:`. The policy is on the job and not on what it runs, so a definition says only what a machine does, and a machine is restarted by wrapping it in a job.
+By default nothing runs again: a job runs again only by its `restart:`. The policy is on the job and not on what it runs, so a definition says only what a machine does, and a machine is restarted by wrapping it in a job.
 
 ```yaml
 job: { script: ./fetch.js, restart: { limit: 2 } }
@@ -713,4 +753,8 @@ A machine reacts to a failure as to any event. A failure it has no rule for fail
 
 ## Machine types
 
-A type is an extension like any other. It supplies the shape of its definitions, the filling-out of its short forms, the check of its definitions, its step, the state of its run a watcher is shown (see Runs), and its page of the manual. A type that takes shapes from outside as it runs says so from a definition read as plain JSON, and so does a type whose runs read, at their first step, the machine recorded at a location, naming those locations. A type may also give, from a run's definition, state and input, the value that run hands to the run a submit starts in its place. Everything in this area is supplied by Corbie, the same for every type, and no type has its own version of any of it.
+A type is an extension like any other. It supplies the shape of its definitions, the filling-out of its short forms, the check of its definitions, its step, the state of its run a watcher is shown (see Runs), and its page of the manual. Everything in this area is supplied by Corbie, the same for every type, and no type has its own version of any of it.
+
+- A type that takes shapes from outside as it runs reports that it does, from a definition read as plain JSON.
+- A type whose runs read, at their first step, the machine recorded at a location names those locations, from a definition read as plain JSON.
+- A type may give, from a run's definition, state and input, the value that run hands to the run a submit starts in its place.

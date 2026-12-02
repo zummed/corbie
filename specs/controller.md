@@ -1,16 +1,26 @@
 # Controller
 
-The controller advances machines. It owns every run's head and record, and it is the only party that takes a step. It has no listener and no interface of its own: it reads its inbox in the store, and everything it does is a write to the store.
+The controller runs machines. It owns every run's head and record, and it is the only party that takes a step. It has no listener and no interface of its own: it reads its inbox in the store, and everything it does is a write to the store.
 
 It brings nothing with it but its private key. Its list of trusted parties, its trees, and the secrets and values set at locations are in the store, like everything else.
 
 ## What arrives
 
-Everything that makes a machine move arrives as a message in the controller's inbox or as a wake coming due.
+Everything that makes a machine move arrives as a message in the controller's inbox or as a wake coming due:
 
-A message comes from a client submitting a tree, starting a run, cancelling one, sending an event, calling a location, answering a ticket or setting, removing or listing its secrets and values; from a runner returning a job's result or passing on an emit the machine wants; or from the controller itself, which is how a child's start, a child's ending, events between a parent and a child, and sends and calls between runs travel. A wake is anything owed to time: a machine's timer, a machine's timeout, a job's result falling due, the next attempt at a job.
+```
+  a client's message        it submits a tree, starts or cancels a run, sends an event, calls a location, answers a ticket, or sets, removes or lists its secrets and values
+  a runner's message        it returns a job's result, or passes on an emit the machine wants
+  the controller's message  a child's start, a child's ending, events between a parent and a child, and sends and calls between runs
+  a wake                    a machine's timer, a machine's timeout, a job's result falling due, the next attempt at a job
+```
 
-The controller accepts a message only from a party it trusts, signed by that party and sealed to itself. A client may cancel only runs at its own trees' locations, and may answer any ticket it holds. It starts a run in another client's tree only with a call or a send: its start of a location in another client's tree is a call. A client's send or call is checked as a run's is (see Sending and calling). A result or an emit is accepted only for a job the run is still waiting on, from the runner the job was sent to.
+The controller accepts a message only from a party it trusts, signed by that party and sealed to itself.
+
+- A client may cancel only runs at its own trees' locations, and may answer any ticket it holds.
+- A client starts a run in another client's tree only with a call or a send: its start of a location in another client's tree is a call.
+- A client's send or call is checked as a run's is (see Sending and calling).
+- A result or an emit is accepted only for a job the run is still waiting on, from the runner the job was sent to.
 
 A sender's messages are named so that they sort in the order they were sent, and the controller takes them in that order.
 
@@ -21,8 +31,8 @@ Messages may arrive more than once and nothing is harmed. Each kind is checked a
 For each run with something waiting, the controller does five things in this order.
 
 1. **Find the latest step.** The head says roughly where the run is; the controller reads step entries from there to the last one.
-2. **Write the next step.** It gives the machine the events from every message and due wake for the run, in order, and writes the result as the next numbered step, only-if-new. The entry names the messages and wakes it used. If the number is taken, another copy got there first: read what it wrote and go back to 1.
-3. **Carry out what the entry asks for.** Send script jobs, start children, send events, write wakes, copy blobs to a parent, write receipts. Every one is written only-if-new under a name the entry gives. The entry says where each script and machine is, and how long the run is kept, so this reads no definition.
+2. **Write the next step.** It gives the machine the events from every message and due wake for the run, in order, and writes the result as the next numbered step, only-if-new, naming the messages and wakes it used. If the number is taken, another copy wrote that step first: read what it wrote and go back to 1.
+3. **Carry out what the entry asks for.** Send script jobs, start children, send events, write wakes, copy blobs to a parent and write receipts, each only-if-new under a name the entry gives. The entry gives where each script and machine is, and how long the run is kept, so this reads no definition.
 4. **Bring the head up to date,** only-if-unchanged and only forward.
 5. **Delete the messages and wakes the entry names.**
 
@@ -40,7 +50,10 @@ Every step of a machine made while running is taken in a process of its own: it 
 
 ## A machine made while running
 
-A machine is made while running when the job that starts it gave a stored definition by an expression, as `machine: ${…}` does. Everything below it is made while running too, in place or by name, however deep. A machine run as a hook for one of its jobs is not, since the hook was written by a machine not made while running, unless that hook itself gave a stored definition. The controller notes this in the record when it starts the child, and nothing a definition says changes it.
+A machine is made while running when the job that starts it gave a stored definition by an expression, as `machine: ${…}` does. The controller notes this in the record when it starts the child, and nothing a definition says changes it.
+
+- Everything below a machine made while running is made while running too, in place or by name, however deep.
+- A machine run as a hook for one of its jobs is not, since the hook was written by a machine not made while running, unless that hook itself gave a stored definition.
 
 A step of such a machine reads its definition in a process of its own, with a limit on its memory and its time, and a step that passes either fails that machine and nothing else.
 
@@ -54,7 +67,7 @@ A step of such a machine reads its definition in a process of its own, with a li
 3. The process reads the definition and gives back what the machine asks for.
 4. The controller takes that as it takes what any machine asks for, writes the step and carries it out.
 
-Everything that compiles or evaluates happens in that process: checking the definition, compiling and filling in its expressions, compiling its shapes and checking values against them, and running the type's step. The process holds no key and reaches no store, and it is given no secret.
+Everything that compiles or evaluates happens in that process: checking the definition, compiling and filling in its expressions, compiling its shapes and checking values against them, and running the type's step. The process holds no key, reads and writes no store, and is given no secret.
 
 A bug in what the process runs gives a made definition that process, so its answer is a definition's word and no more. The answer holds what the machine asks for and nothing of the controller's. The same code then runs for a made machine as for any other.
 
@@ -75,25 +88,41 @@ An answer is data of at most 4 MiB, nested at most 1000 deep, of at most 1024 se
 
 A step past a limit, or whose process ends without an answer, ends the machine as failed, with the reason, in a step of the controller's own. Its parent receives an ordinary failure.
 
-A controller that stops ends the step's process too, and leaves the note. A pass that finds a note less than 15 seconds old, a step's time and 5 seconds, leaves the step alone, since another copy may be taking it. After that time it takes the step once more. A step taken twice with no answer ends the machine, so a step that ends its controller does so twice at most.
+A controller that stops ends the step's process too, and leaves the note. A pass that finds the note acts by its age:
+
+```
+  less than 15 seconds, a step's time and 5 seconds   leaves the step alone, since another copy may be taking it
+  15 seconds or more                                  takes the step once more
+```
+
+A step taken twice with no answer ends the machine, so a step that ends its controller does so twice at most.
 
 ## Sending a job
 
-A script job is sent as a message to a runner, signed by the controller and sealed to that runner. The message carries everything the runner needs to know: where in the record to read the script, its files and the input; each layer of permissions that applies, by name, so a refusal can say which layer refused; the values of the secrets it may use, set at its location or above; its limits; where in the record the job writes what it emits, and the clients that is sealed to; and which emitted names the machine wants to hear about.
+A script job is sent as a message to a runner, signed by the controller and sealed to that runner. The message carries everything the runner needs:
 
-A job goes to a runner that has every tag the job names and one of whose prefixes holds the location of the job's run. A job that names no tag may go to any runner whose prefixes hold that location. It is any such runner, not the nearest: the tag chooses and the prefix limits. Where several qualify the controller picks one from the request and the attempt, so the same attempt always goes to the same runner, and a later attempt goes to a different one where more than one qualifies. It takes no account of load.
+- It names where in the record to read the script, its files and the input.
+- It gives each layer of permissions that applies, by name, so a refusal can say which layer refused.
+- It holds the values of the secrets the job may use, set at its location or above, and the job's limits.
+- It names where in the record the job writes what it emits, and the clients that is sealed to.
+- It names the emitted names the machine wants to be given.
+
+A job goes to a runner that has every tag the job names and one of whose prefixes holds the location of the job's run. A job that names no tag may go to any runner whose prefixes hold that location. It is any such runner, not the nearest: the tag chooses and the prefix limits.
+
+- Where several qualify, the controller picks one from the request and the attempt, and takes no account of load.
+- The same attempt always goes to the same runner, and a later attempt goes to a different one where more than one qualifies.
 
 A job's run is at the run's own location: a child, and a machine made while running, is at the location of the run that starts it. The job carries that location to its runner.
 
 A job no runner qualifies for fails before anything is sent, and its error says which of the two failed: no runner is sent the jobs of runs at that location, or none of those has the tags. A job that names a value or secret not set at its location or above fails the same way, naming the name and the location.
 
-Every job has a time by which its result is due, counted from the controller's clock when it takes the step that sends the job. A timer that came due while no controller ran therefore does not use up the time of the job it starts. If no result has come by then, the machine receives a timeout in its place. A result that has arrived always wins over its own due time, however late the controller is in looking.
+Every job has a time by which its result is due, counted from the controller's clock when it takes the step that sends the job, so a timer that came due while no controller ran does not use up the time of the job it starts. If no result has come by then, the machine receives a timeout in its place. A result that has arrived is taken in place of its own due time, however late the controller reads it.
 
 ## What the controller does for every machine
 
 Some things are the same whatever the machine's type, and the controller does them so that no type has to.
 
-- **Restarts.** It makes the restarts a job asks for and gives the machine only the final outcome. Values an attempt emitted stand, and the next attempt's are delivered too, so a job that repeats itself delivers its values again.
+- **Restarts.** It makes the restarts a job asks for and gives the machine only the final outcome. Values an attempt emitted stay delivered, and the next attempt's are delivered too, so a job that repeats itself delivers its values again.
 - **Children.** It starts child machines, passes events between parent and child in order, copies what a child hands up into the parent's record, and cancels everything below a machine that ends or is cancelled. A script job is cancelled by a message to its runner.
 - **Time.** It keeps timers and delivers them, and ends a machine whose timeout has passed. That machine fails as out of time and everything below it is cancelled.
 - **Tickets.** It makes tickets and takes their answers.
@@ -190,7 +219,11 @@ A client's set or remove of a secret or a value names a location. The controller
 2. It checks again that the client may set at the location, and only then sets the secret or the value, or removes it, as a taken receipt says.
 3. It deletes the message.
 
-The controller carries out a set or a remove only where the client may set there at that moment, and only the one the receipt answered. A message taken again after a stop is answered by the receipt already written, and a taken set or remove is carried out again. A message under a name whose receipt answered another setting is deleted, and nothing is carried out. A list is answered in its receipt.
+The controller carries out a set or a remove only where the client may set there at that moment, and only the one the receipt answered.
+
+- A message taken again after a stop is answered by the receipt already written, and a taken set or remove is carried out again.
+- A message under a name whose receipt answered another setting is deleted, and nothing is carried out.
+- A list is answered in its receipt.
 
 ## Starting runs
 
@@ -233,7 +266,11 @@ Addresses and `receive:` are written as machine.md says.
 3. The receiving run takes the message only if its `receive:` lists the sender, by default every location and the client of its own tree. A run checks the definition it started with, and a run about to start checks its location's file.
 4. The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`, whatever a client wrote.
 
-The sender's record names the run the step named, or the run the send started. A run that ended first passes the event on, and the receiving run's record names the sender. When the event goes to another run than the one the step named, as when another send took the key first, a note in the sender's record names the run that took it, one note for each move. A client's send is routed the same way, and its receipt names the run that took it. The tree's client names a run of its own by its ID alone.
+The sender's record names the run the step named, or the run the send started, and the receiving run's record names the sender.
+
+- A run that ended first passes the event on. When the event goes to another run than the one the step named, as when another send took the key first, a note in the sender's record names the run that took it, one note for each move.
+- A client's send is routed the same way, and its receipt names the run that took it.
+- The tree's client names a run of its own by its ID alone.
 
 These sends are noted as undelivered in the sender's record and fail nothing:
 
@@ -244,7 +281,9 @@ These sends are noted as undelivered in the sender's record and fail nothing:
 - The address names a run by its ID that is not at the location the address gives, or a client.
 - A run that had kept the event under `defer:` was cancelled.
 
-A note written twice, as by a carry-out done again, is in the record once. An undelivered message is deleted, and then a note goes to the sender's record, written after the sender's end if it has ended. A controller stopped between the two writes no note. Events from one run to one run arrive once each, in the order sent, and nothing is promised between two senders.
+An undelivered message is deleted, and then a note goes to the sender's record, written after the sender's end if it has ended. A controller stopped between the two writes no note, and a note written twice, as by a carry-out done again, is in the record once.
+
+Events from one run to one run arrive once each, in the order sent, and nothing is promised between two senders.
 
 A call is a job the controller carries out itself, and a client's start of a location in another client's tree is one too. A call of a transient location starts a run there:
 
@@ -282,9 +321,13 @@ A send to the address of a call the run has answered, or never took, is noted as
 
 ## Keyed runs
 
-A key's file is at its location (see store.md), named by the SHA-256 of the key. It holds the key, the run and the message that starts the run, signed by the controller and sealed to it. A singleton's run is named the same way, by the file of the empty key, which the submit writes as it starts the run. A send to a singleton's `{ at }` never starts a run: with no running singleton it is noted as undelivered.
+A key's file is at its location (see store.md), named by the SHA-256 of the key. It holds the key, the run and the message that starts the run, signed by the controller and sealed to it.
 
-A send to a transient location's `{ at }` is a send to a key no other send names. It always starts a new run, named from the sender's message. The run's first step takes the start and the event, as a keyed run's does; a flow or an agent takes the start alone. A transient run takes a key's file only where its file has `limits: { runs }`: the file of its own ID, which counts it, freed as a key's is. A start taken again after the controller stopped finds that file, and the limit does not refuse it.
+A singleton's run is named the same way, by the file of the empty key, which the submit writes as it starts the run. A send to a singleton's `{ at }` never starts a run: with no running singleton it is noted as undelivered.
+
+A send to a transient location's `{ at }` is a send to a key no other send names, and always starts a new run, named from the sender's message. The run's first step takes the start and the event, as a keyed run's does; a flow or an agent takes the start alone.
+
+A transient run takes a key's file only where its file has `limits: { runs }`: the file of its own ID, which counts it, freed as a key's is. A start taken again after the controller stopped finds that file, and the limit does not refuse it.
 
 1. A send reads the file once, while the step is worked out, and the step names the run the event goes to: the run the file names or, when it names none at a keyed location, a new run. A carry-out done again goes to the same run.
 2. A message that starts a run at a key writes the key's file for that run, only-if-new, before the message is written, and deletes it when the message is too large to write. A run that has begun is left as it is.
@@ -296,7 +339,9 @@ A run's next step is worked out only after its last step is carried out, and a c
 
 Sends from different runs at the same moment can each find no file and each start a run. One of those runs keeps the key, the start of each other moves on to it, and a note in that sender's record names the run its event went to.
 
-The message of an event sent to a key is deleted only when a step of a running run has used it. A run that cannot take it, because it has ended, never began or lost the key, leaves it in the inbox, and the controller rewrites it in place, one write, to name the run that has the key or, with none at a keyed location, the run it starts: the run it was sent to, where that never began, or a fresh one. A message rewritten in place keeps its name, so it sorts as it did. A run that ended with the event in its record has taken it, and the message is dropped.
+The message of an event sent to a key is deleted only when a step of a running run has used it. A run that ended with the event in its record has taken it, and the message is dropped.
+
+A run that cannot take the message, because it has ended, never began or lost the key, leaves it in the inbox. The controller rewrites it in place, one write, to name the run that has the key or, with none at a keyed location, the run it starts: the run it was sent to, where that never began, or a fresh one. A message rewritten in place keeps its name, so it sorts as it did.
 
 An event moved on to a run whose start is still waiting can start that run, and the run begins with whichever of the two sorts first. So when a sender's event is on its way to a run that has ended and its later event starts a run, that run takes the earlier event first.
 
@@ -309,20 +354,39 @@ A run's own start written again by a carry-out, after the run began, is deleted.
 | a run that has ended | the file is replaced, only-if-unchanged |
 | a run with no step and no start | the file is replaced, only-if-unchanged |
 
-An event sent to a key is the first event of its step. The events of a step after one that ends the machine are not acted on, and this one has to be. An event sent to a run by its ID is taken in such a step and not acted on, as an event with no rule is. It waits for the next pass while an earlier event from the same sender to the same key is on its way to another run, so no event is taken before one sent ahead of it. An event sent to a run by its ID waits the same way behind an earlier one from the same sender to that location.
+An event sent to a key is the first event of its step, since the events of a step after one that ends the machine are not acted on, and this one has to be. An event sent to a run by its ID is taken in such a step and not acted on, as an event with no rule is.
+
+An event sent to a key waits for the next pass while an earlier event from the same sender to the same key is on its way to another run, so no event is taken before one sent ahead of it. An event sent to a run by its ID waits the same way behind an earlier one from the same sender to that location.
 
 A run remembers the last message taken from each of its 64 most recent senders, and one that does not sort after it is a copy from a carry-out done again.
 
 `limits: { runs }` is checked while the step of a run that sends or calls is worked out, by listing the key files at the location and counting the runs the step starts there, and again when a message moves on to start a run. At a transient location it is checked again as the run starts, for a send, a call and a client's start alike. Starts from several runs at once may each find room, so the count can pass the cap by a few.
 
-A send costs one read of the file, and one of the location's file when it starts a run. A send that starts a run at a key writes the file as its step is carried out, side by side with the step's others: a read of the run's step, a read of the file and a write. A send, and a run starting at a transient location, lists nothing when the location has no `limits: { runs }`. A step's files are read side by side, since a step that does not fit in a pass is never written. Taking a key costs a read and a write, and reading the run it names when another has it. Freeing one costs a read and a delete.
+```
+  a send           one read of the file, and one of the location's file when it starts a run
+  taking a key     a read and a write, and a read of the run it names when another has it
+  freeing a key    a read and a delete
+```
+
+- A send that starts a run at a key writes the file as its step is carried out, side by side with the step's others: a read of the run's step, a read of the file and a write.
+- A send, and a run starting at a transient location, lists nothing when the location has no `limits: { runs }`.
+- A step's files are read side by side, since a step that does not fit in a pass is never written.
 
 ## Housekeeping
 
-The controller removes what is past keeping: finished runs after the time their definition gives, the older history of runs still running, receipts with the results of calls and their blobs beside them, and uploads for runs that never started and for submits never taken. It does this a little at a time as part of its passes, and a pass that is busy with machines does not put it first. What is due to go is brought up by a wake, as everything owed to time is: each run has its own for its history and for its end, and the controller sets one for itself, once an hour, for receipts and uploads.
+The controller removes what is past keeping when a wake comes due, as for everything due at a time:
+
+```
+  a finished run, after the time its definition gives                  the run's wake for its end
+  the older history of a run still running                             the run's wake for its history
+  receipts with the results of calls, and their blobs beside them      the controller's own wake, once an hour
+  uploads for runs that never started and for submits never taken      the controller's own wake, once an hour
+```
+
+It removes them a little at a time as part of its passes, and a pass that is busy with machines does not put them first.
 
 ## When things go wrong
 
-If the store cannot be reached, nothing fails. The pass ends, and what was waiting is still waiting for the next one.
+If the store cannot be read or written, nothing fails. The pass ends, and what was waiting is still waiting for the next one.
 
 If a message is too large to send, or a result too large to deliver, the job it belongs to fails with a reason, and nothing is left waiting for something that will never come. The same goes for a message to the controller itself that finds its name holding another message. A carry-out done again finds the same message there, and that is no fault.

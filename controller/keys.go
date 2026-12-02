@@ -268,12 +268,11 @@ func (b *build) sendJob(job *run.Going) {
 // started later, as after its hooks, has its address read here. It says
 // whether it could: the store may fail.
 func (b *build) deliver(a delivery.Sending) (run.Ask, bool) {
-	env := b.p.env()
-	if err := b.facts.Read(b.p.ctx, env, []machine.Address{a.To}); err != nil {
+	if err := b.facts.Read(b.p.ctx, b.p.env(), []machine.Address{a.To}); err != nil {
 		b.err = err
 		return run.Ask{}, false
 	}
-	ask, err := delivery.Decide(env, &b.facts, a)
+	ask, err := delivery.Decide(b.p.c.ID, b.p.now, &b.facts, a)
 	if err != nil {
 		b.err = err
 		return run.Ask{}, false
@@ -458,7 +457,7 @@ func (p *pass) sendFor(a *arrival, o delivery.Origin) error {
 			return p.writeReceipt(a.sender, a.name, r)
 		}
 	}
-	ask, err := delivery.Decide(env, &facts, delivery.Sending{Origin: o, To: to, Event: a.msg.Event})
+	ask, err := delivery.Decide(p.c.ID, p.now, &facts, delivery.Sending{Origin: o, To: to, Event: a.msg.Event})
 	if err != nil {
 		return err
 	}

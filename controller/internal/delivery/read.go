@@ -13,36 +13,22 @@ import (
 )
 
 // Read reads what the store says of each address the facts do not hold
-// yet, side by side and once for each. A run the step started is in what
-// is read. A client's address, one that names no location or no key, and
-// the address of a call, are not read: Decide refuses the first two before
-// it looks, and the caller finds the call. A run named by its ID is read
-// whatever location the address names.
+// yet, side by side and once for each. A client's address, one that names
+// no location or no key, and the address of a call, are not read: Decide
+// refuses the first two before it looks, and the caller finds the call. A
+// run named by its ID is read whatever location the address names.
 func (f *Facts) Read(ctx context.Context, env Env, to []machine.Address) error {
 	if f.Places == nil {
 		f.Places, f.Runs = map[Place]*Target{}, map[string]*Receiver{}
 	}
 	var places []Place
 	var runs []string
-	for _, a := range to {
-		switch {
-		case a.Client != "" || a.Job != "":
-		case a.Run != "":
-			if _, seen := f.Runs[a.Run]; !seen {
-				f.Runs[a.Run] = nil
-				runs = append(runs, a.Run)
-			}
-		case store.CheckLocation(a.At) != nil:
-		case a.Key != nil && machine.CheckKey(*a.Key) != nil:
-		default:
-			place := Place{At: a.At}
-			if a.Key != nil {
-				place.Key = *a.Key
-			}
-			if _, seen := f.Places[place]; !seen {
-				f.Places[place] = nil
-				places = append(places, place)
-			}
+	for _, a := range f.Missing(to) {
+		place, id, _ := toRead(a)
+		if id != "" {
+			runs = append(runs, id)
+		} else {
+			places = append(places, place)
 		}
 	}
 	r := &reader{ctx: ctx, env: env, defs: map[string]*machine.Definition{}}
@@ -58,24 +44,59 @@ func (f *Facts) Read(ctx context.Context, env Env, to []machine.Address) error {
 	})
 	if err != nil {
 		// Nothing of this read is kept: a later read reads it again.
-		for _, place := range places {
-			delete(f.Places, place)
-		}
-		for _, id := range runs {
-			delete(f.Runs, id)
-		}
 		return err
 	}
 	for i, place := range places {
-		for _, s := range f.starts {
-			targets[i].started(place, s)
-		}
 		f.Places[place] = targets[i]
 	}
 	for i, id := range runs {
 		f.Runs[id] = receivers[i]
 	}
 	return nil
+}
+
+// Missing gives the addresses Read would read that the facts do not hold,
+// each once, in the order given. It reads nothing.
+func (f *Facts) Missing(to []machine.Address) []machine.Address {
+	var missing []machine.Address
+	places, runs := map[Place]bool{}, map[string]bool{}
+	for _, a := range to {
+		place, id, ok := toRead(a)
+		switch {
+		case !ok:
+		case id != "":
+			if _, read := f.Runs[id]; !read && !runs[id] {
+				runs[id] = true
+				missing = append(missing, a)
+			}
+		default:
+			if _, read := f.Places[place]; !read && !places[place] {
+				places[place] = true
+				missing = append(missing, a)
+			}
+		}
+	}
+	return missing
+}
+
+// toRead gives what Read reads for an address: a run named by its ID, or a
+// place. It is not ok for an address Read does not read.
+func toRead(a machine.Address) (place Place, id string, ok bool) {
+	switch {
+	case a.Client != "" || a.Job != "":
+		return Place{}, "", false
+	case a.Run != "":
+		return Place{}, a.Run, true
+	case store.CheckLocation(a.At) != nil:
+		return Place{}, "", false
+	case a.Key != nil && machine.CheckKey(*a.Key) != nil:
+		return Place{}, "", false
+	}
+	place = Place{At: a.At}
+	if a.Key != nil {
+		place.Key = *a.Key
+	}
+	return place, "", true
 }
 
 // A reader reads facts for one step, each definition once.

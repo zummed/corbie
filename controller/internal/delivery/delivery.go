@@ -4,8 +4,10 @@
 // later:
 //
 //  1. Facts.Read reads what the store says of each address, side by side.
-//  2. Decide answers a sending from those facts: the run it goes to, a run
-//     it starts, or why it is not delivered.
+//     Facts.Missing gives the addresses not read yet.
+//  2. Decide answers a sending from an attempt's view of those facts,
+//     Facts.Step: the run it goes to, a run it starts, or why it is not
+//     delivered. It reads nothing, and answers the same on the same facts.
 //  3. Reserve writes the key's file of each run a step's answers start,
 //     side by side.
 //  4. Carry writes the blobs an event names, then its message, one answer
@@ -113,14 +115,14 @@ type Target struct {
 }
 
 // Facts are what the store says of each address a step sends to or calls,
-// read once.
+// read once, and the runs one attempt at the step starts.
 type Facts struct {
 	// Places gives each { at } and { at, key } read.
 	Places map[Place]*Target
 	// Runs gives each run named by its ID that was read: nil where it is
 	// not running, or has no step.
 	Runs map[string]*Receiver
-	// starts are the runs the step starts, in the order started.
+	// starts are the runs the attempt starts, in the order started.
 	starts []start
 }
 
@@ -130,13 +132,29 @@ type start struct {
 	id    string
 }
 
-// started notes a run a step starts at a place, so a later sending of the step
-// finds it: it holds a key, and counts against limits: { runs }.
-func (f *Facts) started(place Place, id string) {
-	f.starts = append(f.starts, start{place, id})
-	for at, t := range f.Places {
-		t.started(at, start{place, id})
+// Step gives an attempt at a step its view of the facts: it shares what
+// was read, and what it reads, and counts only the runs its own sendings
+// start.
+func (f *Facts) Step() Facts {
+	if f.Places == nil {
+		f.Places, f.Runs = map[Place]*Target{}, map[string]*Receiver{}
 	}
+	return Facts{Places: f.Places, Runs: f.Runs}
+}
+
+// target is what is said of a place with the runs the attempt started
+// there: it holds a key, and counts against limits: { runs }. It is nil
+// where the place was not read.
+func (f *Facts) target(place Place) *Target {
+	read := f.Places[place]
+	if read == nil {
+		return nil
+	}
+	t := *read
+	for _, s := range f.starts {
+		t.started(place, s)
+	}
+	return &t
 }
 
 // started notes a run a step starts in what is said of a place: the run
@@ -197,8 +215,9 @@ func (f *Facts) Callable(at string, sender machine.Address) (*Location, *machine
 // it goes to (To), a run it starts (Run), or why it is not delivered
 // (Undelivered and Text). A call that starts a run of a transient location
 // goes to no run already there, and has no To. A run it starts is noted in
-// the facts. It writes nothing.
-func Decide(env Env, f *Facts, a Sending) (run.Ask, error) {
+// the facts, for the attempt's later sendings. It reads and writes nothing:
+// the controller's identity and the time sign the message it measures.
+func Decide(ctl *identity.Identity, now time.Time, f *Facts, a Sending) (run.Ask, error) {
 	ask := run.Ask{Kind: run.AskEvent, Name: a.Name, Job: a.Job, Event: a.Event, Message: a.Origin.Name, Location: a.To.At, Client: a.To.Client}
 	if a.Job != nil && a.Job.IsCall() {
 		ask.Kind, ask.Event = run.AskCall, &machine.Event{Name: machine.Call, Data: a.Job.Input}
@@ -207,7 +226,7 @@ func Decide(env Env, f *Facts, a Sending) (run.Ask, error) {
 		// A run's address names its key as well, as event.from does.
 		ask.Key = *a.To.Key
 	}
-	why, err := decide(env, f, a, &ask)
+	why, err := decide(ctl, now, f, a, &ask)
 	switch {
 	case why != "":
 		ask.Undelivered, ask.Text, ask.Run = true, why, ""
@@ -215,14 +234,14 @@ func Decide(env Env, f *Facts, a Sending) (run.Ask, error) {
 			ask.To = ""
 		}
 	case ask.Run != "":
-		f.started(Place{ask.Location, ask.Key}, ask.Run)
+		f.starts = append(f.starts, start{Place{ask.Location, ask.Key}, ask.Run})
 	}
 	return ask, err
 }
 
 // decide fills in the run a sending goes to, or gives why it is not
 // delivered.
-func decide(env Env, f *Facts, a Sending, ask *run.Ask) (string, error) {
+func decide(ctl *identity.Identity, now time.Time, f *Facts, a Sending, ask *run.Ask) (string, error) {
 	to := a.To
 	if why := addressed(a.Origin, to, ask); why != "" || to.Job != "" {
 		return why, nil
@@ -235,7 +254,7 @@ func decide(env Env, f *Facts, a Sending, ask *run.Ask) (string, error) {
 		}
 		ask.Direct, ask.To, receiver = true, to.Run, r
 	} else {
-		t := f.Places[Place{to.At, ask.Key}]
+		t := f.target(Place{to.At, ask.Key})
 		if t == nil {
 			panic("delivery: Decide of a place not read: " + to.At + "#" + ask.Key)
 		}
@@ -257,14 +276,14 @@ func decide(env Env, f *Facts, a Sending, ask *run.Ask) (string, error) {
 			ask.To = "" // the call is the run's start
 		}
 	}
-	return admits(env, receiver, store.Message(env.ID.Name, env.ID.Name, ask.Message), ask.Event.Data, blobsOf(env.ID.Name, ask),
+	return admits(ctl, now, receiver, store.Message(ctl.Name, ctl.Name, ask.Message), ask.Event.Data, blobsOf(ctl.Name, ask),
 		func(data any) *run.Message { return message(a.Origin, ask, data) })
 }
 
 // admits says why a receiver does not take a message, or why the message
 // is too large to write as Carry and Move write it: with the blobs its data
 // names copied into a directory. It gives "" where it may be written.
-func admits(env Env, r *Receiver, name string, data any, dir string, msg func(data any) *run.Message) (string, error) {
+func admits(ctl *identity.Identity, now time.Time, r *Receiver, name string, data any, dir string, msg func(data any) *run.Message) (string, error) {
 	if r != nil {
 		if why := r.refuses(msg(data)); why != "" {
 			return why, nil
@@ -277,7 +296,7 @@ func admits(env Env, r *Receiver, name string, data any, dir string, msg func(da
 	if err != nil {
 		return "", err
 	}
-	signed, err := env.ID.Write(name, env.Now, time.Time{}, msg(written), env.ID.Card)
+	signed, err := ctl.Write(name, now, time.Time{}, msg(written), ctl.Card)
 	return TooLarge(len(signed)), err
 }
 

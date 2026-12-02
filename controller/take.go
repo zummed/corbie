@@ -78,7 +78,7 @@ type build struct {
 	sources []*arrival      // where each came from
 	index   int             // how many messages the step has named
 	read    *stepOut        // what the step read of the definition
-	facts   delivery.Facts  // what each address the step sends to or calls has
+	facts   delivery.Facts  // the attempt's view of what each address the step sends to or calls has
 	// fromLocation says the run starts from its location's file, which its
 	// first step copies into its record.
 	fromLocation bool
@@ -105,7 +105,8 @@ func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, er
 	if latest == nil {
 		return p.begin(id, waiting)
 	}
-	b := &build{p: p, id: id}
+	var read delivery.Facts // what the step's addresses have, read once for every attempt
+	b := &build{p: p, id: id, facts: read.Step()}
 	st := latest.State
 	if err := clone(&latest.State, &st); err != nil {
 		return nil, err
@@ -1437,7 +1438,8 @@ func sortedKeys[V any](m map[string]V) []string {
 // begin takes the first step of a run that has none: a start, by
 // itself. Any other message for the run waits for the step after.
 func (p *pass) begin(id string, waiting []*arrival) (*taken, error) {
-	b := &build{p: p, id: id, st: &run.State{}, step: &run.Step{Number: 1}}
+	var read delivery.Facts // what the step's addresses have, read once for every attempt
+	b := &build{p: p, id: id, st: &run.State{}, step: &run.Step{Number: 1}, facts: read.Step()}
 	var start *arrival
 	for _, a := range waiting {
 		if a.starts(id) && start == nil {

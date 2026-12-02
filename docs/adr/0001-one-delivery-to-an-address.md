@@ -5,7 +5,9 @@ Six parts of the controller each worked out which run a message to an address go
 | Name | What it does |
 |---|---|
 | `Facts.Read` | reads what each address needs, once and side by side |
-| `Decide` | answers a sending from those facts, and writes nothing |
+| `Facts.Missing` | gives the addresses not read yet, and reads nothing |
+| `Facts.Step` | gives an attempt at a step its view of the facts, which counts the runs it starts |
+| `Decide` | answers a sending from that view, and reads and writes nothing |
 | `Reserve` | writes the key's file of each run a step's answers start |
 | `Carry` | writes the blobs, then the message, or tells the sender why it was not delivered |
 | `Refuse` | tells the sender of a message no run takes why, and deletes the message |

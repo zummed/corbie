@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -105,7 +106,7 @@ func read(t *testing.T, env delivery.Env, to ...machine.Address) *delivery.Facts
 // decide is Decide, which fails the test on an error.
 func decide(t *testing.T, env delivery.Env, facts *delivery.Facts, a delivery.Sending) run.Ask {
 	t.Helper()
-	got, err := delivery.Decide(env, facts, a)
+	got, err := delivery.Decide(env.ID, env.Now, facts, a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,6 +464,55 @@ func Test_controller_read_later_finds_the_runs_the_step_started(t *testing.T) {
 	}
 	if !full.Undelivered || full.Text != "/t/room is at its limit of 1 runs" {
 		t.Fatalf("the send to k2 gives %+v", full)
+	}
+}
+
+// Each attempt at a step decides from one read of the facts, with a view
+// of its own: the second gives the answers the first gave, and counts none
+// of the runs the first started.
+func Test_controller_decide_answers_the_same_from_the_same_facts(t *testing.T) {
+	env := newEnv(t)
+	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeKeyed, Runs: 1})
+	put(t, env, store.LocationFile("ctl", "/t/pad"), delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeTransient, Runs: 1})
+	facts := read(t, env, key("/t/room", "k1"), key("/t/room", "k2"), machine.Address{At: "/t/pad"})
+	attempt := func() []run.Ask {
+		view := facts.Step()
+		return []run.Ask{
+			decide(t, env, &view, send("m.send", key("/t/room", "k1"), "said", nil)),
+			decide(t, env, &view, send("m2.send", key("/t/room", "k1"), "said", nil)),
+			decide(t, env, &view, send("m3.send", key("/t/room", "k2"), "said", nil)),
+			decide(t, env, &view, send("m4.send", machine.Address{At: "/t/pad"}, "said", nil)),
+		}
+	}
+	first, second := attempt(), attempt()
+	switch {
+	case first[0].Run == "" || first[1].To != first[0].Run || first[1].Run != "":
+		t.Fatalf("the sends to k1 give %+v and %+v", first[0], first[1])
+	case first[2].Text != "/t/room is at its limit of 1 runs" || first[3].Run == "":
+		t.Fatalf("the sends to k2 and /t/pad give %+v and %+v", first[2], first[3])
+	case !reflect.DeepEqual(first, second):
+		t.Fatalf("the first attempt gives %+v, the second %+v", first, second)
+	}
+}
+
+// The facts give the addresses not read yet, each once, and leave out
+// those Read does not read: a client's, and one that names no location.
+func Test_controller_facts_give_the_addresses_not_read(t *testing.T) {
+	env := newEnv(t)
+	facts := read(t, env, key("/t/room", "k1"), machine.Address{At: "/t/room", Run: sender})
+	to := []machine.Address{
+		key("/t/room", "k1"), key("/t/room", "k2"), {At: "/t/pad"}, key("/t/room", "k2"),
+		{At: "/t/room", Run: sender}, {At: "/t/room", Run: "c1/20261010T100000.000Z-00000000aa"}, {Client: "panel"}, {At: "room"},
+	}
+	want := []machine.Address{key("/t/room", "k2"), {At: "/t/pad"}, {At: "/t/room", Run: "c1/20261010T100000.000Z-00000000aa"}}
+	if got := facts.Missing(to); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the addresses not read are %+v", got)
+	}
+	if err := facts.Read(ctx, env, to); err != nil {
+		t.Fatal(err)
+	}
+	if got := facts.Missing(to); len(got) != 0 {
+		t.Fatalf("after Read, the addresses not read are %+v", got)
 	}
 }
 

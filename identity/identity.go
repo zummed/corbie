@@ -6,6 +6,8 @@ package identity
 import (
 	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -172,11 +174,17 @@ func (id *Identity) Proof() (tls.Certificate, error) { return store.Proof(id.sig
 
 // Secret gives a secret that follows from the identity's signing key and
 // from data: the same data gives the same secret, and no other identity
-// can give it. It is a hash of the identity's signature of the data, which
-// is never written anywhere.
+// can give it. It is an HMAC-SHA256 of the data, under a key that HKDF
+// derives from the private key with a fixed label, so it follows from
+// nothing the identity signs.
 func (id *Identity) Secret(data []byte) []byte {
-	sum := sha256.Sum256(ed25519.Sign(id.signKey, append([]byte("corbie secret 1\n"), data...)))
-	return sum[:]
+	key, err := hkdf.Key(sha256.New, id.signKey.Seed(), nil, "corbie secret 1", sha256.Size)
+	if err != nil {
+		panic(err) // a SHA-256 key of 32 bytes is always derived
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write(data)
+	return mac.Sum(nil)
 }
 
 // SignKey is the key a card's signatures are checked with.

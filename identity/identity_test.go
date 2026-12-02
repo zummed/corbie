@@ -6,6 +6,7 @@ import (
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
@@ -360,10 +361,17 @@ func TestConfigTrust(t *testing.T) {
 }
 
 // An identity's secret of some data is the same each time, differs for
-// other data, and no other identity gives it.
+// other data, and no other identity gives it. It follows from no signature
+// the identity makes: neither of the data, nor of the data under a prefix.
 func TestSecret(t *testing.T) {
 	a, b := party(t, "ctl", Controller), party(t, "ctl", Controller)
 	one := a.Secret([]byte("one"))
+	for _, signed := range [][]byte{[]byte("one"), []byte("corbie secret 1\none")} {
+		sig := ed25519.Sign(a.signKey, signed)
+		if sum := sha256.Sum256(sig); bytes.Equal(one, sum[:]) || bytes.Equal(one, sig[:32]) {
+			t.Fatalf("the secret of one follows from the signature of %q", signed)
+		}
+	}
 	switch {
 	case len(one) != 32 || !bytes.Equal(one, a.Secret([]byte("one"))):
 		t.Fatalf("the secret of one is %x, then %x", one, a.Secret([]byte("one")))

@@ -192,7 +192,14 @@ func (b *build) done() (*taken, error) {
 	}
 	// What this step refused or dropped is part of the entry: it is
 	// answered and deleted only once the entry is the one that was written.
+	// An event that moves on and a call that failed are acted on outside
+	// the step, as when they are dropped alone.
+	var alone []dropped
 	for _, d := range b.out.dropped {
+		if d.move || d.failed != "" {
+			alone = append(alone, d)
+			continue
+		}
 		b.step.Used = append(b.step.Used, d.a.name)
 		switch client, message, _ := d.a.client(); {
 		case d.note != "":
@@ -201,7 +208,7 @@ func (b *build) done() (*taken, error) {
 			b.ask(run.Ask{Kind: run.AskReceipt, Sender: client, Message: message, Receipt: d.receipt})
 		}
 	}
-	b.out.dropped = nil
+	b.out.dropped = alone
 	b.step.Used = slices.Compact(slices.Sorted(slices.Values(b.step.Used)))
 	b.step.State = *b.st
 	b.out.step = b.step

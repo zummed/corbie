@@ -715,6 +715,39 @@ func Test_controller_event_in_flight_goes_to_the_run_that_has_the_key_now(t *tes
 	}
 }
 
+// An event for the key of a run that has ended starts a fresh run for the
+// key, also when a note from the controller for the ended run arrives in the
+// same pass.
+func Test_controller_event_for_a_run_that_ended_moves_on_beside_a_note(t *testing.T) {
+	for _, note := range []bool{false, true} {
+		w := newWorld(t)
+		sender := w.rooms(nil)
+		w.say(sender, "say", 1, "one")
+		w.settle()
+		ended := w.runsOf("talk")[0]
+		w.say(sender, "say", 1, "bye")
+		w.settle()
+		if h := w.head(ended); h.Status != run.Done {
+			t.Fatalf("the run is %s", h.Status)
+		}
+		key := "chat:1"
+		w.put(w.ctl, store.LinkMessage(sender, 99, 1, "send"), &run.Message{Kind: run.KindSend, Run: ended, From: sender,
+			To:     &machine.Address{At: "/t/room", Key: &key},
+			Sender: &machine.Address{At: "/t/router", Run: sender},
+			Event:  &machine.Event{Name: "said", Data: map[string]any{"chat": float64(1), "text": "late"}},
+			Start:  &run.Start{Location: "/t/room", Key: key, Seed: make([]byte, 32), Above: &run.Above{Depth: 1}}},
+			w.ctl.Card, time.Time{})
+		if note {
+			w.put(w.ctl, "ended.note", &run.Message{Kind: run.KindNote, Run: ended, From: ended, Note: "a note"}, w.ctl.Card, time.Time{})
+		}
+		w.settle()
+		runs := w.runsOf("talk")
+		if len(runs) != 2 || !slices.Equal(w.told(runs[0]), []string{"late"}) {
+			t.Fatalf("with a note %v, the runs are %v", note, runs)
+		}
+	}
+}
+
 // An event on its way to another run is taken before a later one from the
 // same sender to the same key, which it would otherwise be taken for a copy
 // of, and lost.

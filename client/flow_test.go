@@ -30,7 +30,9 @@ func check(t *testing.T, status string, output any, wantStatus, want string) {
 		t.Fatalf("the run ended %s, want %s", status, wantStatus)
 	}
 	var w any
-	json.Unmarshal([]byte(want), &w)
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatal(err)
+	}
 	if !reflect.DeepEqual(output, w) {
 		t.Fatalf("the output is\n  %s\nwant\n  %s", jsonOf(output), want)
 	}
@@ -236,8 +238,12 @@ func TestFlowRunsAChildWrittenInPlace(t *testing.T) {
 
 func TestFilesAndPermissions(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "in.txt"), []byte("hello\n"), 0o600)
-	os.Mkdir(filepath.Join(dir, "out"), 0o755)
+	if err := os.WriteFile(filepath.Join(dir, "in.txt"), []byte("hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "out"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	const def = `
 		flow: files
 		input: { dir: any }

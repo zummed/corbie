@@ -72,7 +72,7 @@ func script(name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		data, _ := files.ReadFile(name)
-		w.Write(data)
+		_, _ = w.Write(data)
 	}
 }
 
@@ -167,7 +167,7 @@ func (h *handler) show(w http.ResponseWriter, r *http.Request) {
 	}
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = "Machines", "Machines", "/machines/stream", "/machines/script.js"
-	page.Write(w, s, MachinesParts{List: v.index, Runs: counted, View: &v})
+	_ = page.Write(w, s, MachinesParts{List: v.index, Runs: counted, View: &v})
 }
 
 // viewPart answers the part "view" of the Machines page at the address its
@@ -180,7 +180,7 @@ func (h *handler) viewPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.MarshalWrite(w, v, json.Deterministic(true))
+	_ = json.MarshalWrite(w, v, json.Deterministic(true))
 }
 
 // MachinesParts are the parts of the Machines page: the list, the runs at

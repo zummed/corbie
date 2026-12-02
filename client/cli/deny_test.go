@@ -115,7 +115,9 @@ func TestStartIsGivenADenyList(t *testing.T) {
 	script, note, _ := noted(t)
 	input := inputOf(note)
 	definition := filepath.Join(filepath.Dir(script), "reads.yaml")
-	os.WriteFile(definition, []byte("flow: reads\nallow: [disk]\ninput: { path: any }\nstages:\n  it: { job: { script: ./reads.js, input: { path: \"${input.path}\" } } }\noutput: ${stages.it.output}\n"), 0o644)
+	if err := os.WriteFile(definition, []byte("flow: reads\nallow: [disk]\ninput: { path: any }\nstages:\n  it: { job: { script: ./reads.js, input: { path: \"${input.path}\" } } }\noutput: ${stages.it.output}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	m := machine{t, t.TempDir()}
 	for file, layer := range map[string]string{definition: "the list the run was started with", script: "the job \"script\" in the definition of \"reads\""} {
 		if out := m.ok("", "test", file, "--input", input, "--allow", "disk", "--json"); !strings.Contains(out, `"output":"the note"`) {
@@ -123,7 +125,9 @@ func TestStartIsGivenADenyList(t *testing.T) {
 		}
 		status, out, _ := m.run("", "test", file, "--input", input, "--allow", "disk", "--deny", "fs.read:"+note, "--json")
 		var run struct{ Refused, Layer string }
-		json.Unmarshal([]byte(out), &run)
+		if err := json.Unmarshal([]byte(out), &run); err != nil {
+			t.Fatal(err)
+		}
 		if status != 1 || run.Refused != "fs.read:"+note || run.Layer != layer {
 			t.Fatalf("corbie test %s --allow disk --deny the file ended %d: %s", file, status, out)
 		}

@@ -175,9 +175,7 @@ func Add(project string, src Source, words map[string]string) (Report, error) {
 			rep.Differ = append(rep.Differ, rel)
 		}
 	}
-	for _, rel := range rep.Started {
-		before = append(before, rel)
-	}
+	before = append(before, rep.Started...)
 	slices.Sort(before)
 	for _, p := range packs {
 		to := filepath.Join(project, Dir, p.name)
@@ -339,7 +337,7 @@ func fetch(src Source) (dir, commit string, done func(), err error) {
 	if err != nil {
 		return "", "", nil, err
 	}
-	done = func() { os.RemoveAll(tmp) }
+	done = func() { _ = os.RemoveAll(tmp) }
 	ref := src.Ref
 	if ref == "" {
 		ref = "HEAD"

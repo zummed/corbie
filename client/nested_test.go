@@ -11,8 +11,12 @@ import (
 func years(t *testing.T) string {
 	dir := t.TempDir()
 	for _, name := range []string{"2025", "2026"} {
-		os.MkdirAll(filepath.Join(dir, name), 0o700)
-		os.WriteFile(filepath.Join(dir, name, "a"), []byte(name), 0o600)
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name, "a"), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return dir
 }

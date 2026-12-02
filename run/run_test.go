@@ -92,20 +92,26 @@ func TestHeadIsCheckedAgainstTheControllersCard(t *testing.T) {
 	}
 	// One byte changed, and it does not check.
 	raw, _, _ := w.s.Read(ctx, at)
-	w.s.Write(ctx, at, bytes.Replace(raw, []byte("review"), []byte("revieW"), 1), store.Overwrite)
+	if _, err := w.s.Write(ctx, at, bytes.Replace(raw, []byte("review"), []byte("revieW"), 1), store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := ReadHead(ctx, w.s, w.ctl.Card, run); !errors.Is(err, identity.ErrAltered) {
 		t.Fatalf("an altered head: %v", err)
 	}
 	// One run's head under another's name is refused.
 	other := "c1/20261010T120000.000Z-9999999999"
 	moved, _ := w.ctl.Write(at, now, time.Time{}, &Head{Name: run, Status: Done})
-	w.s.Write(ctx, store.RunningHead("ctl", other), moved, store.Overwrite)
+	if _, err := w.s.Write(ctx, store.RunningHead("ctl", other), moved, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := ReadHead(ctx, w.s, w.ctl.Card, other); !errors.Is(err, identity.ErrAltered) {
 		t.Fatalf("a head moved to another name: %v", err)
 	}
 	// Signed by someone who is not the controller, it does not check.
 	forged, _ := w.c1.Write(at, now, time.Time{}, &Head{Name: run, Status: Done})
-	w.s.Write(ctx, at, forged, store.Overwrite)
+	if _, err := w.s.Write(ctx, at, forged, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := ReadHead(ctx, w.s, w.ctl.Card, run); !errors.Is(err, identity.ErrAltered) {
 		t.Fatalf("a head signed by another party: %v", err)
 	}
@@ -117,7 +123,9 @@ func Test_store_value_moved_to_another_name_refused(t *testing.T) {
 	w.put(store.Step("ctl", run, 2), &Step{Number: 2}, w.ctl.Card, w.c1.Card)
 	// An earlier step put in place of a later one.
 	early, _, _ := w.s.Read(ctx, store.Step("ctl", run, 1))
-	w.s.Write(ctx, store.Step("ctl", run, 2), early, store.Overwrite)
+	if _, err := w.s.Write(ctx, store.Step("ctl", run, 2), early, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := ReadStep(ctx, w.s, w.ctl.Card, w.c1, run, 2); !errors.Is(err, identity.ErrAltered) {
 		t.Fatalf("a step moved to another number: %v", err)
 	}
@@ -138,7 +146,9 @@ func Test_ctl_latest_step_found_past_stale_head(t *testing.T) {
 	}
 	// With the older steps trimmed away, the head still leads to the latest.
 	for n := 1; n <= 4; n++ {
-		w.s.Delete(ctx, store.Step("ctl", run, n), store.Overwrite)
+		if _, err := w.s.Delete(ctx, store.Step("ctl", run, n), store.Overwrite); err != nil {
+			t.Fatal(err)
+		}
 	}
 	w.put(store.RunningHead("ctl", run), &Head{Name: run, Status: Running, Step: 5})
 	if current, err := Current(ctx, w.s, w.ctl.Card, w.ctl, run); err != nil || current == nil || current.Number != 5 {

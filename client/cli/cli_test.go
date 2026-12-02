@@ -32,11 +32,19 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	os.Setenv("XDG_CONFIG_HOME", home)
-	os.Unsetenv("CORBIE_CONFIG")
-	os.Unsetenv("CORBIE_STORE")
+	if err := os.Setenv("XDG_CONFIG_HOME", home); err != nil {
+		panic(err)
+	}
+	if err := os.Unsetenv("CORBIE_CONFIG"); err != nil {
+		panic(err)
+	}
+	if err := os.Unsetenv("CORBIE_STORE"); err != nil {
+		panic(err)
+	}
 	status := m.Run()
-	os.RemoveAll(home)
+	if err := os.RemoveAll(home); err != nil {
+		panic(err)
+	}
 	os.Exit(status)
 }
 
@@ -88,8 +96,12 @@ func (m machine) recorded(file string, flags ...string) string {
 func files(t *testing.T, contents map[string]string) string {
 	dir := t.TempDir()
 	for name, text := range contents {
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
-		os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return dir
 }
@@ -184,7 +196,7 @@ func TestAScriptFileLoadsItsFiles(t *testing.T) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chdir(from)
+	defer func() { _ = os.Chdir(from) }()
 	for _, given := range []string{"./lib.js", "sub/lib.js"} {
 		if out := m.ok("", "test", "sub/double.js", "--files", given, "--input", `{"n": 21}`, "--json"); !strings.Contains(out, `"output":42`) {
 			t.Fatalf("a script in sub/ given --files %s printed %s", given, out)
@@ -589,8 +601,12 @@ func Test_id_enrol_prints_nothing_when_trust_not_written(t *testing.T) {
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	_, card, _ := laptop.run("", "runner", "card", "--name", "laptop")
 	// The store goes out of reach: a file stands where its directory was.
-	os.RemoveAll(storeDir)
-	os.WriteFile(storeDir, []byte("not a directory"), 0o600)
+	if err := os.RemoveAll(storeDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(storeDir, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	status, out, _ := ctl.run(card, "controller", "enrol", "-")
 	if status == 0 || out != "" {
 		t.Fatalf("with the store out of reach enrol ended %d and printed %q", status, out)
@@ -605,12 +621,14 @@ func Test_id_enrol_refuses_the_controllers_own_name(t *testing.T) {
 	if status == 0 || out != "" || !strings.Contains(said, "controller's own name") {
 		t.Fatalf("enrol of the controller's own name ended %d, printed %q and said %q", status, out, said)
 	}
-	filepath.WalkDir(storeDir, func(path string, _ os.DirEntry, _ error) error {
+	if err := filepath.WalkDir(storeDir, func(path string, _ os.DirEntry, _ error) error {
 		if strings.Contains(path, "/trust/") {
 			t.Fatalf("trust was written: %s", path)
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func Test_id_enrol_prints_address_without_credentials(t *testing.T) {
@@ -698,9 +716,15 @@ func TestViewerNeedsNoIdentity(t *testing.T) {
 func TestTestReadsADirectory(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "on"), 0o755)
-	os.WriteFile(filepath.Join(dir, "on", "hello.yaml"), []byte(hello), 0o644)
-	os.WriteFile(filepath.Join(dir, "on", "greet.js"), []byte(`return input`), 0o644)
+	if err := os.MkdirAll(filepath.Join(dir, "on"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "on", "hello.yaml"), []byte(hello), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "on", "greet.js"), []byte(`return input`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	from, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -708,21 +732,37 @@ func TestTestReadsADirectory(t *testing.T) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chdir(from)
+	defer func() { _ = os.Chdir(from) }()
 	if out := m.ok("", "test", "on"); out != "on/hello.yaml  ok\n" {
 		t.Fatalf("corbie test on printed %q", out)
 	}
-	os.MkdirAll(filepath.Join(dir, "on", "shared"), 0o755)
-	os.WriteFile(filepath.Join(dir, "on", "shared", "base.yaml"), []byte("allow: [env:HOME]\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "on", "notes.yaml"), []byte("- later\n"), 0o644)
-	os.MkdirAll(filepath.Join(dir, "on", ".drafts"), 0o755)
-	os.WriteFile(filepath.Join(dir, "on", ".drafts", "broken.yaml"), []byte("flow: [\n"), 0o644)
+	if err := os.MkdirAll(filepath.Join(dir, "on", "shared"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "on", "shared", "base.yaml"), []byte("allow: [env:HOME]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "on", "notes.yaml"), []byte("- later\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "on", ".drafts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "on", ".drafts", "broken.yaml"), []byte("flow: [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if out := m.ok("", "test", "on"); out != "on/hello.yaml  ok\nno type: on/notes.yaml\nno type: on/shared/base.yaml\n" {
 		t.Fatalf("corbie test on, with files with no type, printed %q", out)
 	}
-	os.RemoveAll(filepath.Join(dir, "on", "shared"))
-	os.RemoveAll(filepath.Join(dir, "on", ".drafts"))
-	os.Remove(filepath.Join(dir, "on", "notes.yaml"))
+	if err := os.RemoveAll(filepath.Join(dir, "on", "shared")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "on", ".drafts")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "on", "notes.yaml")); err != nil {
+		t.Fatal(err)
+	}
 	if entries, _ := os.ReadDir(m.config); len(entries) != 0 {
 		t.Fatal("corbie test on a directory left a config behind")
 	}
@@ -732,7 +772,9 @@ func TestTestReadsADirectory(t *testing.T) {
 	if status, _, _ := m.run("", "run", "submit", "on", "--check"); status != 2 {
 		t.Fatalf("corbie run submit --check ended %d", status)
 	}
-	os.Remove(filepath.Join(dir, "on", "greet.js"))
+	if err := os.Remove(filepath.Join(dir, "on", "greet.js")); err != nil {
+		t.Fatal(err)
+	}
 	status, out, _ := m.run("", "test", "on")
 	if status != 1 || !strings.Contains(out, "on/hello.yaml\n    ") {
 		t.Fatalf("with its script gone, corbie test on ended %d and printed %q", status, out)
@@ -836,9 +878,15 @@ func TestTestChecksTheSendsOfATree(t *testing.T) {
 	if status != 1 {
 		t.Errorf("corbie test ended %d", status)
 	}
-	os.Remove(filepath.Join(dir, "sensor.yaml"))
-	os.Remove(filepath.Join(dir, "door.yaml"))
-	os.Remove(filepath.Join(dir, "bell.yaml"))
+	if err := os.Remove(filepath.Join(dir, "sensor.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "door.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "bell.yaml")); err != nil {
+		t.Fatal(err)
+	}
 	if out := m.ok("", "test", dir); !strings.Contains(out, "nothing in the tree is at /"+name+"/later") {
 		t.Errorf("a location with no machine failed the test:\n%s", out)
 	}

@@ -747,7 +747,9 @@ func Test_ctl_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
 	a.left.Store(1 << 40)
 	first := controller.New(w.ctl, a)
 	first.Now = w.clock
-	b := &readThen{Store: w.ctrl.Store, name: entry, then: func() { first.Pass(ctx) }}
+	b := &readThen{Store: w.ctrl.Store, name: entry, then: func() {
+		_, _ = first.Pass(ctx)
+	}}
 	second := controller.New(w.ctl, b)
 	second.Now = w.clock
 	if _, err := second.Pass(ctx); err != nil {

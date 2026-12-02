@@ -266,7 +266,9 @@ func TestAnErrorInALoadedFileNamesIt(t *testing.T) {
 func Test_run_require_reads_only_listed_files(t *testing.T) {
 	l := local(t, "all")
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "on-disk.js"), []byte("exports.x = 1"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "on-disk.js"), []byte("exports.x = 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if r := script(t, l, `return require("./lib.js").two`, "timeout: 5s"); r.Output != 2.0 {
 		t.Fatalf("a listed file: %v %s", r.Output, r.Error)
 	}

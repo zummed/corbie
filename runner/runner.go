@@ -125,7 +125,7 @@ func (r *Runner) clearScratch() {
 	for _, directory := range left {
 		pid, _, _ := strings.Cut(strings.TrimPrefix(filepath.Base(directory), scratchPrefix), "-")
 		if n, err := strconv.Atoi(pid); err == nil && n != os.Getpid() && role.Gone(n) {
-			os.RemoveAll(directory)
+			_ = os.RemoveAll(directory)
 		}
 	}
 }

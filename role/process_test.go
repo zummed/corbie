@@ -98,8 +98,10 @@ func inProcess(t *testing.T, name, config, address string) {
 		t.Fatal(err)
 	}
 	said, _ := bufio.NewReader(out).ReadString('\n')
-	cmd.Process.Kill()
-	cmd.Wait()
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
 	if strings.TrimSpace(said) != "answered" {
 		t.Fatalf("a process that was to make one pass of the %s said %q", name, said)
 	}

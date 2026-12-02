@@ -352,7 +352,7 @@ func (s *served) once(ctx context.Context, origin string, c call) (a servedAnswe
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		if context.Cause(ctx) == errSilent {
+		if errors.Is(context.Cause(ctx), errSilent) {
 			err = errSilent
 		}
 		// The other connections kept to the server are as likely gone as
@@ -364,11 +364,11 @@ func (s *served) once(ctx context.Context, origin string, c call) (a servedAnswe
 		s.turn(origin, "")
 		return a, sent.Load() && (c.read == nil || c.read()), withoutAddress(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	heard()
 	s.learn(resp.Header.Get(headMembers))
 	if resp.StatusCode == http.StatusMisdirectedRequest {
-		io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(io.Discard, resp.Body)
 		leader := resp.Header.Get(headLeader)
 		s.turn(origin, leader)
 		if leader == "" {
@@ -377,13 +377,13 @@ func (s *served) once(ctx context.Context, origin string, c call) (a servedAnswe
 		return a, false, errElsewhere
 	}
 	if resp.StatusCode == http.StatusServiceUnavailable {
-		io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(io.Discard, resp.Body)
 		s.turn(origin, "")
 		return a, true, errLeft
 	}
 	said, err := io.ReadAll(hearing{resp.Body, heard})
 	if err != nil {
-		if context.Cause(ctx) == errSilent {
+		if errors.Is(context.Cause(ctx), errSilent) {
 			err = errSilent
 		}
 		return a, true, err

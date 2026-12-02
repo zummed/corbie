@@ -45,11 +45,19 @@ func TestMain(m *testing.M) {
 	}
 	var text string
 	machines, text = newCertificate("127.0.0.1")
-	os.WriteFile(filepath.Join(dir, "roots.pem"), []byte(text), 0o600)
-	os.Setenv("SSL_CERT_FILE", filepath.Join(dir, "roots.pem"))
-	os.Setenv("SSL_CERT_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "roots.pem"), []byte(text), 0o600); err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("SSL_CERT_FILE", filepath.Join(dir, "roots.pem")); err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("SSL_CERT_DIR", dir); err != nil {
+		panic(err)
+	}
 	code := m.Run()
-	os.RemoveAll(dir)
+	if err := os.RemoveAll(dir); err != nil {
+		panic(err)
+	}
 	os.Exit(code)
 }
 
@@ -134,7 +142,7 @@ func onTheWire(t *testing.T) *wire {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	w := &wire{address: l.Addr().String()}
 	go func() {
 		for {
@@ -143,7 +151,7 @@ func onTheWire(t *testing.T) *wire {
 				return
 			}
 			go func() {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				reader := bufio.NewReader(conn)
 				head, length := "", 0
 				for {
@@ -160,11 +168,11 @@ func onTheWire(t *testing.T) *wire {
 					}
 				}
 				body := make([]byte, length)
-				io.ReadFull(reader, body)
+				_, _ = io.ReadFull(reader, body)
 				w.mu.Lock()
 				w.got = append(w.got, head+string(body))
 				w.mu.Unlock()
-				io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+				_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
 			}()
 		}
 	}()
@@ -180,7 +188,7 @@ func Test_plug_connection_not_reused_across_destinations(t *testing.T) {
 		from = append(from, r.RemoteAddr)
 		mu.Unlock()
 		if r.URL.Path == "/first" {
-			nethttp.Redirect(w, r, "/second", 302)
+			nethttp.Redirect(w, r, "/second", nethttp.StatusFound)
 		}
 	}))
 	defer server.Close()
@@ -329,7 +337,9 @@ func Test_plug_http_address_with_login_refused(t *testing.T) {
 	// address.
 	closed, _ := net.Listen("tcp", "127.0.0.1:0")
 	gone := closed.Addr().String()
-	closed.Close()
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
 	_, err = call(job, "get", "http://"+gone+"/private/path?token=in-the-address", nil)
 	if err == nil || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "in-the-address") {
 		t.Fatalf("a request that failed gave %v", err)
@@ -339,7 +349,7 @@ func Test_plug_http_address_with_login_refused(t *testing.T) {
 func Test_plug_http_byte_order_mark_dropped(t *testing.T) {
 	const mark = "\xEF\xBB\xBF"
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		io.WriteString(w, mark+`{"a":1}`)
+		_, _ = io.WriteString(w, mark+`{"a":1}`)
 	}))
 	defer server.Close()
 	job := newJob(t, nil, "network")
@@ -366,13 +376,13 @@ func Test_plug_http_default_time_limit(t *testing.T) {
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		switch r.URL.Path {
 		case "/at-once":
-			io.WriteString(w, "there")
+			_, _ = io.WriteString(w, "there")
 			return
 		case "/headers-only":
 			// The headers at once, and then a body that never ends.
 			w.Header().Set("Content-Length", "1000")
 			w.WriteHeader(200)
-			io.WriteString(w, "a start")
+			_, _ = io.WriteString(w, "a start")
 			w.(nethttp.Flusher).Flush()
 		}
 		select {
@@ -426,7 +436,9 @@ func Test_plug_http_given_certificates_every_hop(t *testing.T) {
 	answers := func(name string) nethttp.HandlerFunc {
 		return func(w nethttp.ResponseWriter, r *nethttp.Request) {
 			count(name)
-			io.WriteString(w, "this is "+name)
+			if _, err := io.WriteString(w, "this is "+name); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	certA, pemA := newCertificate("127.0.0.1")
@@ -439,9 +451,9 @@ func Test_plug_http_given_certificates_every_hop(t *testing.T) {
 		count("a")
 		switch r.URL.Path {
 		case "/to-b":
-			nethttp.Redirect(w, r, b.URL, 302)
+			nethttp.Redirect(w, r, b.URL, nethttp.StatusFound)
 		case "/to-the-machines":
-			nethttp.Redirect(w, r, machine.URL, 302)
+			nethttp.Redirect(w, r, machine.URL, nethttp.StatusFound)
 		}
 	})
 	job := newJob(t, nil, "network")
@@ -584,7 +596,7 @@ func Test_plug_http_no_body_on_fetch(t *testing.T) {
 		// The body is taken before the answer is given: a server that
 		// answers and closes while a body is still being written leaves
 		// the sender with a failed write, sometimes, in place of an answer.
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		asked++
 	}))
 	defer server.Close()
@@ -641,7 +653,7 @@ func Test_plug_http_secret_not_carried_to_another_host(t *testing.T) {
 			t.Errorf("the first host was sent %q", r.Header.Get("Authorization"))
 		}
 		// The method and the body are kept by this kind of redirect.
-		nethttp.Redirect(w, r, second.URL+"/next", 307)
+		nethttp.Redirect(w, r, second.URL+"/next", nethttp.StatusTemporaryRedirect)
 	})
 	here, there := strings.TrimPrefix(first.URL, "https://"), strings.TrimPrefix(second.URL, "https://")
 	bearer, _ := plugin.Join("Bearer ", plugin.NewSecret("TOKEN"))
@@ -776,16 +788,18 @@ func TestCutShortAnswerFails(t *testing.T) {
 			if err != nil {
 				return
 			}
-			conn.Read(make([]byte, 4096))
-			io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc")
-			conn.Close()
+			_, _ = conn.Read(make([]byte, 4096))
+			_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc")
+			_ = conn.Close()
 		}
 	}()
 	job := newJob(t, nil, "network")
 	if _, err := call(job, "get", "http://"+l.Addr().String()+"/", nil); codeOf(err) != plugin.Failed {
 		t.Errorf("an answer cut short gave %v", err)
 	}
-	l.Close()
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := call(job, "get", "http://"+l.Addr().String()+"/", nil); codeOf(err) != plugin.Refused {
 		t.Errorf("a port where nothing listens gave %v", err)
 	}
@@ -821,11 +835,11 @@ func TestABodyThatIsNotJSONIsReadWhenTheStatusIsNot2xx(t *testing.T) {
 		switch r.URL.Path {
 		case "/502":
 			w.WriteHeader(502)
-			io.WriteString(w, "<html>Bad Gateway</html>")
+			_, _ = io.WriteString(w, "<html>Bad Gateway</html>")
 		case "/204":
 			w.WriteHeader(204)
 		default:
-			io.WriteString(w, "<html>ok</html>")
+			_, _ = io.WriteString(w, "<html>ok</html>")
 		}
 	}))
 	defer server.Close()

@@ -162,12 +162,12 @@ func (e *Env) answer(handler http.Handler) (at, where string, stop func(), err e
 		return "", "", nil, err
 	}
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	go server.Serve(listener)
+	go func() { _ = server.Serve(listener) }()
 	at = "http://" + listener.Addr().String()
 	return at, "listening on " + at, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		server.Shutdown(ctx)
+		_ = server.Shutdown(ctx)
 	}, nil
 }
 
@@ -219,7 +219,7 @@ func callersOf(text string, clients []*client.Client) (callers map[string]*clien
 		}
 		switch {
 		case client.CheckToken(token) != nil:
-			return nil, "", fmt.Errorf("line %d: %v", i+1, client.CheckToken(token))
+			return nil, "", fmt.Errorf("line %d: %w", i+1, client.CheckToken(token))
 		case lines[token] > 0:
 			return nil, "", fmt.Errorf("line %d has the token of line %d: a token names one client", i+1, lines[token])
 		case named == nil && name == "":
@@ -330,15 +330,15 @@ func (e *Env) serve(listen string, timeout time.Duration) (func(), error) {
 	served := &store.Server{Directory: directory, Member: member, Who: who, Timeout: timeout,
 		Failed: func(err error) { e.Say("store: %s", e.clean(err.Error())) }}
 	server := served.HTTP()
-	go server.Serve(store.ServedListener(listener, proof))
+	go func() { _ = server.Serve(store.ServedListener(listener, proof)) }()
 	stop := func() {
 		// Every request in hand is answered before the server goes: one
 		// cut off would leave its party not knowing whether it was done.
 		served.Stop()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		server.Shutdown(ctx)
-		server.Close()
+		_ = server.Shutdown(ctx)
+		_ = server.Close()
 		member.Stop()
 	}
 	if err := member.Start(); err != nil {

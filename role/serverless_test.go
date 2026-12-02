@@ -51,7 +51,7 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	old, there := b.values[key]
 	refuse := func(status int, code string) {
 		w.WriteHeader(status)
-		fmt.Fprintf(w, "<Error><Code>%s</Code></Error>", code)
+		_, _ = fmt.Fprintf(w, "<Error><Code>%s</Code></Error>", code)
 	}
 	switch {
 	case r.Method == http.MethodGet && r.URL.Query().Get("list-type") == "2":
@@ -62,11 +62,11 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		slices.Sort(keys)
-		fmt.Fprint(w, "<ListBucketResult><IsTruncated>false</IsTruncated>")
+		_, _ = fmt.Fprint(w, "<ListBucketResult><IsTruncated>false</IsTruncated>")
 		for _, key := range keys {
-			fmt.Fprintf(w, "<Contents><Key>%s</Key></Contents>", url.QueryEscape(key))
+			_, _ = fmt.Fprintf(w, "<Contents><Key>%s</Key></Contents>", url.QueryEscape(key))
 		}
-		fmt.Fprint(w, "</ListBucketResult>")
+		_, _ = fmt.Fprint(w, "</ListBucketResult>")
 	case r.Method == http.MethodGet && !there:
 		refuse(http.StatusNotFound, "NoSuchKey")
 	case r.Method == http.MethodGet:
@@ -80,7 +80,7 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusPartialContent)
 			old = old[from:min(to+1, len(old))]
 		}
-		w.Write(old)
+		_, _ = w.Write(old)
 	case r.Header.Get("If-None-Match") == "*" && there, r.Header.Get("If-Match") != "" && there && r.Header.Get("If-Match") != tag(old):
 		refuse(http.StatusPreconditionFailed, "PreconditionFailed")
 	case r.Header.Get("If-Match") != "" && !there:
@@ -157,7 +157,9 @@ func setUp(t *testing.T, address string, sent func() bool, more ...string) (conf
 		t.Fatalf("corbie init: %s", said)
 	}
 	definition := filepath.Join(t.TempDir(), "waits.yaml")
-	os.WriteFile(definition, []byte("statechart: waits\nlifetime: singleton\ninitial: waiting\nstates:\n  waiting: { ticket: word }\n"), 0o600)
+	if err := os.WriteFile(definition, []byte("statechart: waits\nlifetime: singleton\ninitial: waiting\nstates:\n  waiting: { ticket: word }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	submitting, stop := context.WithCancel(ctx)
 	done := make(chan string, 1)
 	go func() {
@@ -288,21 +290,27 @@ func Test_role_host_package_readable_by_all_still_starts(t *testing.T) {
 	config := setUp(t, "s3://bkt?region=test-1&endpoint="+served.URL, func() bool { return held.has("/inbox/") })
 	// The host unpacks its package read-only and readable by everyone.
 	modes := func(dir string) (all []string) {
-		filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 			info, _ := entry.Info()
 			all = append(all, fmt.Sprintf("%s %o", strings.TrimPrefix(path, dir), info.Mode().Perm()))
 			return err
-		})
+		}); err != nil {
+			t.Fatal(err)
+		}
 		return all
 	}
-	filepath.WalkDir(config, func(path string, entry fs.DirEntry, err error) error {
+	if err := filepath.WalkDir(config, func(path string, entry fs.DirEntry, err error) error {
 		if entry.IsDir() {
 			return os.Chmod(path, 0o555)
 		}
 		return os.Chmod(path, 0o444)
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
-		filepath.WalkDir(config, func(path string, _ fs.DirEntry, _ error) error { return os.Chmod(path, 0o700) })
+		if err := filepath.WalkDir(config, func(path string, _ fs.DirEntry, _ error) error { return os.Chmod(path, 0o700) }); err != nil {
+			t.Error(err)
+		}
 	})
 	unpacked := modes(config)
 	// Used where it is, as on a computer, it is not accepted.

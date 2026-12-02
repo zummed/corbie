@@ -54,8 +54,8 @@ func serveLambda(ctx context.Context, api string, report func(string, error), ro
 			}
 			return fmt.Errorf("the host could not be asked for its next call: %w", err)
 		}
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
 		id := resp.Header.Get("Lambda-Runtime-Aws-Request-Id")
 		if resp.StatusCode != http.StatusOK || id == "" {
 			return fmt.Errorf("the host answered %d to being asked for its next call", resp.StatusCode)
@@ -94,8 +94,8 @@ func serveLambda(ctx context.Context, api string, report func(string, error), ro
 		if resp, err = client.Do(post); err != nil {
 			return fmt.Errorf("the host could not be answered: %w", err)
 		}
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
 	}
 	return nil
 }

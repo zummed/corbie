@@ -72,7 +72,7 @@ var (
 func (r Ref) String() string { return fmt.Sprintf("blob(%s, %d bytes)", r.Type, r.Size) }
 
 // Format keeps the key out of every way of printing a reference.
-func (r Ref) Format(f fmt.State, verb rune) { io.WriteString(f, r.String()) }
+func (r Ref) Format(f fmt.State, verb rune) { _, _ = io.WriteString(f, r.String()) }
 
 // Run is the run whose record the blob lives in.
 func (r Ref) Run() string {
@@ -290,7 +290,7 @@ func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
 func (r *Reader) Read(p []byte) (int, error) {
 	n, err := r.ReadAt(p, r.off)
 	r.off += int64(n)
-	if n > 0 && err == io.EOF {
+	if n > 0 && errors.Is(err, io.EOF) {
 		err = nil
 	}
 	return n, err

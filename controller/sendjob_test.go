@@ -248,7 +248,9 @@ func Test_ctl_kept_events_a_parent_sent_are_noted_to_it(t *testing.T) {
 	`, nil, nil)
 	w.settle()
 	kid := w.below(id)
-	w.client.Send(ctx, w.to(id), "poke", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "poke", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if _, err := w.client.Cancel(ctx, kid, 0); err != nil {
 		t.Fatal(err)

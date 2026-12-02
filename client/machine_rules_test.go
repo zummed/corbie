@@ -66,7 +66,9 @@ func TestPermissionScopeFilledFromAnythingButTheInputIsRefused(t *testing.T) {
 // it: the tool reads the directory the agent was started with.
 func TestAgentToolScopeIsFilledFromTheAgentsInput(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "note.txt"), []byte("the note"), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("the note"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	m := newModel(t, calls("c1", "look", `{"name": "note.txt"}`), says("done"))
 	l := local(t, "all")
 	setSecret(t, l, "TEST_KEY", "sk-test-key")

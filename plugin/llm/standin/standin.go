@@ -107,7 +107,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	event := func(v map[string]any) {
 		data, _ := json.Marshal(v)
-		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", v["type"], data)
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", v["type"], data)
 		w.(http.Flusher).Flush()
 	}
 	delta := func(index int, kind, field, piece string) {

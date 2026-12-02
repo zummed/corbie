@@ -87,8 +87,9 @@ func (f *servedDirectory) listen(l net.Listener) {
 		}
 		h.ServeHTTP(w, r)
 	})
-	f.t.Cleanup(func() { listening.Close() })
-	go listening.Serve(ServedListener(l, proofOf(f.t, f.keeper)))
+	f.t.Cleanup(func() { _ = listening.Close() })
+	serving, listened := listening.Serve, ServedListener(l, proofOf(f.t, f.keeper))
+	go func() { _ = serving(listened) }()
 }
 
 // as opens the served directory as a party, which the server then knows.
@@ -259,7 +260,9 @@ func Test_store_served_directory_speaks_only_to_its_parties(t *testing.T) {
 		},
 	} {
 		if resp, err := ask(); err == nil {
-			resp.Body.Close()
+			if err := resp.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
 			if resp.StatusCode == http.StatusOK {
 				t.Errorf("a request %s was answered", how)
 			}
@@ -320,7 +323,9 @@ func Test_store_served_directory_tries_outlast_a_restart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	away.Close()
+	if err := away.Close(); err != nil {
+		t.Fatal(err)
+	}
 	held := f.parties["cli"]
 	s := f.opened(ServedScheme+away.Addr().String(), "cli", held.key, keyOf(f.keeper))
 	// It comes back, at the same address, a moment later.
@@ -430,7 +435,7 @@ func (f *servedDirectory) sending(party, name string) (io.WriteCloser, <-chan in
 	ended := make(chan struct{})
 	// A value left unfinished is ended before the test's directory is
 	// removed: Windows removes no file the server still has open.
-	f.t.Cleanup(func() { to.Close(); <-ended })
+	f.t.Cleanup(func() { _ = to.Close(); <-ended })
 	req, err := http.NewRequest(http.MethodPost, "https://"+strings.TrimPrefix(f.address, ServedScheme)+"/write?how="+howNew+"&name="+name, value)
 	if err != nil {
 		f.t.Fatal(err)
@@ -444,7 +449,7 @@ func (f *servedDirectory) sending(party, name string) (io.WriteCloser, <-chan in
 			answered <- 0
 			return
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		answered <- resp.StatusCode
 	}()
 	return to, answered
@@ -473,8 +478,12 @@ func Test_store_served_directory_slow_value_holds_up_no_other_write(t *testing.T
 		t.Fatalf("with values half sent, the directory's holder could not write: %v, %v", done, err)
 	}
 	// A value that is then finished is written whole.
-	first.Write([]byte(" and ended"))
-	first.Close()
+	if _, err := first.Write([]byte(" and ended")); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if status := <-answered; status != http.StatusOK {
 		t.Fatalf("a value sent slowly was answered %d", status)
 	}
@@ -500,7 +509,9 @@ func Test_store_served_directory_cuts_off_a_silent_party(t *testing.T) {
 	// Silent in the middle of a value: answered that it was, and nothing
 	// is written, not even a temporary file.
 	silent, answered := f.sending("cli", "ctl/uploads/cli/a/silent")
-	silent.Write([]byte("begun"))
+	if _, err := silent.Write([]byte("begun")); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case status := <-answered:
 		if status != http.StatusRequestTimeout && status != 0 {
@@ -520,10 +531,14 @@ func Test_store_served_directory_cuts_off_a_silent_party(t *testing.T) {
 	// takes longer than the timeout.
 	slow, answered := f.sending("cli", "ctl/uploads/cli/a/slow")
 	for range 8 {
-		slow.Write([]byte("x"))
+		if _, err := slow.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	slow.Close()
+	if err := slow.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if status := <-answered; status != http.StatusOK {
 		t.Errorf("a party that sent slowly was answered %d", status)
 	}
@@ -534,9 +549,13 @@ func Test_store_served_directory_cuts_off_a_silent_party(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	fmt.Fprintf(conn, "GET /read?name=%s HTTP/1.1\r\nHost: desk\r\n%s: cli\r\n\r\n", VersionName, headParty)
-	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	defer func() { _ = conn.Close() }()
+	if _, err := fmt.Fprintf(conn, "GET /read?name=%s HTTP/1.1\r\nHost: desk\r\n%s: cli\r\n\r\n", VersionName, headParty); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := io.Copy(io.Discard, conn); err != nil {
 		t.Errorf("a connection that sent nothing more was kept open: %v", err)
 	}
@@ -636,13 +655,16 @@ func Test_store_served_a_connection_that_proves_no_key_is_not_logged(t *testing.
 		t.Fatal(err)
 	}
 	server := (&Server{Directory: directory}).HTTP()
-	go server.Serve(ServedListener(listener, proofOf(t, keeper)))
-	t.Cleanup(func() { server.Close() })
+	serving, listened := server.Serve, ServedListener(listener, proofOf(t, keeper))
+	go func() { _ = serving(listened) }()
+	t.Cleanup(func() { _ = server.Close() })
 	conn, err := net.Dial("tcp", l.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn.Close()
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-listener.closed:
 	case <-time.After(10 * time.Second):
@@ -682,7 +704,7 @@ func Test_store_served_directory_a_silent_member_is_passed_over(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { l.Close() })
+		t.Cleanup(func() { _ = l.Close() })
 		return l
 	}
 	within := func(what string, began time.Time) {
@@ -701,7 +723,7 @@ func Test_store_served_directory_a_silent_member_is_passed_over(t *testing.T) {
 			if err != nil {
 				return
 			}
-			t.Cleanup(func() { conn.Close() })
+			t.Cleanup(func() { _ = conn.Close() })
 		}
 	}()
 	s := f.opened(ServedScheme+mute.Addr().String()+second, "cli", held.key, keyOf(f.keeper))
@@ -714,8 +736,9 @@ func Test_store_served_directory_a_silent_member_is_passed_over(t *testing.T) {
 	// It takes the request and sends no response.
 	stuck, release := listen(), make(chan struct{})
 	taking := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release })}
-	t.Cleanup(func() { close(release); taking.Close() })
-	go taking.Serve(ServedListener(stuck, proofOf(t, f.keeper)))
+	t.Cleanup(func() { close(release); _ = taking.Close() })
+	serving, listened := taking.Serve, ServedListener(stuck, proofOf(t, f.keeper))
+	go func() { _ = serving(listened) }()
 	s = f.opened(ServedScheme+stuck.Addr().String()+second, "cli", held.key, keyOf(f.keeper))
 	began = time.Now()
 	if v, _ := read(t, s, "ctl/receipts/cli/r1"); v != "receipt" {

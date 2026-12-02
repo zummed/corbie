@@ -131,7 +131,7 @@ func (v Value) Open(id *Identity, into any) error {
 		}
 	}
 	if err := Decode(body, into); err != nil {
-		return fmt.Errorf("%w: %v", ErrAltered, err)
+		return fmt.Errorf("%w: %w", ErrAltered, err)
 	}
 	return nil
 }

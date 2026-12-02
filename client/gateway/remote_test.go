@@ -40,7 +40,9 @@ output: ${stages.copy.output}
 	watching, stopWatching := context.WithCancel(ctx)
 	defer stopWatching()
 	updates := make(chan client.Update, 100)
-	go remote.Watch(watching, client.Filter{Location: at}, time.Second, func(u client.Update) { updates <- u })
+	go func() {
+		_ = remote.Watch(watching, client.Filter{Location: at}, time.Second, func(u client.Update) { updates <- u })
+	}()
 	if u := <-updates; !u.Listed {
 		t.Fatalf("the first thing the listing gave is %+v", u)
 	}

@@ -38,7 +38,11 @@ func helper(dir, what string) {
 			for {
 				value, mark, _ := s.Read(ctx, "n/count")
 				var n int
-				fmt.Sscan(string(value), &n)
+				if value != nil {
+					if _, err := fmt.Sscan(string(value), &n); err != nil {
+						panic(err)
+					}
+				}
 				if done, _ := s.Write(ctx, "n/count", fmt.Append(nil, n+1), OnlyIfUnchanged(mark)); done {
 					break
 				}
@@ -47,14 +51,20 @@ func helper(dir, what string) {
 	case "write", "delete":
 		// Write or delete the one name given.
 		name := os.Getenv("CORBIE_STORE_HELPER_NAME")
+		var err error
 		if what == "write" {
-			s.Write(ctx, name, []byte("written"), Overwrite)
+			_, err = s.Write(ctx, name, []byte("written"), Overwrite)
 		} else {
-			s.Delete(ctx, name, Overwrite)
+			_, err = s.Delete(ctx, name, Overwrite)
+		}
+		if err != nil {
+			panic(err)
 		}
 	case "hold":
 		// Take the directory's lock alone, say so, and wait to be killed.
-		s.(*directory).lock(ctx, true)
+		if _, err := s.(*directory).lock(ctx, true); err != nil {
+			panic(err)
+		}
 		fmt.Println("held")
 		time.Sleep(time.Hour)
 	}
@@ -124,7 +134,9 @@ func Test_store_directory_value_whole_or_absent(t *testing.T) {
 	wg.Wait()
 
 	// A writer killed partway leaves a temporary file and the name as it was.
-	os.WriteFile(filepath.Join(dir, "big", tmpPrefix+"killed"), []byte("half"), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "big", tmpPrefix+"killed"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	names, err := Names(s.List(ctx, "big"))
 	if err != nil || !slices.Equal(names, []string{"big/value"}) {
 		t.Fatalf("listing shows %v (%v)", names, err)
@@ -145,8 +157,12 @@ func Test_store_directory_only_if_new_while_directory_comes_and_goes(t *testing.
 				return
 			default:
 			}
-			s.Write(ctx, "d/sub/churn", []byte("x"), Overwrite)
-			s.Delete(ctx, "d/sub/churn", Overwrite)
+			if _, err := s.Write(ctx, "d/sub/churn", []byte("x"), Overwrite); err != nil {
+				t.Error(err)
+			}
+			if _, err := s.Delete(ctx, "d/sub/churn", Overwrite); err != nil {
+				t.Error(err)
+			}
 		}
 	})
 	for i := range 500 {
@@ -158,7 +174,9 @@ func Test_store_directory_only_if_new_while_directory_comes_and_goes(t *testing.
 		if done, err := s.Write(ctx, name, []byte("w"), OnlyIfNew); err != nil || done {
 			t.Fatalf("second write %s: done=%v err=%v", name, done, err)
 		}
-		s.Delete(ctx, name, Overwrite)
+		if _, err := s.Delete(ctx, name, Overwrite); err != nil {
+			t.Fatal(err)
+		}
 	}
 	close(stop)
 	wg.Wait()
@@ -171,8 +189,10 @@ func Test_store_directory_write_survives_vanishing_directory_and_temporary_file(
 		taken := 0
 		tempWritten = func(tmp string) {
 			if taken++; taken <= 2 {
-				os.Remove(tmp)
-				os.Remove(filepath.Dir(tmp))
+				if err := os.Remove(tmp); err != nil {
+					t.Fatal(err)
+				}
+				_ = os.Remove(filepath.Dir(tmp))
 			}
 		}
 		done, err := s.Write(ctx, "v/sub/"+how.String(), []byte("value"), how)
@@ -191,9 +211,15 @@ func Test_store_directory_clearing_spares_temporary_file_in_use(t *testing.T) {
 	must[bool](t)(s.Write(ctx, "t/a", []byte("x"), Overwrite))
 	fresh := filepath.Join(dir, "t", tmpPrefix+"fresh")
 	old := filepath.Join(dir, "t", tmpPrefix+"old")
-	os.WriteFile(fresh, []byte("in use"), 0o600)
-	os.WriteFile(old, []byte("left over"), 0o600)
-	os.Chtimes(old, time.Now().Add(-2*tmpMaxAge), time.Now().Add(-2*tmpMaxAge))
+	if err := os.WriteFile(fresh, []byte("in use"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("left over"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(old, time.Now().Add(-2*tmpMaxAge), time.Now().Add(-2*tmpMaxAge)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Names(s.List(ctx, "t")); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +249,9 @@ func Test_store_directory_list_while_names_replaced(t *testing.T) {
 					return
 				default:
 				}
-				s.Write(ctx, want[(i*7+w*50)%len(want)], fmt.Append(nil, i), Overwrite)
+				if _, err := s.Write(ctx, want[(i*7+w*50)%len(want)], fmt.Append(nil, i), Overwrite); err != nil {
+					t.Error(err)
+				}
 			}
 		})
 	}
@@ -277,7 +305,9 @@ func Test_store_directory_write_not_starved_by_listings(t *testing.T) {
 					return
 				default:
 				}
-				Names(s.List(ctx, "s"))
+				if _, err := Names(s.List(ctx, "s")); err != nil {
+					t.Error(err)
+				}
 			}
 		})
 	}
@@ -320,7 +350,7 @@ func hold(t *testing.T, dir string) *exec.Cmd {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	buf := make([]byte, 5)
 	if _, err := out.Read(buf); err != nil || string(buf[:4]) != "held" {
 		t.Fatalf("the helper did not take the lock: %q %v", buf, err)
@@ -384,7 +414,9 @@ func Test_store_directory_many_waiting_writes_few_threads(t *testing.T) {
 	if done.Load() != 0 {
 		t.Fatal("a write got past a lock held elsewhere")
 	}
-	holder.Process.Kill()
+	if err := holder.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
 	wg.Wait()
 }
 
@@ -402,8 +434,10 @@ func Test_store_directory_killed_party_blocks_nobody(t *testing.T) {
 	s, dir := newDirectory(t)
 	must[bool](t)(s.Write(ctx, "k/a", []byte("x"), Overwrite))
 	holder := hold(t, dir)
-	holder.Process.Kill()
-	holder.Wait()
+	if err := holder.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = holder.Wait()
 	deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if _, err := s.Write(deadline, "k/a", []byte("y"), Overwrite); err != nil {

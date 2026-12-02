@@ -137,7 +137,7 @@ func StepMain() {
 	// gone, and a step that runs without end has nothing else to stop it.
 	go func() {
 		var nothing any
-		wire.Receive(&nothing)
+		_ = wire.Receive(&nothing)
 		role.Lost()
 	}()
 	if err := wire.Send(in.take(), 0, nil); err != nil {

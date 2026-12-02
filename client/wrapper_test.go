@@ -59,7 +59,7 @@ func Test_run_exec_wrapper_fronts_programs_a_plugin_starts(t *testing.T) {
 		}
 	}
 	// Programs are started in one place, so there is no way round it.
-	filepath.WalkDir("../plugin", func(path string, d os.DirEntry, err error) error {
+	if err := filepath.WalkDir("../plugin", func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || path == "../plugin/job.go" {
 			return err
 		}
@@ -70,7 +70,9 @@ func Test_run_exec_wrapper_fronts_programs_a_plugin_starts(t *testing.T) {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func Test_run_job_cannot_change_or_skip_exec_wrapper(t *testing.T) {

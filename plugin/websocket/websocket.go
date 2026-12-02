@@ -98,7 +98,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	go s.keepAlive(open, pingEvery)
 	job.OnEnd(func() {
 		stop()
-		conn.CloseNow()
+		_ = conn.CloseNow()
 	})
 	return &plugin.Object{Name: "ws", Close: s.close, Calls: map[string]*plugin.Call{
 		"send":    {Options: []string{"timeout"}, Do: s.send},
@@ -176,7 +176,7 @@ func (s *socket) keepAlive(open context.Context, every time.Duration) {
 			// An answer that does not come is found by the script's next
 			// call, not here.
 			ctx, cancel := context.WithTimeout(open, every)
-			s.conn.Ping(ctx)
+			_ = s.conn.Ping(ctx)
 			cancel()
 		}
 	}
@@ -255,7 +255,7 @@ func (s *socket) receive(job *plugin.Job, opt plugin.Options) (any, error) {
 func (s *socket) close() error {
 	if !s.closed {
 		s.closed = true
-		s.conn.Close(websocket.StatusNormalClosure, "")
+		_ = s.conn.Close(websocket.StatusNormalClosure, "")
 		s.stop()
 	}
 	return nil

@@ -20,7 +20,7 @@ import (
 // beside it, it reads nothing and does not end.
 func standInProgram(t *testing.T, replies ...string) string {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
 d=$(dirname "$0")
 if [ -e "$d/hang" ]; then sleep 30; exit 0; fi
 n=$(cat "$d/count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$d/count"
@@ -32,9 +32,13 @@ done
 pwd > "$d/pwd.$n"; ls -A > "$d/ls.$n"; env > "$d/env.$n"
 head -n 1 > "$d/stdin.$n"
 cat "$d/reply.$n"
-`), 0o755)
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for i, reply := range replies {
-		os.WriteFile(filepath.Join(dir, fmt.Sprintf("reply.%d", i+1)), []byte(reply), 0o600)
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("reply.%d", i+1)), []byte(reply), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return dir
@@ -52,7 +56,9 @@ func printed(text string, calls string) string {
 		Name  string
 		Input json.RawMessage
 	}
-	json.Unmarshal([]byte(calls), &asked)
+	if err := json.Unmarshal([]byte(calls), &asked); err != nil {
+		panic(err)
+	}
 	if len(asked) > 0 {
 		lines := []string{`{"type":"system","subtype":"init"}`,
 			event(`{"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":1}}}`),
@@ -187,7 +193,9 @@ func Test_model_made_up_request_names_never_repeat(t *testing.T) {
 
 func Test_model_local_program_cannot_hold_the_call(t *testing.T) {
 	dir := standInProgram(t)
-	os.WriteFile(filepath.Join(dir, "hang"), nil, 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "hang"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	l := local(t, "all")
 	r := runToEnd(t, l, `
 		flow: held

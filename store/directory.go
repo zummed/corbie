@@ -107,7 +107,7 @@ func (f *directory) ReadPart(ctx context.Context, name string, from, length int6
 		}
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func (f *directory) ReadPart(ctx context.Context, name string, from, length int6
 	if errors.Is(err, syscall.EISDIR) {
 		return nil, nil // a path with names under it holds no value
 	}
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
 	return part[:n], nil
@@ -225,7 +225,7 @@ func (f *directory) WriteFrom(ctx context.Context, name string, r io.Reader) (bo
 // temporary file behind. Only this final act answers "already there" or
 // "changed".
 func (f *directory) place(ctx context.Context, tmp, path string, how How) (bool, error) {
-	defer remove(tmp)
+	defer func() { _ = remove(tmp) }()
 	if err := f.guard(); err != nil {
 		return false, err
 	}
@@ -332,7 +332,7 @@ func (f *directory) Copy(ctx context.Context, from, to string) (bool, error) {
 		}
 		time.Sleep(time.Duration(i) * directoryPause)
 	}
-	return false, fmt.Errorf("store: no link made at %s: %v", to, err)
+	return false, fmt.Errorf("store: no link made at %s: %v", to, err) //nolint:errorlint // not wrapped: a gone directory must not read as a missing name
 }
 
 func (f *directory) Delete(ctx context.Context, name string, how How) (bool, error) {
@@ -399,7 +399,7 @@ func (f *directory) marked(ctx context.Context, names []string) ([]Listed, error
 			return nil, err
 		}
 		mark, err := markFrom(file)
-		file.Close()
+		_ = file.Close()
 		if err != nil {
 			return nil, err
 		}
@@ -444,7 +444,7 @@ func (f *directory) walk(under string) ([]string, error) {
 		}
 		if strings.HasPrefix(base, tmpPrefix) {
 			if info, err := d.Info(); err == nil && time.Since(info.ModTime()) > tmpMaxAge {
-				os.Remove(path)
+				_ = os.Remove(path)
 			}
 			return nil
 		}
@@ -539,7 +539,7 @@ func writeTemp(dir string, fill func(io.Writer) error) (string, error) {
 	}
 	if err != nil {
 		// Not the error itself, which can read as the name being taken.
-		return "", fmt.Errorf("store: no temporary file made in %s: %v", dir, err)
+		return "", fmt.Errorf("store: no temporary file made in %s: %v", dir, err) //nolint:errorlint // not wrapped, as the comment says
 	}
 	err = fill(file)
 	if err == nil {
@@ -549,7 +549,7 @@ func writeTemp(dir string, fill func(io.Writer) error) (string, error) {
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(file.Name())
+		_ = os.Remove(file.Name())
 		return "", err
 	}
 	return file.Name(), nil
@@ -574,7 +574,7 @@ func (f *directory) markAt(name string) (Mark, error) {
 		}
 		return None, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	if info, err := file.Stat(); err != nil || info.IsDir() {
 		return None, err
 	}
@@ -610,7 +610,7 @@ func (f *directory) adopt(ctx context.Context, from, name string) error {
 		}
 		time.Sleep(time.Duration(i) * directoryPause)
 	}
-	return fmt.Errorf("store: nothing put at %s: %v", name, err)
+	return fmt.Errorf("store: nothing put at %s: %v", name, err) //nolint:errorlint // not wrapped: a gone directory must not read as a missing name
 }
 
 // adopting gives the temporary file a value is linked to before it is put

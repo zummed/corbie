@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "the notes file is missing")
 		os.Exit(3)
 	case "silent":
-		io.Copy(io.Discard, os.Stdin)
+		_, _ = io.Copy(io.Discard, os.Stdin)
 	}
 	os.Exit(0)
 }
@@ -154,7 +154,9 @@ func TestEveryVersionOverEveryWay(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(found, map[string]any{"content": []any{"2 notes: tea at 4, tea at 5"}}) {
 			t.Fatalf("%s, %q: the call gave %v, %v", w.name, w.legacy, found, err)
 		}
-		server.Close()
+		if err := server.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := on(job, server, "tools", nil, nil); codeOf(err) != plugin.BadInput {
 			t.Errorf("%s, %q: a closed server gave %v", w.name, w.legacy, err)
 		}
@@ -484,10 +486,12 @@ func newSignIn(t *testing.T, token string) *signIn {
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/.well-known/oauth-authorization-server":
-			json.NewEncoder(w).Encode(map[string]any{"issuer": s.URL, "token_endpoint": s.URL + "/token",
+			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": s.URL, "token_endpoint": s.URL + "/token",
 				"token_endpoint_auth_methods_supported": []any{"client_secret_basic", "private_key_jwt"}})
 		case "/token":
-			r.ParseForm()
+			if err := r.ParseForm(); err != nil {
+				t.Error(err)
+			}
 			form := map[string]string{}
 			for k := range r.PostForm {
 				form[k] = r.PostForm.Get(k)
@@ -500,10 +504,10 @@ func newSignIn(t *testing.T, token string) *signIn {
 			}
 			if !good || form["grant_type"] != "client_credentials" {
 				w.WriteHeader(401)
-				json.NewEncoder(w).Encode(map[string]any{"error": "invalid_client", "error_description": "the client is not known"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": "invalid_client", "error_description": "the client is not known"})
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{"access_token": s.token, "token_type": "Bearer"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": s.token, "token_type": "Bearer"})
 		default:
 			http.NotFound(w, r)
 		}
@@ -523,7 +527,9 @@ func (s *signIn) checks(assertion, id, audience string) bool {
 	}
 	var claims map[string]any
 	text, _ := base64.RawURLEncoding.DecodeString(parts[1])
-	json.Unmarshal(text, &claims)
+	if err := json.Unmarshal(text, &claims); err != nil {
+		return false
+	}
 	return claims["iss"] == id && claims["sub"] == id && claims["aud"] == audience && claims["exp"].(float64) > float64(time.Now().Unix())
 }
 
@@ -540,7 +546,7 @@ func TestSignIn(t *testing.T) {
 	t.Cleanup(web.Close)
 	notes.Metadata = web.URL + "/.well-known/oauth-protected-resource/mcp"
 	mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"resource": web.URL + "/mcp", "authorization_servers": []any{signIn.URL}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"resource": web.URL + "/mcp", "authorization_servers": []any{signIn.URL}})
 	})
 	address := web.URL + "/mcp"
 	server, signer := strings.TrimPrefix(web.URL, "http://"), strings.TrimPrefix(signIn.URL, "http://")

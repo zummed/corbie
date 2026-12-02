@@ -258,7 +258,9 @@ func TestOnlyIfUnchangedRace(t *testing.T) {
 								return
 							}
 							var n int
-							fmt.Sscan(string(value), &n)
+							if _, err := fmt.Sscan(string(value), &n); err != nil {
+								t.Error(err)
+							}
 							done, err := s.Write(ctx, "n/count", fmt.Append(nil, n+1), OnlyIfUnchanged(mark))
 							if err != nil {
 								t.Error(err)

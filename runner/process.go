@@ -81,7 +81,9 @@ func JobMain() {
 	}
 	if err := send(result); err != nil {
 		// A result that cannot be sent is sent as an error that says why.
-		send(failed(&machine.Error{Status: machine.StatusError, Error: job.Mask("the job's result cannot be sent: " + err.Error())}))
+		if err := send(failed(&machine.Error{Status: machine.StatusError, Error: job.Mask("the job's result cannot be sent: " + err.Error())})); err != nil {
+			role.Lost()
+		}
 	}
 	os.Exit(0)
 }
@@ -142,7 +144,9 @@ func (c *channel) asks(p *piece, contents io.Reader) (*piece, error) {
 // process prints, so it must know the form before the value can be
 // printed.
 func (c *channel) noted(form, names string) {
-	c.asks(&piece{Op: opForm, Value: form, Name: names}, nil)
+	if _, err := c.asks(&piece{Op: opForm, Value: form, Name: names}, nil); err != nil {
+		role.Lost()
+	}
 }
 
 func (c *channel) Emit(name string, data any) error {

@@ -579,7 +579,7 @@ func storeAlone(e *Env, cfg identity.Config, address string) error {
 			host = ""
 		}
 		if conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), time.Second); err == nil {
-			conn.Close()
+			_ = conn.Close()
 			return fmt.Errorf("the store's server is running on this computer, and listens on %s: stop corbie start here, run this again, and then start it", listen)
 		}
 	}
@@ -1346,7 +1346,7 @@ func secretTyped(e *Env, name, otherwise string) (string, error) {
 		err   error
 	}
 	read := make(chan line, 1)
-	fmt.Fprintf(e.Err, "%s: ", name)
+	_, _ = fmt.Fprintf(e.Err, "%s: ", name)
 	go func() {
 		typed, err := term.ReadPassword(fd)
 		read <- line{typed, err}
@@ -1357,9 +1357,9 @@ func secretTyped(e *Env, name, otherwise string) (string, error) {
 	case got = <-read:
 	case <-e.ctx.Done():
 		got.err = e.ctx.Err()
-		term.Restore(fd, state)
+		_ = term.Restore(fd, state)
 	}
-	fmt.Fprintln(e.Err)
+	_, _ = fmt.Fprintln(e.Err)
 	switch {
 	case got.err != nil:
 		return "", got.err

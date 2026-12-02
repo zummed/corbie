@@ -247,7 +247,9 @@ func lying(kind string, args []string) {
 		out.Inner = out.State.Inner
 		out.Requests = []machine.Request{{End: &machine.Ending{Output: nest(9985)}}}
 	}
-	wire.Send(out, 0, nil)
+	if err := wire.Send(out, 0, nil); err != nil {
+		os.Exit(2)
+	}
 	os.Exit(0)
 }
 
@@ -1408,7 +1410,7 @@ func Test_ctl_carry_out_done_again_finds_only_its_own_messages(t *testing.T) {
 		s.stopped.Store(false)
 		inner := w.ctrl.Store
 		w.afresh(s)
-		w.ctrl.Pass(ctx)
+		_, _ = w.ctrl.Pass(ctx)
 		w.afresh(inner)
 	}
 	w.ctrl.Command = []string{os.Args[0], stepThatHangs, t.TempDir() + "/started"}

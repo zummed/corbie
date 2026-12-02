@@ -210,7 +210,9 @@ func (w *world) play() {
 		}
 		switch {
 		case !value.Good(w.h.clock()) || msg.Kind != run.KindJob:
-			w.owner.Delete(ctx, name, store.Overwrite)
+			if _, err := w.owner.Delete(ctx, name, store.Overwrite); err != nil {
+				w.t.Fatal(err)
+			}
 		case w.answered[name]:
 		default:
 			job := msg.Job
@@ -224,8 +226,12 @@ func (w *world) play() {
 			if err != nil {
 				w.t.Fatal(err)
 			}
-			w.owner.Write(ctx, at, signed, store.OnlyIfNew)
-			w.owner.Delete(ctx, name, store.Overwrite)
+			if _, err := w.owner.Write(ctx, at, signed, store.OnlyIfNew); err != nil {
+				w.t.Fatal(err)
+			}
+			if _, err := w.owner.Delete(ctx, name, store.Overwrite); err != nil {
+				w.t.Fatal(err)
+			}
 			w.answered[name] = true
 		}
 	}

@@ -51,8 +51,12 @@ func asking(t *testing.T, hangs bool, lines ...string) map[string]any {
 	if hangs {
 		script += "exec sleep 60\n"
 	}
-	os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755)
-	os.WriteFile(filepath.Join(dir, "reply"), []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
 	t.Cleanup(job.End)
@@ -121,8 +125,12 @@ func TestProgramIsGivenItsKeyAsTheKindItIs(t *testing.T) {
 		"sk-ant-api03-stand1n-key":   "ANTHROPIC_API_KEY",
 	} {
 		dir := t.TempDir()
-		os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nhead -n 1 > /dev/null\nhere=$(dirname \"$0\")\nenv | cut -d= -f1 > \"$here/given\"\ncat \"$here/reply\"\n"), 0o755)
-		os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
+		if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nhead -n 1 > /dev/null\nhere=$(dirname \"$0\")\nenv | cut -d= -f1 > \"$here/given\"\ncat \"$here/reply\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
 			Secrets: map[string]string{"K": value},
 			Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "secret:K@exec:claude"}}}}}
@@ -149,7 +157,7 @@ func TestProgramReadsItsSystemTextFromAFile(t *testing.T) {
 		t.Skip("no shell on this machine")
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
 head -n 1 > /dev/null
 here=$(dirname "$0")
 printf '%s\n' "$@" > "$here/args"
@@ -158,8 +166,12 @@ while [ $# -gt 0 ]; do
   shift
 done
 cat "$here/reply"
-`), 0o755)
-	os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
 	t.Cleanup(job.End)
@@ -186,7 +198,7 @@ func TestProgramAnswersInAShapeWithItsDefs(t *testing.T) {
 		t.Skip("no shell on this machine")
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
 head -n 1 > /dev/null
 here=$(dirname "$0")
 while [ $# -gt 0 ]; do
@@ -194,8 +206,12 @@ while [ $# -gt 0 ]; do
   shift
 done
 cat "$here/reply"
-`), 0o755)
-	os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"","answer":{"who":{"name":"Sam"}}},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"","answer":{"who":{"name":"Sam"}}},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
 	t.Cleanup(job.End)
@@ -225,7 +241,7 @@ func TestProgramIsGivenEachToolWithItsArguments(t *testing.T) {
 		t.Skip("no shell on this machine")
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
 here=$(dirname "$0")
 printf '%s\n' "$@" > "$here/args"
 head -n 1 > /dev/null
@@ -236,8 +252,12 @@ head -n 1 > "$here/called"
 echo '{"type":"control_request","request_id":"r3","request":{"subtype":"can_use_tool"}}'
 head -n 1 > "$here/other"
 cat "$here/reply"
-`), 0o755)
-	os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
 	t.Cleanup(job.End)
@@ -309,8 +329,12 @@ func TestProgramIsSentNoMoreAfterItsResult(t *testing.T) {
 		t.Skip("no shell on this machine")
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nhead -n 1 > /dev/null\ncat \"$(dirname \"$0\")/reply\"\ncat > /dev/null\n"), 0o755)
-	os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nhead -n 1 > /dev/null\ncat \"$(dirname \"$0\")/reply\"\ncat > /dev/null\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
 	t.Cleanup(job.End)

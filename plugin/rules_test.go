@@ -70,7 +70,7 @@ func listen(t *testing.T) *listening {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	here := &listening{address: l.Addr().String()}
 	go func() {
 		for {
@@ -82,8 +82,8 @@ func listen(t *testing.T) *listening {
 			here.opened++
 			here.mu.Unlock()
 			go func() {
-				defer conn.Close()
-				conn.Write([]byte("this place does not encrypt\r\n"))
+				defer func() { _ = conn.Close() }()
+				_, _ = conn.Write([]byte("this place does not encrypt\r\n"))
 				buf := make([]byte, 4096)
 				for {
 					n, err := conn.Read(buf)
@@ -359,6 +359,7 @@ func Test_sec_handle_only_where_sent_as_written(t *testing.T) {
 	}
 	// In a header of the script's own a handle is in its place.
 	headers, err := job.Headers(&plugin.Ordered{Keys: []string{"X-Api-Key", "authorization"}, Values: map[string]any{"X-Api-Key": handle, "authorization": joined}}, server.address, false, opening...)
+	//nolint:staticcheck // SA1008: the script's own header keeps the name the script wrote
 	if err != nil || headers["X-Api-Key"][0] != value || headers["authorization"][0] != "x-"+value {
 		t.Fatalf("a script's own headers gave %v, %v", headers, err)
 	}
@@ -410,7 +411,7 @@ func TestModelServiceErrorIsSearchedBeforeItIsCut(t *testing.T) {
 	const key = "sk-key-1234567890abcdefghij"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
-		io.WriteString(w, strings.Repeat("x", 390)+r.Header.Get("X-Api-Key")+" is not a key we know")
+		_, _ = io.WriteString(w, strings.Repeat("x", 390)+r.Header.Get("X-Api-Key")+" is not a key we know")
 	}))
 	defer server.Close()
 	job := newJob(t, map[string]string{"K": key}, "network", "secret:K@*")

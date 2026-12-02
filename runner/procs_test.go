@@ -21,7 +21,11 @@ import (
 // was asked for one. Each writes its number into the file it is given
 // first, so a test can tell when it has gone.
 func standIn(as string, args []string) bool {
-	number := func() { os.WriteFile(args[0], []byte(strconv.Itoa(os.Getpid())), 0o600) }
+	number := func() {
+		if err := os.WriteFile(args[0], []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+			os.Exit(2)
+		}
+	}
 	switch as {
 	case "says-its-parent":
 		// A program a job starts, which prints the job's process's number.
@@ -46,7 +50,7 @@ func standIn(as string, args []string) bool {
 	case "job-that-prints":
 		// A job's process that prints far more as errors than anything
 		// unread would hold, in one line and then a short one.
-		os.Stderr.WriteString(strings.Repeat("x", 4<<20) + "\nthe last line\n")
+		_, _ = os.Stderr.WriteString(strings.Repeat("x", 4<<20) + "\nthe last line\n")
 		if args[0] == "and dies" {
 			os.Exit(1)
 		}
@@ -54,7 +58,7 @@ func standIn(as string, args []string) bool {
 	case "job-that-dies-at-once":
 		// A job's process that says why and is gone, without waiting to
 		// be given its job.
-		os.Stderr.WriteString("its last words\n")
+		_, _ = os.Stderr.WriteString("its last words\n")
 		number()
 		os.Exit(1)
 	case "runner-with-a-job":
@@ -69,7 +73,9 @@ func standIn(as string, args []string) bool {
 		if err != nil {
 			os.Exit(1)
 		}
-		w.runner("all").Pass(ctx)
+		if _, err := w.runner("all").Pass(ctx); err != nil {
+			os.Exit(1)
+		}
 	default:
 		return standInHere(as, args)
 	}
@@ -171,7 +177,9 @@ func Test_run_relative_scratch_setting_resolved_once(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
-	os.Mkdir("scratch-here", 0o700)
+	if err := os.Mkdir("scratch-here", 0o700); err != nil {
+		t.Fatal(err)
+	}
 	w.job(w.ctl, "work", `
 		fs.write("a.txt", { text: "written" })
 		const [where, read] = exec.run(input.program, { args: ["says-where-it-is", "a.txt"] }).out.split("\n")
@@ -260,15 +268,17 @@ func Test_run_job_process_does_not_outlive_killed_runner(t *testing.T) {
 	if err := killed.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer killed.Process.Kill()
+	defer func() { _ = killed.Process.Kill() }()
 	pids := several(t, marker, 2)
 	job, program := pids[0], pids[1]
 	if ended(job) || ended(program) {
 		t.Fatal("the job's process, or the program it started, had ended before the runner was killed")
 	}
 	// Killed outright: the runner does nothing more, for the job or anything.
-	killed.Process.Kill()
-	killed.Wait()
+	if err := killed.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = killed.Wait()
 	soon(t, "the job's process to end", func() bool { return ended(job) })
 	// Nothing is left to stop what the job started, so it goes with it.
 	soon(t, "the program the job started to end", func() bool { return ended(program) })

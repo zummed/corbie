@@ -413,7 +413,9 @@ func Test_role_minute_call_takes_waiting_messages(t *testing.T) {
 	// lost: no call comes for them. The timer's time passes too.
 	second := w.submit(strings.Replace(waits, "timers: { too_long: 30s }", "", 1), nil, nil)
 	to, _ := w.client.Address(ctx, first)
-	w.client.Send(ctx, to, "tick", nil, 0)
+	if _, err := w.client.Send(ctx, to, "tick", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.h.tick(time.Minute)
 	w.h.call("ctl", w.controller) // the call once a minute
 	if head := w.head(second); head == nil || head.Step != 1 {

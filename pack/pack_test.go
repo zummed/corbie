@@ -114,7 +114,9 @@ func Test_pack_add_again_rewrites_the_pack_and_no_file_of_the_project(t *testing
 	}
 	// A starting file a person removed is not written again, and one the
 	// pack gained is.
-	os.Remove(filepath.Join(project, "ops/notes/chat/post.yaml"))
+	if err := os.Remove(filepath.Join(project, "ops/notes/chat/post.yaml")); err != nil {
+		t.Fatal(err)
+	}
 	write(t, from, map[string]string{"notes/starter/TEAM/notes/files/get.yaml": "include: .packs/notes/chat/post.yaml\n"})
 	rep = add(t, project, filepath.Join(from, "notes"), words)
 	if _, err := os.Stat(filepath.Join(project, "ops/notes/chat/post.yaml")); err == nil || !slices.Equal(rep.Started, []string{"ops/notes/files/get.yaml"}) {

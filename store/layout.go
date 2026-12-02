@@ -271,7 +271,7 @@ func EmitOf(ctl, run, name string) (job, number int, ok bool) {
 // Number reads the number at the end of a step's or an emit's name.
 func Number(name string) int {
 	var n int
-	fmt.Sscanf(name[strings.LastIndexByte(name, '/')+1:], "%d", &n)
+	_, _ = fmt.Sscanf(name[strings.LastIndexByte(name, '/')+1:], "%d", &n)
 	return n
 }
 

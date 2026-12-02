@@ -359,7 +359,7 @@ func Test_serve_refuses_to_start_without_the_store(t *testing.T) {
 	broken := labbed(t)
 	entries, _ := os.ReadDir(filepath.Join(broken, "lab", "client"))
 	for _, entry := range entries {
-		os.WriteFile(filepath.Join(broken, "lab", "client", entry.Name()), []byte("not a key"), 0o600)
+		_ = os.WriteFile(filepath.Join(broken, "lab", "client", entry.Name()), []byte("not a key"), 0o600)
 	}
 	if len(entries) == 0 {
 		t.Fatalf("the config holds no client's files to break")
@@ -392,8 +392,12 @@ func Test_page_loads_nothing_from_another_site(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "two.yaml"), []byte("flow: two\nstages:\n  a: { job: ./a.js }\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "a.js"), []byte("return 1"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "two.yaml"), []byte("flow: two\nstages:\n  a: { job: ./a.js }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.js"), []byte("return 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	u, err := started(ctx, lab(t, t.TempDir(), "lab"), "client", "controller")
 	if err != nil {
 		t.Fatal(err)

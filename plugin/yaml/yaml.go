@@ -4,6 +4,7 @@ package yaml
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -34,11 +35,11 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 func Data(data []byte) (any, error) {
 	d := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
-	if err := d.Decode(&doc); err != nil && err != io.EOF {
+	if err := d.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
 		return nil, plugin.Errorf(plugin.BadInput, "the document cannot be read: %s", strings.TrimPrefix(err.Error(), "yaml: "))
 	}
 	var more yaml.Node
-	if err := d.Decode(&more); err != io.EOF {
+	if err := d.Decode(&more); !errors.Is(err, io.EOF) {
 		return nil, plugin.Errorf(plugin.BadInput, "the document cannot be read: it holds more than one document")
 	}
 	if doc.Kind == 0 || len(doc.Content) == 0 {

@@ -197,7 +197,9 @@ func Test_run_mark_whose_answer_was_lost_is_known_as_own(t *testing.T) {
 	taken := w.job(w.ctl, "taken", `return "ran"`, nil)
 	at := store.Taken("r1", time.Now().Add(time.Minute), taken)
 	theirs, _ := w.run.Write(at, time.Now(), time.Time{}, map[string]any{"copy": "another", "due": time.Now().Add(time.Minute)})
-	w.owner.Write(ctx, at, theirs, store.OnlyIfNew)
+	if _, err := w.owner.Write(ctx, at, theirs, store.OnlyIfNew); err != nil {
+		t.Fatal(err)
+	}
 	pass(t, r)
 	if left := w.inbox(); len(left) != 1 || w.results()["taken"] != nil {
 		t.Fatalf("a job another copy had marked: the inbox holds %v and its result is %+v", left, w.results()["taken"])
@@ -408,11 +410,11 @@ func Test_run_cancel_reaches_the_copy_that_runs_the_job(t *testing.T) {
 	stand(a, &between{listing: func(under string) {
 		if under == store.Inbox("r1") {
 			hold.RLock()
-			hold.RUnlock()
+			hold.RUnlock() //nolint:staticcheck // SA2001: the lock is a gate, which this waits at
 		}
 	}})
 	end := passing(a)
-	defer end()
+	defer func() { _ = end() }()
 	soon(t, "the job to start", marked(marker))
 	hold.Lock()
 	cancel := w.cancel(message)
@@ -442,7 +444,9 @@ func Test_run_cancel_stops_only_a_job_of_its_run(t *testing.T) {
 		at := store.Message("r1", "ctl", message+".cancel")
 		data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute),
 			&run.Message{Kind: run.KindCancel, Run: "c1/20260101T000000.000Z-aa", Cancel: message}, w.run.Card)
-		w.owner.Write(ctx, at, data, store.OnlyIfNew)
+		if _, err := w.owner.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// A job that is waiting, with the cancel there before it is taken.
 	waiting := w.job(w.ctl, "waiting", `return 1`, nil)
@@ -457,7 +461,7 @@ func Test_run_cancel_stops_only_a_job_of_its_run(t *testing.T) {
 		j.Input, j.Timeout = map[string]any{"marker": marker}, machine.Duration(3*time.Second)
 	})
 	end := passing(w.runner("all"))
-	defer end()
+	defer func() { _ = end() }()
 	soon(t, "the job to start", marked(marker))
 	other(long)
 	soon(t, "the job to be answered", func() bool { return w.results()["long"] != nil })
@@ -489,7 +493,7 @@ func Test_run_emits_batched_by_count_or_short_time(t *testing.T) {
 	// Seventy values in one go, and then the script does not end.
 	w.job(w.ctl, "work", `for (let i = 0; i < 70; i++) emit("n", i); for (;;) {}`, func(j *run.Job) { j.Timeout = machine.Duration(20 * time.Second) })
 	end := passing(w.runner("all"))
-	defer end()
+	defer func() { _ = end() }()
 	// All seventy are in the record while the job is still running: the
 	// last few do not wait for a batch to fill.
 	var entries []*run.Emit
@@ -535,7 +539,9 @@ func Test_run_long_inbox_read_only_where_a_job_can_be_taken(t *testing.T) {
 	for _, job := range jobs[1:] {
 		at := store.Taken("r1", time.Now().Add(time.Minute), job)
 		theirs, _ := w.run.Write(at, time.Now(), time.Time{}, map[string]any{"copy": "another"})
-		w.owner.Write(ctx, at, theirs, store.OnlyIfNew)
+		if _, err := w.owner.Write(ctx, at, theirs, store.OnlyIfNew); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r := w.runner("all")
 	read := map[string]int{}

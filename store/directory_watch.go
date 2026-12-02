@@ -97,7 +97,7 @@ func (w *watcher) watch(under string) func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if w.users--; w.users == 0 {
-			w.fs.Close()
+			_ = w.fs.Close()
 			w.fs = nil
 		}
 	})
@@ -166,7 +166,7 @@ func (w *watcher) event(event fsnotify.Event) {
 	case event.Has(fsnotify.Remove), event.Has(fsnotify.Rename):
 		if w.dirs[at] {
 			delete(w.dirs, at)
-			w.fs.Remove(at)
+			_ = w.fs.Remove(at)
 			return
 		}
 		w.report(at)

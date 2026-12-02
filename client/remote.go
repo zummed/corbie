@@ -73,7 +73,7 @@ func (r *remote) do(ctx context.Context, method, path, kind string, body io.Read
 	if resp.StatusCode == http.StatusOK {
 		return resp, nil
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var said struct {
 		Error string `json:"error"`
@@ -97,7 +97,7 @@ func (r *remote) get(ctx context.Context, path string, into any) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return json.UnmarshalRead(resp.Body, into)
 }
 
@@ -111,7 +111,7 @@ func (r *remote) post(ctx context.Context, path string, body, into any) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return json.UnmarshalRead(resp.Body, into)
 }
 
@@ -254,7 +254,7 @@ func (r *remote) start(ctx context.Context, start Start) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	// The gateway answers with the start's receipt, which WaitReceipt takes
 	// by the start's name.
 	var started struct {
@@ -293,7 +293,7 @@ func (r *remote) submit(ctx context.Context, tree *Tree, life time.Duration) (st
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var answer struct {
 		run.Receipt
 		// The gateway's own reading of each file, which this client has made
@@ -360,7 +360,7 @@ func (r *remote) stream(ctx context.Context, path string, give func(name string,
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	lines := bufio.NewReader(resp.Body)
 	name := ""
 	for {
@@ -381,7 +381,9 @@ func (r *remote) stream(ctx context.Context, path string, give func(name string,
 				var said struct {
 					Error string `json:"error"`
 				}
-				json.Unmarshal(data, &said)
+				if err := json.Unmarshal(data, &said); err != nil {
+					return fmt.Errorf("the gateway %s sent an error that cannot be read: %w", r.address, err)
+				}
 				return errors.New(said.Error)
 			}
 			if done, err := give(name, data); done || err != nil {
@@ -456,7 +458,7 @@ type whole struct{ body io.ReadCloser }
 func (w *whole) Read(p []byte) (int, error) {
 	n, err := w.body.Read(p)
 	if err != nil {
-		w.body.Close()
+		_ = w.body.Close()
 	}
 	return n, err
 }

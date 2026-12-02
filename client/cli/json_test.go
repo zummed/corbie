@@ -110,7 +110,7 @@ states:
 		if err := os.Chdir(filepath.Dir(dir)); err != nil {
 			t.Fatal(err)
 		}
-		defer os.Chdir(from)
+		defer func() { _ = os.Chdir(from) }()
 		asked(m, "", true, "test", filepath.Base(dir))
 	}()
 	asked(m, "", true, "run", "ls")

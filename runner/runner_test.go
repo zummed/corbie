@@ -201,9 +201,13 @@ func TestJobStaysWhenItsResultIsNotWritten(t *testing.T) {
 	stand(r, &between{written: func(name string, written bool, err error) (bool, error) {
 		if strings.HasPrefix(name, store.Inbox("ctl")+"/") {
 			once.Do(func() {
-				w.owner.Delete(ctx, name, store.Overwrite)
+				if _, err := w.owner.Delete(ctx, name, store.Overwrite); err != nil {
+					t.Error(err)
+				}
 				written, err = false, lost
-				os.WriteFile(gate, nil, 0o600)
+				if err := os.WriteFile(gate, nil, 0o600); err != nil {
+					t.Error(err)
+				}
 			})
 		}
 		return written, err
@@ -342,11 +346,15 @@ func Test_id_refused_message_removed_from_inbox(t *testing.T) {
 	w.job(stranger, "forged", `emit("ran", 1); return 1`, nil)
 	// Junk, a message under another sender's name, and a kind a runner
 	// does not act on.
-	w.owner.Write(ctx, store.Message("r1", "ctl", "junk"), []byte("not a message at all"), store.Overwrite)
+	if _, err := w.owner.Write(ctx, store.Message("r1", "ctl", "junk"), []byte("not a message at all"), store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	w.job(other, "foreign", `return 1`, nil)
 	start := store.Message("r1", "ctl", "a-start")
 	data, _ := w.ctl.Write(start, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindStart, Run: id}, w.run.Card)
-	w.owner.Write(ctx, start, data, store.Overwrite)
+	if _, err := w.owner.Write(ctx, start, data, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	w.job(w.ctl, "good", `return "ran"`, nil) // what comes after is not held up
 	pass(t, w.runner("all"))
 	got := w.results()
@@ -388,7 +396,9 @@ func Test_run_job_with_cancel_waiting_is_not_started(t *testing.T) {
 	message := w.job(w.ctl, "unwanted", `emit("ran", 1); return 1`, nil)
 	at := store.Message("r1", "ctl", message+".cancel")
 	data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindCancel, Run: id, Cancel: message}, w.run.Card)
-	w.owner.Write(ctx, at, data, store.OnlyIfNew)
+	if _, err := w.owner.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+		t.Fatal(err)
+	}
 	pass(t, w.runner("all"))
 	got := w.results()["unwanted"]
 	if got == nil || got.Status != machine.StatusCancelled {
@@ -410,9 +420,13 @@ func init() {
 	plugin.Register(&plugin.Module{Name: "waiting", Calls: map[string]*plugin.Call{
 		"until_stopped": {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			began, _ := first.(string)
-			os.WriteFile(began, nil, 0o600)
+			if err := os.WriteFile(began, nil, 0o600); err != nil {
+				return nil, err
+			}
 			<-job.Context.Done()
-			os.WriteFile(began+".ended", nil, 0o600)
+			if err := os.WriteFile(began+".ended", nil, 0o600); err != nil {
+				return nil, err
+			}
 			return nil, plugin.Errorf(plugin.TimedOut, "the wait was ended")
 		}},
 	}})
@@ -455,7 +469,9 @@ func Test_run_cancel_stops_script_waiting_in_a_call(t *testing.T) {
 	}
 	at := store.Message("r1", "ctl", message+".cancel")
 	data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindCancel, Run: id, Cancel: message}, w.run.Card)
-	w.owner.Write(ctx, at, data, store.OnlyIfNew)
+	if _, err := w.owner.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+		t.Fatal(err)
+	}
 	<-over
 	if got := w.results()["stuck"]; got == nil || got.Status != machine.StatusCancelled {
 		t.Fatalf("a cancelled job: %+v", got)
@@ -490,7 +506,7 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			os.Stderr.WriteString(text)
+			_, _ = os.Stderr.WriteString(text)
 			os.Exit(7)
 			return nil, nil
 		}},
@@ -531,7 +547,9 @@ func Test_run_altered_script_is_not_run(t *testing.T) {
 	w.job(w.ctl, "spoilt", `return "ran"`, func(j *run.Job) { at = j.Script.At })
 	raw, _, _ := w.owner.Read(ctx, at)
 	raw[len(raw)/2] ^= 1
-	w.owner.Write(ctx, at, raw, store.Overwrite)
+	if _, err := w.owner.Write(ctx, at, raw, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	pass(t, w.runner("all"))
 	if got := w.results()["spoilt"]; got == nil || got.Status != machine.StatusError || !strings.Contains(got.Error.Error, "could not be read whole") {
 		t.Fatalf("a job whose script was altered: %+v", got)
@@ -574,14 +592,18 @@ func Test_run_scratch_left_by_runner_that_is_gone_removed(t *testing.T) {
 	live := filepath.Join(base, fmt.Sprintf("corbie-job-%d-456", os.Getppid()))
 	other := filepath.Join(base, "someone-elses")
 	for _, directory := range []string{left, live, other} {
-		os.MkdirAll(directory, 0o700)
-		os.WriteFile(filepath.Join(directory, "blob-1"), []byte("left behind"), 0o600)
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, "blob-1"), []byte("left behind"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r := w.runner("all")
 	r.Scratch = base
 	passCtx, cancel := context.WithCancel(ctx)
 	cancel()
-	r.Pass(passCtx)
+	_, _ = r.Pass(passCtx)
 	if _, err := os.Stat(left); !os.IsNotExist(err) {
 		t.Fatalf("the directory of a runner that is gone is still there: %v", err)
 	}

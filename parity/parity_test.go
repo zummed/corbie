@@ -31,7 +31,9 @@ func TestMain(m *testing.M) {
 		runner.JobMain()
 		return
 	}
-	os.Setenv("CORBIE_PARITY_TOKEN", "not-a-real-token")
+	if err := os.Setenv("CORBIE_PARITY_TOKEN", "not-a-real-token"); err != nil {
+		panic(err)
+	}
 	os.Exit(m.Run())
 }
 

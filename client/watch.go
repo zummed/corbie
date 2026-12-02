@@ -1015,7 +1015,7 @@ func named(v any, at, name string, files map[string]File) {
 		}
 	case string:
 		// The blobs of a text are counted where a text is shown.
-		blob.Shown(v, func(which string, ref blob.Ref) (any, error) {
+		_, _ = blob.Shown(v, func(which string, ref blob.Ref) (any, error) {
 			files[at+which] = File{Name: place(strings.TrimPrefix(which, "#")), Type: ref.Type, Size: ref.Size}
 			return nil, nil
 		})

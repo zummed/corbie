@@ -140,7 +140,8 @@ func (c *members) start(tm *testMember) {
 			return p.Party, keyOf(p.key), nil
 		}}
 	tm.listening = server.HTTP()
-	go tm.listening.Serve(ServedListener(tm.listener, proofOf(c.t, c.keeper)))
+	serving, listened := tm.listening.Serve, ServedListener(tm.listener, proofOf(c.t, c.keeper))
+	go func() { _ = serving(listened) }()
 	if err := m.Start(); err != nil {
 		c.t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func (c *members) stop(tm *testMember) {
 	if tm.listening == nil {
 		return
 	}
-	tm.listening.Close()
+	_ = tm.listening.Close()
 	tm.member.Stop()
 	tm.listening, tm.listener = nil, nil
 }
@@ -644,8 +645,9 @@ func answering(t *testing.T, answer http.HandlerFunc) Store {
 		t.Fatal(err)
 	}
 	server := &http.Server{Handler: answer}
-	go server.Serve(ServedListener(l, proofOf(t, keeper)))
-	t.Cleanup(func() { server.Close() })
+	serving, listened := server.Serve, ServedListener(l, proofOf(t, keeper))
+	go func() { _ = serving(listened) }()
+	t.Cleanup(func() { _ = server.Close() })
 	s, err := OpenServed(ServedScheme+l.Addr().String(), "party", proofOf(t, key), keyOf(keeper), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -660,7 +662,7 @@ func Test_store_members_a_value_read_once_is_not_sent_again(t *testing.T) {
 	var asked atomic.Int32
 	s := answering(t, func(w http.ResponseWriter, r *http.Request) {
 		asked.Add(1)
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.WriteHeader(http.StatusMisdirectedRequest)
 	})
 	done, err := s.WriteFrom(ctx, "a/blob", strings.NewReader("a value read as it is sent"))
@@ -675,7 +677,7 @@ func Test_store_members_a_value_read_once_is_not_sent_again(t *testing.T) {
 func Test_store_members_a_change_in_flight_goes_to_the_next_leader(t *testing.T) {
 	var asked atomic.Int32
 	s := answering(t, func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		if asked.Add(1) == 1 {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -1001,7 +1003,9 @@ func Test_store_members_a_computer_that_cannot_join_says_why(t *testing.T) {
 		t.Fatal(err)
 	}
 	nobody := l.Addr().String()
-	l.Close()
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	const self = "127.0.0.1:1"
 	if err := SetJoining(dir, "m1", self, []string{nobody}); err != nil {

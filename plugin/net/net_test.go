@@ -41,7 +41,7 @@ func serve(t *testing.T, handle func(gonet.Conn)) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	go func() {
 		for {
 			conn, err := l.Accept()
@@ -49,7 +49,7 @@ func serve(t *testing.T, handle func(gonet.Conn)) string {
 				return
 			}
 			go func() {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				handle(conn)
 			}()
 		}
@@ -57,7 +57,7 @@ func serve(t *testing.T, handle func(gonet.Conn)) string {
 	return l.Addr().String()
 }
 
-func echo(conn gonet.Conn) { io.Copy(conn, conn) }
+func echo(conn gonet.Conn) { _, _ = io.Copy(conn, conn) }
 
 // certificate makes a certificate for a name or an address, signed by
 // itself, and gives it with its PEM text.
@@ -145,7 +145,7 @@ func Test_net_close(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-closed; err != io.EOF {
+	if err := <-closed; !errors.Is(err, io.EOF) {
 		t.Fatalf("the other end saw %v, not the connection closed", err)
 	}
 	if _, err := call(job, c, "write", "more", nil); code(err) != plugin.BadInput {
@@ -155,7 +155,7 @@ func Test_net_close(t *testing.T) {
 
 func Test_net_end_of_connection(t *testing.T) {
 	job := newJob(t, "all")
-	c := open(t, job, serve(t, func(conn gonet.Conn) { conn.Write([]byte("one\nlast")) }), nil)
+	c := open(t, job, serve(t, func(conn gonet.Conn) { _, _ = conn.Write([]byte("one\nlast")) }), nil)
 	for _, want := range []any{"one", "last", nil} {
 		if line, err := call(job, c, "readLine", nil, nil); err != nil || line != want {
 			t.Fatalf("readLine gave %v, %v, not %v", line, err, want)
@@ -272,7 +272,9 @@ func Test_sec_encrypted_judged_when_the_value_goes(t *testing.T) {
 	if _, err := call(job, c, "write", plugin.NewSecret("PASS"), nil); err != nil {
 		t.Fatalf("after the connection was encrypted the secret gave %v", err)
 	}
-	call(job, c, "write", "\n", nil)
+	if _, err := call(job, c, "write", "\n", nil); err != nil {
+		t.Fatal(err)
+	}
 	if line, err := call(job, c, "readLine", nil, nil); err != nil || line != "hunter22" {
 		t.Fatalf("readLine gave %v, %v", line, err)
 	}
@@ -287,7 +289,7 @@ func Test_sec_encrypted_judged_when_the_value_goes(t *testing.T) {
 func Test_net_start_tls(t *testing.T) {
 	cert, certPEM := certificate(t, "127.0.0.1")
 	address := serve(t, func(conn gonet.Conn) {
-		conn.Write([]byte("220 ready\r\n"))
+		_, _ = conn.Write([]byte("220 ready\r\n"))
 		echo(tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{cert}}))
 	})
 	job := newJob(t, "all")
@@ -314,9 +316,11 @@ func Test_plug_net_no_encrypting_over_unread_bytes(t *testing.T) {
 	handshakes := make(chan error, 1)
 	address := serve(t, func(conn gonet.Conn) {
 		// What follows the answer was put in by someone in the middle.
-		conn.Write([]byte("220 ready\r\nMAIL FROM:<someone@else.example>\r\n"))
+		_, _ = conn.Write([]byte("220 ready\r\nMAIL FROM:<someone@else.example>\r\n"))
 		secure := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{cert}})
-		conn.SetDeadline(time.Now().Add(300 * time.Millisecond))
+		if err := conn.SetDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+			t.Error(err)
+		}
 		handshakes <- secure.Handshake()
 	})
 	job := newJob(t, "all")
@@ -340,9 +344,9 @@ func Test_plug_net_no_encrypting_over_unread_bytes(t *testing.T) {
 func Test_plug_net_read_time_limit_keeps_connection(t *testing.T) {
 	rest := make(chan bool)
 	address := serve(t, func(conn gonet.Conn) {
-		conn.Write([]byte("par"))
+		_, _ = conn.Write([]byte("par"))
 		<-rest
-		conn.Write([]byte("tial\nmore"))
+		_, _ = conn.Write([]byte("tial\nmore"))
 		echo(conn)
 	})
 	job := newJob(t, "all")
@@ -373,7 +377,7 @@ func Test_plug_net_read_time_limit_keeps_connection(t *testing.T) {
 func Test_plug_every_wait_has_a_deadline(t *testing.T) {
 	wait = 100 * time.Millisecond
 	t.Cleanup(func() { wait = 30 * time.Second })
-	silent := serve(t, func(conn gonet.Conn) { io.Copy(io.Discard, conn) })
+	silent := serve(t, func(conn gonet.Conn) { _, _ = io.Copy(io.Discard, conn) })
 	job := newJob(t, "all")
 	c := open(t, job, silent, nil)
 	for _, name := range []string{"read", "readLine", "startTLS"} {
@@ -399,7 +403,7 @@ func Test_plug_left_open_closed_at_job_end(t *testing.T) {
 	job.End()
 	select {
 	case err := <-closed:
-		if err != io.EOF {
+		if !errors.Is(err, io.EOF) {
 			t.Fatalf("the other end saw %v, not the connection closed", err)
 		}
 	case <-time.After(2 * time.Second):

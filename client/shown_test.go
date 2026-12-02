@@ -86,7 +86,9 @@ func Test_inst_step_shows_the_runs_state(t *testing.T) {
 		var fields struct {
 			State map[string]any `json:"state"`
 		}
-		json.Unmarshal(data, &fields)
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
 		for name := range fields.State {
 			if name != "turn" {
 				t.Fatalf("an agent's step shows %s: %s", name, data)

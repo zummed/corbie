@@ -339,7 +339,7 @@ func in() http.Handler {
 	mux.Handle("GET /assets/", http.StripPrefix("/assets", page.Assets()))
 	mux.Handle("GET /drawing/", http.StripPrefix("/drawing", Files()))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		page.Write(w, page.Shell{Title: "Drawing"}, struct{}{})
+		_ = page.Write(w, page.Shell{Title: "Drawing"}, struct{}{})
 	})
 	return mux
 }

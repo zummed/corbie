@@ -102,7 +102,7 @@ func TestReadPart(t *testing.T) {
 		}
 	}
 	part := make([]byte, 100)
-	if n, err := r.ReadAt(part, int64(len(contents))-10); n != 10 || err != io.EOF {
+	if n, err := r.ReadAt(part, int64(len(contents))-10); n != 10 || !errors.Is(err, io.EOF) {
 		t.Fatalf("a part over the end: %d %v", n, err)
 	}
 }
@@ -117,7 +117,9 @@ func Test_blob_no_byte_before_its_piece_is_checked(t *testing.T) {
 
 	check := func(what string, changed []byte, off int64, want error) {
 		t.Helper()
-		s.Write(ctx, at, changed, store.Overwrite)
+		if _, err := s.Write(ctx, at, changed, store.Overwrite); err != nil {
+			t.Fatal(err)
+		}
 		r, _ := Open(ctx, s, ref)
 		part := bytes.Repeat([]byte{'#'}, 64)
 		if n, err := r.ReadAt(part, off); !errors.Is(err, want) || n != 0 {
@@ -143,7 +145,9 @@ func Test_blob_no_byte_before_its_piece_is_checked(t *testing.T) {
 	copy(foreign[:stored], otherRaw[:stored])
 	check("a piece of another blob", foreign, 10, ErrAltered)
 	// The untouched piece still reads.
-	s.Write(ctx, at, one, store.Overwrite)
+	if _, err := s.Write(ctx, at, one, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	r, _ := Open(ctx, s, ref)
 	part := make([]byte, 8)
 	if _, err := r.ReadAt(part, 0); err != nil || string(part) != "abcdefgh" {
@@ -158,7 +162,9 @@ func Test_blob_whole_pieces_removed_from_end_refused(t *testing.T) {
 	ref := write(t, s, at, contents)
 	raw, _, _ := s.Read(ctx, at)
 	for _, keep := range []int{2 * (pieceSize + tagSize), 2*(pieceSize+tagSize) + 500, pieceSize + tagSize, 0} {
-		s.Write(ctx, at, raw[:keep], store.Overwrite)
+		if _, err := s.Write(ctx, at, raw[:keep], store.Overwrite); err != nil {
+			t.Fatal(err)
+		}
 		if got, err := ReadAll(ctx, s, ref, 1<<30); err == nil || got != nil {
 			t.Fatalf("a blob cut to %d bytes was read as whole", keep)
 		} else if !errors.Is(err, ErrCutShort) && !errors.Is(err, ErrGone) {
@@ -167,7 +173,9 @@ func Test_blob_whole_pieces_removed_from_end_refused(t *testing.T) {
 	}
 	// And a reference that claims fewer pieces than were written is refused
 	// too: the piece it takes for the last is not marked as the last.
-	s.Write(ctx, at, raw, store.Overwrite)
+	if _, err := s.Write(ctx, at, raw, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	short := ref
 	short.Size = 2 * pieceSize
 	if _, err := ReadAll(ctx, s, short, 1<<30); !errors.Is(err, ErrAltered) {
@@ -251,7 +259,9 @@ func Test_blob_copy_up_takes_blobs_referred_to_inside_blobs(t *testing.T) {
 	// The child's record goes.
 	names, _ := store.Names(s.List(ctx, store.Record("ctl", child)))
 	for _, name := range names {
-		s.Delete(ctx, name, store.Overwrite)
+		if _, err := s.Delete(ctx, name, store.Overwrite); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, ref := range Refs(up) {
 		if ref.Run() != parent {
@@ -346,8 +356,10 @@ func TestBlobsAreCopiedBetweenAreas(t *testing.T) {
 		"ctl/receipts/c2/m2/blobs", "ctl/elsewhere/c1/m1/x", "ctl/running/c1/20261010T120000.000Z-run/blobs/x",
 		"ctl/locations/#a/+/blobs/x",
 	} {
-		s.Write(ctx, at, []byte("sealed"), store.Overwrite)
-		if _, err := Copy(ctx, s, Ref{At: at, Size: 6, Key: NewKey()}, "ctl", store.Blobs("ctl", run)); err != ErrGone {
+		if _, err := s.Write(ctx, at, []byte("sealed"), store.Overwrite); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Copy(ctx, s, Ref{At: at, Size: 6, Key: NewKey()}, "ctl", store.Blobs("ctl", run)); !errors.Is(err, ErrGone) {
 			t.Errorf("%s copied as a blob: %v", at, err)
 		}
 	}
@@ -367,7 +379,9 @@ func Test_blob_directory_linked_copy_survives_original_removed(t *testing.T) {
 	if !os.SameFile(a, b) {
 		t.Fatal("a copy in a directory is not a link")
 	}
-	s.Delete(ctx, ref.At, store.Overwrite)
+	if _, err := s.Delete(ctx, ref.At, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := ReadAll(ctx, s, copied, 1<<30); err != nil || !bytes.Equal(got, contents) {
 		t.Fatalf("the copy after its original was removed: %v", err)
 	}
@@ -390,7 +404,9 @@ func TestFaultsOfABlobAreItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Write(ctx, "ctl/locations/+/secrets/KEY", []byte("sealed"), store.OnlyIfNew)
+	if _, err := s.Write(ctx, "ctl/locations/+/secrets/KEY", []byte("sealed"), store.OnlyIfNew); err != nil {
+		t.Fatal(err)
+	}
 	for what, ref := range map[string]Ref{
 		"a name that holds nothing":      {At: "ctl/records/c1/i1/blobs/none", Size: 4, Key: NewKey()},
 		"a name no store can hold":       {At: "../../etc/passwd", Size: 4, Key: NewKey()},

@@ -41,7 +41,7 @@ func serve(t *testing.T, options *websocket.AcceptOptions, handle func(context.C
 		if err != nil {
 			return
 		}
-		defer conn.CloseNow()
+		defer func() { _ = conn.CloseNow() }()
 		handle(r.Context(), conn, r)
 	}))
 	t.Cleanup(server.Close)
@@ -54,7 +54,7 @@ func echo(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 		if err != nil {
 			return
 		}
-		conn.Write(ctx, kind, data)
+		_ = conn.Write(ctx, kind, data)
 	}
 }
 
@@ -112,7 +112,7 @@ func Test_websocket_text_and_bytes_each_way(t *testing.T) {
 
 func Test_websocket_headers_and_secrets(t *testing.T) {
 	address := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, r *http.Request) {
-		conn.Write(ctx, websocket.MessageText, []byte(r.Header.Get("Authorization")+" "+r.Header.Get("X-Plain")))
+		_ = conn.Write(ctx, websocket.MessageText, []byte(r.Header.Get("Authorization")+" "+r.Header.Get("X-Plain")))
 		echo(ctx, conn, r)
 	})
 	bearer, _ := plugin.Join("Bearer ", plugin.NewSecret("TOKEN"))
@@ -178,8 +178,8 @@ func Test_websocket_close(t *testing.T) {
 func Test_websocket_other_side_closes(t *testing.T) {
 	job := newJob(t, "all")
 	politely := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
-		conn.Write(ctx, websocket.MessageText, []byte("last"))
-		conn.Close(websocket.StatusNormalClosure, "")
+		_ = conn.Write(ctx, websocket.MessageText, []byte("last"))
+		_ = conn.Close(websocket.StatusNormalClosure, "")
 	})
 	ws := open(t, job, politely, nil)
 	for _, want := range []any{"last", nil, nil} {
@@ -206,7 +206,7 @@ func Test_websocket_kept_alive_while_the_script_works(t *testing.T) {
 	address := serve(t, options, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 		ctx = conn.CloseRead(ctx)
 		for _, text := range []string{"one", "two", "three"} {
-			conn.Write(ctx, websocket.MessageText, []byte(text))
+			_ = conn.Write(ctx, websocket.MessageText, []byte(text))
 		}
 		// The server asks, again and again, whether the client is there.
 		for range cap(answers) {
@@ -261,14 +261,14 @@ func Test_plug_every_wait_has_a_deadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	go func() {
 		for {
 			conn, err := l.Accept()
 			if err != nil {
 				return
 			}
-			go io.Copy(io.Discard, conn)
+			go func() { _, _ = io.Copy(io.Discard, conn) }()
 		}
 	}()
 	if _, err := connectTo(job, "ws://"+l.Addr().String(), nil); code(err) != plugin.TimedOut {
@@ -340,7 +340,7 @@ func TestTrustIsTheOnlyCertificatesTrusted(t *testing.T) {
 		if err != nil {
 			return
 		}
-		defer conn.CloseNow()
+		defer func() { _ = conn.CloseNow() }()
 		echo(r.Context(), conn, r)
 	}))
 	t.Cleanup(server.Close)

@@ -249,7 +249,7 @@ func writeWhole(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	if err = makePrivate(tmp.Name()); err == nil {
 		_, err = tmp.Write(data)
 	}

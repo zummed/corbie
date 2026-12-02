@@ -277,7 +277,7 @@ func (b *bucket) writeParts(ctx context.Context, name string, part []byte, rest 
 			// whatever becomes of this: an upload left behind holds no value.
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bucketGiveUp)
 			defer cancel()
-			b.send(ctx, request{method: http.MethodDelete, name: name, query: url.Values{"uploadId": id}, twice: true})
+			_, _ = b.send(ctx, request{method: http.MethodDelete, name: name, query: url.Values{"uploadId": id}, twice: true})
 		}
 	}()
 	var whole struct {

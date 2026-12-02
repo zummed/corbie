@@ -19,7 +19,7 @@ func ownGroup(cmd *exec.Cmd) {
 
 // endGroup stops everything in the group of the process that calls it, that
 // process included.
-func endGroup() { syscall.Kill(0, syscall.SIGKILL) }
+func endGroup() { _ = syscall.Kill(0, syscall.SIGKILL) }
 
 // Gone says whether no process has this number any more.
 func Gone(pid int) bool { return syscall.Kill(pid, 0) == syscall.ESRCH }
@@ -27,7 +27,7 @@ func Gone(pid int) bool { return syscall.Kill(pid, 0) == syscall.ESRCH }
 // killGroup stops a process and everything it started.
 func killGroup(cmd *exec.Cmd) {
 	if cmd.Process != nil {
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
 

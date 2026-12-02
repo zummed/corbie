@@ -37,7 +37,9 @@ func TestFinishedRunGoesWhenItsKeepHasPassed(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
-	w.client.Send(ctx, w.to(id), "stop", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "stop", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if head := w.head(id); head == nil || head.Status != run.Done || head.Keep.String() != "24h0m0s" {
 		t.Fatalf("the run ended with the head %+v", head)
@@ -67,7 +69,9 @@ func TestOlderHistoryOfARunningRunIsTrimmed(t *testing.T) {
 	w.settle()
 	for range 30 {
 		w.tick(2 * time.Hour)
-		w.client.Send(ctx, w.to(id), "tick", nil, 0)
+		if _, err := w.client.Send(ctx, w.to(id), "tick", nil, 0); err != nil {
+			t.Fatal(err)
+		}
 		w.settle()
 	}
 	steps := w.list(store.Steps("ctl", id))
@@ -75,7 +79,9 @@ func TestOlderHistoryOfARunningRunIsTrimmed(t *testing.T) {
 		t.Fatalf("after sixty hours with a keep of a day, %d steps remain", len(steps))
 	}
 	// It carries on correctly from what is left.
-	w.client.Send(ctx, w.to(id), "stop", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "stop", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if head := w.head(id); head.Status != run.Done || head.Step != 32 {
 		t.Fatalf("after trimming the run ended as %+v", head)
@@ -190,7 +196,9 @@ func Test_ctl_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
 	for range 50 {
 		id := w.startAt(w.client, at, client.Start{})
 		w.settle()
-		w.client.Send(ctx, w.to(id), "stop", nil, 0)
+		if _, err := w.client.Send(ctx, w.to(id), "stop", nil, 0); err != nil {
+			t.Fatal(err)
+		}
 		w.settle()
 		w.tick(time.Second)
 	}
@@ -224,7 +232,7 @@ func Test_ctl_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
 		s := &cutAfter{Store: inner, end: end}
 		s.left.Store(40)
 		w.afresh(s)
-		w.ctrl.Pass(limited)
+		_, _ = w.ctrl.Pass(limited)
 		end()
 		if n == 1 && len(past()) == 0 {
 			t.Fatal("one pass of forty changes removed everything: nothing was tried")
@@ -267,7 +275,7 @@ func Test_ctl_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
 		s := &stopping{Store: inner}
 		s.left.Store(k)
 		w.afresh(s)
-		w.ctrl.Pass(ctx)
+		_, _ = w.ctrl.Pass(ctx)
 		if !s.stopped.Load() {
 			if k < 10 {
 				t.Fatalf("removing the family took only %d writes", k)
@@ -370,7 +378,9 @@ func Test_inst_removal_takes_children_first(t *testing.T) {
 	w.settle()
 	middle := w.below(top)
 	bottom := w.below(middle)
-	w.client.Send(ctx, w.to(top), "end", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(top), "end", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	for _, id := range []string{top, middle, bottom} {
 		if head := w.head(id); head.Status != run.Done {
@@ -405,7 +415,9 @@ func Test_inst_removal_takes_children_first(t *testing.T) {
 	w.settle()
 	middle = w.below(top)
 	bottom = w.below(middle)
-	w.client.Cancel(ctx, top, 0)
+	if _, err := w.client.Cancel(ctx, top, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.tick(4 * time.Minute)
 	w.pass() // the top ends as of when its cancel was sent
 	w.tick(4 * time.Minute)
@@ -463,13 +475,17 @@ func Test_inst_removal_takes_children_first(t *testing.T) {
 		kid := w.below(top)
 		for range 30 {
 			w.tick(2 * time.Hour)
-			w.client.Send(ctx, w.to(top), "tick", nil, 0)
+			if _, err := w.client.Send(ctx, w.to(top), "tick", nil, 0); err != nil {
+				t.Fatal(err)
+			}
 			w.settle()
 		}
 		if steps := w.list(store.Steps("ctl", top)); len(steps) == 0 || store.Number(steps[0]) == 1 {
 			t.Fatalf("the step that started the machine below was not trimmed: %v", steps)
 		}
-		w.client.Send(ctx, w.to(top), "end", nil, 0)
+		if _, err := w.client.Send(ctx, w.to(top), "end", nil, 0); err != nil {
+			t.Fatal(err)
+		}
 		w.settle()
 		if a, b := w.head(top), w.head(kid); a.Status != run.Done || !a.Ended.Equal(b.Ended) {
 			t.Fatalf("the two ended as %+v and %+v", a, b)
@@ -521,7 +537,9 @@ func Test_inst_trim_spares_blob_of_a_recent_entry(t *testing.T) {
 	recent := w.blob(id, started.Add(52*time.Hour), "made lately")
 	for range 36 {
 		w.tick(2 * time.Hour)
-		w.client.Send(ctx, w.to(id), "tick", nil, 0)
+		if _, err := w.client.Send(ctx, w.to(id), "tick", nil, 0); err != nil {
+			t.Fatal(err)
+		}
 		w.settle()
 	}
 	// Three days on, with a keep of a day, the history was last trimmed at
@@ -585,7 +603,9 @@ func Test_inst_trim_keeps_blob_a_grandchild_uses(t *testing.T) {
 	middle := w.below(top)
 	bottom := w.below(middle)
 	file := w.blob(top, w.clock(), "handed down")
-	w.client.Send(ctx, w.to(top), "file", file.Value(), 0)
+	if _, err := w.client.Send(ctx, w.to(top), "file", file.Value(), 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	holds := func(id string) bool {
 		data, err := identity.Encode(w.latest(id).State)
@@ -601,7 +621,9 @@ func Test_inst_trim_keeps_blob_a_grandchild_uses(t *testing.T) {
 	// bottom's job reads it.
 	for range 36 {
 		w.tick(2 * time.Hour)
-		w.client.Send(ctx, w.to(top), "tick", nil, 0)
+		if _, err := w.client.Send(ctx, w.to(top), "tick", nil, 0); err != nil {
+			t.Fatal(err)
+		}
 		w.settle()
 	}
 	if steps := w.list(store.Steps("ctl", top)); store.Number(steps[0]) == 1 {
@@ -612,7 +634,9 @@ func Test_inst_trim_keeps_blob_a_grandchild_uses(t *testing.T) {
 	}
 	// The two below end; a keep later nothing refers to the file, and it
 	// goes.
-	w.client.Send(ctx, w.to(top), "end", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(top), "end", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if head := w.head(bottom); head.Status != run.Done || w.head(top).Status != run.Running {
 		t.Fatalf("the bottom ended as %+v", head)
@@ -632,7 +656,9 @@ func TestHousekeepingIsDoneALittleAtATime(t *testing.T) {
 	for range runs {
 		id := w.submit(kept, nil, nil)
 		w.settle()
-		w.client.Send(ctx, w.to(id), "stop", nil, 0)
+		if _, err := w.client.Send(ctx, w.to(id), "stop", nil, 0); err != nil {
+			t.Fatal(err)
+		}
 		w.settle()
 	}
 	w.tick(26 * time.Hour)

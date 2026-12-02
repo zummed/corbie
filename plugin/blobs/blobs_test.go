@@ -2,6 +2,7 @@ package blobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -199,7 +200,8 @@ func TestReadHoldsOnlyThePartRead(t *testing.T) {
 	if err != nil || got.(*plugin.Blob).Size != size-1 {
 		t.Errorf("all but the first byte, as a blob, is %v, %v", got, err)
 	}
-	if _, err := read(nil); err == nil || err.(*plugin.Error).Code != plugin.BadInput {
+	var refused *plugin.Error
+	if _, err := read(nil); !errors.As(err, &refused) || refused.Code != plugin.BadInput {
 		t.Errorf("the whole blob, held whole, gave %v", err)
 	}
 	if _, err := read(plugin.Options{"from": -1.0}); err == nil {

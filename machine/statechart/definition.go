@@ -662,7 +662,7 @@ func parseAt(text string) (when, error) {
 	if len(parts) == 2 {
 		zone, err := machine.Zone(parts[1])
 		if err != nil {
-			return when{}, fmt.Errorf("%q: %v", text, err)
+			return when{}, fmt.Errorf("%q: %w", text, err)
 		}
 		w.zone = zone
 	}

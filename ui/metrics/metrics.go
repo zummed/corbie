@@ -44,7 +44,7 @@ func Handler(list List) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		fmt.Fprint(w, Text(runs, time.Now()))
+		_, _ = fmt.Fprint(w, Text(runs, time.Now()))
 	})
 }
 

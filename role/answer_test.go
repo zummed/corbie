@@ -48,7 +48,7 @@ func (h *requests) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Lambda-Runtime-Aws-Request-Id", "call-"+strconv.Itoa(h.asked))
 		h.mu.Unlock()
 		w.Header().Set("Lambda-Runtime-Deadline-Ms", strconv.FormatInt(time.Now().Add(limit).UnixMilli(), 10))
-		io.WriteString(w, event)
+		_, _ = io.WriteString(w, event)
 	case strings.HasSuffix(r.URL.Path, "/response"):
 		call := strings.Split(r.URL.Path, "/")[4]
 		var whole bytes.Buffer
@@ -137,23 +137,23 @@ func Test_role_serverless_host_calls_an_http_server_for_each_request(t *testing.
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Content-Length", "11")
 			w.WriteHeader(http.StatusCreated)
-			io.WriteString(w, `{"ok":true}`)
+			_, _ = io.WriteString(w, `{"ok":true}`)
 		case "/slow":
 			// The second part is written only once the host has the first.
 			w.Header().Set("Content-Type", "text/event-stream")
-			io.WriteString(w, "first\n")
+			_, _ = io.WriteString(w, "first\n")
 			w.(http.Flusher).Flush()
 			select {
 			case <-sawFirst:
-				io.WriteString(w, "second\n")
+				_, _ = io.WriteString(w, "second\n")
 			case <-time.After(10 * time.Second):
-				io.WriteString(w, "the host was not given the first part while the answer was being written\n")
+				_, _ = io.WriteString(w, "the host was not given the first part while the answer was being written\n")
 			}
 		case "/waits":
 			began := time.Now()
 			<-r.Context().Done()
 			waited = time.Since(began)
-			io.WriteString(w, "as it stands")
+			_, _ = io.WriteString(w, "as it stands")
 		}
 	})
 	var reported []string
@@ -200,9 +200,13 @@ func Test_role_serverless_host_calls_a_gateway_for_each_request(t *testing.T) {
 	t.Setenv("AWS_SESSION_TOKEN", "")
 	config := setUp(t, "s3://bkt/main?region=test-1&endpoint="+served.URL, func() bool { return held.has("/inbox/") })
 	tokens := filepath.Join(t.TempDir(), "tokens")
-	os.WriteFile(tokens, []byte("alices-own-token-1 host-client alice@example.com\n"), 0o600)
+	if err := os.WriteFile(tokens, []byte("alices-own-token-1 host-client alice@example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// A serverless host unpacks a package readable by everyone.
-	os.Chmod(filepath.Join(config, "client", "identity"), 0o644)
+	if err := os.Chmod(filepath.Join(config, "client", "identity"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("TMPDIR", t.TempDir())
 
 	serving, stop := context.WithCancel(ctx)
@@ -255,10 +259,16 @@ func Test_role_serverless_host_calls_a_gateway_for_each_request(t *testing.T) {
 // waits is answered with the run, its blobs with their bytes.
 func Test_role_serverless_host_runs_a_whole_corbie(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "hello.yaml"), []byte("flow: hello\nstages:\n  greet: { job: { script: ./greet.js, input: \"${input}\" } }\noutput: ${stages.greet.output}\n"), 0o600)
-	os.WriteFile(filepath.Join(dir, "greet.js"), []byte("return { said: \"hello, \" + input.name, file: blobs.make(\"zebra\", { type: \"text/plain\" }) }\n"), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "hello.yaml"), []byte("flow: hello\nstages:\n  greet: { job: { script: ./greet.js, input: \"${input}\" } }\noutput: ${stages.greet.output}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "greet.js"), []byte("return { said: \"hello, \" + input.name, file: blobs.make(\"zebra\", { type: \"text/plain\" }) }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	tokens := filepath.Join(t.TempDir(), "tokens")
-	os.WriteFile(tokens, []byte("the-token-of-sixteen\n"), 0o600)
+	if err := os.WriteFile(tokens, []byte("the-token-of-sixteen\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("TMPDIR", t.TempDir())
 	t.Chdir(t.TempDir())
 
@@ -288,7 +298,9 @@ func Test_role_serverless_host_runs_a_whole_corbie(t *testing.T) {
 	if status, said := corbie(serving, "up", "--in", dir, "gateway", "--token-file", tokens); status == 0 || !strings.Contains(said, "no CORBIE_STORE") {
 		t.Fatalf("corbie up with CORBIE_STORE set ended %d: %s", status, said)
 	}
-	os.Unsetenv("CORBIE_STORE")
+	if err := os.Unsetenv("CORBIE_STORE"); err != nil {
+		t.Fatal(err)
+	}
 	status, said := corbie(serving, "up", "--in", dir, "--at", "/work", "gateway", "--token-file", tokens)
 	if status != 0 || !strings.Contains(said, "/work/hello") || !strings.Contains(said, "answering the requests to this function's URL") ||
 		!strings.Contains(said, "config and store in "+filepath.Join(os.Getenv("TMPDIR"), ".corbie")) {

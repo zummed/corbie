@@ -159,9 +159,9 @@ func chat(job *plugin.Job, c *llm.Call) (*llm.Reply, error) {
 	send := make(chan []byte, 16)
 	go func() {
 		for data := range send {
-			stdin.Write(data)
+			_, _ = stdin.Write(data)
 		}
-		stdin.Close()
+		_ = stdin.Close()
 	}()
 	send <- said
 	ended := false
@@ -359,7 +359,7 @@ func read(job *plugin.Job, from io.Reader, offered []any, send func([]byte)) (*l
 				direct[ev.Index], names[ev.Index] = &strings.Builder{}, strings.TrimPrefix(ev.Block.Name, prefix)
 			case ev.Type == "content_block_start" && ev.Block.Type == "tool_use":
 				if job.Channel != nil {
-					job.Channel.Emit("own", map[string]any{"tool": ev.Block.Name})
+					_ = job.Channel.Emit("own", map[string]any{"tool": ev.Block.Name})
 				}
 			case ev.Type == "content_block_delta" && ev.Delta.Type == "text_delta":
 				spoken.WriteString(ev.Delta.Text)

@@ -74,7 +74,9 @@ func newTrouble(t *testing.T) *troubled {
 	// The slow stage's second attempt is going, and has logged.
 	for deadline := time.Now().Add(20 * time.Second); ; {
 		var logged bool
-		l.Client.Record(ctx, ids["slow"], func(e client.Entry) { logged = logged || e.Job == "work@2" })
+		if _, err := l.Client.Record(ctx, ids["slow"], func(e client.Entry) { logged = logged || e.Job == "work@2" }); err != nil {
+			t.Fatal(err)
+		}
 		if logged {
 			break
 		}

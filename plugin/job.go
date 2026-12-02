@@ -159,7 +159,9 @@ func (j *Job) Dial(ctx context.Context, address string, with ...*Secret) (net.Co
 			}
 			continue
 		}
-		j.Perms.Check(permission.Net, named, at)
+		if r := j.Perms.Check(permission.Net, named, at); r != nil {
+			return nil, r
+		}
 		if r := j.bound(with, permission.Net+":"+named); r != nil {
 			return nil, r
 		}
@@ -198,7 +200,7 @@ func (j *Job) connect(ctx context.Context, address string) (net.Conn, error) {
 		}
 		return nil, Errorf(Refused, "could not connect to %s: %v", address, err)
 	}
-	j.OnEnd(func() { conn.Close() })
+	j.OnEnd(func() { _ = conn.Close() })
 	return conn, nil
 }
 
@@ -701,7 +703,7 @@ func (t *Told) End() {
 
 func (t *Told) emit(text string) {
 	if text != "" && t.job.Channel != nil {
-		t.job.Channel.Emit(t.name, text)
+		_ = t.job.Channel.Emit(t.name, text)
 	}
 }
 

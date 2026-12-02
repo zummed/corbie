@@ -120,7 +120,7 @@ func inputFiles(dir string, paths map[string]string) (map[string]InputFile, func
 	var opened []*os.File
 	closeAll := func() {
 		for _, file := range opened {
-			file.Close()
+			_ = file.Close()
 		}
 	}
 	files := map[string]InputFile{}
@@ -301,7 +301,7 @@ func standIn(d *machine.Draft, place, name, source string, noTime bool) error {
 	}
 	d.Definition.Body = written
 	if problems, _ := machine.Check(d.Definition); len(problems) > 0 {
-		return fmt.Errorf("jobs.%s: the machine %s with the stand-in: %v", name, d.Definition.Name, problems)
+		return fmt.Errorf("jobs.%s: the machine %s with the stand-in: %w", name, d.Definition.Name, problems)
 	}
 	return nil
 }

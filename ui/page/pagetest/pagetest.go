@@ -57,7 +57,7 @@ func Run(t *testing.T, c Config) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.MarshalWrite(w, v, json.Deterministic(true))
+		_ = json.MarshalWrite(w, v, json.Deterministic(true))
 	})
 	mux.Handle("/", c.Handler)
 	server := httptest.NewServer(mux)

@@ -120,8 +120,12 @@ func TestTestRunsTheTestFilesOfADirectory(t *testing.T) {
 	m := machine{t, filepath.Join(t.TempDir(), "config")}
 	dir := t.TempDir()
 	for name, text := range refundFiles {
-		os.MkdirAll(filepath.Join(dir, "shop"), 0o755)
-		os.WriteFile(filepath.Join(dir, "shop", name), []byte(text), 0o644)
+		if err := os.MkdirAll(filepath.Join(dir, "shop"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "shop", name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	from, err := os.Getwd()
 	if err != nil {
@@ -130,7 +134,7 @@ func TestTestRunsTheTestFilesOfADirectory(t *testing.T) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chdir(from)
+	defer func() { _ = os.Chdir(from) }()
 	status, out, said := m.run("", "test", "shop")
 	want := `shop/refund.yaml  ok
 shop/refund.test.yaml
@@ -142,7 +146,9 @@ shop/refund.test.yaml
 		t.Errorf("corbie test <dir> ended %d and printed:\n%s%s\nwant:\n%s", status, out, said, want)
 	}
 	// A machine with a problem fails the command, and the cases still run.
-	os.WriteFile(filepath.Join(dir, "shop", "broken.yaml"), []byte("flow: broken\nstages: 3\n"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "shop", "broken.yaml"), []byte("flow: broken\nstages: 3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	status, out, said = m.run("", "test", "shop")
 	if status != 1 || !strings.Contains(out, "shop/broken.yaml\n    line 2: stages:") || !strings.HasSuffix(out, "2 of 2 cases ok\n") ||
 		!strings.Contains(said, "1 of 2 files have problems") {

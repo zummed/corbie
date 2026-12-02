@@ -25,8 +25,8 @@ const stepThatHangs = "step-that-hangs"
 
 func hangs(file string) {
 	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	fmt.Fprintln(f, os.Getpid())
-	f.Close()
+	_, _ = fmt.Fprintln(f, os.Getpid())
+	_ = f.Close()
 	time.Sleep(time.Hour)
 }
 
@@ -39,7 +39,9 @@ func saysTooMuch() {
 	if err != nil {
 		os.Exit(2)
 	}
-	wire.W.Write([]byte{0xff, 0xff, 0xff, 0xff})
+	if _, err := wire.W.Write([]byte{0xff, 0xff, 0xff, 0xff}); err != nil {
+		os.Exit(2)
+	}
 	time.Sleep(time.Hour)
 }
 
@@ -182,7 +184,7 @@ func Test_ctl_made_step_lost_twice_fails_its_machine(t *testing.T) {
 		short, cancel := context.WithCancel(ctx)
 		defer cancel()
 		time.AfterFunc(time.Second, cancel)
-		w.ctrl.Pass(short)
+		_, _ = w.ctrl.Pass(short)
 	}
 	for tries := 1; tries <= 2; tries++ {
 		lose()
@@ -225,7 +227,7 @@ func Test_ctl_made_step_is_taken_by_one_copy(t *testing.T) {
 	defer cancel()
 	go func() {
 		defer close(done)
-		first.Pass(short)
+		_, _ = first.Pass(short)
 	}()
 	soon(t, "the step's process to start", func() bool { return started(file) == 1 })
 	second := controller.New(w.ctl, w.ctrl.Store)

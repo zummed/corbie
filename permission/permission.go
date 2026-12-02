@@ -132,7 +132,7 @@ func readable(entry string) error {
 // with - as a flag or as standard input.
 func CheckSecretName(name string) error {
 	if !secretName(name, false) {
-		return fmt.Errorf("%q is not a name a secret can have: a name holds no @, :, =, *, $, {, }, slash, backslash or blank, and does not start with - or .", name)
+		return fmt.Errorf("%q is not a name a secret can have: a name holds no @, :, =, *, $, {, }, slash, backslash or blank, and does not start with - or .", name) //nolint:staticcheck // ST1005: the message ends with the character .
 	}
 	return nil
 }

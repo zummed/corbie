@@ -68,7 +68,9 @@ func TestStandingChartIsFoundAndUsed(t *testing.T) {
 			return ""
 		})
 	}
-	l.Send(ctx, addressOf(t, l.Client, id), "stop", nil, 0)
+	if _, err := l.Send(ctx, addressOf(t, l.Client, id), "stop", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	r := wait(t, l, id)
 	check(t, r.Status, r.Output, "done", `{"did": 2}`)
 }
@@ -86,11 +88,13 @@ func TestWatchingAListing(t *testing.T) {
 	defer stop()
 	var mu sync.Mutex
 	var told []client.Update
-	go l.Watch(watchCtx, client.Filter{Finished: true}, 20*time.Millisecond, func(u client.Update) {
-		mu.Lock()
-		told = append(told, u)
-		mu.Unlock()
-	})
+	go func() {
+		_ = l.Watch(watchCtx, client.Filter{Finished: true}, 20*time.Millisecond, func(u client.Update) {
+			mu.Lock()
+			told = append(told, u)
+			mu.Unlock()
+		})
+	}()
 	seen := func(want func([]client.Update) bool) {
 		t.Helper()
 		deadline := time.Now().Add(10 * time.Second)
@@ -116,7 +120,9 @@ func TestWatchingAListing(t *testing.T) {
 		}
 		return false
 	})
-	l.Send(ctx, addressOf(t, l.Client, first), "stop", nil, 0)
+	if _, err := l.Send(ctx, addressOf(t, l.Client, first), "stop", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	seen(func(u []client.Update) bool {
 		for _, one := range u[2:] {
 			if one.Run != nil && one.Run.ID == first && !one.New && one.Run.Status == "done" {

@@ -135,7 +135,7 @@ func newWorld() (*world, error) {
 		if err != nil {
 			return nil, err
 		}
-		w.closers = append(w.closers, func() { l.Close() })
+		w.closers = append(w.closers, func() { _ = l.Close() })
 		out.Hosts[host] = l.Addr().String()
 		return l, nil
 	}
@@ -169,8 +169,8 @@ func newWorld() (*world, error) {
 			return nil, err
 		}
 		server := &http.Server{Handler: handler}
-		go server.Serve(tls.NewListener(l, encrypted))
-		w.closers = append(w.closers, func() { server.Close() })
+		go func() { _ = server.Serve(tls.NewListener(l, encrypted)) }()
+		w.closers = append(w.closers, func() { _ = server.Close() })
 	}
 	queue, err := listen("queue.example.com:6380")
 	if err != nil {
@@ -211,7 +211,9 @@ func (w *world) close() {
 	for _, do := range w.closers {
 		do()
 	}
-	os.RemoveAll(w.dir)
+	if err := os.RemoveAll(w.dir); err != nil {
+		panic(err)
+	}
 }
 
 // lines gives the lines a job's process noted in one of the world's
@@ -271,12 +273,12 @@ func (w *world) github(rw http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Header.Get("Authorization") != "Bearer "+w.secrets["GITHUB_TOKEN"] && password != w.secrets["GITHUB_TOKEN"]:
 		rw.WriteHeader(401)
-		io.WriteString(rw, `{"message":"Bad credentials"}`)
+		_, _ = io.WriteString(rw, `{"message":"Bad credentials"}`)
 	case r.URL.Path == "/user":
-		io.WriteString(rw, `{"login":"octocat","id":1}`)
+		_, _ = io.WriteString(rw, `{"login":"octocat","id":1}`)
 	default:
 		rw.WriteHeader(404)
-		io.WriteString(rw, `{"message":"Not Found"}`)
+		_, _ = io.WriteString(rw, `{"message":"Not Found"}`)
 	}
 }
 
@@ -284,11 +286,11 @@ func (w *world) github(rw http.ResponseWriter, r *http.Request) {
 // for the one who holds the token.
 func (w *world) switches(rw http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer "+w.secrets["SWITCH_TOKEN"] {
-		http.Error(rw, `{"message":"Bad credentials"}`, 401)
+		http.Error(rw, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
 		return
 	}
 	rw.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(rw, `{"switch":%q,"down":["ge-0/0/7"]}`, strings.TrimPrefix(r.URL.Path, "/ports/"))
+	_, _ = fmt.Fprintf(rw, `{"switch":%q,"down":["ge-0/0/7"]}`, strings.TrimPrefix(r.URL.Path, "/ports/"))
 }
 
 // iana is www.iana.org: the one page about example domains, as far as its
@@ -299,7 +301,7 @@ func (w *world) iana(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	io.WriteString(rw, "<!doctype html>\n<html><head><title>Example Domains</title></head>\n<body><h1>Example Domains</h1></body></html>\n")
+	_, _ = io.WriteString(rw, "<!doctype html>\n<html><head><title>Example Domains</title></head>\n<body><h1>Example Domains</h1></body></html>\n")
 }
 
 // news is example.com: a page of news, orders that are taken, and a
@@ -321,11 +323,14 @@ func (w *world) news(rw http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case "POST":
 			var order map[string]any
-			json.NewDecoder(r.Body).Decode(&order)
+			if err := json.NewDecoder(r.Body).Decode(&order); err != nil {
+				rw.WriteHeader(400)
+				return
+			}
 			order["id"] = 1
 			rw.Header().Set("Content-Type", "application/json")
 			rw.WriteHeader(201)
-			json.NewEncoder(rw).Encode(order)
+			_ = json.NewEncoder(rw).Encode(order)
 		case "DELETE", "OPTIONS":
 			rw.WriteHeader(204)
 		}
@@ -334,7 +339,7 @@ func (w *world) news(rw http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/" {
 		// The page the real example.com gives, as far as its title.
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-		io.WriteString(rw, "<!doctype html>\n<html><head><title>Example Domain</title></head>\n<body><h1>Example Domain</h1></body></html>\n")
+		_, _ = io.WriteString(rw, "<!doctype html>\n<html><head><title>Example Domain</title></head>\n<body><h1>Example Domain</h1></body></html>\n")
 		return
 	}
 	if r.URL.Path != "/news" {
@@ -342,7 +347,7 @@ func (w *world) news(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	io.WriteString(rw, `<!doctype html>
+	_, _ = io.WriteString(rw, `<!doctype html>
 <html><head><title>News</title></head>
 <body>
 <h1>News</h1>
@@ -356,14 +361,14 @@ func (w *world) news(rw http.ResponseWriter, r *http.Request) {
 // feed is a websocket that sends prices to one who subscribes to them.
 func (w *world) feed(rw http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer "+w.secrets["FEED_TOKEN"] {
-		http.Error(rw, "no token", 401)
+		http.Error(rw, "no token", http.StatusUnauthorized)
 		return
 	}
 	conn, err := websocket.Accept(rw, r, nil)
 	if err != nil {
 		return
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 	for {
 		_, message, err := conn.Read(r.Context())
 		if err != nil {
@@ -371,38 +376,38 @@ func (w *world) feed(rw http.ResponseWriter, r *http.Request) {
 		}
 		var asked struct{ Subscribe string }
 		if json.Unmarshal(message, &asked) == nil && asked.Subscribe == "prices" {
-			conn.Write(r.Context(), websocket.MessageText, []byte(`{"prices":{"tea":4.2,"cake":3}}`))
+			_ = conn.Write(r.Context(), websocket.MessageText, []byte(`{"prices":{"tea":4.2,"cake":3}}`))
 		}
 	}
 }
 
 // whois answers one question, a line, with a few lines, and closes.
 func (w *world) whois(conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	asked, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil {
 		return
 	}
-	fmt.Fprintf(conn, "%% IANA WHOIS server\r\ndomain:       %s\r\nstatus:       ACTIVE\r\n", strings.ToUpper(strings.TrimSpace(asked)))
+	_, _ = fmt.Fprintf(conn, "%% IANA WHOIS server\r\ndomain:       %s\r\nstatus:       ACTIVE\r\n", strings.ToUpper(strings.TrimSpace(asked)))
 }
 
 // queue takes a line that gives its token, and says whether it was right.
 func (w *world) queue(conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	asked, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil {
 		return
 	}
 	if strings.TrimSpace(asked) == "AUTH "+w.secrets["QUEUE_TOKEN"] {
-		io.WriteString(conn, "+OK\r\n")
+		_, _ = io.WriteString(conn, "+OK\r\n")
 	} else {
-		io.WriteString(conn, "-ERR invalid password\r\n")
+		_, _ = io.WriteString(conn, "-ERR invalid password\r\n")
 	}
 }
 
 // mail starts plain and, asked to, carries on encrypted.
 func (w *world) mail(conn net.Conn, encrypted *tls.Config) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	// A line is read a byte at a time: what follows it is the other
 	// side's first encrypted bytes, which are not this reader's.
 	line := func(from net.Conn) string {
@@ -414,14 +419,14 @@ func (w *world) mail(conn net.Conn, encrypted *tls.Config) {
 		}
 		return strings.TrimSpace(string(read))
 	}
-	io.WriteString(conn, "220 mail.example.com ready\r\n")
+	_, _ = io.WriteString(conn, "220 mail.example.com ready\r\n")
 	if line(conn) != "STARTTLS" {
 		return
 	}
-	io.WriteString(conn, "220 go ahead\r\n")
+	_, _ = io.WriteString(conn, "220 go ahead\r\n")
 	secure := tls.Server(conn, encrypted)
 	if line(secure) == "NOOP" {
-		io.WriteString(secure, "250 OK\r\n")
+		_, _ = io.WriteString(secure, "250 OK\r\n")
 	}
 }
 
@@ -456,7 +461,7 @@ func (w *world) buildMachine() (*ssh.ServerConfig, error) {
 }
 
 func serveSSH(conn net.Conn, config *ssh.ServerConfig) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_, channels, requests, err := ssh.NewServerConn(conn, config)
 	if err != nil {
 		return
@@ -464,7 +469,7 @@ func serveSSH(conn net.Conn, config *ssh.ServerConfig) {
 	go ssh.DiscardRequests(requests)
 	for asked := range channels {
 		if asked.ChannelType() != "session" {
-			asked.Reject(ssh.UnknownChannelType, "only sessions")
+			_ = asked.Reject(ssh.UnknownChannelType, "only sessions")
 			continue
 		}
 		channel, requests, err := asked.Accept()
@@ -472,23 +477,23 @@ func serveSSH(conn net.Conn, config *ssh.ServerConfig) {
 			return
 		}
 		go func() {
-			defer channel.Close()
+			defer func() { _ = channel.Close() }()
 			for request := range requests {
 				if request.Type != "exec" {
-					request.Reply(false, nil)
+					_ = request.Reply(false, nil)
 					continue
 				}
 				var exec struct{ Command string }
-				ssh.Unmarshal(request.Payload, &exec)
-				request.Reply(true, nil)
+				_ = ssh.Unmarshal(request.Payload, &exec)
+				_ = request.Reply(true, nil)
 				var status uint32
 				if exec.Command == "uptime" {
-					io.WriteString(channel, " 12:00:00 up 3 days,  2 users,  load average: 0.10, 0.12, 0.09\n")
+					_, _ = io.WriteString(channel, " 12:00:00 up 3 days,  2 users,  load average: 0.10, 0.12, 0.09\n")
 				} else {
-					io.WriteString(channel.Stderr(), exec.Command+": not found\n")
+					_, _ = io.WriteString(channel.Stderr(), exec.Command+": not found\n")
 					status = 127
 				}
-				channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
+				_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
 				return
 			}
 		}()
@@ -538,7 +543,7 @@ func anthropic(c llmstandin.Call) llmstandin.Reply {
 // one and the first otherwise.
 func (w *world) systemOneModel(rw http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/v1/systemone" || r.Header.Get("Authorization") != "Bearer "+w.secrets["TYPESAFE_KEY"] {
-		http.Error(rw, `{"error":{"message":"invalid api key"}}`, 401)
+		http.Error(rw, `{"error":{"message":"invalid api key"}}`, http.StatusUnauthorized)
 		return
 	}
 	var sent struct {
@@ -548,7 +553,10 @@ func (w *world) systemOneModel(rw http.ResponseWriter, r *http.Request) {
 		} `json:"questions"`
 	}
 	body, _ := io.ReadAll(r.Body)
-	json.Unmarshal(body, &sent)
+	if err := json.Unmarshal(body, &sent); err != nil {
+		http.Error(rw, err.Error(), http.StatusBadRequest)
+		return
+	}
 	answers := map[string]any{}
 	for name, q := range sent.Questions {
 		switch q.Type {
@@ -573,7 +581,7 @@ func (w *world) systemOneModel(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rw.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(rw).Encode(map[string]any{"model": "jev-1.13.0", "answers": answers,
+	_ = json.NewEncoder(rw).Encode(map[string]any{"model": "jev-1.13.0", "answers": answers,
 		"usage": map[string]any{"input_tokens": 174, "output_tokens": 2}})
 }
 
@@ -581,7 +589,7 @@ func (w *world) systemOneModel(rw http.ResponseWriter, r *http.Request) {
 // says hello.
 func (w *world) chatModel(rw http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer "+w.secrets["MODELS_KEY"] {
-		http.Error(rw, `{"error":{"message":"Incorrect API key provided"}}`, 401)
+		http.Error(rw, `{"error":{"message":"Incorrect API key provided"}}`, http.StatusUnauthorized)
 		return
 	}
 	rw.Header().Set("Content-Type", "text/event-stream")
@@ -591,7 +599,7 @@ func (w *world) chatModel(rw http.ResponseWriter, r *http.Request) {
 		`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
 		`[DONE]`,
 	} {
-		fmt.Fprintf(rw, "data: %s\n\n", data)
+		_, _ = fmt.Fprintf(rw, "data: %s\n\n", data)
 	}
 }
 
@@ -646,7 +654,7 @@ var programs = map[string]func(args []string) int{
 	// claude prints as the claude program does when it is asked for one
 	// reply in a given shape: the reply a piece at a time, then the result.
 	"claude": func(args []string) int {
-		bufio.NewReader(os.Stdin).ReadString('\n')
+		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 		answer := fmt.Sprintf(`{"text":%q}`, modelSays)
 		piece, _ := json.Marshal(answer)
 		fmt.Println(`{"type":"system","subtype":"init"}`)
@@ -671,12 +679,15 @@ func inWorld() {
 		if err != nil {
 			return
 		}
-		fmt.Fprintln(f, line)
-		f.Close()
+		_, _ = fmt.Fprintln(f, line)
+		_ = f.Close()
 	}
 	var out outside
-	told, _ := os.ReadFile(filepath.Join(tmp, "outside.json"))
-	json.Unmarshal(told, &out)
+	if told, err := os.ReadFile(filepath.Join(tmp, "outside.json")); err == nil {
+		if err := json.Unmarshal(told, &out); err != nil {
+			panic(err)
+		}
+	}
 	var names []string
 	for host := range out.Hosts {
 		name, _, _ := net.SplitHostPort(host)
@@ -710,7 +721,9 @@ func inWorld() {
 		return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", standIn)
 	})
 	// The world's own authority is the only one a job trusts.
-	os.Setenv("GODEBUG", "x509usefallbackroots=1")
+	if err := os.Setenv("GODEBUG", "x509usefallbackroots=1"); err != nil {
+		panic(err)
+	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM([]byte(out.Roots))
 	x509.SetFallbackRoots(roots)
@@ -743,10 +756,10 @@ func noting(module, name string, call *plugin.Call, note func(string)) {
 			// An entry with no scope is a whole group, which is no kind.
 			kind, value, scoped := strings.Cut(entry, ":")
 			if !scoped {
-				whole.CheckGroup(entry)
+				_ = whole.CheckGroup(entry)
 				continue
 			}
-			whole.Check(kind, value)
+			_ = whole.Check(kind, value)
 			note(module + " " + name + " " + kind)
 		}
 		// What stays open asks in the name of the plugin that opened it.

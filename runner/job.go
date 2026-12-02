@@ -58,7 +58,7 @@ func (j *supervised) stop(why *machine.Error) {
 	if !first || proc == nil {
 		return
 	}
-	wire{proc.Wire}.send(&piece{Op: opStop, Why: why}, nil)
+	_ = wire{proc.Wire}.send(&piece{Op: opStop, Why: why}, nil)
 	time.AfterFunc(role.Grace, proc.Kill)
 }
 
@@ -110,7 +110,7 @@ func (j *supervised) run() *run.Result {
 	if err != nil {
 		return jobError("no scratch directory could be made: %v", err)
 	}
-	defer os.RemoveAll(scratch)
+	defer func() { _ = os.RemoveAll(scratch) }()
 
 	j.masks = &plugin.Job{Secrets: job.Secrets}
 	said := &tail{limit: 8 << 10, mask: j.masks.Mask}
@@ -205,7 +205,7 @@ func (j *supervised) serve(w wire, p *piece) error {
 		}
 		part := make([]byte, min(p.Length, max(p.Ref.Size-p.From, 0)))
 		if len(part) > 0 {
-			if _, err := reader.ReadAt(part, p.From); err != nil && err != io.EOF {
+			if _, err := reader.ReadAt(part, p.From); err != nil && !errors.Is(err, io.EOF) {
 				return fail(err)
 			}
 		}
@@ -215,7 +215,9 @@ func (j *supervised) serve(w wire, p *piece) error {
 		// the run the job is for.
 		contents := io.LimitReader(w.R, p.Size)
 		ref, err := blob.Write(j.ctx, st, store.Blob(ctl, j.job.Run, blob.NewName()), p.Type, blob.NewKey(), contents)
-		io.Copy(io.Discard, contents)
+		if _, drained := io.Copy(io.Discard, contents); drained != nil {
+			return drained
+		}
 		if err != nil {
 			return fail(err)
 		}

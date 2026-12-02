@@ -215,7 +215,7 @@ func writeWhole(path string, data []byte) error {
 		return err
 	}
 	if err := rename(tmp, path); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return err
 	}
 	return syncDir(filepath.Dir(path))
@@ -625,7 +625,7 @@ func (m *Member) put(ctx context.Context, name string, r io.Reader, how How, ter
 		err = m.spread(id)
 	}
 	if err != nil || !fits {
-		os.Remove(m.staged(id))
+		_ = os.Remove(m.staged(id))
 		return false, err
 	}
 	return m.propose(ctx, change{Op: "put", Name: name, ID: id, Mark: mark}, term)
@@ -762,7 +762,7 @@ func (m *Member) stage(ctx context.Context, r io.Reader) (string, Mark, error) {
 		return "", None, err
 	}
 	if err := rename(tmp, m.staged(id)); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return "", None, err
 	}
 	return id, Mark(hex.EncodeToString(h.Sum(nil)[:12])), syncDir(filepath.Join(m.log, "staged"))
@@ -818,13 +818,13 @@ func (m *Member) sendStaged(ctx context.Context, address, id string) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	resp, err := m.call(ctx, address, http.MethodPost, "/member/stage?id="+id, file)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
+	defer func() { _ = resp.Body.Close() }()
+	_, _ = io.Copy(io.Discard, resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("store: the member at %s did not take the value: %s", address, resp.Status)
 	}
@@ -1096,7 +1096,7 @@ func (m *Member) askLeader(ctx context.Context, route string) error {
 			continue
 		}
 		said, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		switch resp.StatusCode {
 		case http.StatusOK:
 			return nil
@@ -1247,7 +1247,7 @@ func (m *Member) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusOK)
-		http.NewResponseController(w).Flush()
+		_ = http.NewResponseController(w).Flush()
 		for _, name := range names {
 			listed, err := m.dir.marked(ctx, []string{name})
 			if err != nil {
@@ -1255,7 +1255,7 @@ func (m *Member) serve(w http.ResponseWriter, r *http.Request) {
 				panic(http.ErrAbortHandler)
 			}
 			for _, l := range listed {
-				fmt.Fprintf(w, "%s\t%s\n", l.Name, l.Mark)
+				_, _ = fmt.Fprintf(w, "%s\t%s\n", l.Name, l.Mark)
 			}
 		}
 	case "POST /member/join", "POST /member/promote", "POST /member/remove":
@@ -1308,7 +1308,7 @@ func (m *Member) said(w http.ResponseWriter, err error) {
 func (m *Member) sendFile(w http.ResponseWriter, path string) {
 	file, err := os.Open(path)
 	if err == nil {
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 		var info os.FileInfo
 		if info, err = file.Stat(); err == nil && info.IsDir() {
 			err = os.ErrNotExist
@@ -1431,7 +1431,7 @@ func (m *Member) becomeFirst() error {
 	}
 	if err != nil {
 		// Nothing is in the log: the directory has one member still.
-		LeaveMembers(m.dir.root)
+		_ = LeaveMembers(m.dir.root)
 		m.mu.Lock()
 		m.many = false
 		m.mu.Unlock()

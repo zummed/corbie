@@ -284,7 +284,7 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 			return err
 		}
 		if own != cfg.Dir {
-			defer os.RemoveAll(own)
+			defer func() { _ = os.RemoveAll(own) }()
 		}
 		cfg.Dir, e.config = own, own
 	}
@@ -605,12 +605,12 @@ func cmdManualWeb(e *Env, args []string) error {
 		return err
 	}
 	server := &http.Server{Handler: manual.Site(), ReadHeaderTimeout: 10 * time.Second}
-	go server.Serve(listener)
+	go func() { _ = server.Serve(listener) }()
 	e.Say("the manual is at http://%s until this is stopped", listener.Addr())
 	<-e.ctx.Done()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	server.Shutdown(ctx)
+	_ = server.Shutdown(ctx)
 	return nil
 }
 

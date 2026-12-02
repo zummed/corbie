@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"crypto/rand"
 	"fmt"
 	"strings"
 	"time"
@@ -436,12 +435,6 @@ func noEvent(to *machine.Address, event string) string {
 	return ""
 }
 
-// startBySend is the start an event carries to a key, or to a run it
-// starts: the run it starts is named where it starts one.
-func startBySend(location, key, id string, seed []byte, depth int) *run.Start {
-	return &run.Start{Location: location, Key: key, Run: id, Seed: seed, Above: &run.Above{Depth: depth}}
-}
-
 // ownStart says a message is the one that started the run, here again
 // from a carry-out done again. Another that would have started it, had it
 // sorted first, is an event like any other.
@@ -759,122 +752,100 @@ func (p *pass) startedBy(msg *run.Message) (string, error) {
 	return "", nil
 }
 
-// route takes a client's send to an address. The controller checks it as
-// it checks a run's, names the run it goes to, and writes it to itself as a
-// message named from the client's, which the receiving run answers.
-// Refused, it is answered here. A route done again writes the same message.
+// route takes a client's send to an address. Delivery names the run it
+// goes to and writes it to the controller itself, as a message named from
+// the client's, which the receiving run answers; or it refuses it in the
+// client's receipt. The client's message is deleted after. A route done
+// again writes nothing more.
 func (p *pass) route(a *arrival) error {
-	base := a.name[strings.LastIndexByte(a.name, '/')+1:]
-	answered, err := p.answered(a)
+	o := p.clientOrigin(a)
+	done, err := p.already(a, o.Name)
+	if err == nil && !done {
+		err = p.sendFor(a, o)
+	}
 	if err != nil {
 		return err
 	}
-	name := clientPrefix + a.sender + "." + base
-	if !answered {
-		// Routed before the controller stopped: the run takes what was
-		// written, whatever has changed since.
-		_, mark, err := p.store.Read(p.ctx, store.Message(p.ctl, p.ctl, name))
-		if err != nil {
-			return err
-		}
-		answered = mark != store.None
-	}
-	if answered {
-		_, err := p.store.Delete(p.ctx, a.name, store.Overwrite)
-		return err
-	}
-	refuse := func(format string, args ...any) error {
-		if err := p.writeReceipt(a.sender, a.name, &run.Receipt{Refused: fmt.Sprintf(format, args...)}); err != nil {
-			return err
-		}
-		_, err := p.store.Delete(p.ctx, a.name, store.Overwrite)
-		return err
-	}
-	msg, to := a.msg, a.msg.To
-	// A client names a run of its own by its ID alone.
-	own := to.At == "" && to.Run != "" && store.RunClient(to.Run) == a.sender && store.CheckRun(to.Run) == nil
-	switch err := to.Check(); {
-	case !a.good(p.now):
-		return refuse("%s", tooLate(a))
-	case own:
-	case err != nil:
-		return refuse("%v", err)
-	case to.Client != "":
-		return refuse("a client has no inbox")
-	case !strings.HasPrefix(to.At, "/"):
-		return refuse("%s: a client names a location in full, from /", to.At)
-	case noLocation(to.At) != "":
-		return refuse("%s", noLocation(to.At))
-	}
-	if why := noEvent(to, msg.Event.Name); why != "" {
-		return refuse("%s", why)
-	}
-	owner := to.Run != "" && store.RunClient(to.Run) == a.sender
-	if !owner && to.Run == "" {
-		file, err := p.readLocated(to.At)
-		if err != nil && !isAltered(err) {
-			return err
-		}
-		owner = file != nil && file.Client == a.sender
-	}
-	if !owner {
-		client, err := p.trusted(a.sender)
-		if err != nil || client == nil {
-			return err
-		}
-		if r := overCeiling(client, permission.Send, to.At); r != nil {
-			return refuse("%s", r.Error())
-		}
-	}
-	out := &run.Message{Kind: run.KindSend, To: to, Sender: &machine.Address{Client: a.sender},
-		Cause: &run.Cause{Client: a.sender, Message: base, Principal: msg.Principal}, Event: msg.Event}
-	if to.Run != "" {
-		out.Run = to.Run
-	} else {
-		t, err := p.aimAt(to.At, keyOf(to), false)
-		if err != nil {
-			return err
-		}
-		id, starts, why := t.aim(to.At, to.Key != nil)
-		if why != "" {
-			return refuse("%s", why)
-		}
-		if starts {
-			id = store.RootRun(t.file.Client, a.sent, name)
-		}
-		out.Run = id
-		if to.Key != nil || starts {
-			seed := make([]byte, 32)
-			rand.Read(seed)
-			started := ""
-			if starts {
-				started = id
-			}
-			out.Start = startBySend(to.At, keyOf(to), started, seed, 0)
-		}
-	}
-	full := store.Message(p.ctl, p.ctl, name)
-	s, reserves := startsAtKey(out)
-	if reserves {
-		if err := p.reserve(s.Run, s.Location, s.Key, full); err != nil {
-			return err
-		}
-	}
-	failure, err := p.send(full, noEnd, out, p.c.ID.Card)
-	if err != nil {
-		return err
-	}
-	if failure != nil {
-		if reserves {
-			if err := p.unreserve(s.Run, s.Location, s.Key, full); err != nil {
-				return err
-			}
-		}
-		return refuse("%s", failure.Error)
-	}
-	p.later()
 	_, err = p.store.Delete(p.ctx, a.name, store.Overwrite)
 	return err
+}
+
+// sendFor delivers a client's send, or refuses it in the client's receipt:
+// one past its life, one to no address, and one its ceiling refuses, which
+// is denied. A send to a location in a tree of the client's own, or to a
+// run of its own, needs no send: entry.
+func (p *pass) sendFor(a *arrival, o delivery.Origin) error {
+	to, env := *a.msg.To, p.env()
+	own := to.At == "" && store.CheckRun(to.Run) == nil && store.RunClient(to.Run) == a.sender
+	switch err := to.Check(); {
+	case !a.good(p.now):
+		return p.writeReceipt(a.sender, a.name, &run.Receipt{Refused: tooLate(a)})
+	case err != nil && !own:
+		return p.writeReceipt(a.sender, a.name, &run.Receipt{Refused: err.Error()})
+	}
+	var facts delivery.Facts
+	if err := facts.Read(p.ctx, env, []machine.Address{to}); err != nil {
+		return err
+	}
+	owner := own || to.Run != "" && store.RunClient(to.Run) == a.sender
+	if t := facts.Places[delivery.Place{At: to.At, Key: keyOf(&to)}]; to.Run == "" && t != nil && t.File != nil {
+		owner = t.File.Client == a.sender
+	}
+	if !owner && to.Client == "" && strings.HasPrefix(to.At, "/") && store.CheckLocation(to.At) == nil {
+		r, err := p.overClientCeiling(a.sender, to.At)
+		if err != nil {
+			return err
+		}
+		if r != nil {
+			return p.writeReceipt(a.sender, a.name, r)
+		}
+	}
+	ask, err := delivery.Decide(env, &facts, delivery.Ask{Origin: o, To: to, Event: a.msg.Event})
+	if err != nil {
+		return err
+	}
+	if err := delivery.Reserve(p.ctx, env, []run.Ask{ask}); err != nil {
+		return err
+	}
+	p.later()
+	return delivery.Carry(p.ctx, env, o, &ask)
+}
+
+// clientOrigin is a client's send or call as it asks for a delivery. A run
+// it starts is named from the message's sent time and name, and seeded with
+// the controller's secret of the two, so the message delivered again starts
+// the same run with the same seed, and no client can work the seed out.
+func (p *pass) clientOrigin(a *arrival) delivery.Origin {
+	base := a.name[strings.LastIndexByte(a.name, '/')+1:]
+	return delivery.Origin{From: machine.Address{Client: a.sender}, Cause: run.Cause{Client: a.sender, Message: base, Principal: a.msg.Principal},
+		Time: a.sent, Name: clientPrefix + a.sender + "." + base, Seed: p.c.ID.Secret([]byte(a.name + "\x00" + a.sent.Format(time.RFC3339Nano)))}
+}
+
+// already says whether a client's send or call was carried out already: it
+// has its receipt, or the message the controller writes for it, under the
+// name given, is there. The run takes what was written, whatever has
+// changed since.
+func (p *pass) already(a *arrival, name string) (bool, error) {
+	answered, err := p.answered(a)
+	if err != nil || answered {
+		return answered, err
+	}
+	_, mark, err := p.store.Read(p.ctx, store.Message(p.ctl, p.ctl, name))
+	return mark != store.None, err
+}
+
+// overClientCeiling gives a client's send or call to a location its ceiling
+// refuses as the receipt that refuses it, denied, with what was refused,
+// the layer and the fix; or nil.
+func (p *pass) overClientCeiling(sender, at string) (*run.Receipt, error) {
+	client, err := p.trusted(sender)
+	if err != nil || client == nil {
+		return nil, err
+	}
+	if r := overCeiling(client, permission.Send, at); r != nil {
+		return &run.Receipt{Refused: r.Error(), Denied: denied(r)}, nil
+	}
+	return nil, nil
 }
 
 // later says there is more for the next pass to do at once.

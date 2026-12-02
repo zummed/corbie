@@ -48,6 +48,9 @@ type dropped struct {
 	// failed says why the run a call job called did not start: the job
 	// fails.
 	failed string
+	// call is a client's call of a location in another client's tree: it
+	// is carried out, and then the start is deleted.
+	call *clientCall
 }
 
 // The names of what a wake is for.
@@ -193,11 +196,11 @@ func (b *build) done() (*taken, error) {
 	}
 	// What this step refused or dropped is part of the entry: it is
 	// answered and deleted only once the entry is the one that was written.
-	// An event that moves on and a call that failed are acted on outside
-	// the step, as when they are dropped alone.
+	// An event that moves on, a call that failed and a client's call are
+	// acted on outside the step, as when they are dropped alone.
 	var alone []dropped
 	for _, d := range b.out.dropped {
-		if d.move || d.failed != "" {
+		if d.move || d.failed != "" || d.call != nil {
 			alone = append(alone, d)
 			continue
 		}

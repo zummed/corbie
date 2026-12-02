@@ -21,6 +21,8 @@ fails, unless it reads that stage's failure.
 - A run whose `receive:` does not list a caller gives the reason `<location>
   does not receive a call from <caller>`, at a keyed location and a
   singleton as at a transient one.
+- A client's send that its ceiling refuses has `denied` in its receipt, with
+  what was refused, the layer and the fix, as a client's call has.
 
 A `*.yaml` file in a tree is a machine when it names its type, in itself or
 in a file it includes, and no directory above it has a name starting with

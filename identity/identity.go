@@ -170,6 +170,15 @@ func newIdentity(name string, kind Kind, signKey ed25519.PrivateKey, sealKey *ec
 // directory's wire: that it holds its signing key.
 func (id *Identity) Proof() (tls.Certificate, error) { return store.Proof(id.signKey) }
 
+// Secret gives a secret that follows from the identity's signing key and
+// from data: the same data gives the same secret, and no other identity
+// can give it. It is a hash of the identity's signature of the data, which
+// is never written anywhere.
+func (id *Identity) Secret(data []byte) []byte {
+	sum := sha256.Sum256(ed25519.Sign(id.signKey, append([]byte("corbie secret 1\n"), data...)))
+	return sum[:]
+}
+
 // SignKey is the key a card's signatures are checked with.
 func (c Card) SignKey() ed25519.PublicKey { return c.sign }
 

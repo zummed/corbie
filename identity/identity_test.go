@@ -358,3 +358,18 @@ func TestConfigTrust(t *testing.T) {
 		t.Fatalf("the controller's store is %q", addr)
 	}
 }
+
+// An identity's secret of some data is the same each time, differs for
+// other data, and no other identity gives it.
+func TestSecret(t *testing.T) {
+	a, b := party(t, "ctl", Controller), party(t, "ctl", Controller)
+	one := a.Secret([]byte("one"))
+	switch {
+	case len(one) != 32 || !bytes.Equal(one, a.Secret([]byte("one"))):
+		t.Fatalf("the secret of one is %x, then %x", one, a.Secret([]byte("one")))
+	case bytes.Equal(one, a.Secret([]byte("two"))):
+		t.Fatal("one and two have the same secret")
+	case bytes.Equal(one, b.Secret([]byte("one"))):
+		t.Fatal("another identity gives the same secret")
+	}
+}

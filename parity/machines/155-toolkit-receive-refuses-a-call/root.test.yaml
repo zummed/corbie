@@ -1,4 +1,4 @@
-# R-ctl-128, R-perm-67: a toolkit's receive: says which runs call it.
+# R-controller-128, R-permission-67: a toolkit's receive: says which runs call it.
 test: root.yaml
 in: .
 at: /case

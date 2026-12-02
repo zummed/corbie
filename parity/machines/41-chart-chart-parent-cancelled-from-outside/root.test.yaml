@@ -1,4 +1,4 @@
-# R-chart-53: the chart's send on leaving is addressed to its parent, and a
+# R-statechart-53: the chart's send on leaving is addressed to its parent, and a
 # cancelled chart does not make it.
 test: root.yaml
 in: .

@@ -1,4 +1,4 @@
-# R-ctl-115: a changed singleton is cancelled and started again on the new
+# R-controller-115: a changed singleton is cancelled and started again on the new
 # file, which takes the sends to its location.
 test: root.yaml
 in: .

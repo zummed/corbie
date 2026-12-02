@@ -1,4 +1,4 @@
-# R-ctl-155: a call of a keyed location is given to the run for its key,
+# R-controller-155: a call of a keyed location is given to the run for its key,
 # started if none is running, and the run's answer is the job's output.
 test: root.yaml
 in: .

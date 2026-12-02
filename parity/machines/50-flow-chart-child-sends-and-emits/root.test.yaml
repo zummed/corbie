@@ -1,4 +1,4 @@
-# R-flow-39 and R-mach-63: an event a child chart sends up is one of its
+# R-flow-39 and R-machine-63: an event a child chart sends up is one of its
 # stage's emitted items, so the per-item stage runs once, for hello; nothing
 # arrives for the values the chart's own script emitted.
 test: root.yaml

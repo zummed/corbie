@@ -1,4 +1,4 @@
-# R-chart-35: an event is taken by one rule at most, so the parent receives
+# R-statechart-35: an event is taken by one rule at most, so the parent receives
 # poked once. The child's state has two named jobs.
 test: root.yaml
 in: .

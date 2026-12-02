@@ -71,7 +71,7 @@ func TestInputIsReadThroughAndOutputIsBounded(t *testing.T) {
 	}
 }
 
-func Test_plug_exec_relative_program_from_scratch(t *testing.T) {
+func Test_plugin_exec_relative_program_from_scratch(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no shell on this machine")
 	}

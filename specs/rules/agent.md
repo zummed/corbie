@@ -31,16 +31,16 @@ The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`.
 **R-agent-19** An agent may be started with the conversation of an earlier agent's result, its turns and the blobs they name, and carries on from it. The conversation names under `opened` the list of each toolkit that was open, and under `tasks` each task that has not ended. A run started with it runs nothing for them at its start: a list it keeps is open from the first turn as the model was shown it, its instructions are not given again, and a toolkit with `open: true` that is kept is not opened again. It keeps each task whose `toolkit` it has, as a toolkit that is offered.
 *Accept:* one agent ends, and a second is started with the first one's conversation and a new prompt; the second's first turn is shown the first one's turns followed by the new prompt, and the second's conversation begins with them. `TestAgentToolkitsAreOpenedByTheModel`: the conversation of an agent that opened two toolkits holds `turns`, `blobs` and `opened`, and a second run started with it has no `open` job, is offered `net_show` and `payments_pay` and no `open` at its first turn, holds `net`'s instructions once, and runs `net_show`. `TestAgentResumesACallThatHasNotEnded`: an agent that ends with `task1` working gives `tasks: { task1: { toolkit, tool, args, state } }`, and a second run started with it resumes `task1` to its result.
 
-**C-agent-31** A carried conversation opens only what a call of `open` that no hook holds would open: a list whose `toolkit` the definition has as a toolkit, whose `when:` holds and that is not marked `approve: true`. Any other name in `opened` is passed over. The conversation is input, written by whoever starts the run; a kept list that misdescribes a tool only misleads the model, since the toolkit checks every call. *Test:* `agent_conversation_opens_only_what_open_would`
+**C-agent-31** A carried conversation opens only what a call of `open` that no hook holds would open: a list whose `toolkit` the definition has as a toolkit, whose `when:` holds and that is not marked `approve: true`. Any other name in `opened` is passed over. The conversation is input, written by whoever starts the run; a kept list that misdescribes a tool only misleads the model, since the toolkit checks every call. *Test:* `Test_agent_conversation_opens_only_what_open_would`
 
 **R-agent-20** A turn that fails fails the agent, as a failure a machine has no rule for does (see Machines).
 *Accept:* parity case 86: the second agent's first turn fails, and the agent fails with an error that names the turn.
 
-**C-agent-01** The next turn waits for the calls held for a hook as well as for the others. A turn started while a call is held shows the model a conversation with a call unanswered. *Test:* `agent_next_turn_waits_for_open_approval`
+**C-agent-01** The next turn waits for the calls held for a hook as well as for the others. A turn started while a call is held shows the model a conversation with a call unanswered. *Test:* `Test_agent_next_turn_waits_for_open_approval`
 
-**C-agent-02** A last reply that is data may be wrapped in one fenced block, and data followed by anything else does not fit the shape. Models wrap data in fences, and prose after the data must not be dropped without a word. *Test:* `agent_shaped_reply_accepts_one_fence_and_refuses_trailing_text`
+**C-agent-02** A last reply that is data may be wrapped in one fenced block, and data followed by anything else does not fit the shape. Models wrap data in fences, and prose after the data must not be dropped without a word. *Test:* `Test_agent_shaped_reply_accepts_one_fence_and_refuses_trailing_text`
 
-**C-agent-03** A reply cut short in the middle of asking for a tool runs no tool. Half a set of arguments would run a tool with arguments the model did not mean. *Test:* `agent_cut_short_call_runs_nothing`
+**C-agent-03** A reply cut short in the middle of asking for a tool runs no tool. Half a set of arguments would run a tool with arguments the model did not mean. *Test:* `Test_agent_cut_short_call_runs_nothing`
 
 ## Tools
 
@@ -62,7 +62,7 @@ The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`.
 **R-agent-92** A tool or toolkit written `call:` with a location in full, from `/`, takes its description and its type, and a tool its arguments as R-agent-65 gives them, from the machine recorded at that location when the run starts, and the run keeps them. They are given only where a call from the run would pass: every layer of the agent, its tree's client's ceiling included, holds `send:` for the location, and its `receive:` accepts the agent's location. A tool or toolkit that is offered and cannot be read fails the agent at its start, naming its place and the reason: nothing recorded there, the refusal a call would get, or what R-agent-65 refuses when the definition is read. A tool or toolkit that is not offered fails nothing.
 *Accept:* `TestAgentToolCallsAMachineOfAnotherTree`: with a second client's tree at `/netops`, the model is offered its machine's description and its input without the fixed `device`, and the call runs there with `device` given; the machine changed and submitted again is offered changed to the next run and unchanged to a run already started. `TestAgentToolOfAnotherTreeThatCannotBeRead`: a `receive:` that does not list the agent, a ceiling without `send:`, nothing recorded and a fixed name the input does not give each fail the agent at its start with the reason; a tool whose `when:` does not hold names a location with nothing recorded, and the agent ends `done`.
 
-**C-agent-23** The arguments of a tool that names a machine other than a toolkit are closed: a name the tool fixes, or one the machine's input does not give, from the model does not fit, and runs nothing. An argument the model leaves out is absent from the machine's input. A model could otherwise set what the tool fixes, which is how a tool is limited. *Test:* `agent_call_tool_arguments_are_closed`
+**C-agent-23** The arguments of a tool that names a machine other than a toolkit are closed: a name the tool fixes, or one the machine's input does not give, from the model does not fit, and runs nothing. An argument the model leaves out is absent from the machine's input. A model could otherwise set what the tool fixes, which is how a tool is limited. *Test:* `Test_agent_call_tool_arguments_are_closed`
 
 **R-agent-27** A tool that fails goes back to the model as an error, with whatever output it still gave, and the agent carries on.
 *Accept:* parity case 85: the third turn is shown both errors, and the agent ends well; in the result for the chart's call the model sees `reached gave_up` and the failed final state's output.
@@ -76,9 +76,9 @@ The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`.
 **R-agent-34** A call to a tool the agent does not have, or with arguments that do not fit the tool's shape, runs nothing and goes back to the model as an error.
 *Accept:* a scripted model calls `shelf` with a number for the shelf and calls a tool named `burn`; no job is sent for either, and the next turn is shown an error for each.
 
-**C-agent-06** A tool's job that reads an argument that is not a key of its shape's `properties`, in its input, a call's location or a send's address or data, is refused when the definition is checked, whatever else the shape allows. The model is never told of that argument, so the value would always be missing. *Test:* `agent_tool_reading_unnamed_argument_is_refused`
+**C-agent-06** A tool's job that reads an argument that is not a key of its shape's `properties`, in its input, a call's location or a send's address or data, is refused when the definition is checked, whatever else the shape allows. The model is never told of that argument, so the value would always be missing. *Test:* `Test_agent_tool_reading_unnamed_argument_is_refused`
 
-**C-agent-07** A tool or toolkit may not take the name of a job the agent itself makes, `turn`, `preview`, `open`, `resume` or one of the blob tools, or `toolkits`, the list `open` names the agent's toolkits by. The record names a job by what asked for it, and two askers under one name cannot be told apart. *Test:* `agent_tool_cannot_take_an_agents_own_job_name`
+**C-agent-07** A tool or toolkit may not take the name of a job the agent itself makes, `turn`, `preview`, `open`, `resume` or one of the blob tools, or `toolkits`, the list `open` names the agent's toolkits by. The record names a job by what asked for it, and two askers under one name cannot be told apart. *Test:* `Test_agent_tool_cannot_take_an_agents_own_job_name`
 
 ## Toolkits
 
@@ -129,7 +129,7 @@ The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`.
 **R-agent-56** `format: blob` marks a blob at any depth of a shape.
 *Accept:* a tool's shape takes `pages`, a list of objects each with a `scan` marked `format: blob`; the model calls it with two handles' names, and the tool's job is given a reference in each `scan`.
 
-**C-agent-15** A `$ref` in a shape resolves only within that shape; one that names a file, an address or another document is refused when the definition is checked. The check runs on the client and again on the controller, and a `$ref` followed outward would make either one read a file or connect to an address that a definition chose. *Test:* `agent_shape_ref_outside_the_shape_is_refused`
+**C-agent-15** A `$ref` in a shape resolves only within that shape; one that names a file, an address or another document is refused when the definition is checked. The check runs on the client and again on the controller, and a `$ref` followed outward would make either one read a file or connect to an address that a definition chose. *Test:* `Test_agent_shape_ref_outside_the_shape_is_refused`
 
 ## Limits
 
@@ -144,7 +144,7 @@ The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`.
 **R-agent-41** The conversation is kept as its turns, each written once as the turn ends, and nothing is rewritten as it grows.
 *Accept:* after an agent's third turn its record holds three pieces of conversation, one for each turn, and a watcher that has read the first two reads only the third. After turn ten, the pieces for turns one and two are byte for byte what they were when written.
 
-**C-agent-09** The results of one turn's calls are shown to the model in the order the calls were made, whichever finished first. A step taken again must show the model the same conversation, and the order of finishing is not fixed. *Test:* `agent_results_shown_in_call_order`
+**C-agent-09** The results of one turn's calls are shown to the model in the order the calls were made, whichever finished first. A step taken again must show the model the same conversation, and the order of finishing is not fixed. *Test:* `Test_agent_results_shown_in_call_order`
 
 ## Blobs and the model
 
@@ -169,15 +169,15 @@ The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`.
 **R-agent-53** A blob of a type the model's service takes as content is sent to the model as it is, beside its handle and under its name, in every call from the turn it is first shown; a blob of any other type is only its handle.
 *Accept:* a tool returns a picture and a table to an agent whose service takes pictures: the next call to the model, and each after it, carries the picture after a line giving its handle's name, and the table only as its handle; the conversation that is kept holds neither's contents.
 
-**C-agent-10** A handle's name always means the same blob and is never used for another, also in an agent that carries the conversation on. The model refers back to names from earlier turns. *Test:* `agent_handle_name_is_stable_and_never_reused`
+**C-agent-10** A handle's name always means the same blob and is never used for another, also in an agent that carries the conversation on. The model refers back to names from earlier turns. *Test:* `Test_agent_handle_name_is_stable_and_never_reused`
 
-**C-agent-11** A name is turned into a reference only where a tool's shape asks for a blob. Ordinary text from a model may happen to contain a handle's name. *Test:* `agent_name_becomes_reference_only_where_shape_asks`
+**C-agent-11** A name is turned into a reference only where a tool's shape asks for a blob. Ordinary text from a model may happen to contain a handle's name. *Test:* `Test_agent_name_becomes_reference_only_where_shape_asks`
 
-**C-agent-12** The code the model writes for the code tool cannot reach the blob's reference or the agent's input. Either holds a key, and whatever the code returns goes to the model. *Test:* `agent_code_tool_hides_reference_from_model_code`
+**C-agent-12** The code the model writes for the code tool cannot reach the blob's reference or the agent's input. Either holds a key, and whatever the code returns goes to the model. *Test:* `Test_agent_code_tool_hides_reference_from_model_code`
 
-**C-agent-14** The blob tools get none of the lists written for the whole definition. The code tool runs what the model wrote, and the definition's list could let it read a file, connect, or send a secret, past what its own tools are allowed. *Test:* `agent_blob_tools_get_none_of_the_definitions_permissions`
+**C-agent-14** The blob tools get none of the lists written for the whole definition. The code tool runs what the model wrote, and the definition's list could let it read a file, connect, or send a secret, past what its own tools are allowed. *Test:* `Test_agent_blob_tools_get_none_of_the_definitions_permissions`
 
-**C-agent-13** A preview is searched for references like any other value shown to the model. A preview is made from a blob's contents, which may hold another blob's reference. *Test:* `agent_preview_shows_no_key`
+**C-agent-13** A preview is searched for references like any other value shown to the model. A preview is made from a blob's contents, which may hold another blob's reference. *Test:* `Test_agent_preview_shows_no_key`
 
 ## Events
 
@@ -192,13 +192,13 @@ The detailed rules behind the [Agent overview](../agent.md). Area code: `agent`.
 ## Decisions
 
 **R-agent-71** A decision gives `model:`, `state:` and `questions:`. At its start it fills in `state:` and `questions:` from its input and asks for one job, named `decide`, which calls `llm.decide` with them by a script Corbie supplies. The job's output is the decision's output, and the job's failure fails the decision. A decision acts on no other event.
-*Accept:* the manual page `decision`: a decision run alone ends `done` with `{ answers, model, usage }`, and a flow that runs it as a job reads `answers.urgent.noul` in a `when:`. A decision with no `state:` or no `questions:` is refused when checked. *Test:* `TestDecisionAsksOneJobAndEndsWithIt`
+*Accept:* the manual page `decision`: a decision run alone ends `done` with `{ answers, model, usage }`, and a flow that runs it as a job reads `answers.urgent.noul` in a `when:`. A decision with no `state:` or no `questions:` is refused when checked. *Test:* `Test_agent_decision_asks_one_job_and_ends_with_it`
 
 **R-agent-72** A decision's model is of a service that has `decide`, and holds `name`, `secret`, `service` and `address` and no other field. A model of a service that has only `chat` is refused when the definition is checked.
-*Accept:* `model: { name: jev-latest }` is of `systemone` by its name. `model: { name: claude-sonnet-5-5 }` is refused, naming the services that have decide, and so is a model that writes `effort:`. *Test:* `TestDecisionModelHasDecide`
+*Accept:* `model: { name: jev-latest }` is of `systemone` by its name. `model: { name: claude-sonnet-5-5 }` is refused, naming the services that have decide, and so is a model that writes `effort:`. *Test:* `Test_agent_decision_model_has_decide`
 
 **R-agent-73** The `decide` job is written the connection to the model's service and the key bound to that connection, and gets nothing else from the definition's permissions.
-*Accept:* a decision whose definition allows `disk` and names `secret: TYPESAFE_KEY` has a `decide` job that allows `net:api.typesafe.ai:443` and `secret:TYPESAFE_KEY@net:api.typesafe.ai:443` and no other entry. *Test:* `TestDecisionModelHasDecide`
+*Accept:* a decision whose definition allows `disk` and names `secret: TYPESAFE_KEY` has a `decide` job that allows `net:api.typesafe.ai:443` and `secret:TYPESAFE_KEY@net:api.typesafe.ai:443` and no other entry. *Test:* `Test_agent_decision_model_has_decide`
 
 ## Interfaces
 
@@ -214,5 +214,5 @@ Uses:
 
 Used by:
 
-- **Machines.** An agent and a decision are two of the five types, and each supplies the filling-out of its short forms, its check, its step, the state a watcher is shown (R-inst-72), and its manual page.
+- **Machines.** An agent and a decision are two of the five types, and each supplies the filling-out of its short forms, its check, its step, the state a watcher is shown (R-run-72), and its manual page.
 - **Flow, Statechart.** Either may run an agent as a child, and an agent may run either, or another agent, as a tool.

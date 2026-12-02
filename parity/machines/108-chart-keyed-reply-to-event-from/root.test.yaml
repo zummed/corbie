@@ -1,4 +1,4 @@
-# R-chart-76, R-chart-77, R-ctl-119, R-ctl-126: a send to a key starts a run
+# R-statechart-76, R-statechart-77, R-controller-119, R-controller-126: a send to a key starts a run
 # with the event's data as its input, and that run replies to event.from.
 test: root.yaml
 in: .

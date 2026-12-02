@@ -130,7 +130,7 @@ const past = "flow: bad\nstages:\n  a: { job: { script: ./step.js, input: { v: \
 // A controller stopped after any write of a step past a limit leaves the
 // step to be taken again, and one that starts afresh ends the machine once,
 // and goes on.
-func Test_ctl_made_step_past_a_limit_stopped_after_any_write(t *testing.T) {
+func Test_controller_made_step_past_a_limit_stopped_after_any_write(t *testing.T) {
 	want := ""
 	for n := int64(0); ; n++ {
 		w := newWorld(t)
@@ -172,7 +172,7 @@ func Test_ctl_made_step_past_a_limit_stopped_after_any_write(t *testing.T) {
 // A step is taken twice when no answer comes because the controller stopped.
 // The third time, the machine fails: a step's process can take its controller
 // with it, and a machine that does must not do so for ever.
-func Test_ctl_made_step_lost_twice_fails_its_machine(t *testing.T) {
+func Test_controller_made_step_lost_twice_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
 	id := w.startMade(past)
 	file := filepath.Join(t.TempDir(), "started")
@@ -213,7 +213,7 @@ func Test_ctl_made_step_lost_twice_fails_its_machine(t *testing.T) {
 
 // One copy takes a step. Another that finds it being taken leaves it, and
 // does not count it against the machine.
-func Test_ctl_made_step_is_taken_by_one_copy(t *testing.T) {
+func Test_controller_made_step_is_taken_by_one_copy(t *testing.T) {
 	w := newWorld(t)
 	w.startMade(past)
 	file := filepath.Join(t.TempDir(), "started")
@@ -246,7 +246,7 @@ func Test_ctl_made_step_is_taken_by_one_copy(t *testing.T) {
 // A pass takes a few of these steps at a time, however many are waiting,
 // and the rest wait for the next pass. So one pass waits no longer than one
 // step may take, and an owner's machine with a message in that pass goes on.
-func Test_ctl_made_steps_at_once_are_bounded(t *testing.T) {
+func Test_controller_made_steps_at_once_are_bounded(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -287,7 +287,7 @@ func Test_ctl_made_steps_at_once_are_bounded(t *testing.T) {
 }
 
 // What a step's process says is read only up to what the channel carries.
-func Test_ctl_made_step_answer_is_bounded(t *testing.T) {
+func Test_controller_made_step_answer_is_bounded(t *testing.T) {
 	w := newWorld(t)
 	id := w.startMade(past)
 	w.ctrl.Command = []string{os.Args[0], stepThatSaysTooMuch}
@@ -298,7 +298,7 @@ func Test_ctl_made_step_answer_is_bounded(t *testing.T) {
 }
 
 // An owner's steps start no process: this controller has none to start.
-func Test_ctl_owner_step_spawns_no_process(t *testing.T) {
+func Test_controller_owner_step_spawns_no_process(t *testing.T) {
 	w := newWorld(t)
 	w.ctrl.Command = []string{"/nonexistent/no-step-process"}
 	id := w.submit(family, nil, nil)
@@ -313,7 +313,7 @@ func Test_ctl_owner_step_spawns_no_process(t *testing.T) {
 
 // A machine made while running reads nothing recorded at a location, even
 // where its stored definition names one in a tool written call:.
-func Test_ctl_made_machine_reads_no_recorded_machine(t *testing.T) {
+func Test_controller_made_machine_reads_no_recorded_machine(t *testing.T) {
 	w := newWorld(t)
 	id := w.startMade(`
 		agent: made

@@ -11,7 +11,7 @@ import (
 
 func job(secrets map[string]string) *Job { return &Job{Secrets: secrets} }
 
-func Test_sec_mask_knows_every_form(t *testing.T) {
+func Test_secret_mask_knows_every_form(t *testing.T) {
 	value := "s3cr3t/value+with=odd&chars \"and\\more"
 	j := job(map[string]string{"TOKEN": value})
 	inJSON, _ := inJSON(value)
@@ -48,7 +48,7 @@ func Test_sec_mask_knows_every_form(t *testing.T) {
 	}
 }
 
-func Test_sec_escaped_at_most_twice(t *testing.T) {
+func Test_secret_escaped_at_most_twice(t *testing.T) {
 	value := "s3cr3t/value+with=odd&chars \"and\\more"
 	ways := []string{"base64", "url", "json"}
 	for _, first := range ways {
@@ -92,7 +92,7 @@ func Test_sec_escaped_at_most_twice(t *testing.T) {
 	}
 }
 
-func Test_sec_mask_short_value_only_as_it_is(t *testing.T) {
+func Test_secret_mask_short_value_only_as_it_is(t *testing.T) {
 	j := job(map[string]string{"PIN": "abc"})
 	if got := j.Mask("the pin abc was echoed"); got != "the pin [secret PIN] was echoed" {
 		t.Fatalf("a short value as it is: %q", got)
@@ -115,7 +115,7 @@ func TestValueOfOneOrTwoCharactersIsNotSearchedFor(t *testing.T) {
 	}
 }
 
-func Test_sec_mask_longest_form_first(t *testing.T) {
+func Test_secret_mask_longest_form_first(t *testing.T) {
 	// One secret's value is the start of another's.
 	j := job(map[string]string{"SHORT": "abcdefgh", "LONG": "abcdefghijklmnop"})
 	if got := j.Mask("echo abcdefghijklmnop"); got != "echo [secret LONG]" {
@@ -123,7 +123,7 @@ func Test_sec_mask_longest_form_first(t *testing.T) {
 	}
 }
 
-func Test_sec_mask_each_line_of_a_value_of_several(t *testing.T) {
+func Test_secret_mask_each_line_of_a_value_of_several(t *testing.T) {
 	key := "-----BEGIN KEY-----\nAAAABBBBCCCCDDDDEEEE\nFFFFGGGGHHHHIIII\n-----END KEY-----"
 	j := job(map[string]string{"KEY": key})
 	if got := j.Mask("error near line: FFFFGGGGHHHHIIII"); strings.Contains(got, "FFFFGGGG") {
@@ -171,7 +171,7 @@ func (s *said) Emit(name string, data any) error {
 	return nil
 }
 
-func Test_sec_mask_across_pieces(t *testing.T) {
+func Test_secret_mask_across_pieces(t *testing.T) {
 	value := "s3cr3t/value+with=odd&chars"
 	text := "the server echoed " + value + " and then " + base64.StdEncoding.EncodeToString([]byte(value)) + " — and no more."
 	// However the text is cut into pieces, no piece and no join shows the

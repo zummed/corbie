@@ -1,4 +1,4 @@
-# R-ctl-121: a send to a flow's run is noted as undelivered.
+# R-controller-121: a send to a flow's run is noted as undelivered.
 test: root.yaml
 in: .
 at: /case

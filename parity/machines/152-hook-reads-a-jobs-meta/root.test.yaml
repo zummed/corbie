@@ -1,4 +1,4 @@
-# R-mach-170: each tool says in meta: where it is approved, one hook asks
+# R-machine-170: each tool says in meta: where it is approved, one hook asks
 # there, a second hook is for a refund over 100, and a marked tool with no
 # meta is denied.
 test: root.yaml

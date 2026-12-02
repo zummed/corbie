@@ -46,7 +46,7 @@ func (w *world) has(name string) bool {
 // secrets and values set at its prefix or under it, and the tree. What is
 // above the prefix and another tree stay, and another client then submits
 // at the prefix.
-func Test_ctl_remove_removes_the_tree_and_what_is_set_under_it(t *testing.T) {
+func Test_controller_remove_removes_the_tree_and_what_is_set_under_it(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"all"}}, nil)
@@ -104,7 +104,7 @@ func Test_ctl_remove_removes_the_tree_and_what_is_set_under_it(t *testing.T) {
 }
 
 // A removal that names a file is refused, and removes nothing.
-func Test_ctl_remove_names_no_file(t *testing.T) {
+func Test_controller_remove_names_no_file(t *testing.T) {
 	w := newWorld(t)
 	w.submitTree(w.client, w.tree("/x", "", map[string]string{"/x": waiting}, nil))
 	name := "20261010T120000.000000Z-000009"
@@ -167,7 +167,7 @@ func removeStory(t *testing.T, stopAfter int64, late time.Duration) (string, *ru
 // secret and no value under the prefix, each run cancelled, and the same
 // receipt. So does one that comes back after the message would have been
 // too late.
-func Test_ctl_removal_stopped_after_every_write(t *testing.T) {
+func Test_controller_removal_stopped_after_every_write(t *testing.T) {
 	want, wantReceipt, _ := removeStory(t, 1<<40, 0)
 	if !strings.HasPrefix(want, "/x/kept runs: [cancelled]\n/x/gone runs: [cancelled]\n") || !strings.Contains(want, "waiting: [] uploads: []") {
 		t.Fatalf("the removal never stopped left:\n%s", want)
@@ -221,7 +221,7 @@ func (w *world) ownerRemoves(prefix string) string {
 // locations, what is set under its prefix and the tree are removed. A
 // prefix inside a tree is refused, and a submit the controller's key sends
 // that is no removal is no message.
-func Test_ctl_owner_removes_any_tree(t *testing.T) {
+func Test_controller_owner_removes_any_tree(t *testing.T) {
 	w := newWorld(t)
 	id := w.submitTree(w.client, w.tree("/x", "", map[string]string{"/x/kept": waiting}, nil)).Tree.Locations[0].Run
 	w.submitTree(w.client, w.tree("/y", "", map[string]string{"/y": waiting}, nil))
@@ -277,7 +277,7 @@ func (w *world) onlyAt(location string) string {
 
 // The owner's removal, stopped after any single write, leaves what one never
 // stopped leaves.
-func Test_ctl_owner_removal_stopped_after_every_write(t *testing.T) {
+func Test_controller_owner_removal_stopped_after_every_write(t *testing.T) {
 	story := func(stopAfter int64) (string, bool) {
 		w := newWorld(t)
 		gone := strings.Replace(waiting, "statechart: waiting", "statechart: gone", 1)
@@ -323,7 +323,7 @@ func Test_ctl_owner_removal_stopped_after_every_write(t *testing.T) {
 // On a file system that ignores case, /Work and /work are one directory: a
 // removal at one is refused while a secret or a value is set at the other,
 // and removes nothing.
-func Test_ctl_remove_refuses_what_is_set_at_another_case(t *testing.T) {
+func Test_controller_remove_refuses_what_is_set_at_another_case(t *testing.T) {
 	w := newWorld(t)
 	w.secret("K", "work", "/work/deep")
 	if err := secret.SetValue(ctx, w.ctrl.Store, w.ctl, "/work", "V", "work"); err != nil {

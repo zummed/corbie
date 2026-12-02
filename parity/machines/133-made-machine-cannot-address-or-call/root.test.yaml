@@ -1,4 +1,4 @@
-# R-perm-64, C-ctl-76: a machine made while running that sends to an address
+# R-permission-64, C-controller-76: a machine made while running that sends to an address
 # or calls fails; one that sends to its parent is heard.
 test: root.yaml
 in: .

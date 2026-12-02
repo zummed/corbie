@@ -76,7 +76,7 @@ func TestSecretIsUsedAndNeverSeen(t *testing.T) {
 	}
 }
 
-func Test_sec_every_conversion_throws(t *testing.T) {
+func Test_secret_every_conversion_throws(t *testing.T) {
 	l := local(t, "all")
 	r := runWithSecret(t, l, usesSecret, map[string]string{"call.js": `
 		const token = secrets.get("TOKEN")
@@ -141,7 +141,7 @@ func TestSecretGoesOnlyWhereItIsBound(t *testing.T) {
 	}
 }
 
-func Test_sec_secret_file_private(t *testing.T) {
+func Test_secret_secret_file_private(t *testing.T) {
 	dir := t.TempDir()
 	l := local(t, "all")
 	def := strings.Replace(usesSecret, `"net:${input.host}", "secret:TOKEN@*"`, `"fs.write:${input.host}/**", "secret:TOKEN@fs.write:${input.host}/key"`, 1)

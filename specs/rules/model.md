@@ -22,17 +22,17 @@ The detailed rules behind the [Models overview](../model.md). Requirements are `
 **R-model-05** Why the model stopped is always passed on, for every service, and a reply that ended because it ran out of room is told apart from one that was finished.
 *Accept:* for each service that comes with Corbie, a reply that finished, a reply that asked for tools and a reply that ran out of room each give the script a result that says which it was. The stand-in sends the same text twice, once finished and once cut off at its length limit: the two results differ in why the model stopped, and an agent given the second tells the model and takes another turn (see Agent). `TestAReplyTheModelRefusedFails`: a stop that each service gives for a refusal or its content filter fails the call as refused, and OpenAI's reply cut at its limit stops for `length`.
 
-**C-model-01** A request for a tool whose arguments were cut off is never handed back as a request. Half of its arguments would run the tool with the wrong input. *Test:* `model_cut_off_tool_request_not_passed_on`
+**C-model-01** A request for a tool whose arguments were cut off is never handed back as a request. Half of its arguments would run the tool with the wrong input. *Test:* `Test_model_cut_off_tool_request_not_passed_on`
 
-**C-model-02** A reply that holds requests for tools counts as having stopped to ask for tools, even when the service says it simply finished. Some services that speak another's way of talking say so. *Test:* `model_tool_requests_mean_stopped_for_tools`
+**C-model-02** A reply that holds requests for tools counts as having stopped to ask for tools, even when the service says it simply finished. Some services that speak another's way of talking say so. *Test:* `Test_model_tool_requests_mean_stopped_for_tools`
 
-**C-model-03** A service's running out of its whole window is passed on as running out of room. To whoever called, both mean the reply was cut short. *Test:* `model_window_full_is_out_of_room`
+**C-model-03** A service's running out of its whole window is passed on as running out of room. To whoever called, both mean the reply was cut short. *Test:* `Test_model_window_full_is_out_of_room`
 
-**C-model-04** The tokens counted as input include what the service read from and wrote to its own cache, and `cached` counts those it read, for every service, 0 where a service reports none. Left out, the input is far too small, and no record shows whether the cache was read. *Test:* `model_usage_counts_cached_input`
+**C-model-04** The tokens counted as input include what the service read from and wrote to its own cache, and `cached` counts those it read, for every service, 0 where a service reports none. Left out, the input is far too small, and no record shows whether the cache was read. *Test:* `Test_model_usage_counts_cached_input`
 
-**C-model-21** Every request to Anthropic's service asks it to keep the request's start, with `cache_control` on the request's last block, and an agent's turn offered the same tools as the turn before sends that turn's tools, system text and messages unchanged but for that field, with its new messages after them. The service reads from its cache only a start it was sent before; without both, each turn pays for the whole conversation again. *Test:* `model_turn_starts_with_the_turn_before`
+**C-model-21** Every request to Anthropic's service asks it to keep the request's start, with `cache_control` on the request's last block, and an agent's turn offered the same tools as the turn before sends that turn's tools, system text and messages unchanged but for that field, with its new messages after them. The service reads from its cache only a start it was sent before; without both, each turn pays for the whole conversation again. *Test:* `Test_model_turn_starts_with_the_turn_before`
 
-**C-model-05** Parts of a reply that a service wants back unchanged, such as its own reasoning, are kept as they came and sent back with the next call, and are dropped when the conversation is sent to another service. A service turns away, or loses its place in, a conversation whose parts were altered, and another model cannot read them. *Test:* `model_kept_parts_sent_back_unchanged`
+**C-model-05** Parts of a reply that a service wants back unchanged, such as its own reasoning, are kept as they came and sent back with the next call, and are dropped when the conversation is sent to another service. A service turns away, or loses its place in, a conversation whose parts were altered, and another model cannot read them. *Test:* `Test_model_kept_parts_sent_back_unchanged`
 
 ## Decide
 
@@ -42,7 +42,7 @@ The detailed rules behind the [Models overview](../model.md). Requirements are `
 **R-model-22** Corbie comes with the `systemone` service, at `https://api.typesafe.ai`, which `jev-…` models are of by default. `address:` sends the call to another host, and a call with no `key:` sends no `Authorization` header.
 *Accept:* a call that names `jev-latest` and no service is of `systemone`, whose address is `https://api.typesafe.ai`. A call that gives a plain address on the runner's computer and no key goes there, and the request carries no `Authorization` header.
 
-**C-model-19** An agent's model is of a service that has `chat`, and a definition whose model is of `systemone` is refused when it is checked, by the client and by the controller. A System One model writes no text and picks no tool, so no turn could be made. *Test:* `model_agent_model_has_chat`
+**C-model-19** An agent's model is of a service that has `chat`, and a definition whose model is of `systemone` is refused when it is checked, by the client and by the controller. A System One model writes no text and picks no tool, so no turn could be made. *Test:* `Test_model_agent_model_has_chat`
 
 ## Services
 
@@ -61,27 +61,27 @@ The detailed rules behind the [Models overview](../model.md). Requirements are `
 **R-model-13** A self-hosted model gives its own address.
 *Accept:* a definition names a service and an address. Its turns go to that address in that service's way of talking, and the connection written into each turn's permissions is to the given host and not the usual one.
 
-**C-model-07** OpenAI's two forms are its Responses way and its Chat Completions way. In the first, nothing is kept at the service: its reasoning is asked for sealed, kept with the conversation and sent back. Some models refuse tools together with reasoning in the second way, and every agent has tools. *Test:* `model_openai_two_forms`
+**C-model-07** OpenAI's two forms are its Responses way and its Chat Completions way. In the first, nothing is kept at the service: its reasoning is asked for sealed, kept with the conversation and sent back. Some models refuse tools together with reasoning in the second way, and every agent has tools. *Test:* `Test_model_openai_two_forms`
 
-**C-model-08** For OpenAI in both forms, an image or a document in a tool's result is sent in a message of the user's that follows the result. These services take only text in a tool's result. *Test:* `model_openai_tool_result_content_follows`
+**C-model-08** For OpenAI in both forms, an image or a document in a tool's result is sent in a message of the user's that follows the result. These services take only text in a tool's result. *Test:* `Test_model_openai_tool_result_content_follows`
 
-**C-model-09** For OpenAI, tools are offered without the service's strict reading of the shapes of their arguments. Its strict reading refuses most shapes a tool's arguments take. *Test:* `model_openai_tools_not_strict`
+**C-model-09** For OpenAI, tools are offered without the service's strict reading of the shapes of their arguments. Its strict reading refuses most shapes a tool's arguments take. *Test:* `Test_model_openai_tools_not_strict`
 
-**C-model-10** Where a service must be told the most a reply may hold, Corbie sends a figure of its own when the definition gives none. Such a service refuses a call without it. *Test:* `model_reply_size_always_sent_where_needed`
+**C-model-10** Where a service must be told the most a reply may hold, Corbie sends a figure of its own when the definition gives none. Such a service refuses a call without it. *Test:* `Test_model_reply_size_always_sent_where_needed`
 
-**C-model-11** Content too large for the service is refused before anything is sent. A service answers an oversized call with an error that says little, after the whole of it has been sent. *Test:* `model_too_large_content_refused_before_sending`
+**C-model-11** Content too large for the service is refused before anything is sent. A service answers an oversized call with an error that says little, after the whole of it has been sent. *Test:* `Test_model_too_large_content_refused_before_sending`
 
-**C-model-12** A model run as a local program is started with the program's own tools, saved sessions and settings turned off, in a fresh directory, unless the definition switches a tool of its own on by name. A tool the program runs for itself is one Corbie does not run and cannot hold to a permission, and what it saves would pass from one job to the next. *Test:* `model_local_program_starts_bare`
+**C-model-12** A model run as a local program is started with the program's own tools, saved sessions and settings turned off, in a fresh directory, unless the definition switches a tool of its own on by name. A tool the program runs for itself is one Corbie does not run and cannot hold to a permission, and what it saves would pass from one job to the next. *Test:* `Test_model_local_program_starts_bare`
 
-**C-model-18** A tool of the program's own is allowed only where the whole of what it could use is allowed, in every layer: `network` for one that browses, `disk` for one that reads or writes files, `all` for a shell, a skill or one that is not known; and it is refused before the program is started. Corbie cannot check what such a tool does, so the only honest leave is leave for everything it could do. *Test:* `model_programs_own_tool_needs_its_whole_group`
+**C-model-18** A tool of the program's own is allowed only where the whole of what it could use is allowed, in every layer: `network` for one that browses, `disk` for one that reads or writes files, `all` for a shell, a skill or one that is not known; and it is refused before the program is started. Corbie cannot check what such a tool does, so the only honest leave is leave for everything it could do. *Test:* `Test_model_programs_own_tool_needs_its_whole_group`
 
-**C-model-20** The offered tools are given to a model run as a local program as tools of that program, each with its name, its description and the shape of its arguments, over the program's own input and output. A call of one is the model's request: at the end of the message that holds it, Corbie stops the program and gives the message's calls and text as the reply, each call under the tool's own name. The program is given leave to run none of them, and Corbie answers a call that comes to it as an error. A message that also holds the answer, a subagent's call, and a call whose input is cut off or is not an object are left to the program. A tool described only in words is called with every argument as text. *Test:* `model_program_direct_call_is_the_call`
+**C-model-20** The offered tools are given to a model run as a local program as tools of that program, each with its name, its description and the shape of its arguments, over the program's own input and output. A call of one is the model's request: at the end of the message that holds it, Corbie stops the program and gives the message's calls and text as the reply, each call under the tool's own name. The program is given leave to run none of them, and Corbie answers a call that comes to it as an error. A message that also holds the answer, a subagent's call, and a call whose input is cut off or is not an object are left to the program. A tool described only in words is called with every argument as text. *Test:* `Test_model_program_direct_call_is_the_call`
 
-**C-model-13** Names made up for a local program's tool requests never repeat within a conversation, even when earlier parts of it have been dropped. Two requests under one name cannot be matched to their results. *Test:* `model_made_up_request_names_never_repeat`
+**C-model-13** Names made up for a local program's tool requests never repeat within a conversation, even when earlier parts of it have been dropped. Two requests under one name cannot be matched to their results. *Test:* `Test_model_made_up_request_names_never_repeat`
 
-**C-model-14** A local program that does not read what it is sent, or does not end when stopped, does not hold the call. The call has a time limit like any other wait. *Test:* `model_local_program_cannot_hold_the_call`
+**C-model-14** A local program that does not read what it is sent, or does not end when stopped, does not hold the call. The call has a time limit like any other wait. *Test:* `Test_model_local_program_cannot_hold_the_call`
 
-**C-model-15** A service's address that holds a user name or a password is refused, and the refusal does not repeat the address. The address is kept with the definition and shown in errors. *Test:* `model_address_with_login_refused`
+**C-model-15** A service's address that holds a user name or a password is refused, and the refusal does not repeat the address. The address is kept with the definition and shown in errors. *Test:* `Test_model_address_with_login_refused`
 
 ## Keys
 
@@ -94,9 +94,9 @@ The detailed rules behind the [Models overview](../model.md). Requirements are `
 **R-model-18** For a model run as a local program, what the turn needs is the start of that program, written into its turn's permissions in place of a connection, with the key bound to the program or, where the definition names none, the variable that says where the runner's user is signed in; and the group each of its own tools that is switched on needs.
 *Accept:* the stored definition of an agent that names the local-program service gives its turn `exec:` for the program, `env:HOME` and `env:USERPROFILE`, which says the same on Windows, and nothing else; with a key, `exec:` and the key bound to the program; with its web search switched on, `network` as well.
 
-**C-model-16** A call to a model service follows no redirect. The key is bound to the service's host, and an answer from anywhere else is not the service's. *Test:* `model_no_redirect_followed`
+**C-model-16** A call to a model service follows no redirect. The key is bound to the service's host, and an answer from anywhere else is not the service's. *Test:* `Test_model_no_redirect_followed`
 
-**C-model-17** For a self-hosted model at a plain address, the client writes the key as bound to that host over a connection that is not encrypted, beside the connection. A key bound with `net` never goes over a plain connection, so every turn would otherwise be refused. *Test:* `model_plain_address_key_bound_to_it`
+**C-model-17** For a self-hosted model at a plain address, the client writes the key as bound to that host over a connection that is not encrypted, beside the connection. A key bound with `net` never goes over a plain connection, so every turn would otherwise be refused. *Test:* `Test_model_plain_address_key_bound_to_it`
 
 ## Interfaces
 
@@ -104,9 +104,9 @@ The detailed rules behind the [Models overview](../model.md). Requirements are `
 - **Agent** makes each turn as a job that calls the model through the standard turn, and acts on why the model stopped.
 - **Client** writes each turn's permissions when it fills out an agent's definition, and checks the definition against what the service says it takes.
 - **Machines** have the controller check the definition again, with the same code.
-- **Secrets** hold the key: a secret set at the run's location or above, bound to the service's connection and masked where it comes back (R-sec-45).
+- **Secrets** hold the key: a secret set at the run's location or above, bound to the service's connection and masked where it comes back (R-secret-45).
 - **Permissions** apply every layer to a turn's connection and key as to any job's.
-- **Runner** writes the pieces of a reply to the record a few at a time, as it does all emits (C-run-33).
+- **Runner** writes the pieces of a reply to the record a few at a time, as it does all emits (C-runner-33).
 - **Runs** hold those pieces as emit entries, where a watcher reads them.
 - **Blobs** supply the images and documents a conversation holds.
 - **Manual** holds the `llm` page, and the pages a service's extension carries.

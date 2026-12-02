@@ -1,4 +1,4 @@
-# R-ctl-71: when a machine's timeout passes everything below it is cancelled,
+# R-controller-71: when a machine's timeout passes everything below it is cancelled,
 # so the child is listed as cancelled.
 test: root.yaml
 in: .

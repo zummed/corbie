@@ -94,7 +94,7 @@ func (w *world) at(location string) map[string]string {
 
 // A client submits a tree only at a prefix an at: entry of its ceiling
 // matches, and the refusal gives the line that allows it.
-func Test_ctl_submit_needs_an_at_entry(t *testing.T) {
+func Test_controller_submit_needs_an_at_entry(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"network"}}, nil)
@@ -115,7 +115,7 @@ func Test_ctl_submit_needs_an_at_entry(t *testing.T) {
 
 // Trees do not nest, a tree belongs to the client that first submitted it,
 // / is never a tree, and a location has nothing below it.
-func Test_ctl_submit_is_refused_naming_the_tree(t *testing.T) {
+func Test_controller_submit_is_refused_naming_the_tree(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"all"}}, nil)
@@ -189,7 +189,7 @@ func Test_ctl_submit_is_refused_naming_the_tree(t *testing.T) {
 // submitted there before when it was another, the secrets and values the
 // files use that are not set at their locations or above, and the clients
 // a read: lists that the controller does not trust.
-func Test_ctl_submit_receipt_names_what_it_did(t *testing.T) {
+func Test_controller_submit_receipt_names_what_it_did(t *testing.T) {
 	w := newWorld(t)
 	uses := `
 		flow: uses
@@ -224,7 +224,7 @@ func Test_ctl_submit_receipt_names_what_it_did(t *testing.T) {
 
 // A singleton is started by the submit once, and not again while it runs.
 // Once it has ended, the next submit starts it again.
-func Test_ctl_singleton_is_started_once(t *testing.T) {
+func Test_controller_singleton_is_started_once(t *testing.T) {
 	w := newWorld(t)
 	tree := w.tree("/s", "", map[string]string{"/s": waiting}, nil)
 	first := w.submitTree(w.client, tree).Tree.Locations[0].Run
@@ -245,7 +245,7 @@ func Test_ctl_singleton_is_started_once(t *testing.T) {
 // A singleton started again on a changed file starts only once the run it
 // replaces has ended: the old run's finished head is written before the
 // new run's first step.
-func Test_ctl_singleton_restart_has_no_overlap(t *testing.T) {
+func Test_controller_singleton_restart_has_no_overlap(t *testing.T) {
 	w := newWorld(t)
 	first := w.submitTree(w.client, w.tree("/s", "", map[string]string{"/s": waiting}, nil)).Tree.Locations[0].Run
 	w.noted()
@@ -312,7 +312,7 @@ func Test_ctl_singleton_restart_has_no_overlap(t *testing.T) {
 
 // A file whose machine is the same, written on other lines, is recorded
 // with its new lines and leaves its runs as they were.
-func Test_ctl_a_moved_line_is_recorded(t *testing.T) {
+func Test_controller_a_moved_line_is_recorded(t *testing.T) {
 	w := newWorld(t)
 	transient := strings.Replace(waiting, "lifetime: singleton", "update: restart", 1)
 	w.submitTree(w.client, w.tree("/m", "", map[string]string{"/m": transient}, nil))
@@ -350,7 +350,7 @@ func Test_ctl_a_moved_line_is_recorded(t *testing.T) {
 
 // A file gone from the tree cancels the root runs at its location, and a
 // child running at it ends with its parent.
-func Test_ctl_removal_cancels_only_root_runs(t *testing.T) {
+func Test_controller_removal_cancels_only_root_runs(t *testing.T) {
 	w := newWorld(t)
 	parent := `
 		statechart: parent
@@ -384,7 +384,7 @@ func Test_ctl_removal_cancels_only_root_runs(t *testing.T) {
 
 // A client starts a transient location in a tree it owns, and no other
 // location: a singleton starts at a submit and a keyed run at a send.
-func Test_ctl_client_starts_its_own_transient_locations(t *testing.T) {
+func Test_controller_client_starts_its_own_transient_locations(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"all"}}, nil)
@@ -430,7 +430,7 @@ func Test_ctl_client_starts_its_own_transient_locations(t *testing.T) {
 // A run reads the values set at its location or above once, at its first
 // step, and keeps them; a value set nearer wins. A value not set fails what
 // reads it, naming the value and the location.
-func Test_ctl_values_are_read_at_the_first_step(t *testing.T) {
+func Test_controller_values_are_read_at_the_first_step(t *testing.T) {
 	w := newWorld(t)
 	set := func(at, value string) {
 		if err := secret.SetValue(ctx, w.ctrl.Store, w.ctl, at, "HOST", value); err != nil {
@@ -486,7 +486,7 @@ func Test_ctl_values_are_read_at_the_first_step(t *testing.T) {
 
 // A value fills an allow scope, and a secret set nearest the run's location
 // is the one its job is sent.
-func Test_ctl_values_and_secrets_by_location(t *testing.T) {
+func Test_controller_values_and_secrets_by_location(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{Allow: []string{"all"}}, nil)
@@ -588,7 +588,7 @@ func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *ru
 // run cancelled, and the same receipt. So does one that comes back after
 // the message would have been too late: the tree's entry, written first,
 // says the submit was taken.
-func Test_ctl_submit_stopped_after_every_write(t *testing.T) {
+func Test_controller_submit_stopped_after_every_write(t *testing.T) {
 	want, wantReceipt, _ := submitStory(t, 1<<40, 0)
 	if !strings.Contains(want, "/x/kept runs: [cancelled running]") || !strings.Contains(want, "/x/gone runs: [cancelled]") ||
 		!strings.Contains(want, "waiting: [] uploads: []") || strings.Contains(want, "/x/gone file") ||
@@ -630,7 +630,7 @@ func Test_ctl_submit_stopped_after_every_write(t *testing.T) {
 
 // A submit's files are read only from its own uploads, and what the
 // controller keeps of a tree and its locations is sealed to it.
-func Test_ctl_submit_reads_only_its_own_uploads(t *testing.T) {
+func Test_controller_submit_reads_only_its_own_uploads(t *testing.T) {
 	w := newWorld(t)
 	w.submitTree(w.client, w.tree("/k", "", map[string]string{"/k": waiting}, nil))
 	for _, name := range []string{store.Tree("ctl", "/k"), store.LocationFile("ctl", "/k")} {
@@ -729,7 +729,7 @@ func (r *readThen) Read(ctx context.Context, name string) ([]byte, store.Mark, e
 // that entry lost, comes to the later submit. It waits for the earlier one
 // to be carried out, and so the restart the earlier one was to make is
 // made.
-func Test_ctl_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
+func Test_controller_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
 	w := newWorld(t)
 	old := w.submitTree(w.client, w.tree("/s", "", map[string]string{"/s": waiting}, nil)).Tree.Locations[0].Run
 	changed := strings.Replace(waiting, "initial: w", "initial: w\n\ttitle: changed", 1)
@@ -781,7 +781,7 @@ func Test_ctl_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
 
 // A transient file changed to a singleton cancels every run at its location,
 // and the singleton starts only once all of them have ended.
-func Test_ctl_singleton_waits_for_every_run_it_replaces(t *testing.T) {
+func Test_controller_singleton_waits_for_every_run_it_replaces(t *testing.T) {
 	w := newWorld(t)
 	transient := strings.Replace(waiting, "lifetime: singleton", "", 1)
 	w.submitTree(w.client, w.tree("/s", "", map[string]string{"/s": transient}, nil))
@@ -829,7 +829,7 @@ func Test_ctl_singleton_waits_for_every_run_it_replaces(t *testing.T) {
 
 // A singleton started again waits for every run at its location to end,
 // the children of the run it replaces included.
-func Test_ctl_singleton_waits_for_the_children_of_the_run_it_replaces(t *testing.T) {
+func Test_controller_singleton_waits_for_the_children_of_the_run_it_replaces(t *testing.T) {
 	w := newWorld(t)
 	holder := `
 		statechart: holder

@@ -30,7 +30,7 @@ func parsed(t *testing.T, src string, contents map[string]string) *Draft {
 // A file says how runs start at its location, transient by default, and only
 // a type whose runs take sent events may be keyed. A machine written in
 // place or made while running is no file at a location, and says none of it.
-func Test_mach_a_file_says_how_its_runs_start(t *testing.T) {
+func Test_machine_a_file_says_how_its_runs_start(t *testing.T) {
 	js := map[string]string{"a.js": ""}
 	for src, want := range map[string][2]string{
 		"probe: p\n":                      {LifetimeTransient, UpdateDrain},
@@ -64,7 +64,7 @@ func Test_mach_a_file_says_how_its_runs_start(t *testing.T) {
 }
 
 // A singleton always restarts.
-func Test_mach_update_says_what_a_change_does(t *testing.T) {
+func Test_machine_update_says_what_a_change_does(t *testing.T) {
 	if got := problems(t, "probe: p\nlifetime: singleton\nupdate: drain\n", nil); !strings.Contains(got, "update: a singleton always restarts, and cannot drain") {
 		t.Errorf("a singleton that drains gave:\n%s", got)
 	}
@@ -74,7 +74,7 @@ func Test_mach_update_says_what_a_change_does(t *testing.T) {
 }
 
 // limits: { runs: } caps the runs of a keyed or a transient file.
-func Test_mach_runs_limits_a_keyed_or_transient_file(t *testing.T) {
+func Test_machine_runs_limits_a_keyed_or_transient_file(t *testing.T) {
 	for _, src := range []string{"listener: l\nlifetime: keyed\nlimits: { runs: 50 }\n", "probe: p\nlimits: { runs: 50 }\n"} {
 		if d := parsed(t, src, nil); d.Definition.Runs != 50 {
 			t.Errorf("%q: runs is stored as %d", src, d.Definition.Runs)
@@ -91,7 +91,7 @@ func Test_mach_runs_limits_a_keyed_or_transient_file(t *testing.T) {
 }
 
 // A runs that is no whole number is reported once, as that.
-func Test_mach_runs_not_whole_reported_once(t *testing.T) {
+func Test_machine_runs_not_whole_reported_once(t *testing.T) {
 	got := problems(t, "listener: l\nlifetime: keyed\nlimits: { runs: 1.5 }\n", nil)
 	if !strings.Contains(got, "limits.runs: this should be a whole number") || strings.Contains(got, "at least 1") {
 		t.Errorf("runs: 1.5 gave:\n%s", got)
@@ -99,7 +99,7 @@ func Test_mach_runs_not_whole_reported_once(t *testing.T) {
 }
 
 // A singleton is given no input: one whose input needs a value is refused.
-func Test_mach_singleton_needing_input_refused(t *testing.T) {
+func Test_machine_singleton_needing_input_refused(t *testing.T) {
 	got := problems(t, "probe: p\nlifetime: singleton\ninput: { name: string }\n", nil)
 	if !strings.Contains(got, "input: a singleton is given no input, and this input needs some") {
 		t.Errorf("a singleton needing input gave:\n%s", got)
@@ -115,7 +115,7 @@ func Test_mach_singleton_needing_input_refused(t *testing.T) {
 
 // receive: is a list for every event, or a mapping from an event's name to a
 // list; an entry is a location pattern or client:<name>.
-func Test_mach_receive_says_who_may_send(t *testing.T) {
+func Test_machine_receive_says_who_may_send(t *testing.T) {
 	d := parsed(t, "probe: p\nreceive: [thermostats/*, /work/**, client:panel]\n", nil)
 	if got := d.Definition.Receive[""]; !slices.Equal(got, []string{"thermostats/*", "/work/**", "client:panel"}) {
 		t.Errorf("a list is stored as %v", d.Definition.Receive)
@@ -154,7 +154,7 @@ func Test_mach_receive_says_who_may_send(t *testing.T) {
 // A file's read: names the clients that read its runs' records, each as
 // client:<name>, written out, each once. A machine written in place or made while
 // running has no location, and refuses it.
-func Test_mach_read_names_clients(t *testing.T) {
+func Test_machine_read_names_clients(t *testing.T) {
 	d := parsed(t, "probe: p\nread: [client:wall, client:phone]\n", nil)
 	if got := d.Definition.Read; !slices.Equal(got, []string{"client:wall", "client:phone"}) {
 		t.Errorf("read: is stored as %v", got)
@@ -179,7 +179,7 @@ func Test_mach_read_names_clients(t *testing.T) {
 // An address is { at }, { at, key } or { at, run }, or one expression that
 // gives one. A location written out is checked with the definition, and one
 // filled in when it is filled.
-func Test_mach_address_names_a_run(t *testing.T) {
+func Test_machine_address_names_a_run(t *testing.T) {
 	kitchen, empty, long, k := "kitchen", "", strings.Repeat("k", KeyLimit+1), "k"
 	r1, r2 := "c1/20261010T120000.000Z-0000000001", "c1/20261010T120000.000Z-0000000002"
 	for _, c := range []struct {
@@ -261,7 +261,7 @@ func Test_mach_address_names_a_run(t *testing.T) {
 // Expressions and an allow entry's scope read the values set at the run's
 // location by name. A value that is not set fails what reads it, naming the
 // value and the location.
-func Test_mach_values_are_read_by_name(t *testing.T) {
+func Test_machine_values_are_read_by_name(t *testing.T) {
 	d := parsed(t, "probe: p\nvalue: \"${values.GREETING} ${run.location}\"\nwork:\n  a: { script: ./a.js, input: \"${values['ROOM']}\", allow: [\"net:${values.HUB}:443\"] }\n", map[string]string{"a.js": ""})
 	if got := Values(d.Definition); !slices.Equal(got, []string{"GREETING", "HUB", "ROOM"}) {
 		t.Errorf("the definition reads the values %v", got)
@@ -302,7 +302,7 @@ func Test_mach_values_are_read_by_name(t *testing.T) {
 // A job may send an event, and then takes to, event and data, and approve,
 // meta, allow and deny, and nothing else. It is one of a script, a machine, a send
 // or a call.
-func Test_mach_a_job_sends(t *testing.T) {
+func Test_machine_a_job_sends(t *testing.T) {
 	parsed(t, "probe: p\nwork:\n  a: { send: { to: { at: devices/boiler }, event: set, data: { target: 12 } }, approve: true, meta: { team: heating }, allow: [\"net:hub.lan\"] }\nhooks:\n  yes: { before: ./yes.js }\n", map[string]string{"yes.js": ""})
 	got := problems(t, "probe: p\nwork:\n  a: { send: { to: { at: x }, event: e }, input: 1, timeout: 5s }\n  b: { send: { to: { at: x }, event: e }, script: ./a.js }\n  c: { send: { to: { at: x }, event: done } }\n  d: { send: { to: { at: x }, event: \"${input.e}\" } }\n", map[string]string{"a.js": ""})
 	for _, want := range []string{
@@ -318,7 +318,7 @@ func Test_mach_a_job_sends(t *testing.T) {
 }
 
 // A job may call a location, with an input, and waits for its run's result.
-func Test_mach_a_job_calls(t *testing.T) {
+func Test_machine_a_job_calls(t *testing.T) {
 	d := parsed(t, "probe: p\nwork:\n  a: { call: services/weather, input: { days: \"${input.days}\" }, timeout: 1m }\n", nil)
 	var body probeBody
 	if err := unmarshalBody(d.Definition, &body); err != nil {

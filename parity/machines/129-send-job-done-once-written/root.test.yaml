@@ -1,4 +1,4 @@
-# R-ctl-131: a send job ends done, with no output, once its event is written;
+# R-controller-131: a send job ends done, with no output, once its event is written;
 # one not delivered is noted in the record and fails nothing.
 test: root.yaml
 in: .

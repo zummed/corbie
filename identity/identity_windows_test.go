@@ -40,7 +40,7 @@ func letOthersRead(t *testing.T, path string) {
 	}
 }
 
-func Test_id_identity_file_private_in_a_shared_directory(t *testing.T) {
+func Test_identity_identity_file_private_in_a_shared_directory(t *testing.T) {
 	dir := t.TempDir()
 	letOthersRead(t, dir)
 	path := filepath.Join(dir, "runner", "identity")

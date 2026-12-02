@@ -300,7 +300,7 @@ func manyItems() map[string]any {
 	return map[string]any{"items": items}
 }
 
-func Test_ctl_carry_out_larger_than_a_pass_finishes(t *testing.T) {
+func Test_controller_carry_out_larger_than_a_pass_finishes(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(`
 		flow: wide
@@ -459,7 +459,7 @@ func (e *early) Delete(ctx context.Context, name string, how store.How) (bool, e
 	return e.Store.Delete(ctx, name, how)
 }
 
-func Test_ctl_copy_that_read_too_early_finishes_nothing(t *testing.T) {
+func Test_controller_copy_that_read_too_early_finishes_nothing(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(family, nil, nil)
 	// A second copy reads the start from the inbox, and before it does

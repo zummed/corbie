@@ -1,4 +1,4 @@
-# R-mach-24, R-ctl-113: a child runs at its parent's location, which
+# R-machine-24, R-controller-113: a child runs at its parent's location, which
 # run.location reads; run.tree reads the root of its tree.
 test: root.yaml
 in: .

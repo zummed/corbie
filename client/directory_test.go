@@ -27,7 +27,7 @@ const keptMachine = `
 
 // A tree's singleton is started by the submit, a transient file is recorded,
 // and a file with no type has no location.
-func TestTreeStartsItsSingletons(t *testing.T) {
+func Test_client_tree_starts_its_singletons(t *testing.T) {
 	l := local(t, "all")
 	dir := house(t, map[string]string{
 		"on/kept.yaml": keptMachine,
@@ -60,7 +60,7 @@ func TestTreeStartsItsSingletons(t *testing.T) {
 	}
 }
 
-func TestSecondSubmitStartsNothing(t *testing.T) {
+func Test_client_second_submit_starts_nothing(t *testing.T) {
 	l := local(t, "all")
 	dir := house(t, map[string]string{"kept.yaml": keptMachine})
 	first := submitTree(t, l, dir, "").Locations[0].Run
@@ -74,7 +74,7 @@ func TestSecondSubmitStartsNothing(t *testing.T) {
 }
 
 // A changed singleton is cancelled and started again on the new file.
-func TestChangedSingletonStartedAgain(t *testing.T) {
+func Test_client_changed_singleton_started_again(t *testing.T) {
 	l := local(t, "all")
 	dir := house(t, map[string]string{"kept.yaml": keptMachine})
 	first := submitTree(t, l, dir, "").Locations[0].Run
@@ -91,7 +91,7 @@ func TestChangedSingletonStartedAgain(t *testing.T) {
 }
 
 // A file gone from the tree cancels every run at its location.
-func TestRemovedFileCancelsItsRuns(t *testing.T) {
+func Test_client_removed_file_cancels_its_runs(t *testing.T) {
 	l := local(t, "all")
 	dir := house(t, map[string]string{"kept.yaml": keptMachine, "other.yaml": "flow: other\nstages:\n  s: { job: { script: ./one.js } }\n", "one.js": "return 1"})
 	first := submitTree(t, l, dir, "/a").Locations[0].Run
@@ -118,7 +118,7 @@ func TestRemovedFileCancelsItsRuns(t *testing.T) {
 
 // A transient file changed with update: drain leaves its running runs on the
 // definition they started with, and the next run gets the new one.
-func TestDrainLeavesRunsOnTheirDefinition(t *testing.T) {
+func Test_client_drain_leaves_runs_on_their_definition(t *testing.T) {
 	l := local(t, "all")
 	waits := "statechart: waits\ninitial: w\nstates:\n  w: { on: { go: over } }\n  over: { end: done, output: %s }\n"
 	dir := house(t, map[string]string{"waits.yaml": strings.Replace(waits, "%s", "old", 1)})
@@ -153,7 +153,7 @@ func TestDrainLeavesRunsOnTheirDefinition(t *testing.T) {
 
 // A file with a problem is reported, and its location keeps what was
 // recorded before and its run; the rest of the tree is done.
-func TestFileWithAProblemKeepsItsLocation(t *testing.T) {
+func Test_client_file_with_a_problem_keeps_its_location(t *testing.T) {
 	l := local(t, "all")
 	dir := house(t, map[string]string{"kept.yaml": keptMachine})
 	first := submitTree(t, l, dir, "/p").Locations[0].Run
@@ -170,7 +170,7 @@ func TestFileWithAProblemKeepsItsLocation(t *testing.T) {
 
 // A run reads the tree's directory as run.context and its location as
 // run.location, and so does a machine it runs as a child.
-func TestContextIsReadByARunAndItsChildren(t *testing.T) {
+func Test_client_context_is_read_by_a_run_and_its_children(t *testing.T) {
 	l := local(t, "all")
 	dir := house(t, map[string]string{
 		"on/top.yaml": `
@@ -198,7 +198,7 @@ func TestContextIsReadByARunAndItsChildren(t *testing.T) {
 
 // --at is / and the directory's own name by default, and . is read as the
 // directory's real name.
-func TestTreeIsAtItsNameByDefault(t *testing.T) {
+func Test_client_tree_is_at_its_name_by_default(t *testing.T) {
 	dir := house(t, map[string]string{"house/kept.yaml": keptMachine})
 	tree, err := client.ReadTree(filepath.Join(dir, "house"), "")
 	if err != nil || tree.Prefix != "/house" || tree.Machines[0].Location != "/house/kept" {
@@ -216,7 +216,7 @@ func TestTreeIsAtItsNameByDefault(t *testing.T) {
 // A file beside a directory of the same name, or with a name no location can
 // have, is reported among the files with problems, and the rest of the tree
 // is done.
-func TestTreeLocationsAreLeaves(t *testing.T) {
+func Test_client_tree_locations_are_leaves(t *testing.T) {
 	for name, c := range map[string]struct {
 		files map[string]string
 		bad   []string
@@ -323,7 +323,7 @@ func TestLinkedContextReads(t *testing.T) {
 // as a file with no type. A file that is not YAML, or whose include cannot
 // be read, is a machine with that problem. A file read alone must name its
 // type.
-func TestAFileWithATypeIsAMachine(t *testing.T) {
+func Test_client_a_file_with_a_type_is_a_machine(t *testing.T) {
 	data := map[string]string{"notes.yaml": "# for later\n", "empty.yaml": "", "list.yaml": "- a\n", "people.yaml": "people: {}\n",
 		"toolkits/orders/toolkit.yaml": "description: The orders app.\n", "docker-compose.yaml": "services: {}\n",
 		"shared/flow.yaml": "flow: placed\nstages:\n  s: { job: { script: ./s.js } }\n", "shared/s.js": "return 1",
@@ -363,7 +363,7 @@ func TestAFileWithATypeIsAMachine(t *testing.T) {
 // name starts with a dot has one, whatever it holds. A machine still reads
 // them: by include:, as a child, and as a job's files:. A send to such a path
 // is to no location.
-func TestFileWithNoTypeHasNoLocation(t *testing.T) {
+func Test_client_file_with_no_type_has_no_location(t *testing.T) {
 	dir := house(t, map[string]string{
 		"shared/base.yaml":    "stages:\n  s: { job: { script: ./s.js, files: [rules.yaml] } }\n",
 		"shared/s.js":         `return require("../rules.yaml").who`,
@@ -422,7 +422,7 @@ func TestFileWithNoTypeHasNoLocation(t *testing.T) {
 // the location is the placed file's, and the type, the name and the rest are
 // the included file's. Two placements are two locations. Read alone from the
 // top of the tree, a placed file runs.
-func TestOneLinePlacement(t *testing.T) {
+func Test_machine_one_line_placement(t *testing.T) {
 	dir := house(t, map[string]string{
 		".packs/slack/chat/post.yaml": "flow: post\nreceive: [bot]\nstages:\n  s: { job: { script: ./post.js, input: \"${input}\" } }\noutput: ${stages.s.output}\n",
 		".packs/slack/chat/post.js":   "return 'posted ' + input.text",
@@ -476,7 +476,7 @@ func TestOneLinePlacement(t *testing.T) {
 // A bare path reads from the tree's directory and ./ from the file's
 // directory, in any file at any depth. ../ is refused however it is written,
 // and so is a path from the top of the disk.
-func TestPathsReadFromTheContext(t *testing.T) {
+func Test_machine_paths_read_from_the_context(t *testing.T) {
 	dir := house(t, map[string]string{
 		"outside.js":                 "return 1",
 		"house/lib/s.js":             "return 1",
@@ -513,7 +513,7 @@ func TestPathsReadFromTheContext(t *testing.T) {
 
 // A file loaded with require is found from the file that loads it, whichever way
 // the job names it, and a file with no type is read so.
-func TestRequireFindsWhatAJobNames(t *testing.T) {
+func Test_machine_require_finds_what_a_job_names(t *testing.T) {
 	l := local(t)
 	dir := house(t, map[string]string{
 		"rules.yaml":      "who: alice\n",

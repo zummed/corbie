@@ -1313,7 +1313,7 @@ func TestShowRecordIsWatchWithoutStaying(t *testing.T) {
 
 // run show of a running run prints its state after its latest step and the
 // outputs so far, as text and as JSON; a run that has ended gives neither.
-func TestShowPrintsARunningRunsState(t *testing.T) {
+func Test_run_show_prints_a_running_runs_state(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{"count.yaml": `statechart: count
 lifetime: singleton

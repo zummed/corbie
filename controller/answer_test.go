@@ -297,7 +297,7 @@ const aChart = `
 // A machine made while running fails when it asks to send to an address,
 // whatever its answer says of itself and whatever the job above it lists.
 // Nothing is read of the keys, and no other run hears of it.
-func Test_ctl_answer_of_a_made_machine_sends_to_no_address(t *testing.T) {
+func Test_controller_answer_of_a_made_machine_sends_to_no_address(t *testing.T) {
 	for _, lie := range [][]string{
 		{"address send", "/t/room", "chat:1"},
 		{"address send", "/t/room"},
@@ -336,7 +336,7 @@ func Test_ctl_answer_of_a_made_machine_sends_to_no_address(t *testing.T) {
 
 // A step's events are written one after another, so an answer sends a bounded
 // number of them.
-func Test_ctl_answer_with_many_sends_fails_its_machine(t *testing.T) {
+func Test_controller_answer_with_many_sends_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
 	id := w.submit(liesUnder, map[string]string{"make.js": "return 1"}, nil)
@@ -352,7 +352,7 @@ func Test_ctl_answer_with_many_sends_fails_its_machine(t *testing.T) {
 
 // A step of a type no definition of which can send to an address cannot say
 // so, however odd the address.
-func Test_ctl_answer_of_an_agent_cannot_send_to_an_address(t *testing.T) {
+func Test_controller_answer_of_an_agent_cannot_send_to_an_address(t *testing.T) {
 	for _, lie := range [][]string{{"address send", "/t/room", "chat:1"}, {"strange addresses"}} {
 		w := newWorld(t)
 		target := w.rooms(nil)
@@ -456,7 +456,7 @@ func (w *world) madeUnder(owner, text string, files map[string]string, kind stri
 
 // A step's answer names nothing to delete: what the step used is what the
 // controller gave it. The store keeps everything else.
-func Test_ctl_answer_says_nothing_of_what_a_step_used(t *testing.T) {
+func Test_controller_answer_says_nothing_of_what_a_step_used(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	w.settle()
@@ -478,7 +478,7 @@ func Test_ctl_answer_says_nothing_of_what_a_step_used(t *testing.T) {
 
 // A job in an answer has no say in whether it is a hook from above. With no
 // hook above, that would end the controller.
-func Test_ctl_answer_cannot_mark_a_job_as_from_above(t *testing.T) {
+func Test_controller_answer_cannot_mark_a_job_as_from_above(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	id := w.lied(plain, "above")
@@ -502,7 +502,7 @@ var asked = map[string]string{"make.js": "return 1", "ok.js": "return { ok: true
 // With a hook above, a job marked as a hook from above would run under the
 // layers of the machine that declares it, and the narrowing of a made machine
 // would be gone.
-func Test_ctl_answer_cannot_drop_a_made_machines_narrowing(t *testing.T) {
+func Test_controller_answer_cannot_drop_a_made_machines_narrowing(t *testing.T) {
 	w := newWorld(t)
 	_, r1 := w.madeUnder(asking, plain, asked, "above")
 	found := false
@@ -521,7 +521,7 @@ func Test_ctl_answer_cannot_drop_a_made_machines_narrowing(t *testing.T) {
 }
 
 // An answer sends nothing to any run but its own parent and children.
-func Test_ctl_answer_cannot_send_to_another_run(t *testing.T) {
+func Test_controller_answer_cannot_send_to_another_run(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	w.settle()
@@ -535,7 +535,7 @@ func Test_ctl_answer_cannot_send_to_another_run(t *testing.T) {
 }
 
 // An answer writes no receipt.
-func Test_ctl_answer_cannot_forge_a_receipt(t *testing.T) {
+func Test_controller_answer_cannot_forge_a_receipt(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	w.lied(plain, "receipt", "a-message-to-come")
@@ -547,7 +547,7 @@ func Test_ctl_answer_cannot_forge_a_receipt(t *testing.T) {
 }
 
 // An answer stops no job of another run.
-func Test_ctl_answer_cannot_cancel_another_runs_job(t *testing.T) {
+func Test_controller_answer_cannot_cancel_another_runs_job(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -565,7 +565,7 @@ func Test_ctl_answer_cannot_cancel_another_runs_job(t *testing.T) {
 }
 
 // An answer takes no name that another machine's message will need.
-func Test_ctl_answer_cannot_take_a_message_name(t *testing.T) {
+func Test_controller_answer_cannot_take_a_message_name(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -598,7 +598,7 @@ const keptTwoHours = `
 
 // What a definition says is read from the definition, and an answer that
 // says otherwise changes nothing.
-func Test_ctl_answer_cannot_change_what_the_controller_holds(t *testing.T) {
+func Test_controller_answer_cannot_change_what_the_controller_holds(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	id := w.lied(keptTwoHours, "state")
@@ -618,7 +618,7 @@ func Test_ctl_answer_cannot_change_what_the_controller_holds(t *testing.T) {
 
 // An answer's word on the time limit is taken as a definition's would be,
 // and is no longer than its parent's job allows.
-func Test_ctl_answer_cannot_outlast_its_job(t *testing.T) {
+func Test_controller_answer_cannot_outlast_its_job(t *testing.T) {
 	w := newWorld(t)
 	const timed = `
 		flow: maker
@@ -635,7 +635,7 @@ func Test_ctl_answer_cannot_outlast_its_job(t *testing.T) {
 
 // A keep past what the parent's own allows is cut to it, as a definition's
 // is.
-func Test_ctl_keep_of_a_made_machine_is_no_longer_than_its_parents(t *testing.T) {
+func Test_controller_keep_of_a_made_machine_is_no_longer_than_its_parents(t *testing.T) {
 	w := newWorld(t)
 	id := w.lied("flow: plain\nkeep: 1000h\nstages:\n  a: { job: ./step.js }\n", "state")
 	w.settle()
@@ -673,7 +673,7 @@ const asksAPerson = `
 
 // A hook's machine takes no event from the machine whose job it runs for: a
 // step taken over cannot answer the hook that holds its own job.
-func Test_ctl_answer_cannot_send_to_the_hook_of_its_own_job(t *testing.T) {
+func Test_controller_answer_cannot_send_to_the_hook_of_its_own_job(t *testing.T) {
 	w := newWorld(t)
 	id, r1 := w.madeUnder(asksAPerson, plain, asked, "hooked")
 	w.settle()
@@ -693,7 +693,7 @@ func Test_ctl_answer_cannot_send_to_the_hook_of_its_own_job(t *testing.T) {
 
 // A job that declares what an approve: list above it lists stays marked, and
 // is held for the hook, whatever the answer says of the list.
-func Test_ctl_answer_cannot_clear_what_approval_holds(t *testing.T) {
+func Test_controller_answer_cannot_clear_what_approval_holds(t *testing.T) {
 	w := newWorld(t)
 	id, r1 := w.madeUnder(asksFirst, plain, asked, "unasked")
 	if st := w.latest(w.child(id)).State; !slices.Contains(st.Above.Approve, "network") {
@@ -712,7 +712,7 @@ func Test_ctl_answer_cannot_clear_what_approval_holds(t *testing.T) {
 // An answer has nowhere to name or fill a hook. A step taken over cannot put
 // its own script there and have it say what the machine's jobs may do, or run
 // it with the layers of the machine that declares the hook.
-func Test_ctl_answer_cannot_fill_an_owners_hook(t *testing.T) {
+func Test_controller_answer_cannot_fill_an_owners_hook(t *testing.T) {
 	w := newWorld(t)
 	_, r1 := w.madeUnder(asking, plain, asked, "fills")
 	for _, msg := range w.inboxOf(r1) {
@@ -813,7 +813,7 @@ func (w *world) newRunner() *identity.Identity {
 // A definition made while running does not replace the hooks the owner
 // named. Its check refuses hooks, and a process that skips the check gains
 // nothing: they are not kept, and the owner's hook runs for its marked job.
-func Test_ctl_made_machine_has_no_hooks_of_its_own(t *testing.T) {
+func Test_controller_made_machine_has_no_hooks_of_its_own(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
 	w.lieNext("held")
@@ -831,7 +831,7 @@ func Test_ctl_made_machine_has_no_hooks_of_its_own(t *testing.T) {
 
 // A machine made while running that writes hooks is told it writes none, and
 // the owner's flow carries on.
-func Test_ctl_made_machine_that_writes_hooks_fails(t *testing.T) {
+func Test_controller_made_machine_that_writes_hooks_fails(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
 	id := w.holder(r1)
@@ -851,7 +851,7 @@ func Test_ctl_made_machine_that_writes_hooks_fails(t *testing.T) {
 
 // A made machine hands down the hooks above it: the owner's hook runs for a
 // marked job of a machine written in place in it too.
-func Test_ctl_made_machine_hands_down_the_hooks_above_it(t *testing.T) {
+func Test_controller_made_machine_hands_down_the_hooks_above_it(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
 	id, child := w.madeUnderHuman(r1, w.draft(`
@@ -869,7 +869,7 @@ func Test_ctl_made_machine_hands_down_the_hooks_above_it(t *testing.T) {
 
 // With no hook above it a made machine's marked job has none before it, and
 // its machine is told why.
-func Test_ctl_made_machine_with_no_hook_above_is_denied(t *testing.T) {
+func Test_controller_made_machine_with_no_hook_above_is_denied(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
 	id := w.holder(r1)
@@ -891,7 +891,7 @@ func Test_ctl_made_machine_with_no_hook_above_is_denied(t *testing.T) {
 
 // An owner's hook that is a machine runs for a made machine's job, and takes
 // no hook from above it.
-func Test_ctl_hook_that_is_a_machine_runs_for_a_made_machine(t *testing.T) {
+func Test_controller_hook_that_is_a_machine_runs_for_a_made_machine(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
 	id := w.submit(`
@@ -922,7 +922,7 @@ func Test_ctl_hook_that_is_a_machine_runs_for_a_made_machine(t *testing.T) {
 // A hook that is a machine is the words of the machine that declares it,
 // whichever job it runs for. Its own hooks are its own, and its marked job is
 // held for them, not denied.
-func Test_ctl_owners_hook_machine_for_a_made_machine_keeps_its_own_hooks(t *testing.T) {
+func Test_controller_owners_hook_machine_for_a_made_machine_keeps_its_own_hooks(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
 	id := w.submit(`
@@ -953,7 +953,7 @@ func Test_ctl_owners_hook_machine_for_a_made_machine_keeps_its_own_hooks(t *test
 // names, and its input is the blob the start names in that record. A start that names a definition in another run's record, and no
 // location, starts nothing: the definition is not read, and the controller
 // is not given it to read as an owner's.
-func Test_ctl_client_start_names_a_location(t *testing.T) {
+func Test_controller_client_start_names_a_location(t *testing.T) {
 	w := newWorld(t)
 	w.ctrl.Command = []string{"/nonexistent/no-step-process"}
 	w.newRunner()
@@ -1014,7 +1014,7 @@ func (w *world) jobName(r1 *identity.Identity, job string) string {
 
 // A machine stored by a job goes past what a define checks. What it costs to
 // read falls on its step, which fails that machine, with the reason.
-func Test_ctl_made_definition_past_a_limit_fails_that_machine(t *testing.T) {
+func Test_controller_made_definition_past_a_limit_fails_that_machine(t *testing.T) {
 	var refs []string
 	for i := range 40 {
 		refs = append(refs, fmt.Sprintf(`"d%d":{"allOf":[{"$ref":"#/$defs/d%d"},{"$ref":"#/$defs/d%d"}]}`, i, i+1, i+1))
@@ -1074,7 +1074,7 @@ func Test_ctl_made_definition_past_a_limit_fails_that_machine(t *testing.T) {
 
 // A definition's limit on jobs and its deny list are read from the
 // definition, and the answer has no say in either.
-func Test_ctl_answer_cannot_pass_what_its_definition_limits(t *testing.T) {
+func Test_controller_answer_cannot_pass_what_its_definition_limits(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -1106,7 +1106,7 @@ func Test_ctl_answer_cannot_pass_what_its_definition_limits(t *testing.T) {
 
 // The state an answer gives is not the state: a machine that ended by
 // saying so has not ended.
-func Test_ctl_answer_cannot_end_its_machine_by_saying_so(t *testing.T) {
+func Test_controller_answer_cannot_end_its_machine_by_saying_so(t *testing.T) {
 	w := newWorld(t)
 	id := w.lied(plain, "ended")
 	w.settle()
@@ -1117,7 +1117,7 @@ func Test_ctl_answer_cannot_end_its_machine_by_saying_so(t *testing.T) {
 
 // Whatever comes back, the controller stays up, and takes it no further
 // than any definition could.
-func Test_ctl_answer_holding_nothing_ends_no_controller(t *testing.T) {
+func Test_controller_answer_holding_nothing_ends_no_controller(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	id := w.lied(plain, "many")
@@ -1130,7 +1130,7 @@ func Test_ctl_answer_holding_nothing_ends_no_controller(t *testing.T) {
 
 // The strangest values a request can hold are a definition's to give, and
 // a job or a machine that cannot use them fails by itself.
-func Test_ctl_answer_with_strange_values_ends_no_controller(t *testing.T) {
+func Test_controller_answer_with_strange_values_ends_no_controller(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	id := w.lied(plain, "wild")
@@ -1143,7 +1143,7 @@ func Test_ctl_answer_with_strange_values_ends_no_controller(t *testing.T) {
 
 // A reference that names nothing goes up as any other that opens nothing
 // does.
-func Test_ctl_answer_ending_with_a_reference_to_nothing_ends_as_any_other(t *testing.T) {
+func Test_controller_answer_ending_with_a_reference_to_nothing_ends_as_any_other(t *testing.T) {
 	w := newWorld(t)
 	id := w.lied(plain, "ended well")
 	w.settle()
@@ -1157,7 +1157,7 @@ func Test_ctl_answer_ending_with_a_reference_to_nothing_ends_as_any_other(t *tes
 
 // A stored step with hostile content is carried out by a controller started
 // afresh, stopped after any write, and it goes on.
-func Test_ctl_stored_step_with_hostile_content_ends_no_controller(t *testing.T) {
+func Test_controller_stored_step_with_hostile_content_ends_no_controller(t *testing.T) {
 	for n := int64(0); ; n++ {
 		w := newWorld(t)
 		owner := w.submit(family, nil, nil)
@@ -1195,7 +1195,7 @@ func Test_ctl_stored_step_with_hostile_content_ends_no_controller(t *testing.T) 
 
 // A name a step gives goes into names in the store, so it is one a
 // definition could hold, and any other fails that machine.
-func Test_ctl_answer_with_a_name_no_definition_holds_fails_its_machine(t *testing.T) {
+func Test_controller_answer_with_a_name_no_definition_holds_fails_its_machine(t *testing.T) {
 	long := strings.Repeat("a", 101)
 	for _, c := range []struct{ kind, name string }{
 		{"job", ""}, {"job", "../../secrets/x"}, {"job", "a/b"}, {"job", "x@2"}, {"job", "x#2"}, {"job", "x.cancel"}, {"job", long},
@@ -1215,7 +1215,7 @@ func Test_ctl_answer_with_a_name_no_definition_holds_fails_its_machine(t *testin
 
 // A made definition's own name goes into a head, which is small, and only
 // the step's process has checked it.
-func Test_ctl_made_definition_with_a_name_past_the_limit_fails_its_machine(t *testing.T) {
+func Test_controller_made_definition_with_a_name_past_the_limit_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
 	id := w.lied("flow: "+strings.Repeat("a", 101)+"\nstages:\n  a: { job: ./step.js }\n", "state")
 	w.settle()
@@ -1225,7 +1225,7 @@ func Test_ctl_made_definition_with_a_name_past_the_limit_fails_its_machine(t *te
 }
 
 // The names the three types give are all names a definition holds.
-func Test_ctl_names_of_the_types_pass_the_check_of_an_answer(t *testing.T) {
+func Test_controller_names_of_the_types_pass_the_check_of_an_answer(t *testing.T) {
 	for _, c := range []struct{ kind, name string }{
 		{"job", "get_title"}, {"job", "get_title.3"}, {"job", "shelf.1"}, {"job", "a-b_c"}, {"job", strings.Repeat("a", 100)},
 		{"timer", "too_long.waiting"}, {"ticket", "verdict"}, {"id", "waiting"},
@@ -1240,7 +1240,7 @@ func Test_ctl_names_of_the_types_pass_the_check_of_an_answer(t *testing.T) {
 }
 
 // An answer past 4 MiB is not taken.
-func Test_ctl_made_step_answer_past_a_steps_limit_fails_its_machine(t *testing.T) {
+func Test_controller_made_step_answer_past_a_steps_limit_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	id := w.lied(plain, "large")
@@ -1253,7 +1253,7 @@ func Test_ctl_made_step_answer_past_a_steps_limit_fails_its_machine(t *testing.T
 
 // An answer within the limit that would take the state past it fails its
 // machine too: a state that grew a step at a time is read on every pass.
-func Test_ctl_made_step_state_past_a_steps_limit_fails_its_machine(t *testing.T) {
+func Test_controller_made_step_state_past_a_steps_limit_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
 	id := w.lied("statechart: plain\ninitial: a\nstates:\n  a: { on: { go: a } }\n", "grown")
 	w.settle()
@@ -1274,7 +1274,7 @@ func Test_ctl_made_step_state_past_a_steps_limit_fails_its_machine(t *testing.T)
 
 // A value nested as deep as JSON goes could not be written in a step, and
 // the step would be taken for ever.
-func Test_ctl_answer_nested_too_deep_fails_its_machine(t *testing.T) {
+func Test_controller_answer_nested_too_deep_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	id := w.lied(plain, "deep")
@@ -1300,7 +1300,7 @@ func (s *lagging) List(ctx context.Context, under string) ([]store.Listed, error
 
 // A step that would not finish in the time the host has left waits for the
 // next call, and that costs it none of its tries.
-func Test_ctl_made_step_waits_for_a_call_with_time_for_it(t *testing.T) {
+func Test_controller_made_step_waits_for_a_call_with_time_for_it(t *testing.T) {
 	w := newWorld(t)
 	id := w.startMade(plain)
 	w.pass() // the machine above asks for the machine below
@@ -1340,7 +1340,7 @@ func Test_ctl_made_step_waits_for_a_call_with_time_for_it(t *testing.T) {
 
 // A host whose every call is too short for a step says so: the machine
 // fails with the reason, and waits for nothing.
-func Test_ctl_made_step_too_long_for_any_call_fails_its_machine(t *testing.T) {
+func Test_controller_made_step_too_long_for_any_call_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
 	id := w.startMade(past)
 	w.pass()
@@ -1374,7 +1374,7 @@ func (s *taking) Write(ctx context.Context, name string, value []byte, how store
 
 // A message that finds its name taken by another is noticed: what it was
 // for fails with the reason, and nothing waits for what will never come.
-func Test_ctl_message_finds_its_name_taken(t *testing.T) {
+func Test_controller_message_finds_its_name_taken(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -1398,7 +1398,7 @@ func Test_ctl_message_finds_its_name_taken(t *testing.T) {
 
 // A carry-out done again finds its own messages under their names, and that
 // is no fault.
-func Test_ctl_carry_out_done_again_finds_only_its_own_messages(t *testing.T) {
+func Test_controller_carry_out_done_again_finds_only_its_own_messages(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)

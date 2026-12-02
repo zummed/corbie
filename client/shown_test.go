@@ -41,7 +41,7 @@ func shownAfter(entries []client.Entry) []machine.Shown {
 // Each step is shown with the run's state, in one shape for every type:
 // a flow's stages with their statuses, a statechart's active states, an
 // agent's turns. Nothing the head says is in it.
-func Test_inst_step_shows_the_runs_state(t *testing.T) {
+func Test_run_step_shows_the_runs_state(t *testing.T) {
 	l := local(t, "all")
 	_, entries := followAll(t, l, `
 		flow: two
@@ -100,7 +100,7 @@ func Test_inst_step_shows_the_runs_state(t *testing.T) {
 // A step read by its number is shown with the outputs so far of the run's
 // stages or states, each under its name, and a blob in one is fetched by the
 // path it is shown with. A step given among the others of a record has none.
-func Test_inst_step_read_by_number_shows_outputs(t *testing.T) {
+func Test_run_step_read_by_number_shows_outputs(t *testing.T) {
 	l := local(t, "all")
 	outputs := func(id string, step int) map[string]any {
 		t.Helper()

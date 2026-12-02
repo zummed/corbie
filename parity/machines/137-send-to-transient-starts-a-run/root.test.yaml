@@ -1,4 +1,4 @@
-# R-ctl-132, R-mach-24: a send to a transient location starts a run of it, a
+# R-controller-132, R-machine-24: a send to a transient location starts a run of it, a
 # chart is given the event and a flow only its start, and run.address is the
 # address event.from gives.
 test: root.yaml

@@ -188,7 +188,7 @@ func (s *cutAfter) Delete(ctx context.Context, name string, how store.How) (bool
 	return s.Store.Delete(ctx, name, how)
 }
 
-func Test_ctl_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
+func Test_controller_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
 	w := newWorld(t)
 	// Fifty runs that have ended, with their receipts, and an upload for a
 	// run that never started.
@@ -370,7 +370,7 @@ const threeDeep = `
 	  over: { end: done }
 `
 
-func Test_inst_removal_takes_children_first(t *testing.T) {
+func Test_run_removal_takes_children_first(t *testing.T) {
 	// Three machines, one below another, end from the bottom up. The one in
 	// the middle says it is kept a month, under a top kept a day.
 	w := newWorld(t)
@@ -521,7 +521,7 @@ func (w *world) there(ref blob.Ref) bool {
 	return mark != store.None
 }
 
-func Test_inst_trim_spares_blob_of_a_recent_entry(t *testing.T) {
+func Test_run_trim_spares_blob_of_a_recent_entry(t *testing.T) {
 	w := newWorld(t)
 	started := w.clock()
 	// The run's input holds a file for as long as it runs.
@@ -561,7 +561,7 @@ func Test_inst_trim_spares_blob_of_a_recent_entry(t *testing.T) {
 	}
 }
 
-func Test_inst_trim_keeps_blob_a_grandchild_uses(t *testing.T) {
+func Test_run_trim_keeps_blob_a_grandchild_uses(t *testing.T) {
 	w := newWorld(t)
 	w.enrol(w.party("r1", identity.Runner), permission.Layer{Allow: []string{"all"}}, nil)
 	// A file is passed down as an event's data, from the top to the middle
@@ -750,7 +750,7 @@ func (s noBlobs) ReadPart(ctx context.Context, name string, from, length int64) 
 
 // How long a run is kept is in its record: a pass that cannot read
 // its definition writes a head that says what the definition says.
-func Test_ctl_keep_is_in_the_record(t *testing.T) {
+func Test_controller_keep_is_in_the_record(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	// The first pass is stopped once the location's file is copied into
@@ -825,7 +825,7 @@ func TestDueTimerDoesNotWaitBehindHousekeeping(t *testing.T) {
 
 // A receipt is aged from when it was written, whatever time its message's
 // name carries: one under a name a year old, written now, is kept a day.
-func Test_ctl_receipt_is_aged_from_its_own_write(t *testing.T) {
+func Test_controller_receipt_is_aged_from_its_own_write(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
@@ -850,7 +850,7 @@ func Test_ctl_receipt_is_aged_from_its_own_write(t *testing.T) {
 // A taken call's receipt that waits for its result is passed over, however
 // many there are: receipts past keeping that sort after a thousand of them
 // still go, a thousand in a round and the rest in the next.
-func Test_ctl_receipts_past_keeping_behind_running_calls_go(t *testing.T) {
+func Test_controller_receipts_past_keeping_behind_running_calls_go(t *testing.T) {
 	w := newWorld(t)
 	w.submit(kept, nil, nil)
 	w.settle()

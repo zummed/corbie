@@ -1,4 +1,4 @@
-# R-ctl-124: a call in a step is counted against limits: { runs }, as a send
+# R-controller-124: a call in a step is counted against limits: { runs }, as a send
 # is.
 test: root.yaml
 in: .

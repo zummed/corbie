@@ -108,7 +108,7 @@ func (w *world) built(place, from string, files map[string]string, change func(i
 // from that version, and its output gives the new version once the tree is
 // recorded. The submit is a client's plain one whatever the tree a job's
 // process built says: from no directory, and no removal.
-func Test_ctl_job_exports_and_submits_a_tree(t *testing.T) {
+func Test_controller_job_exports_and_submits_a_tree(t *testing.T) {
 	w := newWorld(t)
 	w.xTree()
 	id, version, files := w.exported(w.client, "/x")
@@ -159,7 +159,7 @@ func Test_ctl_job_exports_and_submits_a_tree(t *testing.T) {
 // for another prefix, a tree or a file outside the record of the job's
 // run, and a tree built from another version than the tree is at each fail
 // the job with the reason, and the tree is as it was.
-func Test_ctl_job_submit_is_checked_again(t *testing.T) {
+func Test_controller_job_submit_is_checked_again(t *testing.T) {
 	for name, wrong := range map[string]struct {
 		change func(w *world, id string, tree *run.Submit)
 		from   string
@@ -218,7 +218,7 @@ func Test_ctl_job_submit_is_checked_again(t *testing.T) {
 // needs: the job's own list, a start's list and the client's ceiling. It
 // acts as the client that owns its run's tree, so a tree and a run of
 // another client are refused it. A denial names the command.
-func Test_ctl_command_needs_every_layer(t *testing.T) {
+func Test_controller_command_needs_every_layer(t *testing.T) {
 	w := newWorld(t)
 	w.xTree()
 	c2id := w.party("c2", identity.Client)
@@ -338,7 +338,7 @@ func commandStory(t *testing.T, stopAfter int64) (string, bool) {
 // A controller stopped after any single write of a job's export and a
 // job's submit leaves what a controller never stopped leaves: both jobs
 // done, each with its result, and the tree recorded once.
-func Test_ctl_commands_stopped_after_every_write(t *testing.T) {
+func Test_controller_commands_stopped_after_every_write(t *testing.T) {
 	want, _ := commandStory(t, 1<<40)
 	if !strings.Contains(want, "export: done with 2 files and a version: true") || !strings.Contains(want, "submit: done at the version after: true") ||
 		!strings.Contains(want, "files: map[m.yaml:kept notes:two]") || !strings.Contains(want, "waiting: []") {
@@ -360,7 +360,7 @@ func Test_ctl_commands_stopped_after_every_write(t *testing.T) {
 
 // A machine made while running runs no command: one whose job
 // names one fails, and no tree is read.
-func Test_ctl_made_machine_runs_no_command(t *testing.T) {
+func Test_controller_made_machine_runs_no_command(t *testing.T) {
 	const job = `
 		flow: maker
 		stages:
@@ -388,7 +388,7 @@ func Test_ctl_made_machine_runs_no_command(t *testing.T) {
 // A job's submit is good while the job waits for it. One the controller
 // takes after the job timed out, or after its run was cancelled, is refused
 // and records nothing.
-func Test_ctl_job_submit_taken_late_records_nothing(t *testing.T) {
+func Test_controller_job_submit_taken_late_records_nothing(t *testing.T) {
 	for _, how := range []string{"timed out", "cancelled"} {
 		t.Run(how, func(t *testing.T) {
 			w := newWorld(t)
@@ -455,7 +455,7 @@ func Test_ctl_job_submit_taken_late_records_nothing(t *testing.T) {
 // only the runs in its own client's trees. A run in another client's tree
 // whose file's read: lists that client is shown to the client, which opens
 // what was sealed to it, and is refused the job.
-func Test_ctl_job_reads_only_runs_in_its_clients_trees(t *testing.T) {
+func Test_controller_job_reads_only_runs_in_its_clients_trees(t *testing.T) {
 	w := newWorld(t)
 	c2id := w.party("c2", identity.Client)
 	w.enrol(c2id, permission.Layer{Allow: []string{"all"}}, nil)
@@ -493,7 +493,7 @@ func Test_ctl_job_reads_only_runs_in_its_clients_trees(t *testing.T) {
 // A client's submits of one tree are ordered by their names, which that
 // client's clock gives. A job's submit is named by the controller's clock,
 // so no name is compared with it: the version it was built from orders it.
-func Test_ctl_job_submit_is_not_ordered_by_names(t *testing.T) {
+func Test_controller_job_submit_is_not_ordered_by_names(t *testing.T) {
 	w := newWorld(t)
 	ahead := w.clientOf(w.c1)
 	ahead.Now = func() time.Time { return w.clock().Add(time.Hour) }
@@ -528,7 +528,7 @@ func Test_ctl_job_submit_is_not_ordered_by_names(t *testing.T) {
 
 // An export is refused as a submit at the prefix is: a client whose ceiling
 // no longer holds at: for its tree's prefix is given no file of it.
-func Test_ctl_export_is_refused_as_a_submit_is(t *testing.T) {
+func Test_controller_export_is_refused_as_a_submit_is(t *testing.T) {
 	w := newWorld(t)
 	id := w.party("c2", identity.Client)
 	w.enrol(id, permission.Layer{Allow: []string{"at:/y"}}, nil)
@@ -568,7 +568,7 @@ const mover = `
 // The input a hook gives a command is checked as the job's own was: a
 // hook that names another tree than the job's lists allow has the job
 // denied, and nothing of that tree is given.
-func Test_ctl_hook_cannot_move_a_command(t *testing.T) {
+func Test_controller_hook_cannot_move_a_command(t *testing.T) {
 	w := newWorld(t)
 	w.xTree()
 	if r := w.submitTree(w.client, w.tree("/y", "/srv/y", map[string]string{"/y/m": waiting}, nil)); !r.Taken {

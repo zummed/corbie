@@ -1,4 +1,4 @@
-# R-ctl-155: a run that ends without answering a call it took fails the call's
+# R-controller-155: a run that ends without answering a call it took fails the call's
 # job.
 test: root.yaml
 in: .

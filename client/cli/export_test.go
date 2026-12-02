@@ -12,7 +12,7 @@ import (
 // directory held when it was submitted, a file no machine names among them.
 // It writes only the files that differ, removes none, and prints each file
 // of the directory that the tree does not hold.
-func TestExportWritesATreesFiles(t *testing.T) {
+func Test_client_export_writes_a_trees_files(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{
 		"home/hello.yaml":     hello,
@@ -87,7 +87,7 @@ func TestExportWritesATreesFiles(t *testing.T) {
 // nothing: it ends 0 when they hold the same files. corbie run submit
 // --force marks the submit forced, which a tree that no job changed takes
 // as any other.
-func TestDiffComparesATreeWithADirectory(t *testing.T) {
+func Test_client_diff_compares_a_tree_with_a_directory(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{"home/hello.yaml": hello, "home/greet.js": `return "hello, " + input.name`})
 	home := filepath.Join(dir, "home")

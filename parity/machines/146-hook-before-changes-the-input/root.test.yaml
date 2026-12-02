@@ -1,4 +1,4 @@
-# R-mach-167: a hook before a job gives the input the job starts with. The
+# R-machine-167: a hook before a job gives the input the job starts with. The
 # flow asked for 900, and the job ran with 100.
 test: root.yaml
 in: .

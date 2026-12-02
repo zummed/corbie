@@ -576,7 +576,7 @@ func controllerOn(t *testing.T) (machine, string) {
 	return ctl, storeDir
 }
 
-func Test_id_enrol_pipe_output_is_only_what_next_step_reads(t *testing.T) {
+func Test_identity_enrol_pipe_output_is_only_what_next_step_reads(t *testing.T) {
 	ctl, storeDir := controllerOn(t)
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	_, card, said := laptop.run("", "runner", "card", "--name", "laptop")
@@ -596,7 +596,7 @@ func Test_id_enrol_pipe_output_is_only_what_next_step_reads(t *testing.T) {
 	}
 }
 
-func Test_id_enrol_prints_nothing_when_trust_not_written(t *testing.T) {
+func Test_identity_enrol_prints_nothing_when_trust_not_written(t *testing.T) {
 	ctl, storeDir := controllerOn(t)
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	_, card, _ := laptop.run("", "runner", "card", "--name", "laptop")
@@ -613,7 +613,7 @@ func Test_id_enrol_prints_nothing_when_trust_not_written(t *testing.T) {
 	}
 }
 
-func Test_id_enrol_refuses_the_controllers_own_name(t *testing.T) {
+func Test_identity_enrol_refuses_the_controllers_own_name(t *testing.T) {
 	ctl, storeDir := controllerOn(t)
 	other := machine{t, filepath.Join(t.TempDir(), "other")}
 	_, card, _ := other.run("", "runner", "card", "--name", "ctl")
@@ -631,7 +631,7 @@ func Test_id_enrol_refuses_the_controllers_own_name(t *testing.T) {
 	}
 }
 
-func Test_id_enrol_prints_address_without_credentials(t *testing.T) {
+func Test_identity_enrol_prints_address_without_credentials(t *testing.T) {
 	ctl, storeDir := controllerOn(t)
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	_, card, _ := laptop.run("", "client", "card", "--name", "laptop")
@@ -642,7 +642,7 @@ func Test_id_enrol_prints_address_without_credentials(t *testing.T) {
 	}
 }
 
-func Test_id_trust_on_empty_input_trusts_nothing(t *testing.T) {
+func Test_identity_trust_on_empty_input_trusts_nothing(t *testing.T) {
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	laptop.ok("", "runner", "card", "--name", "laptop")
 	status, _, said := laptop.run("", "runner", "trust", "-")
@@ -656,7 +656,7 @@ func Test_id_trust_on_empty_input_trusts_nothing(t *testing.T) {
 
 // The commands of a pipe start together: the last step reads its input to
 // the end before it looks at its own config.
-func Test_id_trust_reads_input_before_config(t *testing.T) {
+func Test_identity_trust_reads_input_before_config(t *testing.T) {
 	ctl, _ := controllerOn(t)
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	_, card, _ := laptop.run("", "client", "card", "--name", "laptop")
@@ -713,7 +713,7 @@ func TestViewerNeedsNoIdentity(t *testing.T) {
 	}
 }
 
-func TestTestReadsADirectory(t *testing.T) {
+func Test_client_test_reads_a_directory(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "on"), 0o755); err != nil {
@@ -784,7 +784,7 @@ func TestTestReadsADirectory(t *testing.T) {
 // corbie test <file> --in <dir> records the directory as a submit does and
 // runs the file at its location there, so its call reaches the tree's
 // machine. Alone, the same call finds nothing at its location.
-func TestTestRunsAFileInItsTree(t *testing.T) {
+func Test_client_test_runs_a_file_in_its_tree(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{
 		"ask.yaml":      "flow: ask\nstages:\n  a: { job: { call: answer, input: { n: 2 }, allow: [send:answer] } }\noutput: ${stages.a.output}\n",
@@ -826,7 +826,7 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 // corbie test given a directory checks each send and call to a location of
 // the tree against the file there and the sender's own lists, and names a
 // location with no machine without failing.
-func TestTestChecksTheSendsOfATree(t *testing.T) {
+func Test_client_test_checks_the_sends_of_a_tree(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	chart := func(head, entry string) string {
 		return "statechart: x\n" + head + "initial: a\nstates:\n  a:\n" + entry + "    on: { set: a }\n"

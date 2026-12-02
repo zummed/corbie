@@ -1,5 +1,5 @@
 # The state's failed: is taken while the slow job is still going, the slow job
-# is cancelled as the state is left (R-chart-19), and the chart fails at the
+# is cancelled as the state is left (R-statechart-19), and the chart fails at the
 # final state marked failed: true with its output.
 test: root.yaml
 in: .

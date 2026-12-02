@@ -1,4 +1,4 @@
-# R-ctl-126, C-ctl-111: a later step of a run sends to the run of the key an
+# R-controller-126, C-controller-111: a later step of a run sends to the run of the key an
 # earlier step started, also before that run has begun, and the sender's
 # record holds no note.
 test: root.yaml

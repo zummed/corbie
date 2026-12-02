@@ -1,4 +1,4 @@
-# R-ctl-116: a file gone from the tree has its root runs cancelled, and a
+# R-controller-116: a file gone from the tree has its root runs cancelled, and a
 # child running at its location ends with its parent.
 test: root.yaml
 in: .

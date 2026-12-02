@@ -151,7 +151,7 @@ func marked(marker string) func() bool {
 	}
 }
 
-func Test_run_thawed_copy_does_not_start_overdue_job(t *testing.T) {
+func Test_runner_thawed_copy_does_not_start_overdue_job(t *testing.T) {
 	w := newWorld(t)
 	var script string
 	w.job(w.ctl, "late", `emit("ran", 1); return "ran"`, func(j *run.Job) { script = j.Script.At })
@@ -175,7 +175,7 @@ func Test_run_thawed_copy_does_not_start_overdue_job(t *testing.T) {
 	}
 }
 
-func Test_run_mark_whose_answer_was_lost_is_known_as_own(t *testing.T) {
+func Test_runner_mark_whose_answer_was_lost_is_known_as_own(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "work", `return "ran"`, nil)
 	r := w.runner("all")
@@ -206,7 +206,7 @@ func Test_run_mark_whose_answer_was_lost_is_known_as_own(t *testing.T) {
 	}
 }
 
-func Test_run_write_whose_answer_was_lost_is_sent_again(t *testing.T) {
+func Test_runner_write_whose_answer_was_lost_is_sent_again(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "work", `emit("note", 1); return "ran"`, nil)
 	r := w.runner("all")
@@ -230,7 +230,7 @@ func Test_run_write_whose_answer_was_lost_is_sent_again(t *testing.T) {
 	}
 }
 
-func Test_run_freed_place_takes_waiting_job_at_once(t *testing.T) {
+func Test_runner_freed_place_takes_waiting_job_at_once(t *testing.T) {
 	w := newWorld(t)
 	for _, name := range []string{"a", "b", "c", "d"} {
 		w.job(w.ctl, name, `return job.name`, nil)
@@ -252,7 +252,7 @@ func Test_run_freed_place_takes_waiting_job_at_once(t *testing.T) {
 	}
 }
 
-func Test_run_job_taken_only_if_limit_fits_time_left(t *testing.T) {
+func Test_runner_job_taken_only_if_limit_fits_time_left(t *testing.T) {
 	w := newWorld(t)
 	// The host gave this copy a hundred seconds, and thirty have gone by
 	// when it looks at its jobs. A job that may run for 62 seconds leaves
@@ -292,7 +292,7 @@ func Test_run_job_taken_only_if_limit_fits_time_left(t *testing.T) {
 	}
 }
 
-func Test_run_job_no_call_could_finish_fails_at_once(t *testing.T) {
+func Test_runner_job_no_call_could_finish_fails_at_once(t *testing.T) {
 	w := newWorld(t)
 	// The host gives every call a minute. A job that may run for five can
 	// never be taken, however fresh the copy: it fails now and says why,
@@ -319,7 +319,7 @@ func Test_run_job_no_call_could_finish_fails_at_once(t *testing.T) {
 	}
 }
 
-func Test_run_emit_cannot_take_a_name_of_corbies(t *testing.T) {
+func Test_runner_emit_cannot_take_a_name_of_corbies(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "work", `emit("done", 1); return "ran"`, nil)
 	pass(t, w.runner("all"))
@@ -329,7 +329,7 @@ func Test_run_emit_cannot_take_a_name_of_corbies(t *testing.T) {
 	}
 }
 
-func Test_run_result_written_after_all_emits(t *testing.T) {
+func Test_runner_result_written_after_all_emits(t *testing.T) {
 	w := newWorld(t)
 	// More than one batch, the last of them not full when the script
 	// returns, and every value one the machine wants to be told of.
@@ -372,7 +372,7 @@ func Test_run_result_written_after_all_emits(t *testing.T) {
 	}
 }
 
-func Test_run_result_stays_good_while_controller_is_away(t *testing.T) {
+func Test_runner_result_stays_good_while_controller_is_away(t *testing.T) {
 	w := newWorld(t)
 	// The job is due in a minute. Its controller comes back in a year.
 	w.job(w.ctl, "work", `emit("n", 1); return "done"`, func(j *run.Job) { j.Wants = []string{"n"} })
@@ -397,7 +397,7 @@ func Test_run_result_stays_good_while_controller_is_away(t *testing.T) {
 	}
 }
 
-func Test_run_cancel_reaches_the_copy_that_runs_the_job(t *testing.T) {
+func Test_runner_cancel_reaches_the_copy_that_runs_the_job(t *testing.T) {
 	w := newWorld(t)
 	marker := filepath.Join(t.TempDir(), "running")
 	message := w.job(w.ctl, "long", running, func(j *run.Job) {
@@ -438,7 +438,7 @@ func Test_run_cancel_reaches_the_copy_that_runs_the_job(t *testing.T) {
 
 // A cancel for another run stops nothing: a job is stopped only by a
 // cancel for its own run, whatever the cancel names.
-func Test_run_cancel_stops_only_a_job_of_its_run(t *testing.T) {
+func Test_runner_cancel_stops_only_a_job_of_its_run(t *testing.T) {
 	w := newWorld(t)
 	other := func(message string) {
 		at := store.Message("r1", "ctl", message+".cancel")
@@ -470,7 +470,7 @@ func Test_run_cancel_stops_only_a_job_of_its_run(t *testing.T) {
 	}
 }
 
-func Test_run_cancel_for_job_this_copy_finished_is_deleted(t *testing.T) {
+func Test_runner_cancel_for_job_this_copy_finished_is_deleted(t *testing.T) {
 	w := newWorld(t)
 	message := w.job(w.ctl, "quick", `return "ran"`, nil)
 	a, b := w.runner("all"), w.runner("all")
@@ -488,7 +488,7 @@ func Test_run_cancel_for_job_this_copy_finished_is_deleted(t *testing.T) {
 	}
 }
 
-func Test_run_emits_batched_by_count_or_short_time(t *testing.T) {
+func Test_runner_emits_batched_by_count_or_short_time(t *testing.T) {
 	w := newWorld(t)
 	// Seventy values in one go, and then the script does not end.
 	w.job(w.ctl, "work", `for (let i = 0; i < 70; i++) emit("n", i); for (;;) {}`, func(j *run.Job) { j.Timeout = machine.Duration(20 * time.Second) })
@@ -529,7 +529,7 @@ func Test_run_emits_batched_by_count_or_short_time(t *testing.T) {
 	}
 }
 
-func Test_run_long_inbox_read_only_where_a_job_can_be_taken(t *testing.T) {
+func Test_runner_long_inbox_read_only_where_a_job_can_be_taken(t *testing.T) {
 	w := newWorld(t)
 	// Forty jobs wait, and other copies have marked all but the first.
 	var jobs []string
@@ -580,7 +580,7 @@ func init() {
 	}})
 }
 
-func Test_run_script_map_reaches_a_plugin_in_its_order(t *testing.T) {
+func Test_runner_script_map_reaches_a_plugin_in_its_order(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "work", `const first = { zeta: 1, inner: { m: 1, b: 2 }, list: [{ y: 1, x: 2 }] }
 		first.added = true

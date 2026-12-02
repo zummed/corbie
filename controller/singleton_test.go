@@ -67,7 +67,7 @@ func (w *world) set(id string, data any) {
 
 // A singleton started again is given no input, whatever the run it replaces
 // held.
-func Test_ctl_singleton_started_again_is_given_no_input(t *testing.T) {
+func Test_controller_singleton_started_again_is_given_no_input(t *testing.T) {
 	w := newWorld(t)
 	first := w.deploy(tally)
 	w.set(first, map[string]any{"n": 1.0})
@@ -81,7 +81,7 @@ func Test_ctl_singleton_started_again_is_given_no_input(t *testing.T) {
 }
 
 // A start taken in place of a start still waiting is the one run started.
-func Test_ctl_start_taken_in_place_of_one_not_yet_taken(t *testing.T) {
+func Test_controller_start_taken_in_place_of_one_not_yet_taken(t *testing.T) {
 	w := newWorld(t)
 	first := w.deploy(tally)
 	w.set(first, map[string]any{"n": 1.0})
@@ -116,7 +116,7 @@ func Test_ctl_start_taken_in_place_of_one_not_yet_taken(t *testing.T) {
 
 // Only the controller starts a run in place of others: a client's start
 // that names runs it replaces is refused.
-func Test_ctl_client_start_replaces_no_run(t *testing.T) {
+func Test_controller_client_start_replaces_no_run(t *testing.T) {
 	w := newWorld(t)
 	first := w.deploy(tally)
 	w.set(first, map[string]any{"secret": "c1's"})

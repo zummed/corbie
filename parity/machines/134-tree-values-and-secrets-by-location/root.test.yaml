@@ -1,4 +1,4 @@
-# R-ctl-113: a run reads the value set nearest its location at its first step
+# R-controller-113: a run reads the value set nearest its location at its first step
 # and keeps it; a child is given its parent's values, not the ones set at its
 # location since; a job is sent the secrets set at its run's location or
 # above.

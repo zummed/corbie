@@ -57,7 +57,7 @@ func TestCard(t *testing.T) {
 	}
 }
 
-func Test_id_fingerprint_changes_with_either_key(t *testing.T) {
+func Test_identity_fingerprint_changes_with_either_key(t *testing.T) {
 	a := party(t, "p", Runner)
 	_, sign, _ := ed25519.GenerateKey(rand.Reader)
 	seal, _ := ecdh.X25519().GenerateKey(rand.Reader)
@@ -71,7 +71,7 @@ func Test_id_fingerprint_changes_with_either_key(t *testing.T) {
 	}
 }
 
-func Test_id_identity_file_readable_by_others_refused(t *testing.T) {
+func Test_identity_identity_file_readable_by_others_refused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runner", "identity")
 	id := party(t, "r1", Runner)
 	if err := id.Save(path); err != nil {
@@ -87,7 +87,7 @@ func Test_id_identity_file_readable_by_others_refused(t *testing.T) {
 	}
 }
 
-func Test_id_identity_file_written_whole(t *testing.T) {
+func Test_identity_identity_file_written_whole(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "identity")
 	// A party stopped while its identity was being made leaves a temporary
@@ -110,7 +110,7 @@ func Test_id_identity_file_written_whole(t *testing.T) {
 	}
 }
 
-func Test_id_private_key_never_printed(t *testing.T) {
+func Test_identity_private_key_never_printed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "identity")
 	id := party(t, "r1", Runner)
 	if err := id.Save(path); err != nil {
@@ -191,7 +191,7 @@ func TestSignedAndSealed(t *testing.T) {
 }
 
 // Runner B copies a result runner A wrote and files it as its own.
-func Test_id_unsigned_parts_of_message_not_believed(t *testing.T) {
+func Test_identity_unsigned_parts_of_message_not_believed(t *testing.T) {
 	ctl, a, b := party(t, "ctl", Controller), party(t, "a", Runner), party(t, "b", Runner)
 	at := "ctl/inbox/a/m1"
 	data, _ := a.Write(at, now, now.Add(time.Minute), note{"result", "x"}, ctl.Card)
@@ -217,7 +217,7 @@ func Test_id_unsigned_parts_of_message_not_believed(t *testing.T) {
 	}
 }
 
-func Test_id_signed_value_names_matched_exactly(t *testing.T) {
+func Test_identity_signed_value_names_matched_exactly(t *testing.T) {
 	ctl := party(t, "ctl", Controller)
 	sign := func(frame, body string) []byte {
 		signed := []byte(frame + "\n" + body)
@@ -241,7 +241,7 @@ func Test_id_signed_value_names_matched_exactly(t *testing.T) {
 	}
 }
 
-func Test_id_fast_receiver_clock_does_not_drop_good_messages(t *testing.T) {
+func Test_identity_fast_receiver_clock_does_not_drop_good_messages(t *testing.T) {
 	c := party(t, "c1", Client)
 	data, _ := c.Write("ctl/inbox/c1/m", now, now.Add(time.Minute), note{})
 	v, _ := Parse(data)
@@ -260,7 +260,7 @@ func Test_id_fast_receiver_clock_does_not_drop_good_messages(t *testing.T) {
 	}
 }
 
-func Test_id_removed_name_stays_reserved(t *testing.T) {
+func Test_identity_removed_name_stays_reserved(t *testing.T) {
 	ctx := context.Background()
 	s, _ := store.Open("memory:")
 	ctl := party(t, "ctl", Controller)
@@ -308,7 +308,7 @@ func Test_id_removed_name_stays_reserved(t *testing.T) {
 	}
 }
 
-func Test_id_replacement_does_not_inherit_ceiling(t *testing.T) {
+func Test_identity_replacement_does_not_inherit_ceiling(t *testing.T) {
 	first, second := party(t, "c1", Client), party(t, "c1", Client)
 	old := Trust{Card: first.Card, Ceiling: permission.Layer{Allow: []string{"all"}}, Tags: []string{"x"}}
 	got, err := Take(&old, second.Card, Client, true)

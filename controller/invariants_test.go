@@ -31,7 +31,7 @@ var layout = []*regexp.Regexp{
 
 // A whole run, with children, events, a ticket, a timer and receipts, keeps
 // to what the store's overview promises of every run.
-func TestWhatEveryRunKeepsTo(t *testing.T) {
+func Test_machine_what_every_run_keeps_to(t *testing.T) {
 	w := newWorld(t)
 	const marker = "MARKER-IN-A-VALUE"
 	for _, value := range []string{marker, marker + " again"} {

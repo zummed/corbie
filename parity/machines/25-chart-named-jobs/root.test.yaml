@@ -1,4 +1,4 @@
-# R-chart-16: the state has two named jobs.
+# R-statechart-16: the state has two named jobs.
 test: root.yaml
 in: .
 at: /case

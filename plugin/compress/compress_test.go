@@ -334,7 +334,7 @@ func TestLargeAnswerGoesIntoABlobAsItIsMade(t *testing.T) {
 
 // An archive's entries are in the order the script wrote the files, so one
 // whose format wants a file first, as an EPUB wants mimetype, can be made.
-func Test_plug_map_written_out_in_its_order(t *testing.T) {
+func Test_plugin_map_written_out_in_its_order(t *testing.T) {
 	files := plugin.NewOrdered().Set("mimetype", "application/epub+zip").Set("META-INF/container.xml", "<container/>").Set("book.opf", "<package/>")
 	for _, format := range []string{"zip", "tar", "tar.gz"} {
 		var names []string

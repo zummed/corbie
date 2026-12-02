@@ -64,7 +64,7 @@ func (w *world) other(name string, allow ...string) *client.Client {
 
 // With no receive:, a run takes what is sent from every location of its own
 // tree and from its tree's client, and nothing from another tree or client.
-func Test_ctl_receive_default_is_own_tree_and_owner(t *testing.T) {
+func Test_controller_receive_default_is_own_tree_and_owner(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "from the tree")
@@ -93,7 +93,7 @@ func Test_ctl_receive_default_is_own_tree_and_owner(t *testing.T) {
 
 // A receive: list names exactly who may send: locations read from the tree's
 // prefix, and clients. The tree's own client is always taken.
-func Test_ctl_receive_list_names_who_may_send(t *testing.T) {
+func Test_controller_receive_list_names_who_may_send(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/room": talkFrom("[a/*, client:panel]"), "/t/a/one": router, "/t/b": router})
 	one := w.startAt(w.client, "/t/a/one", client.Start{})
@@ -124,7 +124,7 @@ func Test_ctl_receive_list_names_who_may_send(t *testing.T) {
 
 // A receive: mapping lists who may send each event; an event it does not
 // name is taken from no one but the tree's client.
-func Test_ctl_receive_mapping_is_by_event(t *testing.T) {
+func Test_controller_receive_mapping_is_by_event(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/room": talkFrom("{ said: [router], stop: [client:panel] }")})
 	w.say(sender, "say", 1, "one")
@@ -150,7 +150,7 @@ func Test_ctl_receive_mapping_is_by_event(t *testing.T) {
 
 // A send to a run by its ID is taken only by a run at the location it names:
 // a child is at its parent's location.
-func Test_ctl_send_to_a_run_not_at_its_address_is_undelivered(t *testing.T) {
+func Test_controller_send_to_a_run_not_at_its_address_is_undelivered(t *testing.T) {
 	w := newWorld(t)
 	child := strings.Replace(talk, "\tlifetime: keyed\n", "", 1)
 	sender := w.roomsWith(map[string]string{"/t/parent": `
@@ -179,7 +179,7 @@ func Test_ctl_send_to_a_run_not_at_its_address_is_undelivered(t *testing.T) {
 // A send that a layer of the sender does not allow fails the chart as
 // denied, naming the layer and the line that allows it. The runner's ceiling
 // takes no part.
-func Test_ctl_send_denied_by_a_layer_fails_the_chart(t *testing.T) {
+func Test_controller_send_denied_by_a_layer_fails_the_chart(t *testing.T) {
 	quiet := strings.Replace(router, `allow: ["send:**"]`, `allow: ["net:example.com"]`, 1)
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/quiet": quiet})
@@ -239,7 +239,7 @@ func Test_ctl_send_denied_by_a_layer_fails_the_chart(t *testing.T) {
 }
 
 // The tree's own client sends to its tree with no send: entry.
-func Test_ctl_owner_client_needs_no_send_entry(t *testing.T) {
+func Test_controller_owner_client_needs_no_send_entry(t *testing.T) {
 	w := newWorld(t)
 	w.enrol(w.c1, permission.Layer{Allow: []string{"at:/t"}}, nil)
 	w.rooms(nil)
@@ -249,7 +249,7 @@ func Test_ctl_owner_client_needs_no_send_entry(t *testing.T) {
 }
 
 // Another client needs send: in its ceiling, and its name in receive:.
-func Test_ctl_other_client_needs_send_and_receive(t *testing.T) {
+func Test_controller_other_client_needs_send_and_receive(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/room": talkFrom("[client:b]")})
 	without := w.other("b", "net:example.com")
@@ -270,7 +270,7 @@ func Test_ctl_other_client_needs_send_and_receive(t *testing.T) {
 // A client's send is answered by the run that takes it: the receipt names
 // the run and whether the machine acted on the event. Sent twice, the answer
 // is the same.
-func Test_ctl_client_send_receipt_names_the_run_and_whether_it_acted(t *testing.T) {
+func Test_controller_client_send_receipt_names_the_run_and_whether_it_acted(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(nil)
 	r := w.clientSend(w.client, "/t/room#k", "said", map[string]any{"text": "one"})
@@ -298,7 +298,7 @@ func Test_ctl_client_send_receipt_names_the_run_and_whether_it_acted(t *testing.
 
 // A client's sends to one new key start one run, and arrive in the order
 // sent.
-func Test_ctl_client_sends_arrive_in_order(t *testing.T) {
+func Test_controller_client_sends_arrive_in_order(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(nil)
 	key := "k"
@@ -323,7 +323,7 @@ func Test_ctl_client_sends_arrive_in_order(t *testing.T) {
 // The controller writes the sender into event.from: { at, run } for a run,
 // with key for a keyed run, and { client } for a client. A reply to it
 // arrives at the sender, and one to a client is noted as undelivered.
-func Test_ctl_event_from_is_the_senders_address(t *testing.T) {
+func Test_controller_event_from_is_the_senders_address(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/bell": bell, "/t/asker": `
 		statechart: asker
@@ -382,7 +382,7 @@ func Test_ctl_event_from_is_the_senders_address(t *testing.T) {
 // limits: { runs } caps the runs of a keyed location: a send to a new key
 // past it is noted, sends to running keys go through, and once a run ends a
 // new key starts.
-func Test_ctl_limit_runs_caps_new_keys(t *testing.T) {
+func Test_controller_limit_runs_caps_new_keys(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/room": strings.Replace(talk, "lifetime: keyed", "lifetime: keyed\n\tlimits: { runs: 2 }", 1)})
 	w.say(sender, "say", 1, "one")
@@ -410,7 +410,7 @@ func Test_ctl_limit_runs_caps_new_keys(t *testing.T) {
 // one's: at the cap a client's start and a client's send are refused in the
 // receipt, and a run's send is noted. Each run is counted by a key file of
 // its own, which goes when it ends, and then a start is taken again.
-func Test_ctl_limit_runs_caps_a_transient_location(t *testing.T) {
+func Test_controller_limit_runs_caps_a_transient_location(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/bell": `
 		statechart: bell
@@ -466,7 +466,7 @@ func Test_ctl_limit_runs_caps_a_transient_location(t *testing.T) {
 // with limits: { runs: 1 } carries on to the same end: the start taken
 // again finds the key file of its own ID, the run runs, and its key file is
 // gone once it ends.
-func Test_ctl_limit_runs_transient_start_stopped_after_every_write(t *testing.T) {
+func Test_controller_limit_runs_transient_start_stopped_after_every_write(t *testing.T) {
 	for n := int64(0); ; n++ {
 		w := newWorld(t)
 		w.rooms(map[string]string{"/t/bell": `
@@ -519,7 +519,7 @@ func Test_ctl_limit_runs_transient_start_stopped_after_every_write(t *testing.T)
 
 // A message in flight to a run that ended moves on to start a fresh run only
 // where the location's limit leaves room.
-func Test_ctl_limit_runs_checked_when_a_message_moves_on(t *testing.T) {
+func Test_controller_limit_runs_checked_when_a_message_moves_on(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/room": strings.Replace(talk, "lifetime: keyed", "lifetime: keyed\n\tlimits: { runs: 1 }", 1)})
 	w.say(sender, "say", 1, "one")
@@ -540,7 +540,7 @@ func Test_ctl_limit_runs_checked_when_a_message_moves_on(t *testing.T) {
 }
 
 // A send to a key at a location whose file has gone is noted.
-func Test_ctl_send_to_a_location_that_was_removed_is_undelivered(t *testing.T) {
+func Test_controller_send_to_a_location_that_was_removed_is_undelivered(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.submitTree(w.client, w.tree("/t", "/srv/t", map[string]string{"/t/router": router}, nil))
@@ -553,7 +553,7 @@ func Test_ctl_send_to_a_location_that_was_removed_is_undelivered(t *testing.T) {
 
 // A send to a client's address is noted as undelivered: a client has no
 // inbox.
-func Test_ctl_send_to_client_is_undelivered(t *testing.T) {
+func Test_controller_send_to_client_is_undelivered(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/caller": `
 		statechart: caller
@@ -571,7 +571,7 @@ func Test_ctl_send_to_client_is_undelivered(t *testing.T) {
 
 // A send to a singleton in flight when a submit restarts it goes to the new
 // run, through the singleton's key file.
-func Test_ctl_singleton_restart_passes_a_send_in_flight_to_the_new_run(t *testing.T) {
+func Test_controller_singleton_restart_passes_a_send_in_flight_to_the_new_run(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/bell": bell})
 	var old string
@@ -610,7 +610,7 @@ func Test_ctl_singleton_restart_passes_a_send_in_flight_to_the_new_run(t *testin
 
 // Only the controller says who sent an event: a sender a client writes in its
 // message is replaced with the client's name.
-func Test_ctl_client_cannot_write_its_sender(t *testing.T) {
+func Test_controller_client_cannot_write_its_sender(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	key := "k"
@@ -636,7 +636,7 @@ func Test_ctl_client_cannot_write_its_sender(t *testing.T) {
 
 // A client's send to a location no store can hold is refused, and the
 // controller's passes go on.
-func Test_ctl_client_send_to_a_location_no_store_holds_is_refused(t *testing.T) {
+func Test_controller_client_send_to_a_location_no_store_holds_is_refused(t *testing.T) {
 	for i, at := range []string{"/t/ro\x01om", "/t/ro\\om"} {
 		w := newWorld(t)
 		w.rooms(nil)
@@ -658,7 +658,7 @@ func Test_ctl_client_send_to_a_location_no_store_holds_is_refused(t *testing.T) 
 // A client's sends, with the controller stopped after any single write and
 // the sends' lives run out before it starts again: each receipt says what
 // happened to its event, and no event is given twice.
-func Test_ctl_client_send_stopped_after_every_write(t *testing.T) {
+func Test_controller_client_send_stopped_after_every_write(t *testing.T) {
 	for n := int64(0); ; n++ {
 		w := newWorld(t)
 		w.rooms(nil)

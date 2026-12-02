@@ -60,7 +60,7 @@ func (w *world) causeOf(id, event string) (run.Cause, int) {
 // sent it, and one from a client names the client and its message. A client's
 // message is followed through a call, a child and a send to its end, and the
 // head of each run the request started names that cause.
-func Test_inst_event_names_its_cause(t *testing.T) {
+func Test_run_event_names_its_cause(t *testing.T) {
 	w := newWorld(t)
 	if r := w.submitTree(w.client, w.tree("/t", "/srv/t", map[string]string{"/t/front": front, "/t/helper": helper, "/t/room": talk}, nil)); !r.Taken {
 		t.Fatalf("the tree was refused: %s", r.Refused)
@@ -132,7 +132,7 @@ func Test_inst_event_names_its_cause(t *testing.T) {
 
 // A cause a client writes in its message is not taken: the controller says
 // what sent an event.
-func Test_inst_client_cannot_write_its_cause(t *testing.T) {
+func Test_run_client_cannot_write_its_cause(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.leave(w.c1, "20261010T120000.000000Z-forged", &run.Message{Kind: run.KindSend, To: &machine.Address{Run: sender},
@@ -147,7 +147,7 @@ func Test_inst_client_cannot_write_its_cause(t *testing.T) {
 // What the controller writes to a run for a step that asked for something
 // names that step: the note that a send was not delivered, and the failure
 // of a call no run took.
-func Test_inst_note_and_failed_call_name_the_step(t *testing.T) {
+func Test_run_note_and_failed_call_name_the_step(t *testing.T) {
 	w := newWorld(t)
 	child := strings.Replace(talk, "\tlifetime: keyed\n", "", 1)
 	sender := w.roomsWith(map[string]string{"/t/parent": `
@@ -207,7 +207,7 @@ const still = `
 // what the message does: the start of a run, an event to it, an event sent
 // to a key, a call into another client's tree and the singleton a submit
 // starts. A message that names none leaves none.
-func Test_inst_cause_names_the_principal(t *testing.T) {
+func Test_run_cause_names_the_principal(t *testing.T) {
 	w := newWorld(t)
 	alice, bob := sendingAs(w.client, "alice@example.com"), sendingAs(w.client, "bob@example.com")
 	files := map[string]string{"/t/front": front, "/t/helper": helper, "/t/room": talk, "/t/still": still,
@@ -295,7 +295,7 @@ func Test_inst_cause_names_the_principal(t *testing.T) {
 
 // A head is sealed to nobody, and names no principal: the principal of the
 // message that started a run is in the run's record alone.
-func Test_inst_head_names_no_principal(t *testing.T) {
+func Test_run_head_names_no_principal(t *testing.T) {
 	w := newWorld(t)
 	alice := sendingAs(w.client, "alice@example.com")
 	if r := w.submitTree(alice, w.tree("/t", "/srv/t", map[string]string{"/t/still": still, "/t/lookup": waiter}, nil)); !r.Taken {

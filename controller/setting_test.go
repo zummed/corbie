@@ -32,7 +32,7 @@ func (w *world) answer(c *client.Client, send func() (string, error)) *run.Recei
 
 // A client sets, removes and lists secrets and values where it could submit
 // a tree, and the controller keeps them as it keeps the owner's.
-func Test_sec_a_client_sets_at_its_own_prefix(t *testing.T) {
+func Test_secret_a_client_sets_at_its_own_prefix(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"network", "at:/work", "at:/spare/**", "at:/home", "at:/home/**"}}, nil)
@@ -104,7 +104,7 @@ func Test_sec_a_client_sets_at_its_own_prefix(t *testing.T) {
 }
 
 // No receipt holds a secret's value.
-func Test_sec_a_clients_secret_in_no_receipt(t *testing.T) {
+func Test_secret_a_clients_secret_in_no_receipt(t *testing.T) {
 	w := newWorld(t)
 	message, err := w.client.SetSecret(ctx, "/x", "K", "the very value", 0)
 	if err != nil {
@@ -125,7 +125,7 @@ func Test_sec_a_clients_secret_in_no_receipt(t *testing.T) {
 
 // A set, remove or list taken again, after a stop at any write, gives the
 // answer it gave first and leaves what it left.
-func Test_ctl_setting_taken_again_gives_the_same_answer(t *testing.T) {
+func Test_controller_setting_taken_again_gives_the_same_answer(t *testing.T) {
 	w := newWorld(t)
 	resend := func(send func() (string, error)) (first, again *run.Receipt) {
 		t.Helper()
@@ -192,7 +192,7 @@ func Test_ctl_setting_taken_again_gives_the_same_answer(t *testing.T) {
 
 // Where a client may not set, its set, remove or list says nothing of what
 // is set there.
-func Test_ctl_setting_refused_learns_nothing(t *testing.T) {
+func Test_controller_setting_refused_learns_nothing(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"at:/shop"}}, nil)
@@ -235,7 +235,7 @@ func (w *world) sendAs(id *identity.Identity, name string, set run.Setting) {
 // A set or a remove is carried out only where the client may set at that
 // moment, and only the one its receipt answered: a message under a name
 // that was answered already is deleted, whatever it says.
-func Test_ctl_setting_carried_out_only_as_answered_and_allowed(t *testing.T) {
+func Test_controller_setting_carried_out_only_as_answered_and_allowed(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"network", "at:/work"}}, nil)

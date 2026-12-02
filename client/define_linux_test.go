@@ -42,7 +42,7 @@ func spent(t *testing.T) time.Duration {
 // is killed and fails, however long the rest of the read would take. None of
 // that time is the runner's, which runs another job meanwhile and goes on
 // running them after.
-func Test_run_define_stops_at_its_jobs_time_limit(t *testing.T) {
+func Test_runner_define_stops_at_its_jobs_time_limit(t *testing.T) {
 	l := local(t)
 	next := "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n"
 	before := spent(t)
@@ -73,7 +73,7 @@ func Test_run_define_stops_at_its_jobs_time_limit(t *testing.T) {
 // A define of a definition that takes more than its
 // job's memory: fails the job, and the runner goes on running jobs. Read
 // anywhere else, it would have finished.
-func Test_run_define_past_its_jobs_memory_is_killed(t *testing.T) {
+func Test_runner_define_past_its_jobs_memory_is_killed(t *testing.T) {
 	l := local(t)
 	r := runToEnd(t, l, "flow: maker\nstages:\n  make: { job: { script: ./make.js, memory: 16MB } }\n", map[string]string{"make.js": costlyDefine}, nil)
 	if r.Status != "failed" || !strings.Contains(r.Error, "memory limit of 16777216 bytes") {

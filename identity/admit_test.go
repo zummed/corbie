@@ -13,7 +13,7 @@ import (
 // A controller's identity is sealed to the card of a computer that is to
 // become a member: that computer reads it, with the address of the store,
 // and no other does.
-func Test_id_admitted_read_only_by_its_card(t *testing.T) {
+func Test_identity_admitted_read_only_by_its_card(t *testing.T) {
 	ctx := context.Background()
 	made := func(kind identity.Kind, name string) *identity.Identity {
 		id, err := identity.Config{Dir: t.TempDir()}.Make(ctx, kind, name)

@@ -20,7 +20,7 @@ import (
 
 // A child started several steps back is followed, though the parent's
 // latest step no longer mentions it.
-func Test_inst_watch_finds_child_from_earlier_step(t *testing.T) {
+func Test_run_watch_finds_child_from_earlier_step(t *testing.T) {
 	a := arrange(t)
 	root, kid := a.named("root"), a.named("kid")
 	a.step(root, 1, run.Running, child("kid", kid))
@@ -88,7 +88,7 @@ func TestFollowGivesTheEntriesOfOneLookInTheOrderTheyWereWritten(t *testing.T) {
 // A child with nothing in its record that can be read is not waited on once
 // its parent has ended; a child that can be read is followed to its own
 // end, also after its parent's.
-func Test_inst_watch_ends_despite_unreadable_child(t *testing.T) {
+func Test_run_watch_ends_despite_unreadable_child(t *testing.T) {
 	a := arrange(t)
 	root, never, slow, sealed := a.named("root"), a.named("never"), a.named("slow"), a.named("sealed")
 	a.step(root, 1, run.Running, child("never", never), child("slow", slow), child("sealed", sealed))
@@ -153,7 +153,7 @@ func unreachable(a *arranged) (failed func() int) {
 
 // A look that cannot reach the store is made again, and nothing is given
 // as changed, gone or failed on its account.
-func Test_inst_watch_store_unreachable_reports_nothing(t *testing.T) {
+func Test_run_watch_store_unreachable_reports_nothing(t *testing.T) {
 	a := arrange(t)
 	root, kid := a.named("root"), a.named("kid")
 	a.step(root, 1, run.Running, child("kid", kid), a.job("work"))
@@ -437,7 +437,7 @@ func TestWatchGivesARunOnceMoreWhenItEnds(t *testing.T) {
 // and ended between two looks: once, as new and ended. A run the listing
 // does not keep is not told, and a finished head that was there before the
 // watch began is never read.
-func Test_inst_watch_reports_run_ended_between_looks(t *testing.T) {
+func Test_run_watch_reports_run_ended_between_looks(t *testing.T) {
 	a := arrange(t)
 	a.hooked.silent = true
 	before, flash, other := a.named("before"), a.named("flash"), a.named("other")
@@ -575,7 +575,7 @@ func TestFollowGoesOnPastStepsTrimmedWhileItWasBehind(t *testing.T) {
 // Look after look, a head that has not changed is read once, and so are a
 // head the listing does not keep and a finished head; a head rewritten is
 // read once more.
-func Test_inst_watch_reads_only_heads_that_changed(t *testing.T) {
+func Test_run_watch_reads_only_heads_that_changed(t *testing.T) {
 	a := arrange(t)
 	a.hooked.silent = true
 	still, moves, other, ended := a.named("still"), a.named("moves"), a.named("other"), a.named("ended")

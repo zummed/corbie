@@ -70,7 +70,7 @@ func refused(err error) bool {
 	return errors.As(err, &r)
 }
 
-func Test_perm_no_lookup_before_check(t *testing.T) {
+func Test_permission_no_lookup_before_check(t *testing.T) {
 	asked := names(t, []string{"127.0.0.1"})
 	// No list could allow it: refused, and the name was not looked up.
 	if _, err := allowed(t, []string{"net:other.test"}, nil).Dial(context.Background(), "svc.test:443"); !refused(err) || *asked != 0 {
@@ -86,7 +86,7 @@ func Test_perm_no_lookup_before_check(t *testing.T) {
 	}
 }
 
-func Test_perm_address_allow_reaches_only_that_address(t *testing.T) {
+func Test_permission_address_allow_reaches_only_that_address(t *testing.T) {
 	port, reached := twoPlaces(t)
 	names(t, []string{"127.0.0.2", "127.0.0.1"})
 	j := allowed(t, []string{"net:127.0.0.1:" + port}, nil)
@@ -98,7 +98,7 @@ func Test_perm_address_allow_reaches_only_that_address(t *testing.T) {
 	}
 }
 
-func Test_perm_connects_only_to_what_was_checked(t *testing.T) {
+func Test_permission_connects_only_to_what_was_checked(t *testing.T) {
 	port, reached := twoPlaces(t)
 	// Every address the name has is checked: the denied one is passed over.
 	asked := names(t, []string{"127.0.0.2", "127.0.0.1"}, []string{"127.0.0.2"})
@@ -181,7 +181,7 @@ func TestDialAndRevealCheckASecretsDestinationAlike(t *testing.T) {
 	}
 }
 
-func Test_perm_program_refused_before_it_is_looked_for(t *testing.T) {
+func Test_permission_program_refused_before_it_is_looked_for(t *testing.T) {
 	const name = "no-such-program-anywhere"
 	j := allowed(t, []string{"exec:git"}, nil)
 	j.SearchPath = "/usr/bin:/bin"
@@ -198,7 +198,7 @@ func Test_perm_program_refused_before_it_is_looked_for(t *testing.T) {
 	}
 }
 
-func Test_perm_one_path_rule_for_every_kind(t *testing.T) {
+func Test_permission_one_path_rule_for_every_kind(t *testing.T) {
 	real := t.TempDir()
 	if err := os.WriteFile(filepath.Join(real, "tool"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
@@ -259,7 +259,7 @@ func TestAWrongValueIsNamedAsAScriptWritesIt(t *testing.T) {
 
 // A port is matched as its number, however it is written: a denied port
 // written with a leading 0 or + is still denied.
-func Test_perm_port_is_matched_as_its_number(t *testing.T) {
+func Test_permission_port_is_matched_as_its_number(t *testing.T) {
 	names(t, []string{"127.0.0.1"})
 	for _, port := range []string{"443", "0443", "+443"} {
 		j := allowed(t, []string{"network"}, []string{"net:svc.test:443"})

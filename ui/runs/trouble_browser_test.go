@@ -113,7 +113,7 @@ func (b *troubled) viewOf(t *testing.T, name string) runView {
 
 func Test_runs_trouble_in_the_browser(t *testing.T) {
 	b := newTrouble(t)
-	t.Run("runs_why_follows_the_record", func(t *testing.T) {
+	t.Run("Test_runs_why_follows_the_record", func(t *testing.T) {
 		names := func(facts []fact) string {
 			var out []string
 			for _, f := range facts {

@@ -43,7 +43,7 @@ func (w *world) put(at string, body any, to ...identity.Card) {
 
 const run = "c1/20261010T120000.000Z-0123456789"
 
-func Test_inst_head_in_both_places_reads_as_finished(t *testing.T) {
+func Test_run_head_in_both_places_reads_as_finished(t *testing.T) {
 	w := newWorld(t)
 	// A controller stopped between the two writes of the move leaves both.
 	w.put(store.RunningHead("ctl", run), &Head{Name: run, Status: Running, Step: 3})
@@ -70,7 +70,7 @@ func (m *moving) Read(ctx context.Context, name string) ([]byte, store.Mark, err
 	return nil, store.None, nil // not among the finished yet, and gone from the running
 }
 
-func Test_inst_head_moves_between_list_and_read(t *testing.T) {
+func Test_run_head_moves_between_list_and_read(t *testing.T) {
 	w := newWorld(t)
 	finished, _ := w.ctl.Write(store.FinishedHead("ctl", run), now, time.Time{}, &Head{Name: run, Status: Done, Step: 4})
 	head, _, err := ReadHead(ctx, &moving{Store: w.s, finished: finished}, w.ctl.Card, run)
@@ -134,7 +134,7 @@ func Test_store_value_moved_to_another_name_refused(t *testing.T) {
 	}
 }
 
-func Test_ctl_latest_step_found_past_stale_head(t *testing.T) {
+func Test_controller_latest_step_found_past_stale_head(t *testing.T) {
 	w := newWorld(t)
 	for n := 1; n <= 5; n++ {
 		w.put(store.Step("ctl", run, n), &Step{Number: n}, w.ctl.Card)

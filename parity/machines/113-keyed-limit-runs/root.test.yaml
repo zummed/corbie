@@ -1,4 +1,4 @@
-# R-ctl-124: limits: { runs } caps the runs of a keyed location, and a send
+# R-controller-124: limits: { runs } caps the runs of a keyed location, and a send
 # past it is noted.
 test: root.yaml
 in: .

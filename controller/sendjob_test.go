@@ -25,7 +25,7 @@ const teller = `
 
 // A send job ends done, with no output, once its event is written; one that
 // is not delivered is noted in the record and ends done all the same.
-func Test_ctl_send_job_is_done_once_written(t *testing.T) {
+func Test_controller_send_job_is_done_once_written(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/tell": teller})
 	w.noted()
@@ -82,7 +82,7 @@ func Test_ctl_send_job_is_done_once_written(t *testing.T) {
 
 // A send job whose event is too large to write fails, saying so, and
 // nothing reaches the receiver: no run, and no file for the key.
-func Test_ctl_send_job_too_large_to_write_fails(t *testing.T) {
+func Test_controller_send_job_too_large_to_write_fails(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/tell": `
 		flow: tell
@@ -108,7 +108,7 @@ func Test_ctl_send_job_too_large_to_write_fails(t *testing.T) {
 // A flow's approve: [send:…] marks a send job to that location, which waits
 // for its hook: the event is written once the hook says yes, and never when
 // it says no.
-func Test_ctl_approve_send_holds_a_send_job(t *testing.T) {
+func Test_controller_approve_send_holds_a_send_job(t *testing.T) {
 	const tell = `
 		flow: tell
 		allow: ["send:**"]
@@ -155,7 +155,7 @@ func Test_ctl_approve_send_holds_a_send_job(t *testing.T) {
 // A send job that names no location declares nothing: with approve:
 // [send:room] and allow: [send:room], its send to a client is not held, and
 // it ends done, not delivered.
-func Test_ctl_approve_send_holds_no_send_job_without_a_location(t *testing.T) {
+func Test_controller_approve_send_holds_no_send_job_without_a_location(t *testing.T) {
 	const tell = `
 		flow: tell
 		allow: ["send:room"]
@@ -199,7 +199,7 @@ const busy = `
 
 // Events a cancelled chart kept under defer: are noted as undelivered in
 // the record of each run that sent one.
-func Test_ctl_kept_events_of_a_cancelled_chart_are_noted(t *testing.T) {
+func Test_controller_kept_events_of_a_cancelled_chart_are_noted(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/room": busy})
 	for _, text := range []string{"one", "two", "three"} {
@@ -227,7 +227,7 @@ func Test_ctl_kept_events_of_a_cancelled_chart_are_noted(t *testing.T) {
 
 // An event a parent sent down that its cancelled child chart kept is noted
 // as undelivered in the parent's record.
-func Test_ctl_kept_events_a_parent_sent_are_noted_to_it(t *testing.T) {
+func Test_controller_kept_events_a_parent_sent_are_noted_to_it(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(`
 		statechart: parent
@@ -280,7 +280,7 @@ const desk = `
 
 // A singleton whose file changed is cancelled and started again on the new
 // file, and the events it kept are noted to their senders.
-func Test_ctl_restart_starts_a_singleton_again_and_notes_kept_events(t *testing.T) {
+func Test_controller_restart_starts_a_singleton_again_and_notes_kept_events(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/desk": desk})
 	old := w.runsOf("desk")[0]
@@ -317,7 +317,7 @@ func Test_ctl_restart_starts_a_singleton_again_and_notes_kept_events(t *testing.
 // A send job's event that the receiver refuses is noted in the flow's
 // record, though the flow ended once the event was written: the note is
 // written after its end, and the flow stays done.
-func Test_ctl_undelivered_note_reaches_an_ended_sender(t *testing.T) {
+func Test_controller_undelivered_note_reaches_an_ended_sender(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{
 		"/t/poke": `
@@ -346,7 +346,7 @@ func Test_ctl_undelivered_note_reaches_an_ended_sender(t *testing.T) {
 // An ended run whose record has a note after its end takes what arrives
 // later as any ended run does: a cancel and an event are refused, a second
 // note is written after the first, and the head follows the latest step.
-func Test_ctl_ended_run_with_a_note_takes_what_comes_later(t *testing.T) {
+func Test_controller_ended_run_with_a_note_takes_what_comes_later(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{
 		"/t/poke": `
@@ -389,7 +389,7 @@ func Test_ctl_ended_run_with_a_note_takes_what_comes_later(t *testing.T) {
 
 // A hook reads a held call or send job as what it is: the location a call
 // starts, or where a send goes, its event and its data.
-func Test_ctl_hook_reads_a_held_call_or_send(t *testing.T) {
+func Test_controller_hook_reads_a_held_call_or_send(t *testing.T) {
 	const tell = `
 		flow: tell
 		allow: ["send:**"]

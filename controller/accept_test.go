@@ -40,7 +40,7 @@ func (w *world) put(by *identity.Identity, message string, msg *run.Message, to 
 	return at
 }
 
-func Test_id_message_checked_before_contents_read(t *testing.T) {
+func Test_identity_message_checked_before_contents_read(t *testing.T) {
 	w := newWorld(t)
 	good := w.clock().Add(time.Hour)
 	// A start as c1 would send it is taken: what follows differs from it in
@@ -149,7 +149,7 @@ func Test_id_message_checked_before_contents_read(t *testing.T) {
 	}
 }
 
-func Test_id_removal_holds_in_every_copy_at_next_pass(t *testing.T) {
+func Test_identity_removal_holds_in_every_copy_at_next_pass(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -247,7 +247,7 @@ func (u *unread) Read(ctx context.Context, name string) ([]byte, store.Mark, err
 	return u.Store.Read(ctx, name)
 }
 
-func Test_ctl_due_wake_not_acted_on_before_inbox_is_read(t *testing.T) {
+func Test_controller_due_wake_not_acted_on_before_inbox_is_read(t *testing.T) {
 	// begin leaves a job's result waiting, a second before the job's due
 	// time, for a controller that next looks an hour later.
 	var id string

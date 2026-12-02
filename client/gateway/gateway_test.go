@@ -158,7 +158,7 @@ func form(c caller, request map[string]any) []part {
 	return []part{{name: "start", contents: string(data)}}
 }
 
-func TestGateway(t *testing.T) {
+func Test_client_gateway(t *testing.T) {
 	local, err := client.NewLocal(context.Background(), permission.Layer{}, nil)
 	if err != nil {
 		t.Fatal(err)

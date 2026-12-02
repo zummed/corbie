@@ -253,7 +253,7 @@ func Test_ssh_refused_without_permission(t *testing.T) {
 	}
 }
 
-func Test_plug_ssh_host_key_given_or_waived_outright(t *testing.T) {
+func Test_plugin_ssh_host_key_given_or_waived_outright(t *testing.T) {
 	signer, private := newKey(t)
 	other, _ := newKey(t)
 	m := &machine{key: signer.PublicKey()}
@@ -299,7 +299,7 @@ func Test_plug_ssh_host_key_given_or_waived_outright(t *testing.T) {
 	}
 }
 
-func Test_plug_ssh_sign_in_as_handle_both_ways(t *testing.T) {
+func Test_plugin_ssh_sign_in_as_handle_both_ways(t *testing.T) {
 	signer, private := newKey(t)
 	secrets := map[string]string{"BUILD_KEY": private, "BUILD_PASSWORD": "correct horse", "WRONG": "battery staple"}
 	opt := plugin.Options{"user": "deploy", "hostKey": "unchecked", "command": "echo hello"}
@@ -347,7 +347,7 @@ func Test_plug_ssh_sign_in_as_handle_both_ways(t *testing.T) {
 	}
 }
 
-func Test_plug_every_wait_has_a_deadline(t *testing.T) {
+func Test_plugin_every_wait_has_a_deadline(t *testing.T) {
 	wait = 200 * time.Millisecond
 	t.Cleanup(func() { wait = time.Minute })
 	signer, private := newKey(t)
@@ -378,7 +378,7 @@ func Test_plug_every_wait_has_a_deadline(t *testing.T) {
 	}
 }
 
-func Test_plug_wrapped_library_makes_no_lookup(t *testing.T) {
+func Test_plugin_wrapped_library_makes_no_lookup(t *testing.T) {
 	// A name reaches the check as it was written, not looked up, with the
 	// port a machine is reached on unless the address says another.
 	opt := plugin.Options{"user": "deploy", "password": plugin.NewSecret("P"), "hostKey": "unchecked", "command": "uptime"}

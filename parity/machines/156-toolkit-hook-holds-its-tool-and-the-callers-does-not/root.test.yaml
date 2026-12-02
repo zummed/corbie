@@ -1,4 +1,4 @@
-# R-kit-06, R-perm-69: a toolkit's hooks run for its tools' jobs and read
+# R-toolkit-06, R-permission-69: a toolkit's hooks run for its tools' jobs and read
 # job.tool, with the request's said; a caller's hooks do not.
 test: root.yaml
 in: .

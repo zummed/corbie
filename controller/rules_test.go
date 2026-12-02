@@ -32,7 +32,7 @@ func events(step *run.Step) string {
 	return strings.Join(names, " ")
 }
 
-func Test_ctl_start_taken_alone_before_other_messages(t *testing.T) {
+func Test_controller_start_taken_alone_before_other_messages(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	// Events are waiting with the start, before any pass.
@@ -49,7 +49,7 @@ func Test_ctl_start_taken_alone_before_other_messages(t *testing.T) {
 	}
 }
 
-func Test_ctl_events_on_one_link_arrive_in_order_sent(t *testing.T) {
+func Test_controller_events_on_one_link_arrive_in_order_sent(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(`
 		statechart: ordered
@@ -69,7 +69,7 @@ func Test_ctl_events_on_one_link_arrive_in_order_sent(t *testing.T) {
 	}
 }
 
-func Test_ctl_cancel_or_timeout_beats_events_in_one_step(t *testing.T) {
+func Test_controller_cancel_or_timeout_beats_events_in_one_step(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
@@ -88,7 +88,7 @@ func Test_ctl_cancel_or_timeout_beats_events_in_one_step(t *testing.T) {
 	}
 }
 
-func Test_ctl_cancel_reaches_child_not_yet_started(t *testing.T) {
+func Test_controller_cancel_reaches_child_not_yet_started(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(family, nil, nil)
 	w.pass() // the parent's first step: the child's start is in the inbox
@@ -114,7 +114,7 @@ func Test_ctl_cancel_reaches_child_not_yet_started(t *testing.T) {
 	}
 }
 
-func Test_ctl_first_step_without_head_is_finished(t *testing.T) {
+func Test_controller_first_step_without_head_is_finished(t *testing.T) {
 	want, _ := play(t, 1<<40)
 	// Stopped straight after writing the first step, before any head.
 	if got, _ := play(t, 1); got != want {
@@ -122,7 +122,7 @@ func Test_ctl_first_step_without_head_is_finished(t *testing.T) {
 	}
 }
 
-func Test_ctl_unfinished_step_finished_before_next_is_written(t *testing.T) {
+func Test_controller_unfinished_step_finished_before_next_is_written(t *testing.T) {
 	want, _ := play(t, 1<<40)
 	for _, n := range []int64{2, 3, 4, 5, 6, 7} {
 		if got, _ := play(t, n); got != want {
@@ -131,7 +131,7 @@ func Test_ctl_unfinished_step_finished_before_next_is_written(t *testing.T) {
 	}
 }
 
-func Test_ctl_message_past_its_time_named_by_step_still_finishes_it(t *testing.T) {
+func Test_controller_message_past_its_time_named_by_step_still_finishes_it(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	inner := w.ctrl.Store
@@ -153,7 +153,7 @@ func Test_ctl_message_past_its_time_named_by_step_still_finishes_it(t *testing.T
 	}
 }
 
-func Test_ctl_message_to_self_outlives_absent_controller(t *testing.T) {
+func Test_controller_message_to_self_outlives_absent_controller(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(family, nil, nil)
 	w.pass() // the child's start is written
@@ -167,7 +167,7 @@ func Test_ctl_message_to_self_outlives_absent_controller(t *testing.T) {
 	}
 }
 
-func Test_ctl_wake_for_something_no_longer_waited_on_does_nothing(t *testing.T) {
+func Test_controller_wake_for_something_no_longer_waited_on_does_nothing(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
@@ -186,7 +186,7 @@ func Test_ctl_wake_for_something_no_longer_waited_on_does_nothing(t *testing.T) 
 	}
 }
 
-func Test_ctl_message_for_removed_run_dropped(t *testing.T) {
+func Test_controller_message_for_removed_run_dropped(t *testing.T) {
 	w := newWorld(t)
 	gone := "c1/20200101T000000.000Z-0000000000"
 	r1 := w.party("r1", identity.Runner)
@@ -206,7 +206,7 @@ func Test_ctl_message_for_removed_run_dropped(t *testing.T) {
 	}
 }
 
-func Test_ctl_refusal_receipt_written_before_message_deleted(t *testing.T) {
+func Test_controller_refusal_receipt_written_before_message_deleted(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
@@ -237,7 +237,7 @@ func Test_ctl_refusal_receipt_written_before_message_deleted(t *testing.T) {
 	}
 }
 
-func Test_ctl_repeated_message_recognised_by_fresh_controller(t *testing.T) {
+func Test_controller_repeated_message_recognised_by_fresh_controller(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
@@ -272,7 +272,7 @@ func (f *failingLists) List(ctx context.Context, under string) ([]store.Listed, 
 	return f.Store.List(ctx, under)
 }
 
-func Test_ctl_unreadable_runner_ends_pass_not_run(t *testing.T) {
+func Test_controller_unreadable_runner_ends_pass_not_run(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -298,7 +298,7 @@ func Test_ctl_unreadable_runner_ends_pass_not_run(t *testing.T) {
 	}
 }
 
-func Test_ctl_step_that_cannot_reach_store_is_not_a_failed_step(t *testing.T) {
+func Test_controller_step_that_cannot_reach_store_is_not_a_failed_step(t *testing.T) {
 	want, _ := play(t, 1<<40)
 	for n := int64(0); n < 12; n++ {
 		got, _ := play(t, n)
@@ -327,7 +327,7 @@ func (c *counting) Write(ctx context.Context, name string, value []byte, how sto
 	return c.Store.Write(ctx, name, value, how)
 }
 
-func Test_ctl_thousand_jobs_sent_in_bounded_batches(t *testing.T) {
+func Test_controller_thousand_jobs_sent_in_bounded_batches(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -359,7 +359,7 @@ func Test_ctl_thousand_jobs_sent_in_bounded_batches(t *testing.T) {
 	}
 }
 
-func Test_mach_undelivered_event_is_named_in_record(t *testing.T) {
+func Test_machine_undelivered_event_is_named_in_record(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(`
 		statechart: lonely
@@ -386,7 +386,7 @@ func Test_mach_undelivered_event_is_named_in_record(t *testing.T) {
 	}
 }
 
-func Test_mach_ticket_not_derivable_from_public_names(t *testing.T) {
+func Test_machine_ticket_not_derivable_from_public_names(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(door, nil, map[string]any{"greeting": "x"})
 	w.settle()
@@ -421,7 +421,7 @@ func Test_mach_ticket_not_derivable_from_public_names(t *testing.T) {
 	}
 }
 
-func Test_mach_emit_delivered_twice_is_taken_once(t *testing.T) {
+func Test_machine_emit_delivered_twice_is_taken_once(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -456,7 +456,7 @@ func Test_mach_emit_delivered_twice_is_taken_once(t *testing.T) {
 // A value an attempt emits is given to the machine once, and one from an
 // attempt that another has followed is not given at all. The next attempt's
 // values count from the first, and are given again.
-func Test_ctl_later_attempt_emits_not_delivered_twice(t *testing.T) {
+func Test_controller_later_attempt_emits_not_delivered_twice(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -567,7 +567,7 @@ func TestEveryUnsetSecretIsNamed(t *testing.T) {
 	}
 }
 
-func Test_perm_layers_travel_apart(t *testing.T) {
+func Test_permission_layers_travel_apart(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{Allow: []string{"all"}}, nil)
@@ -703,7 +703,7 @@ func TestControllerSecret(t *testing.T) {
 	}
 }
 
-func Test_ctl_wake_time_fixed_by_entry(t *testing.T) {
+func Test_controller_wake_time_fixed_by_entry(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(`
 		statechart: timed
@@ -793,7 +793,7 @@ func (m *meanwhile) Write(ctx context.Context, name string, value []byte, how st
 	return m.Store.Write(ctx, name, value, how)
 }
 
-func Test_ctl_head_write_that_finds_a_change_reads_again(t *testing.T) {
+func Test_controller_head_write_that_finds_a_change_reads_again(t *testing.T) {
 	// One copy has written step 2 and is about to bring the head to it.
 	// Before its write lands, another copy brings the head to step 2 and
 	// then to step 3.
@@ -992,7 +992,7 @@ func TestSecretALayerDoesNotAllowIsNotSentAndItsJobIsDenied(t *testing.T) {
 // A start's list that cannot be read is refused by the client's package
 // before anything is sent, and by the controller where a client sent it all
 // the same: a deny entry that matches nothing would be believed in force.
-func Test_ctl_start_with_a_list_that_cannot_be_read_is_refused(t *testing.T) {
+func Test_controller_start_with_a_list_that_cannot_be_read_is_refused(t *testing.T) {
 	w := newWorld(t)
 	at, _ := w.place(w.client, waiting, nil)
 	bad := &permission.Layer{Allow: []string{"all"}, Deny: []string{"this is no permission"}}

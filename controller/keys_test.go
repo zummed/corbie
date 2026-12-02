@@ -194,7 +194,7 @@ func (w *world) sentBy(id string) []run.Ask {
 // event, and goes to that run after. The run's head names its location, its
 // key and the sender's step as its cause, and its record names the sender's
 // address.
-func Test_chart_send_to_a_key_starts_a_run_then_delivers(t *testing.T) {
+func Test_statechart_send_to_a_key_starts_a_run_then_delivers(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "one")
@@ -238,7 +238,7 @@ func Test_chart_send_to_a_key_starts_a_run_then_delivers(t *testing.T) {
 // A send to { at } goes to the singleton's run. With none running, or where
 // nothing is recorded, it is written in the sender's record as undelivered,
 // saying which, and fails nothing.
-func Test_chart_send_to_a_singleton_with_no_run_is_undelivered(t *testing.T) {
+func Test_statechart_send_to_a_singleton_with_no_run_is_undelivered(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/bell": `
 		statechart: bell
@@ -274,7 +274,7 @@ func Test_chart_send_to_a_singleton_with_no_run_is_undelivered(t *testing.T) {
 // its start, and a flow, which takes no sent event, only its start, with the
 // event's data as its input. No run takes a key's file, and the sender's
 // record notes nothing.
-func Test_ctl_send_to_a_transient_location_starts_a_run(t *testing.T) {
+func Test_controller_send_to_a_transient_location_starts_a_run(t *testing.T) {
 	w := newWorld(t)
 	w.newRunner()
 	sender := w.rooms(map[string]string{
@@ -338,7 +338,7 @@ func Test_ctl_send_to_a_transient_location_starts_a_run(t *testing.T) {
 // A send that would start a run of a transient location is refused by its
 // receive: as a keyed start is: the sender's record notes it undelivered, a
 // client's receipt says refused, and no run starts.
-func Test_ctl_send_to_a_transient_location_is_refused_by_receive(t *testing.T) {
+func Test_controller_send_to_a_transient_location_is_refused_by_receive(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/picky": `
 		statechart: picky
@@ -363,7 +363,7 @@ func Test_ctl_send_to_a_transient_location_is_refused_by_receive(t *testing.T) {
 }
 
 // A key is free again once its run ends, and so is a singleton's.
-func Test_ctl_key_is_free_once_its_run_ends(t *testing.T) {
+func Test_controller_key_is_free_once_its_run_ends(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/bell": `
 		statechart: bell
@@ -405,7 +405,7 @@ func Test_store_a_key_is_in_no_name(t *testing.T) {
 
 // One key at two locations is two runs, and a send names the run of the
 // location it is sent to.
-func Test_ctl_a_key_names_runs_of_one_location(t *testing.T) {
+func Test_controller_a_key_names_runs_of_one_location(t *testing.T) {
 	w := newWorld(t)
 	other := strings.Replace(router, "at: room", "at: hall", 1)
 	sender := w.rooms(map[string]string{"/t/hall": talk, "/t/other": other})
@@ -426,7 +426,7 @@ func Test_ctl_a_key_names_runs_of_one_location(t *testing.T) {
 }
 
 // A key past its bound, or empty, is undelivered before anything is read.
-func Test_mach_key_past_its_bound_writes_nothing(t *testing.T) {
+func Test_machine_key_past_its_bound_writes_nothing(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/keys": `
 		statechart: keys
@@ -469,7 +469,7 @@ func Test_mach_key_past_its_bound_writes_nothing(t *testing.T) {
 
 // A run's data that does not fit its machine's input fails the run as it
 // starts, and the sender's record says so. The key is free again.
-func Test_ctl_send_whose_data_does_not_fit_fails_in_the_senders_record(t *testing.T) {
+func Test_controller_send_whose_data_does_not_fit_fails_in_the_senders_record(t *testing.T) {
 	w := newWorld(t)
 	strict := strings.Replace(talk, "initial: open", "input: { count: number }\n\tinitial: open", 1)
 	sender := w.rooms(map[string]string{"/t/room": strict})
@@ -489,7 +489,7 @@ func Test_ctl_send_whose_data_does_not_fit_fails_in_the_senders_record(t *testin
 
 // A flow takes no sent event: a send to a flow's run by its ID is noted as
 // undelivered.
-func Test_ctl_send_to_a_flow_or_agent_run_is_undelivered(t *testing.T) {
+func Test_controller_send_to_a_flow_or_agent_run_is_undelivered(t *testing.T) {
 	w := newWorld(t)
 	w.newRunner()
 	sender := w.rooms(map[string]string{"/t/work": `
@@ -511,7 +511,7 @@ func Test_ctl_send_to_a_flow_or_agent_run_is_undelivered(t *testing.T) {
 
 // Stopped after any single write, with a run ending as events are sent to its
 // key, every event reaches a run once and in the order it was sent.
-func Test_ctl_key_stopped_after_every_write(t *testing.T) {
+func Test_controller_key_stopped_after_every_write(t *testing.T) {
 	want, _ := playKeys(t, 1<<40)
 	if want != "[one bye] [two three]" {
 		t.Fatalf("a run never stopped was told %s", want)
@@ -568,7 +568,7 @@ func playKeys(t *testing.T, stopAfter int64) (string, bool) {
 
 // Two senders race to start one key: one run starts, and each event reaches
 // it in each sender's order.
-func Test_ctl_two_senders_race_for_one_key(t *testing.T) {
+func Test_controller_two_senders_race_for_one_key(t *testing.T) {
 	w := newWorld(t)
 	first := w.rooms(nil)
 	second := w.router()
@@ -589,7 +589,7 @@ func Test_ctl_two_senders_race_for_one_key(t *testing.T) {
 
 // Two senders race, stopped after any single write: one run starts, and each
 // event is given to it once.
-func Test_ctl_two_senders_stopped_after_every_write(t *testing.T) {
+func Test_controller_two_senders_stopped_after_every_write(t *testing.T) {
 	for n := int64(0); ; n++ {
 		w := newWorld(t)
 		first := w.rooms(nil)
@@ -627,7 +627,7 @@ func Test_ctl_two_senders_stopped_after_every_write(t *testing.T) {
 }
 
 // Two controllers at once race the same way.
-func Test_ctl_two_copies_race_for_one_key(t *testing.T) {
+func Test_controller_two_copies_race_for_one_key(t *testing.T) {
 	for range 5 {
 		w := newWorld(t)
 		first := w.rooms(nil)
@@ -668,7 +668,7 @@ func Test_ctl_two_copies_race_for_one_key(t *testing.T) {
 // An event sent to a key whose run ended before it took the event starts a
 // fresh run with it. One sent to a singleton whose run has ended, or to a run
 // by its ID that has ended, is noted in the sender's record.
-func Test_ctl_event_for_a_run_that_ended_starts_anew_or_is_noted(t *testing.T) {
+func Test_controller_event_for_a_run_that_ended_starts_anew_or_is_noted(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/bell": `
 		statechart: bell
@@ -700,7 +700,7 @@ func Test_ctl_event_for_a_run_that_ended_starts_anew_or_is_noted(t *testing.T) {
 
 // An event in flight to a run that has ended goes to the run that has the
 // key by then, under the name it was sent with.
-func Test_ctl_event_in_flight_goes_to_the_run_that_has_the_key_now(t *testing.T) {
+func Test_controller_event_in_flight_goes_to_the_run_that_has_the_key_now(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "one")
@@ -718,7 +718,7 @@ func Test_ctl_event_in_flight_goes_to_the_run_that_has_the_key_now(t *testing.T)
 // An event on its way to another run is taken before a later one from the
 // same sender to the same key, which it would otherwise be taken for a copy
 // of, and lost.
-func Test_ctl_event_on_its_way_is_not_overtaken(t *testing.T) {
+func Test_controller_event_on_its_way_is_not_overtaken(t *testing.T) {
 	for range 8 {
 		w := newWorld(t)
 		sender := w.rooms(nil)
@@ -750,7 +750,7 @@ func Test_ctl_event_on_its_way_is_not_overtaken(t *testing.T) {
 // A send to a run by its ID from a sender whose earlier send to a key at that
 // location is on its way to another run waits for it: the run hears both, in
 // the order sent, and drops neither.
-func Test_ctl_direct_send_waits_behind_a_moved_send(t *testing.T) {
+func Test_controller_direct_send_waits_behind_a_moved_send(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "one")
@@ -801,7 +801,7 @@ func Test_ctl_direct_send_waits_behind_a_moved_send(t *testing.T) {
 
 // An event moved twice is noted twice in its sender's record, and the last
 // note names the run that took it.
-func Test_ctl_event_moved_twice_is_noted_twice(t *testing.T) {
+func Test_controller_event_moved_twice_is_noted_twice(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "one")
@@ -841,7 +841,7 @@ func Test_ctl_event_moved_twice_is_noted_twice(t *testing.T) {
 
 // A file a crash left, naming a run that has ended or that never began,
 // blocks nothing.
-func Test_ctl_stale_key_file_blocks_no_key(t *testing.T) {
+func Test_controller_stale_key_file_blocks_no_key(t *testing.T) {
 	gone := "c1/20261010T120000.000Z-0000000000"
 	for name, plant := range map[string]func(w *world){
 		"a run that has ended": func(w *world) {
@@ -890,7 +890,7 @@ func (h *hiding) List(ctx context.Context, under string) ([]store.Listed, error)
 // A key's file whose run has not taken its first step keeps the key while
 // its start is waiting: a controller stopped between the two leaves it so.
 // A send to the key goes to that run once it starts, and starts no other.
-func Test_ctl_key_file_of_a_start_still_waiting_is_kept(t *testing.T) {
+func Test_controller_key_file_of_a_start_still_waiting_is_kept(t *testing.T) {
 	w := newWorld(t)
 	first := w.rooms(nil)
 	second := w.router()
@@ -927,7 +927,7 @@ func Test_ctl_key_file_of_a_start_still_waiting_is_kept(t *testing.T) {
 // A run started by a send outlives its sender with what it was given: its
 // definition, the machines and scripts it names, and the blobs in the event
 // are in its own record, and it outlives a submit that drains its file.
-func Test_ctl_keyed_root_outlives_its_sender(t *testing.T) {
+func Test_controller_keyed_root_outlives_its_sender(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
 	keeper := `
@@ -1009,7 +1009,7 @@ func Test_ctl_keyed_root_outlives_its_sender(t *testing.T) {
 // A chain of sends that each start a run ends at the depth limit of the file
 // of the run that would pass it: a run started by a send sits one level below
 // its sender, and fails as it starts, telling its sender.
-func Test_ctl_chain_of_sends_ends_at_the_depth_limit(t *testing.T) {
+func Test_controller_chain_of_sends_ends_at_the_depth_limit(t *testing.T) {
 	w := newWorld(t)
 	files := map[string]string{}
 	for n := 1; n <= 6; n++ {
@@ -1058,7 +1058,7 @@ func Test_ctl_chain_of_sends_ends_at_the_depth_limit(t *testing.T) {
 // A send to a key reads its file, and the location's file when it starts a
 // run. It lists nothing at a location with no limit on its runs, and lists
 // the keys once a step at one with a limit.
-func Test_ctl_send_to_a_key_lists_nothing(t *testing.T) {
+func Test_controller_send_to_a_key_lists_nothing(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "one")
@@ -1100,7 +1100,7 @@ func Test_ctl_send_to_a_key_lists_nothing(t *testing.T) {
 // A machine takes all the events waiting in one step, so messages that arrive
 // together are sent on together, however many there are. Their keys are read
 // side by side, so a step that fits in a pass needs no more than a pass.
-func Test_ctl_step_sends_to_any_number_of_keys(t *testing.T) {
+func Test_controller_step_sends_to_any_number_of_keys(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	for chat := range 300 {
@@ -1141,7 +1141,7 @@ func (s *delayedKeys) Read(ctx context.Context, name string) ([]byte, store.Mark
 
 // A machine made while running talks only to its parent and its children,
 // whatever the job that starts it lists: a send to an address fails it.
-func Test_ctl_made_machine_sends_to_no_address(t *testing.T) {
+func Test_controller_made_machine_sends_to_no_address(t *testing.T) {
 	const job = `
 		flow: maker
 		stages:
@@ -1188,7 +1188,7 @@ func Test_ctl_made_machine_sends_to_no_address(t *testing.T) {
 
 // Each run a send starts has a seed of its own, so no two issue one ticket,
 // though one sender started them from one file.
-func Test_ctl_keyed_runs_of_one_sender_share_no_ticket(t *testing.T) {
+func Test_controller_keyed_runs_of_one_sender_share_no_ticket(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/room": `
 		statechart: talk
@@ -1214,7 +1214,7 @@ func Test_ctl_keyed_runs_of_one_sender_share_no_ticket(t *testing.T) {
 // A run a send starts takes nothing from its sender: no layer, no label, no
 // hook, and the values of its own location. Its marked job waits for its own
 // file's hooks, and with none it is denied.
-func Test_ctl_sent_root_takes_nothing_from_its_sender(t *testing.T) {
+func Test_controller_sent_root_takes_nothing_from_its_sender(t *testing.T) {
 	w := newWorld(t)
 	w.newRunner()
 	held := `
@@ -1260,7 +1260,7 @@ func Test_ctl_sent_root_takes_nothing_from_its_sender(t *testing.T) {
 }
 
 // One sender's events reach a key in the order sent, once each.
-func Test_ctl_keyed_events_arrive_once_in_order(t *testing.T) {
+func Test_controller_keyed_events_arrive_once_in_order(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	want := []string{}
@@ -1302,7 +1302,7 @@ func (w *world) sentAgain(ops []store.Op) int {
 // A carry-out done again writes an event that has been taken. It goes to the
 // run the step names, whether that run started for it, took it running, or
 // has ended since, and no run is given it twice.
-func Test_ctl_carry_out_done_again_gives_a_key_no_event_twice(t *testing.T) {
+func Test_controller_carry_out_done_again_gives_a_key_no_event_twice(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.noted()
@@ -1334,7 +1334,7 @@ func Test_ctl_carry_out_done_again_gives_a_key_no_event_twice(t *testing.T) {
 // An event of any other sender that ends a run in the same step as an event
 // sent to a key would leave that event given and not acted on: it is taken
 // first or left for the next step, and goes on to a new run.
-func Test_ctl_keyed_event_is_never_given_after_the_run_ends(t *testing.T) {
+func Test_controller_keyed_event_is_never_given_after_the_run_ends(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "one")
@@ -1358,7 +1358,7 @@ func Test_ctl_keyed_event_is_never_given_after_the_run_ends(t *testing.T) {
 // An event sent to a run by its ID that arrives in the step that ends the
 // run is taken there and not acted on, as an event with no rule is: it is
 // in the run's record, and its sender is not told it was undelivered.
-func Test_ctl_direct_event_with_the_runs_end_is_taken_and_not_acted_on(t *testing.T) {
+func Test_controller_direct_event_with_the_runs_end_is_taken_and_not_acted_on(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "one")
@@ -1382,7 +1382,7 @@ func Test_ctl_direct_event_with_the_runs_end_is_taken_and_not_acted_on(t *testin
 
 // The event names Corbie gives a machine cannot be sent, and a run's own
 // timer and ticket names are undelivered at the run.
-func Test_chart_send_cannot_take_an_events_own_name(t *testing.T) {
+func Test_statechart_send_cannot_take_an_events_own_name(t *testing.T) {
 	for _, name := range []string{machine.Start, machine.Done, machine.Failed, machine.Timer, machine.Call} {
 		_, err := machine.Parse([]byte(dedent(`
 			statechart: s
@@ -1506,7 +1506,7 @@ const keyAndChild = `
 // A step's events are written in the order sent, so a controller stopped
 // between two of them never has a run hear the later and take the earlier for
 // a copy.
-func Test_ctl_events_of_a_step_stopped_after_every_write(t *testing.T) {
+func Test_controller_events_of_a_step_stopped_after_every_write(t *testing.T) {
 	child := strings.Replace(talk, "\tlifetime: keyed\n", "", 1)
 	for _, chart := range []string{keyAndChild, twoToChild} {
 		play := func(stopAfter int64) ([]string, bool) {
@@ -1548,7 +1548,7 @@ func Test_ctl_events_of_a_step_stopped_after_every_write(t *testing.T) {
 
 // Two runs whose IDs begin alike are two senders, and a client is a sender
 // apart from every run.
-func Test_ctl_senders_with_names_that_begin_alike_are_apart(t *testing.T) {
+func Test_controller_senders_with_names_that_begin_alike_are_apart(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(nil)
 	stamp := store.Stamp(w.now)
@@ -1580,7 +1580,7 @@ func Test_ctl_senders_with_names_that_begin_alike_are_apart(t *testing.T) {
 }
 
 // No client can send an event under a name Corbie gives a machine.
-func Test_mach_no_event_takes_a_name_of_corbies(t *testing.T) {
+func Test_machine_no_event_takes_a_name_of_corbies(t *testing.T) {
 	for _, name := range []string{machine.Start, machine.Done, machine.Failed, machine.Timer} {
 		w := newWorld(t)
 		sender := w.rooms(nil)
@@ -1600,7 +1600,7 @@ func Test_mach_no_event_takes_a_name_of_corbies(t *testing.T) {
 
 // A runner's word cannot end a job or start a chart: a value emitted under a
 // name of Corbie's is dropped.
-func Test_mach_emitted_value_takes_no_name_of_corbies(t *testing.T) {
+func Test_machine_emitted_value_takes_no_name_of_corbies(t *testing.T) {
 	for _, name := range []string{machine.Start, machine.Done, machine.Failed, machine.Timer} {
 		w := newWorld(t)
 		r1 := w.party("r1", identity.Runner)
@@ -1653,7 +1653,7 @@ func (w *world) keyedMessage() (string, []byte) {
 // A carry-out done again, long after the run it started has ended and has
 // forgotten its sender, writes the message that started it. That is dropped:
 // it does not start the run again, and it holds up nothing the sender sends.
-func Test_ctl_start_written_again_after_its_run_ended_holds_up_nothing(t *testing.T) {
+func Test_controller_start_written_again_after_its_run_ended_holds_up_nothing(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "one")
@@ -1717,7 +1717,7 @@ func (s *moving) Delete(ctx context.Context, name string, how store.How) (bool, 
 
 // An event another copy has moved on stays, and the sender's record does not
 // say it was lost.
-func Test_ctl_event_another_copy_moved_on_is_not_noted_as_lost(t *testing.T) {
+func Test_controller_event_another_copy_moved_on_is_not_noted_as_lost(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/bell": `
 		statechart: bell
@@ -1789,7 +1789,7 @@ func (e *emptying) Write(ctx context.Context, name string, value []byte, how sto
 // A run a send starts that fails as it starts, for a definition that is no
 // longer in the store, for its depth or for its input, adds the reason to
 // its sender's record. Its first step is failed, and its key is free.
-func Test_ctl_sent_root_fails_at_start_and_tells_its_sender(t *testing.T) {
+func Test_controller_sent_root_fails_at_start_and_tells_its_sender(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		when string // the definition's blobs go once a write is made under it
@@ -1858,7 +1858,7 @@ func (w *world) startsRun(name string) bool {
 // before its message, so a later step of the sender sends to that run, also
 // while its start is waiting. One run starts, it is told both events in
 // order, and the sender's record holds no note.
-func Test_ctl_later_step_sends_to_the_run_an_earlier_step_started(t *testing.T) {
+func Test_controller_later_step_sends_to_the_run_an_earlier_step_started(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/twice": twice})
 	inner := w.ctrl.Store
@@ -1911,7 +1911,7 @@ func Test_ctl_later_step_sends_to_the_run_an_earlier_step_started(t *testing.T) 
 }
 
 // A send whose run is refused as it starts leaves no file for its key.
-func Test_ctl_refused_start_leaves_no_key_file(t *testing.T) {
+func Test_controller_refused_start_leaves_no_key_file(t *testing.T) {
 	w := newWorld(t)
 	w.rooms(map[string]string{
 		"/t/twice": twice,
@@ -1933,7 +1933,7 @@ func Test_ctl_refused_start_leaves_no_key_file(t *testing.T) {
 // An event on its way to a run that has ended, when a later event from the
 // same sender has started a run that has not begun, is taken by that run
 // first: the run begins with it.
-func Test_ctl_event_moved_to_a_run_not_yet_begun_is_taken_first(t *testing.T) {
+func Test_controller_event_moved_to_a_run_not_yet_begun_is_taken_first(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "one")

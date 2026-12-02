@@ -165,7 +165,7 @@ func Test_yaml_write(t *testing.T) {
 
 // A map is written with its keys in the order the script wrote them, at
 // every depth, and reads back in that order.
-func Test_plug_map_written_out_in_its_order(t *testing.T) {
+func Test_plugin_map_written_out_in_its_order(t *testing.T) {
 	data := plugin.NewOrdered().Set("name", "tea").Set("sizes", []any{1.0, 2.0}).Set("hot", "true").
 		Set("deep", plugin.NewOrdered().Set("b", "x").Set("a", "w"))
 	out, err := call(t, "write", data)

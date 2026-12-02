@@ -102,7 +102,7 @@ func TestIdentityInBucket(t *testing.T) {
 	}
 }
 
-func Test_id_identity_in_bucket_never_replaced(t *testing.T) {
+func Test_identity_identity_in_bucket_never_replaced(t *testing.T) {
 	ctx := context.Background()
 	k, address := keeping(t)
 	first := Config{Dir: t.TempDir()}
@@ -155,7 +155,7 @@ func Test_id_identity_in_bucket_never_replaced(t *testing.T) {
 	}
 }
 
-func Test_id_config_with_file_and_address_refused(t *testing.T) {
+func Test_identity_config_with_file_and_address_refused(t *testing.T) {
 	ctx := context.Background()
 	_, address := keeping(t)
 	c := Config{Dir: t.TempDir()}

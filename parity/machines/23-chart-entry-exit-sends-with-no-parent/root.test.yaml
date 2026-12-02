@@ -1,4 +1,4 @@
-# R-mach-56: what a root sends up is written in its record, so the three sends
+# R-machine-56: what a root sends up is written in its record, so the three sends
 # are there to be seen.
 test: root.yaml
 in: .

@@ -142,7 +142,7 @@ func TestStartTakesAPartAsAFieldOrAFile(t *testing.T) {
 
 // A start that is not the form a start is, is refused, the answer says
 // what is wrong, and nothing is uploaded and nothing sent.
-func TestStartThatIsNoUploadFormIsRefused(t *testing.T) {
+func Test_client_start_that_is_no_upload_form_is_refused(t *testing.T) {
 	c0, c := alone(t)
 	start := part{name: "start", contents: `{"at": "/door"}`}
 	for what, sent := range map[string]struct {

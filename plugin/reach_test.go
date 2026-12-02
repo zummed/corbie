@@ -234,7 +234,7 @@ func callsJob(n ast.Node, names []string) bool {
 	return calls
 }
 
-func Test_plug_bundled_reach_only_through_ways_out(t *testing.T) {
+func Test_plugin_bundled_reach_only_through_ways_out(t *testing.T) {
 	// Every plugin that comes with Corbie is one the bundle brings in.
 	set := token.NewFileSet()
 	bundle, err := parser.ParseFile(set, filepath.Join("bundled", "bundled.go"), nil, parser.ImportsOnly)
@@ -417,7 +417,7 @@ var ownReach = map[string][]string{
 }
 
 // The public package reaches outside the process only by the uses listed.
-func Test_plug_package_reach_is_listed(t *testing.T) {
+func Test_plugin_package_reach_is_listed(t *testing.T) {
 	reaching := []string{"os", "os/exec", "os/user", "net", "net/http", "syscall"}
 	entries, err := os.ReadDir(".")
 	if err != nil {

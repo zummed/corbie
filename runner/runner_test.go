@@ -290,7 +290,7 @@ func TestTwoCopiesRunAJobOnce(t *testing.T) {
 	}
 }
 
-func Test_run_copy_at_its_limit_leaves_jobs_unmarked(t *testing.T) {
+func Test_runner_copy_at_its_limit_leaves_jobs_unmarked(t *testing.T) {
 	w := newWorld(t)
 	for _, name := range []string{"a", "b", "c", "d"} {
 		w.job(w.ctl, name, `const until = Date.now() + 150; while (Date.now() < until) {}; return job.name`, nil)
@@ -339,7 +339,7 @@ func TestOverdueJobIsNotStarted(t *testing.T) {
 	}
 }
 
-func Test_id_refused_message_removed_from_inbox(t *testing.T) {
+func Test_identity_refused_message_removed_from_inbox(t *testing.T) {
 	w := newWorld(t)
 	stranger, _ := identity.New("ctl", identity.Controller) // another key under the controller's name
 	other, _ := identity.New("elsewhere", identity.Controller)
@@ -366,7 +366,7 @@ func Test_id_refused_message_removed_from_inbox(t *testing.T) {
 	}
 }
 
-func Test_id_runner_ceiling_chosen_by_jobs_signer(t *testing.T) {
+func Test_identity_runner_ceiling_chosen_by_jobs_signer(t *testing.T) {
 	w := newWorld(t)
 	other, _ := identity.New("ctl2", identity.Controller)
 	script := `return env.get("HOME", { otherwise: "unset" }) !== null`
@@ -391,7 +391,7 @@ func Test_id_runner_ceiling_chosen_by_jobs_signer(t *testing.T) {
 	}
 }
 
-func Test_run_job_with_cancel_waiting_is_not_started(t *testing.T) {
+func Test_runner_job_with_cancel_waiting_is_not_started(t *testing.T) {
 	w := newWorld(t)
 	message := w.job(w.ctl, "unwanted", `emit("ran", 1); return 1`, nil)
 	at := store.Message("r1", "ctl", message+".cancel")
@@ -456,7 +456,7 @@ func there(file string) bool {
 	return err == nil
 }
 
-func Test_run_cancel_stops_script_waiting_in_a_call(t *testing.T) {
+func Test_runner_cancel_stops_script_waiting_in_a_call(t *testing.T) {
 	w := newWorld(t)
 	began, over, message := w.stuck(time.Minute)
 	// The cancel is left once the script is inside the call.
@@ -541,7 +541,7 @@ func TestDeadProcessOutputIsSearchedForFormsMadeInTheJob(t *testing.T) {
 	}
 }
 
-func Test_run_altered_script_is_not_run(t *testing.T) {
+func Test_runner_altered_script_is_not_run(t *testing.T) {
 	w := newWorld(t)
 	var at string
 	w.job(w.ctl, "spoilt", `return "ran"`, func(j *run.Job) { at = j.Script.At })
@@ -580,7 +580,7 @@ func TestMarkGoesOnceTheDueTimeHasPassed(t *testing.T) {
 // A runner that was killed had no chance to remove its jobs' scratch
 // directories. The next to start removes them, and leaves alone one whose
 // runner is still there.
-func Test_run_scratch_left_by_runner_that_is_gone_removed(t *testing.T) {
+func Test_runner_scratch_left_by_runner_that_is_gone_removed(t *testing.T) {
 	w := newWorld(t)
 	base := t.TempDir()
 	// A process that has ended, whose number nothing has now.
@@ -616,7 +616,7 @@ func Test_run_scratch_left_by_runner_that_is_gone_removed(t *testing.T) {
 
 // An empty view at the very end of its buffer is told from text without
 // being converted out of the script engine.
-func Test_run_empty_bytes_view_at_end_of_buffer_is_safe(t *testing.T) {
+func Test_runner_empty_bytes_view_at_end_of_buffer_is_safe(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "work", `const buf = new ArrayBuffer(64)
 		const view = new Float64Array(buf, 64, 0)
@@ -632,7 +632,7 @@ func Test_run_empty_bytes_view_at_end_of_buffer_is_safe(t *testing.T) {
 // A runner takes only the jobs of runs at or under the prefixes it gave the
 // controller, whatever the controller's record of it says: any other job
 // ends denied, and the refusal says what allows it.
-func Test_run_job_outside_its_prefixes_is_denied(t *testing.T) {
+func Test_runner_job_outside_its_prefixes_is_denied(t *testing.T) {
 	w := newWorld(t)
 	ran := filepath.Join(t.TempDir(), "ran")
 	w.job(w.ctl, "home", `fs.write(input.ran, "ran"); return 1`, func(j *run.Job) {
@@ -670,7 +670,7 @@ func Test_run_job_outside_its_prefixes_is_denied(t *testing.T) {
 
 // A call that passed every check and then failed is listed as used; one
 // that was refused is not.
-func Test_perm_used_lists_allowed_call_that_failed(t *testing.T) {
+func Test_permission_used_lists_allowed_call_that_failed(t *testing.T) {
 	w := newWorld(t)
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	missing := filepath.ToSlash(filepath.Join(dir, "missing"))

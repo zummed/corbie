@@ -239,7 +239,7 @@ func Test_net_encrypted_checks_the_name(t *testing.T) {
 	}
 }
 
-func Test_sec_encrypted_judged_when_the_value_goes(t *testing.T) {
+func Test_secret_encrypted_judged_when_the_value_goes(t *testing.T) {
 	cert, certPEM := certificate(t, "127.0.0.1")
 	plain := make(chan string, 1)
 	address := serve(t, func(conn gonet.Conn) {
@@ -311,7 +311,7 @@ func Test_net_start_tls(t *testing.T) {
 	}
 }
 
-func Test_plug_net_no_encrypting_over_unread_bytes(t *testing.T) {
+func Test_plugin_net_no_encrypting_over_unread_bytes(t *testing.T) {
 	cert, certPEM := certificate(t, "127.0.0.1")
 	handshakes := make(chan error, 1)
 	address := serve(t, func(conn gonet.Conn) {
@@ -341,7 +341,7 @@ func Test_plug_net_no_encrypting_over_unread_bytes(t *testing.T) {
 	}
 }
 
-func Test_plug_net_read_time_limit_keeps_connection(t *testing.T) {
+func Test_plugin_net_read_time_limit_keeps_connection(t *testing.T) {
 	rest := make(chan bool)
 	address := serve(t, func(conn gonet.Conn) {
 		_, _ = conn.Write([]byte("par"))
@@ -374,7 +374,7 @@ func Test_plug_net_read_time_limit_keeps_connection(t *testing.T) {
 	}
 }
 
-func Test_plug_every_wait_has_a_deadline(t *testing.T) {
+func Test_plugin_every_wait_has_a_deadline(t *testing.T) {
 	wait = 100 * time.Millisecond
 	t.Cleanup(func() { wait = 30 * time.Second })
 	silent := serve(t, func(conn gonet.Conn) { _, _ = io.Copy(io.Discard, conn) })
@@ -392,7 +392,7 @@ func Test_plug_every_wait_has_a_deadline(t *testing.T) {
 	}
 }
 
-func Test_plug_left_open_closed_at_job_end(t *testing.T) {
+func Test_plugin_left_open_closed_at_job_end(t *testing.T) {
 	closed := make(chan error, 1)
 	address := serve(t, func(conn gonet.Conn) {
 		_, err := conn.Read(make([]byte, 1))

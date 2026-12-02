@@ -49,7 +49,7 @@ func (w *world) result(r *identity.Identity, id, job string, result run.Result) 
 	w.leave(r, store.Stamp(w.clock())+"-"+job, &run.Message{Kind: run.KindResult, Run: id, Result: &result})
 }
 
-func Test_ctl_names_of_what_a_step_asks_for_fixed_by_entry(t *testing.T) {
+func Test_controller_names_of_what_a_step_asks_for_fixed_by_entry(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -149,7 +149,7 @@ func Test_ctl_names_of_what_a_step_asks_for_fixed_by_entry(t *testing.T) {
 	}
 }
 
-func Test_ctl_job_sent_again_keeps_name_and_due_time(t *testing.T) {
+func Test_controller_job_sent_again_keeps_name_and_due_time(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -226,7 +226,7 @@ func TestJobOfALateTimerHasItsWholeTime(t *testing.T) {
 	}
 }
 
-func Test_ctl_cancel_good_until_jobs_due_time(t *testing.T) {
+func Test_controller_cancel_good_until_jobs_due_time(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -252,7 +252,7 @@ func Test_ctl_cancel_good_until_jobs_due_time(t *testing.T) {
 	}
 }
 
-func Test_ctl_blob_copied_up_before_parent_is_told(t *testing.T) {
+func Test_controller_blob_copied_up_before_parent_is_told(t *testing.T) {
 	const handsUp = `
 		statechart: above
 		initial: working
@@ -371,7 +371,7 @@ func sweep(t *testing.T, begin func() *world, each func(k int64, w *world, atSto
 	}
 }
 
-func Test_ctl_stopped_between_last_events_and_ending_parent_sees_events_first(t *testing.T) {
+func Test_controller_stopped_between_last_events_and_ending_parent_sees_events_first(t *testing.T) {
 	var parent string
 	begin := func() *world {
 		w := newWorld(t)
@@ -446,7 +446,7 @@ func Test_ctl_stopped_between_last_events_and_ending_parent_sees_events_first(t 
 	}
 }
 
-func Test_ctl_stopped_after_attempt_failed_next_attempt_still_made(t *testing.T) {
+func Test_controller_stopped_after_attempt_failed_next_attempt_still_made(t *testing.T) {
 	var id string
 	var r1 *identity.Identity
 	begin := func() *world {
@@ -480,7 +480,7 @@ func Test_ctl_stopped_after_attempt_failed_next_attempt_still_made(t *testing.T)
 	}
 }
 
-func Test_ctl_job_that_cannot_be_sent_fails_though_controller_stops(t *testing.T) {
+func Test_controller_job_that_cannot_be_sent_fails_though_controller_stops(t *testing.T) {
 	for job, want := range map[string]string{
 		// Decided when the step is taken: no runner has the tag.
 		`{ script: ./work.js, tags: [gpu] }`: "has the tags the job names: gpu",
@@ -542,7 +542,7 @@ func (w *world) jobsAt() map[string]int {
 	return at
 }
 
-func Test_ctl_attempt_goes_to_one_runner_when_runners_change(t *testing.T) {
+func Test_controller_attempt_goes_to_one_runner_when_runners_change(t *testing.T) {
 	w := newWorld(t)
 	w.enrol(w.party("r1", identity.Runner), permission.Layer{}, nil)
 	const runs = 8
@@ -711,7 +711,7 @@ const onprem = `
 // A runner with a prefix is sent the jobs of runs under it that name its
 // tag, and never the jobs of runs elsewhere; the job carries its run's
 // location.
-func Test_ctl_a_runner_is_sent_only_the_jobs_under_its_prefixes(t *testing.T) {
+func Test_controller_a_runner_is_sent_only_the_jobs_under_its_prefixes(t *testing.T) {
 	w := newWorld(t)
 	files := map[string]string{"work.js": "return 1"}
 	tagged := strings.Replace(onprem, "TAGS", "tags: [onprem]", 1)

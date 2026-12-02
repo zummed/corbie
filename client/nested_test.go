@@ -70,7 +70,7 @@ func TestParentNarrowsOnlyWithAList(t *testing.T) {
 
 // A machine a script made is allowed nothing by a job with no list,
 // whatever its own definition says, and what the job lists otherwise.
-func Test_perm_made_machine_gets_only_its_jobs_list(t *testing.T) {
+func Test_permission_made_machine_gets_only_its_jobs_list(t *testing.T) {
 	dir := years(t)
 	files := map[string]string{"make.js": `
 		return machines.define(
@@ -104,7 +104,7 @@ func Test_perm_made_machine_gets_only_its_jobs_list(t *testing.T) {
 // of a definition's type, and a job's process could store anything. Nothing
 // but the controller's check stands between it and a run: it is checked
 // when it is started, and narrowed as any machine made while running is.
-func Test_perm_definition_stored_as_a_blob_is_checked_and_narrowed(t *testing.T) {
+func Test_permission_definition_stored_as_a_blob_is_checked_and_narrowed(t *testing.T) {
 	dir := years(t)
 	files := map[string]string{"make.js": `
 		const stored = machines.define(

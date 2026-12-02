@@ -39,7 +39,7 @@ const changerBuild = `return trees.build(input.tree, { files: input.files })`
 // tree is recorded, and its output gives the new version. The changed
 // machine then runs, and a submit from the tree's directory is refused
 // until an export has written the files there.
-func TestJobExportsBuildsAndSubmitsATree(t *testing.T) {
+func Test_plugin_job_exports_builds_and_submits_a_tree(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{
 		"home/hall.yaml":      "# The hall's light.\nflow: hall\nstages:\n  say: { job: { script: ./hall.js } }\noutput: ${stages.say.output}\n",

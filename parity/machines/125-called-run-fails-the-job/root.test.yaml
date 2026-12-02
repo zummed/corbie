@@ -1,4 +1,4 @@
-# R-ctl-128, R-flow-46: a called run that fails fails its call job.
+# R-controller-128, R-flow-46: a called run that fails fails its call job.
 test: root.yaml
 in: .
 at: /case

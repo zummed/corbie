@@ -51,7 +51,7 @@ func tree(t *testing.T, root string, files ...string) func() string {
 
 // An entry naming a link exactly allows removing and moving the link, and
 // what it points to stays.
-func Test_plug_fs_link_allowed_by_its_own_path(t *testing.T) {
+func Test_plugin_fs_link_allowed_by_its_own_path(t *testing.T) {
 	scratch := t.TempDir()
 	kept := tree(t, scratch, "file")
 	at := func(name string) string { return filepath.Join(scratch, name) }
@@ -76,7 +76,7 @@ func Test_plug_fs_link_allowed_by_its_own_path(t *testing.T) {
 	}
 }
 
-func Test_plug_fs_remove_link_not_target(t *testing.T) {
+func Test_plugin_fs_remove_link_not_target(t *testing.T) {
 	// Everything on the disk is allowed, so nothing but the plugin stands
 	// between a link and what it points to.
 	job := newJob(t, []string{"disk"}, nil)
@@ -132,7 +132,7 @@ func Test_plug_fs_remove_link_not_target(t *testing.T) {
 	}
 }
 
-func Test_plug_fs_remove_checks_every_entry(t *testing.T) {
+func Test_plugin_fs_remove_checks_every_entry(t *testing.T) {
 	files := []string{"tree/a.txt", "tree/sub/b.txt", "tree/sub/keep/c.txt", "tree/sub/keep/more/d.txt", "tree/z.txt"}
 	// Writing is all the job is allowed: removing reads nothing.
 	job := newJob(t, []string{"fs.write:**"}, []string{"fs.write:tree/sub/keep/**"})
@@ -247,7 +247,7 @@ func TestUsedEntryForAScratchPathWorksInTheNextJob(t *testing.T) {
 // A listing gives every entry of the directory asked for but those a deny
 // entry names, and goes only into the directories below that the job may
 // read. An entry that is only not allowed is listed.
-func Test_plug_fs_list_leaves_out_what_is_denied(t *testing.T) {
+func Test_plugin_fs_list_leaves_out_what_is_denied(t *testing.T) {
 	job := newJob(t, []string{"fs.read:tree", "fs.read:tree/sub"}, []string{"fs.read:tree/sub/keep/**", "fs.read:tree/z.txt"})
 	tree(t, job.Scratch, "tree/a.txt", "tree/other/d.txt", "tree/sub/b.txt", "tree/sub/keep/c.txt", "tree/z.txt")
 	if got := names(t, job, "tree", true); got != "a.txt other sub sub/b.txt" {
@@ -287,7 +287,7 @@ func names(t *testing.T, job *plugin.Job, dir string, deep bool) string {
 	return strings.Join(names, " ")
 }
 
-func Test_plug_fs_write_keeps_mode(t *testing.T) {
+func Test_plugin_fs_write_keeps_mode(t *testing.T) {
 	job := newJob(t, []string{"disk"}, nil)
 	mode := func(name string) os.FileMode {
 		t.Helper()

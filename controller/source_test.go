@@ -60,7 +60,7 @@ func (w *world) export(c *client.Client, id *identity.Identity, prefix, director
 // export gives them back with the tree's version. A file whose contents the
 // tree holds keeps its blob, a file gone from the directory goes, and a
 // removal of the tree leaves none.
-func Test_ctl_submit_keeps_the_trees_files(t *testing.T) {
+func Test_controller_submit_keeps_the_trees_files(t *testing.T) {
 	w := newWorld(t)
 	machines := map[string]string{"/x/m": waiting}
 	first := map[string]string{"m.yaml": "# why\n" + waiting, "notes/README": "the house\n", "empty": ""}
@@ -113,7 +113,7 @@ func Test_ctl_submit_keeps_the_trees_files(t *testing.T) {
 // from a directory is refused when the directory lacks a file of the tree or
 // differs in one, unless it is forced. A directory that holds the tree's
 // files as the tree has them is taken, and a taken submit ends the check.
-func Test_ctl_directory_submit_is_checked_against_a_loose_tree(t *testing.T) {
+func Test_controller_directory_submit_is_checked_against_a_loose_tree(t *testing.T) {
 	w := newWorld(t)
 	machines := map[string]string{"/x/m": waiting}
 	tree := func(dir string, files map[string]string) *client.Tree {
@@ -169,7 +169,7 @@ func Test_ctl_directory_submit_is_checked_against_a_loose_tree(t *testing.T) {
 
 // Only the tree's client is given its files, and an export changes nothing
 // of the tree's machines or runs.
-func Test_ctl_export_is_only_for_the_trees_client(t *testing.T) {
+func Test_controller_export_is_only_for_the_trees_client(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"all"}}, nil)
@@ -196,7 +196,7 @@ func Test_ctl_export_is_only_for_the_trees_client(t *testing.T) {
 // The controller keeps as a tree's files only what is among the submit's own
 // uploads, each under a path inside the tree. A file named elsewhere could
 // be another client's, and an export would hand it over.
-func Test_ctl_submit_keeps_only_files_among_its_uploads(t *testing.T) {
+func Test_controller_submit_keeps_only_files_among_its_uploads(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(waiting, nil, nil)
 	w.settle()

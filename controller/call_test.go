@@ -83,7 +83,7 @@ func (w *world) failure(id string) string {
 // that run's result. The called run is a root of the location's tree client,
 // one level below its caller, and its head names the caller's step as its
 // cause.
-func Test_ctl_call_returns_the_runs_result(t *testing.T) {
+func Test_controller_call_returns_the_runs_result(t *testing.T) {
 	w := newWorld(t)
 	id := w.calls(nil, map[string]any{"n": "seven"})
 	if head := w.head(id); head.Status != run.Done {
@@ -108,7 +108,7 @@ func Test_ctl_call_returns_the_runs_result(t *testing.T) {
 
 // What a call gives and what its result names are copied: the input's blobs
 // into the called run's record, and its output's into the caller's.
-func Test_ctl_call_copies_blobs_both_ways(t *testing.T) {
+func Test_controller_call_copies_blobs_both_ways(t *testing.T) {
 	w := newWorld(t)
 	id := w.calls(nil, map[string]any{"file": client.InputFile{Name: "a.txt", Contents: strings.NewReader("hello")}})
 	if head := w.head(id); head.Status != run.Done {
@@ -133,7 +133,7 @@ func Test_ctl_call_copies_blobs_both_ways(t *testing.T) {
 // recorded there, when the run's own layers do not hold send: for it, when
 // the receiver's receive: does not list the caller, and when the called
 // run fails. Nothing of a run is written for a call that no run takes.
-func Test_ctl_call_fails_its_job(t *testing.T) {
+func Test_controller_call_fails_its_job(t *testing.T) {
 	for name, c := range map[string]struct {
 		files  map[string]string
 		denied bool
@@ -174,7 +174,7 @@ func Test_ctl_call_fails_its_job(t *testing.T) {
 
 // A called run fails as it starts when it is one level more than its own
 // file's depth limit allows, and its caller's job fails with it.
-func Test_ctl_call_counts_one_level_below_its_caller(t *testing.T) {
+func Test_controller_call_counts_one_level_below_its_caller(t *testing.T) {
 	w := newWorld(t)
 	id := w.calls(map[string]string{"/t/lookup": strings.Replace(lookup, "initial: a", "limits: { depth: 0 }\n\tinitial: a", 1)}, nil)
 	if failure := w.failure(id); !strings.Contains(failure, "depth limit reached") {
@@ -193,7 +193,7 @@ const waiter = `
 `
 
 // Cancelling the caller cancels the job and the run it called.
-func Test_ctl_cancelling_a_call_cancels_the_run(t *testing.T) {
+func Test_controller_cancelling_a_call_cancels_the_run(t *testing.T) {
 	w := newWorld(t)
 	id := w.calls(map[string]string{"/t/lookup": waiter}, nil)
 	callee := w.called(id)
@@ -211,7 +211,7 @@ func Test_ctl_cancelling_a_call_cancels_the_run(t *testing.T) {
 
 // Removing a caller once it is past keeping leaves the run it called, which
 // is no child of it, and is kept as its own file says.
-func Test_ctl_removing_a_caller_leaves_the_run_it_called(t *testing.T) {
+func Test_controller_removing_a_caller_leaves_the_run_it_called(t *testing.T) {
 	w := newWorld(t)
 	id := w.calls(map[string]string{"/t/caller": strings.Replace(caller, "flow: caller", "flow: caller\n\tkeep: 1h", 1)}, nil)
 	callee := w.called(id)
@@ -227,7 +227,7 @@ func Test_ctl_removing_a_caller_leaves_the_run_it_called(t *testing.T) {
 
 // A called run's marked jobs wait for its own file's hooks, and one with none
 // is refused as it starts, though its caller has a hook.
-func Test_ctl_called_run_takes_only_its_own_files_hooks(t *testing.T) {
+func Test_controller_called_run_takes_only_its_own_files_hooks(t *testing.T) {
 	held := `
 		flow: lookup
 		HOOKS
@@ -272,7 +272,7 @@ func Test_ctl_called_run_takes_only_its_own_files_hooks(t *testing.T) {
 
 // A caller's approve: [send:…] marks a call job, which is held for its hook;
 // a statechart's send action with the same list is never held.
-func Test_ctl_approve_send_holds_a_call(t *testing.T) {
+func Test_controller_approve_send_holds_a_call(t *testing.T) {
 	w := newWorld(t)
 	held := strings.Replace(caller, "flow: caller", "flow: caller\n\tapprove: [\"send:**\"]\n\thooks: { ask: { before: ./ask.js, when: \"${job.approve}\" } }", 1)
 	all := map[string]string{"/t/caller": held, "/t/lookup": lookup, "/t/room": talk,
@@ -304,7 +304,7 @@ func Test_ctl_approve_send_holds_a_call(t *testing.T) {
 // A call declares only a send to the location it calls, whatever else the
 // definition's allow: lists: approve: [send:lookup] holds the call to the
 // lookup and not the call to the other location beside it.
-func Test_ctl_approve_send_holds_only_a_call_to_a_listed_location(t *testing.T) {
+func Test_controller_approve_send_holds_only_a_call_to_a_listed_location(t *testing.T) {
 	w := newWorld(t)
 	both := `
 	flow: caller
@@ -340,7 +340,7 @@ func Test_ctl_approve_send_holds_only_a_call_to_a_listed_location(t *testing.T) 
 // and is kept while it runs; when the run ends its result is beside the
 // receipt, with the blobs it names, and the two go a day after the result
 // was written. The client is shown the call's status and output.
-func Test_ctl_taken_call_receipt_waits_for_its_result(t *testing.T) {
+func Test_controller_taken_call_receipt_waits_for_its_result(t *testing.T) {
 	w := newWorld(t)
 	tree := w.tree("/t", "/srv/t", map[string]string{"/t/lookup": strings.Replace(waiter, "initial: w", "receive: [client:c2]\n\tinitial: w", 1)}, nil)
 	if r := w.submitTree(w.client, tree); !r.Taken {
@@ -402,7 +402,7 @@ func Test_ctl_taken_call_receipt_waits_for_its_result(t *testing.T) {
 // A client's call is refused in its receipt when its ceiling has no send:
 // for the location, when the location is not transient, and when it gives
 // labels or an allow list, which are for the runs of its own trees.
-func Test_ctl_client_call_is_refused(t *testing.T) {
+func Test_controller_client_call_is_refused(t *testing.T) {
 	w := newWorld(t)
 	tree := w.tree("/t", "/srv/t", map[string]string{
 		"/t/lookup": strings.Replace(lookup, "initial: a", "receive: [client:c2]\n\tinitial: a", 1),
@@ -461,7 +461,7 @@ func Test_ctl_client_call_is_refused(t *testing.T) {
 // What is at a location is not secret: a client whose ceiling allows it no
 // send there learns from a refused start whether a file is recorded, its
 // lifetime and the client whose tree it is in.
-func Test_ctl_refused_start_says_what_is_at_a_location(t *testing.T) {
+func Test_controller_refused_start_says_what_is_at_a_location(t *testing.T) {
 	w := newWorld(t)
 	tree := w.tree("/t", "/srv/t", map[string]string{
 		"/t/s": strings.Replace(lookup, "initial: a", "lifetime: singleton\n\treceive: [client:nobody]\n\tinitial: a", 1)}, nil)
@@ -497,7 +497,7 @@ func Test_ctl_refused_start_says_what_is_at_a_location(t *testing.T) {
 // A call's receipt goes when its client is removed from trust while the
 // run is running, or when the controller no longer holds the client at all:
 // a day after the result, or when the run ends with no one to write it to.
-func Test_ctl_taken_call_receipt_goes_when_its_client_is_gone(t *testing.T) {
+func Test_controller_taken_call_receipt_goes_when_its_client_is_gone(t *testing.T) {
 	for _, gone := range []string{"removed", "unknown"} {
 		t.Run(gone, func(t *testing.T) {
 			w := newWorld(t)
@@ -627,7 +627,7 @@ func callsStopped(t *testing.T, stopAfter int64) (string, bool) {
 // A controller stopped after any one write of a call job's or a client's
 // call carries on to the same end: one called run for each, one receipt,
 // one result, the files copied, and no failure written.
-func Test_ctl_call_stopped_after_every_write(t *testing.T) {
+func Test_controller_call_stopped_after_every_write(t *testing.T) {
 	want, _ := callsStopped(t, 1<<40)
 	for _, line := range []string{"caller: done", "output file: one", "runs of lookup: 2, the caller's record names 1", "taken true, names one of the runs true", "client's call: done", "beside the receipt: 1 blobs", "  two\n", "failed written: 0; left waiting: 0"} {
 		if !strings.Contains(want, line) {
@@ -650,7 +650,7 @@ func Test_ctl_call_stopped_after_every_write(t *testing.T) {
 
 // A call job's restart: calls again when the called run fails, and each
 // attempt starts a run of its own.
-func Test_ctl_call_restarts(t *testing.T) {
+func Test_controller_call_restarts(t *testing.T) {
 	w := newWorld(t)
 	id := w.calls(map[string]string{
 		"/t/caller": strings.Replace(caller, `input: "${input}" }`, `input: "${input}", restart: { limit: 1 } }`, 1),
@@ -669,7 +669,7 @@ func Test_ctl_call_restarts(t *testing.T) {
 // A step counts its calls against limits: { runs } as it counts its sends:
 // of three calls in one step to a location with limits: { runs: 1 }, the
 // first starts a run and the others fail with the reason.
-func Test_ctl_limit_runs_counts_calls_in_one_step(t *testing.T) {
+func Test_controller_limit_runs_counts_calls_in_one_step(t *testing.T) {
 	w := newWorld(t)
 	id := w.calls(map[string]string{
 		"/t/caller": `
@@ -745,7 +745,7 @@ func (w *world) calledTo(id string) []string {
 // first send to the sender is the job's output. The answer needs no send:
 // entry, and the run goes on running. A call the run has no rule for fails
 // at once, and one it takes and does not answer fails at the job's timeout.
-func Test_ctl_call_of_a_keyed_run_is_answered(t *testing.T) {
+func Test_controller_call_of_a_keyed_run_is_answered(t *testing.T) {
 	w := newWorld(t)
 	id := w.calls(map[string]string{"/t/caller": keyCaller, "/t/kv": kv}, map[string]any{"n": 3})
 	if head := w.head(id); head.Status != run.Done {
@@ -796,7 +796,7 @@ func Test_ctl_call_of_a_keyed_run_is_answered(t *testing.T) {
 
 // A second send to a caller's address is not delivered: the call has had
 // its answer.
-func Test_ctl_call_is_answered_once(t *testing.T) {
+func Test_controller_call_is_answered_once(t *testing.T) {
 	w := newWorld(t)
 	waits := `
 		statechart: waits
@@ -841,7 +841,7 @@ func Test_ctl_call_is_answered_once(t *testing.T) {
 
 // A run keeps at most MaxCallers calls it has not answered: past it, the
 // oldest call's job fails.
-func Test_ctl_a_run_keeps_at_most_256_unanswered_calls(t *testing.T) {
+func Test_controller_a_run_keeps_at_most_256_unanswered_calls(t *testing.T) {
 	w := newWorld(t)
 	many := fmt.Sprintf(`
 		flow: many
@@ -913,7 +913,7 @@ func answeredStopped(t *testing.T, stopAfter int64) (string, bool) {
 
 // A call of a keyed run, its answer and the failure of one with no rule, carried out
 // again after a stop at any write, leave what one never stopped leaves.
-func Test_ctl_answered_call_stopped_after_every_write(t *testing.T) {
+func Test_controller_answered_call_stopped_after_every_write(t *testing.T) {
 	want, _ := answeredStopped(t, 1<<40)
 	for _, line := range []string{"caller: done", `"yes":{"twice":6}`, `"after":{"twice":8}`, "has no rule for call", "runs of kv: 1", "running, callers 0"} {
 		if !strings.Contains(want, line) {
@@ -936,7 +936,7 @@ func Test_ctl_answered_call_stopped_after_every_write(t *testing.T) {
 
 // A send job to a caller's address answers the call, as a send action does,
 // and ends done.
-func Test_ctl_call_is_answered_by_a_send_job(t *testing.T) {
+func Test_controller_call_is_answered_by_a_send_job(t *testing.T) {
 	w := newWorld(t)
 	byJob := `
 		statechart: kv
@@ -960,9 +960,9 @@ func Test_ctl_call_is_answered_by_a_send_job(t *testing.T) {
 
 // A call that is refused or not delivered is not made again, whatever its
 // job's restart: says, at a transient location and at a keyed one alike. A
-// call whose run ran and failed is made again, as Test_ctl_call_restarts
+// call whose run ran and failed is made again, as Test_controller_call_restarts
 // has it.
-func Test_ctl_refused_call_is_not_restarted(t *testing.T) {
+func Test_controller_refused_call_is_not_restarted(t *testing.T) {
 	for name, files := range map[string]map[string]string{
 		"a transient location": {
 			"/t/caller": strings.Replace(caller, `input: "${input}" }`, `input: "${input}", restart: { limit: 3 } }`, 1),

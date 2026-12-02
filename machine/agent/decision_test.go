@@ -30,7 +30,7 @@ func parseDecision(t *testing.T, src string) (*machine.Definition, error) {
 
 // A decision asks for one job with its state and questions filled in, and
 // ends with that job's output or its failure.
-func TestDecisionAsksOneJobAndEndsWithIt(t *testing.T) {
+func Test_agent_decision_asks_one_job_and_ends_with_it(t *testing.T) {
 	def, err := parseDecision(t, urgent)
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestDecisionAsksOneJobAndEndsWithIt(t *testing.T) {
 
 // A decision's model is of a service that has decide, and its job is
 // written the connection to that service and the key bound to it.
-func TestDecisionModelHasDecide(t *testing.T) {
+func Test_agent_decision_model_has_decide(t *testing.T) {
 	def, err := parseDecision(t, urgent)
 	if err != nil {
 		t.Fatal(err)

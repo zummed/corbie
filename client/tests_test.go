@@ -76,7 +76,7 @@ states:
 
 const pay = `return http.post("https://pay.example.com/refunds", { json: input, as: "json" }).body`
 
-func TestStandInsTakeAJobsPlace(t *testing.T) {
+func Test_client_stand_ins_take_a_jobs_place(t *testing.T) {
 	dir := written(t, map[string]string{
 		"refund.yaml": refund,
 		"pay.js":      pay,
@@ -227,7 +227,7 @@ cases:
 	})
 }
 
-func TestStepsWaitUntilTheRunTakesThem(t *testing.T) {
+func Test_client_steps_wait_until_the_run_takes_them(t *testing.T) {
 	dir := written(t, map[string]string{
 		"refund.yaml": refund,
 		"pay.js":      pay,
@@ -330,7 +330,7 @@ cases:
 	}
 }
 
-func TestTheCaseClockMovesTimers(t *testing.T) {
+func Test_client_the_case_clock_moves_timers(t *testing.T) {
 	dir := written(t, map[string]string{
 		"night.yaml": `statechart: night
 initial: day
@@ -390,7 +390,7 @@ cases:
 	})
 }
 
-func TestExpectChecksHowTheRunEnded(t *testing.T) {
+func Test_client_expect_checks_how_the_run_ended(t *testing.T) {
 	dir := written(t, map[string]string{
 		"refund.yaml": refund,
 		"pay.js":      pay,
@@ -526,7 +526,7 @@ states:
 
 // A test file has no location: a tree's directory holds it, and no machine
 // of the tree is at its path.
-func TestTestFileHasNoLocation(t *testing.T) {
+func Test_machine_test_file_has_no_location(t *testing.T) {
 	dir := written(t, map[string]string{
 		"hello.yaml":           "flow: hello\nstages:\n  say: { job: { script: ./echo.js } }\n",
 		"echo.js":              "return input",

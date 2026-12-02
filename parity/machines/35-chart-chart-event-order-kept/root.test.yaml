@@ -1,4 +1,4 @@
-# R-mach-58: events between a parent and a child arrive in the order they were
+# R-machine-58: events between a parent and a child arrive in the order they were
 # sent.
 test: root.yaml
 in: .

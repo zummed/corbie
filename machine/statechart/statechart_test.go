@@ -170,7 +170,7 @@ states:
 	gave_up: { end: failed, output: late }
 `
 
-func Test_chart_finishes_innermost_first_and_once(t *testing.T) {
+func Test_statechart_finishes_innermost_first_and_once(t *testing.T) {
 	c := newChart(t, nested)
 	c.want(c.give(start()), "timer too_long.outer", "job inner")
 	// The job's finish enters the final state inside, which finishes the
@@ -178,7 +178,7 @@ func Test_chart_finishes_innermost_first_and_once(t *testing.T) {
 	c.want(c.give(done("inner", 7.0)), "cancel inner", "clear too_long.outer", "end map[from:outer was:7]")
 }
 
-func Test_chart_move_inward_keeps_holder(t *testing.T) {
+func Test_statechart_move_inward_keeps_holder(t *testing.T) {
 	moved := strings.Replace(nested, "\n\t\t\t\t  deeper: second", "", 1)
 	c := newChart(t, moved)
 	def, err := parse(t, strings.Replace(moved, "failed: recovering", "failed: recovering\n\t\t  deeper: second", 1))
@@ -204,7 +204,7 @@ func TestFailureOfferedOutward(t *testing.T) {
 	c.want(c.give(failed("recovering")), "fail")
 }
 
-func Test_chart_failed_final_fails_chart_from_any_depth(t *testing.T) {
+func Test_statechart_failed_final_fails_chart_from_any_depth(t *testing.T) {
 	c := newChart(t, `
 statechart: deep
 initial: a
@@ -224,7 +224,7 @@ states:
 	c.want(c.give(machine.Event{Name: "next"}), "fail")
 }
 
-func Test_chart_sends_in_one_move_go_in_fixed_order(t *testing.T) {
+func Test_statechart_sends_in_one_move_go_in_fixed_order(t *testing.T) {
 	c := newChart(t, `
 statechart: order
 initial: a
@@ -249,7 +249,7 @@ states:
 		"send moving to parent", "send enter_b to parent", "send enter_b1 to parent")
 }
 
-func Test_chart_entry_send_reads_own_ticket(t *testing.T) {
+func Test_statechart_entry_send_reads_own_ticket(t *testing.T) {
 	c := newChart(t, `
 statechart: tickets
 initial: outer
@@ -355,7 +355,7 @@ states:
 	c.want(c.give(failed("left")), "cancel left", "cancel right", "end left")
 }
 
-func Test_chart_event_not_offered_to_reentered_state(t *testing.T) {
+func Test_statechart_event_not_offered_to_reentered_state(t *testing.T) {
 	c := newChart(t, `
 statechart: loop
 initial: working
@@ -569,7 +569,7 @@ states:
 	c.want(c.kept())
 }
 
-func Test_chart_kept_events_are_bounded(t *testing.T) {
+func Test_statechart_kept_events_are_bounded(t *testing.T) {
 	c := newChart(t, chat)
 	c.give(start())
 	c.give(said("first"))
@@ -600,7 +600,7 @@ states:
 	c.want(c.active(), "b")
 }
 
-func Test_chart_timers_refused(t *testing.T) {
+func Test_statechart_timers_refused(t *testing.T) {
 	head := "statechart: bad\ninitial: a\nstates:\n\tb: { end: done }\n\ta:\n"
 	refused(t, head+"\t\ttimers: { late: \"25:00\" }\n\t\ton: { late: b }\n", "not a length of time or a time of day")
 	refused(t, head+"\t\ttimers: { late: 1h }\n", "nothing goes anywhere when the timer is due")
@@ -609,7 +609,7 @@ func Test_chart_timers_refused(t *testing.T) {
 	refused(t, head+"\t\ttimers: { late: 1h }\n\t\ton: { late: b }\n\tc: { ticket: late, on: { late: a } }\n", `"late" is the name of the ticket of the state "c", and a timer cannot take a ticket's name`)
 }
 
-func Test_chart_zone_named_and_local_refused(t *testing.T) {
+func Test_statechart_zone_named_and_local_refused(t *testing.T) {
 	if _, err := parseAt("09:00 Europe/London"); err != nil {
 		t.Fatal(err)
 	}
@@ -823,14 +823,14 @@ states:
 	}
 }
 
-func Test_chart_time_of_day_is_strictly_after_entry(t *testing.T) {
+func Test_statechart_time_of_day_is_strictly_after_entry(t *testing.T) {
 	at := time.Date(2026, 10, 13, 18, 0, 0, 0, time.UTC)
 	if got := due(t, "18:00", at); !got.Equal(at.Add(24 * time.Hour)) {
 		t.Fatalf("entered at exactly its time, it is due %v", got)
 	}
 }
 
-func Test_chart_time_of_day_in_skipped_hour_fires_at_the_jump(t *testing.T) {
+func Test_statechart_time_of_day_in_skipped_hour_fires_at_the_jump(t *testing.T) {
 	// In London the clock goes from 01:00 to 02:00 on 29 March 2026.
 	before := time.Date(2026, 3, 28, 12, 0, 0, 0, time.UTC)
 	want := time.Date(2026, 3, 29, 1, 0, 0, 0, time.UTC)
@@ -846,7 +846,7 @@ func Test_chart_time_of_day_in_skipped_hour_fires_at_the_jump(t *testing.T) {
 	}
 }
 
-func Test_chart_time_of_day_in_repeated_hour_fires_at_the_first(t *testing.T) {
+func Test_statechart_time_of_day_in_repeated_hour_fires_at_the_first(t *testing.T) {
 	// The clock shows 01:30 twice in London on 25 October 2026 and in New
 	// York on 1 November, and 02:30 twice in Sydney on 5 April. Go's own
 	// choice is the second in London and Sydney and the first in New York.
@@ -867,7 +867,7 @@ func Test_chart_time_of_day_in_repeated_hour_fires_at_the_first(t *testing.T) {
 	}
 }
 
-func Test_chart_state_does_not_grow_with_use(t *testing.T) {
+func Test_statechart_state_does_not_grow_with_use(t *testing.T) {
 	c := newChart(t, `
 statechart: standing
 initial: ready
@@ -958,7 +958,7 @@ func addressText(a *machine.Address) string {
 
 // Each form of address is filled in from the event as the send is made: a
 // location, a key, a run, and one expression that gives a whole address.
-func Test_chart_send_fills_each_address_form(t *testing.T) {
+func Test_statechart_send_fills_each_address_form(t *testing.T) {
 	c := newChart(t, `
 statechart: router
 initial: a
@@ -984,7 +984,7 @@ states:
 
 // A reply to ${event.from} goes to the address of the run or the client that
 // sent the event.
-func Test_chart_reply_to_event_from_gives_the_senders_address(t *testing.T) {
+func Test_statechart_reply_to_event_from_gives_the_senders_address(t *testing.T) {
 	c := newChart(t, `
 statechart: room
 initial: a
@@ -1005,7 +1005,7 @@ states:
 
 // An event no run sent keeps its from: the job, the state of a timer or a
 // ticket, or parent.
-func Test_chart_event_from_is_unchanged_for_jobs_timers_tickets_and_parent(t *testing.T) {
+func Test_statechart_event_from_is_unchanged_for_jobs_timers_tickets_and_parent(t *testing.T) {
 	c := newChart(t, `
 statechart: froms
 initial: a
@@ -1037,7 +1037,7 @@ states:
 
 // Of a job's failed, event.from is the job's name, which is no address: a
 // reply to it fails the step, naming the rule's event in its place.
-func Test_chart_reply_to_a_name_fails_naming_its_rule(t *testing.T) {
+func Test_statechart_reply_to_a_name_fails_naming_its_rule(t *testing.T) {
 	c := newChart(t, `
 statechart: worker
 initial: working
@@ -1056,7 +1056,7 @@ states:
 }
 
 // A chart owns the names of its timers and tickets: no sender may take one.
-func Test_chart_owns_its_timer_and_ticket_names(t *testing.T) {
+func Test_statechart_owns_its_timer_and_ticket_names(t *testing.T) {
 	def, err := parse(t, `
 statechart: owner
 initial: a
@@ -1077,7 +1077,7 @@ states:
 // A send's address is checked where it is written: a key with no location,
 // a key and a run both, a location that climbs, an expression that is not
 // the whole address, and an empty name in a location are refused.
-func Test_chart_send_to_is_checked(t *testing.T) {
+func Test_statechart_send_to_is_checked(t *testing.T) {
 	head := "statechart: bad\ninitial: a\nstates:\n\ta: { on: { x: { send: { to: %s, event: y } } } }\n"
 	for to, says := range map[string]string{
 		"{ key: k }":                      "an address names its location with at",
@@ -1094,7 +1094,7 @@ func Test_chart_send_to_is_checked(t *testing.T) {
 // A state with no job gives its output as it is entered and is done. With
 // no rule for done it stays, and takes a later event, inside a holder with a
 // rule for done too; entered again, it reads its own earlier output.
-func TestStateWithNoJobGivesAnOutput(t *testing.T) {
+func Test_statechart_state_with_no_job_gives_an_output(t *testing.T) {
 	c := newChart(t, `statechart: gathers
 initial: listening
 states:

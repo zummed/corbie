@@ -10,7 +10,7 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
 const tab = name => $$(".view nav.tabs a").find(a => text(a) === name);
 
-test("machines_list_shows_what_each_item_is", () => {
+test("Test_machines_list_shows_what_each_item_is", () => {
   const rows = $$(".files .filelist > a");
   const trees = parts.list.Trees;
   const entries = trees.flatMap(t => t.Entries);
@@ -28,13 +28,13 @@ test("machines_list_shows_what_each_item_is", () => {
   equal(text($(".files .filelist > a[aria-current]  .name")), "support", "the machine chosen");
 });
 
-test("machines_a_machine_shows_its_location", () => {
+test("Test_machines_a_machine_shows_its_location", () => {
   const named = $$(".view section.place .named > span").map(text);
   equal(named[named.indexOf("location") + 1], parts.view.Place.Location, "the location shown");
   assert(named.includes("lifetime") && named.includes("receives") && named.includes("sends to"), "the place lacks a fact: " + named.join(" | "));
 });
 
-test("machines_secrets_and_values_used_are_listed", () => {
+test("Test_machines_secrets_and_values_used_are_listed", () => {
   const used = $$(".view section.uses .named > span").map(text);
   equal(used, ["KEY", "secret · not set at /bot/support or above"], "the secrets and values the machine uses");
 });
@@ -47,11 +47,11 @@ test("machines_drawing_is_shown", () => {
   for (const name of ["tell", "approval"]) assert(text(svg).includes(name), `the drawing has no card ${name}`);
 });
 
-test("machines_pages_only_read", () => {
+test("Test_machines_pages_only_read", () => {
   equal($$("main form, main input, main textarea, main select").length, 0, "the fields on the Machines page");
 });
 
-test("machines_definition_shows_where_each_value_is_from", async () => {
+test("Test_machines_definition_shows_where_each_value_is_from", async () => {
   click(tab("Definition"));
   await until(() => parts.view.View === "definition" && $(".view pre.code"), "the machine's definition");
   assert(location.search.includes("view=definition"), "the address does not name the tab: " + location.search);
@@ -64,7 +64,7 @@ test("machines_definition_shows_where_each_value_is_from", async () => {
   await until(() => parts.view.View === "drawing" && $("#drawing svg.machine"), "the drawing again");
 });
 
-test("machines_drawing_unfolds_as_the_address_says", async () => {
+test("Test_machines_drawing_unfolds_as_the_address_says", async () => {
   const link = $$("#drawing svg.machine a").find(a => (a.getAttribute("href") ?? "").includes("open="));
   assert(link, "no card of the drawing unfolds");
   const at = new URLSearchParams(link.getAttribute("href").split("?")[1]).getAll("open");
@@ -178,7 +178,7 @@ test("machines_choosing_a_machine_shows_it_in_place", async () => {
   list.style.height = "";
 });
 
-test("machines_card_opens_its_line", async () => {
+test("Test_machines_card_opens_its_line", async () => {
   window.samePage = true;
   click(row("/bot/kit/listen"));
   await until(() => parts.view.Open === "/bot/kit/listen" && $("#drawing a.line"), "the machine drawn with its cards' lines");

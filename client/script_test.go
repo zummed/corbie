@@ -110,13 +110,13 @@ func TestScriptIsWrappedInAFlowOfOneStage(t *testing.T) {
 	}
 }
 
-func Test_run_script_cannot_close_its_function(t *testing.T) {
+func Test_runner_script_cannot_close_its_function(t *testing.T) {
 	l := local(t)
 	r := script(t, l, "return 1 }); (function () { emit('outside', 1)", "timeout: 5s")
 	wantError(t, r, "error", "not the body of one function")
 }
 
-func Test_run_error_position_matches_script_as_written(t *testing.T) {
+func Test_runner_error_position_matches_script_as_written(t *testing.T) {
 	l := local(t)
 	wantThrown(t, l, script(t, l, "throw new Error('first line')", "timeout: 5s"), "first line", "thrown at line 1, column 7")
 	wantThrown(t, l, script(t, l, "const a = 1\n\n  throw new Error('third line')", "timeout: 5s"), "third line", "thrown at line 3, column 9")
@@ -263,7 +263,7 @@ func TestAnErrorInALoadedFileNamesIt(t *testing.T) {
 	}
 }
 
-func Test_run_require_reads_only_listed_files(t *testing.T) {
+func Test_runner_require_reads_only_listed_files(t *testing.T) {
 	l := local(t, "all")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "on-disk.js"), []byte("exports.x = 1"), 0o644); err != nil {
@@ -311,7 +311,7 @@ func TestRequireReadsFromTheRequiringFile(t *testing.T) {
 	wantError(t, runToEnd(t, l, def, files, nil), "error", `the file "./lib/lib/util.js" is not among the files the job lists`)
 }
 
-func Test_run_plugin_cannot_take_a_scripts_own_name(t *testing.T) {
+func Test_runner_plugin_cannot_take_a_scripts_own_name(t *testing.T) {
 	for _, name := range []string{"input", "job", "emit", "log", "progress", "require"} {
 		func() {
 			defer func() {
@@ -324,7 +324,7 @@ func Test_run_plugin_cannot_take_a_scripts_own_name(t *testing.T) {
 	}
 }
 
-func Test_run_value_nested_too_deep_is_an_error(t *testing.T) {
+func Test_runner_value_nested_too_deep_is_an_error(t *testing.T) {
 	l := local(t)
 	r := script(t, l, "let v = {}; let top = v; for (let i = 0; i < 5000; i++) { v.next = {}; v = v.next }\nreturn top", "timeout: 10s")
 	wantError(t, r, "error", "nested too deep")
@@ -332,7 +332,7 @@ func Test_run_value_nested_too_deep_is_an_error(t *testing.T) {
 	wantError(t, script(t, l, "const a = {}; a.self = a; return a", "timeout: 10s"), "error", "nested too deep")
 }
 
-func Test_run_enormous_sparse_value_stopped_at_time_limit(t *testing.T) {
+func Test_runner_enormous_sparse_value_stopped_at_time_limit(t *testing.T) {
 	l := local(t)
 	started := time.Now()
 	r := script(t, l, "const a = []; a.length = 4000000000; return a", "timeout: 2s")
@@ -341,7 +341,7 @@ func Test_run_enormous_sparse_value_stopped_at_time_limit(t *testing.T) {
 	}
 }
 
-func Test_run_time_limit_stops_script_stuck_in_a_call(t *testing.T) {
+func Test_runner_time_limit_stops_script_stuck_in_a_call(t *testing.T) {
 	l := local(t, "all")
 	started := time.Now()
 	// A program that outlasts the script's time limit, inside a call.
@@ -356,7 +356,7 @@ func Test_run_time_limit_stops_script_stuck_in_a_call(t *testing.T) {
 	wantError(t, script(t, l, "for (;;) {}", "timeout: 1s"), "error", "time limit")
 }
 
-func Test_run_result_too_large_is_an_error_result(t *testing.T) {
+func Test_runner_result_too_large_is_an_error_result(t *testing.T) {
 	l := local(t)
 	r := script(t, l, `return "x".repeat(400000)`, "timeout: 10s")
 	wantError(t, r, "error", "too large to send; put large output in a blob")
@@ -375,7 +375,7 @@ func Test_run_result_too_large_is_an_error_result(t *testing.T) {
 	}
 }
 
-func Test_run_emitted_value_too_large_fails_the_job(t *testing.T) {
+func Test_runner_emitted_value_too_large_fails_the_job(t *testing.T) {
 	l := local(t)
 	flow := `
 		flow: one
@@ -399,7 +399,7 @@ func Test_run_emitted_value_too_large_fails_the_job(t *testing.T) {
 	}
 }
 
-func Test_run_value_that_is_not_data_fails_the_job(t *testing.T) {
+func Test_runner_value_that_is_not_data_fails_the_job(t *testing.T) {
 	l := local(t)
 	for source, holds := range map[string]string{
 		`return NaN`:                  "NaN is not data",
@@ -435,7 +435,7 @@ func TestEmitTakesATextNameAndOneValue(t *testing.T) {
 	check(t, r.Status, r.Output, "done", "1")
 }
 
-func Test_run_script_cannot_swap_what_corbie_uses_of_the_language(t *testing.T) {
+func Test_runner_script_cannot_swap_what_corbie_uses_of_the_language(t *testing.T) {
 	l := local(t)
 	r := script(t, l, `
 		JSON.stringify = () => '"swapped"'
@@ -447,7 +447,7 @@ func Test_run_script_cannot_swap_what_corbie_uses_of_the_language(t *testing.T) 
 	check(t, r.Status, r.Output, "done", `{"real": [1, 2], "text": "kept"}`)
 }
 
-func Test_run_plugin_values_show_only_listed_calls(t *testing.T) {
+func Test_runner_plugin_values_show_only_listed_calls(t *testing.T) {
 	l := local(t)
 	r := script(t, l, `
 		const b = blobs.make("some text")
@@ -457,7 +457,7 @@ func Test_run_plugin_values_show_only_listed_calls(t *testing.T) {
 	check(t, r.Status, r.Output, "done", `{"keys": ["size", "type"], "json": "{\"type\":\"text/plain\",\"size\":9}", "symbols": 0, "inside": []}`)
 }
 
-func Test_run_emit_entries_numbered_from_one_without_gaps(t *testing.T) {
+func Test_runner_emit_entries_numbered_from_one_without_gaps(t *testing.T) {
 	l := local(t)
 	id, err := l.Run(ctx, draft(t, `
 		flow: emits
@@ -545,7 +545,7 @@ func Test_store_record_names_say_nothing_chosen(t *testing.T) {
 	}
 }
 
-func Test_run_stray_print_cannot_corrupt_result(t *testing.T) {
+func Test_runner_stray_print_cannot_corrupt_result(t *testing.T) {
 	l := local(t, "all")
 	// A program the job starts prints to the job's own output and error.
 	r := script(t, l, `
@@ -707,7 +707,7 @@ func TestObjectsThatAreData(t *testing.T) {
 	check(t, r.Status, r.Output, "done", `{"p": {"x": 1}, "bare": {"a": 1}, "at": "1970-01-01T00:00:00Z", "view": 2}`)
 }
 
-func Test_plug_text_given_to_a_script_is_utf8(t *testing.T) {
+func Test_plugin_text_given_to_a_script_is_utf8(t *testing.T) {
 	t.Setenv("CORBIE_TEST_BYTES", "a\xffb")
 	l := local(t, "all")
 	r := script(t, l, `
@@ -719,7 +719,7 @@ func Test_plug_text_given_to_a_script_is_utf8(t *testing.T) {
 	check(t, r.Status, r.Output, "done", `{"s": "a�b", "code": 65533, "same": true, "env": "a�b", "bytes": 5}`)
 }
 
-func TestLogWritesDataAsJSONAndAnyOtherValueAsJavaScriptDoes(t *testing.T) {
+func Test_runner_log_writes_data_as_json_and_any_other_value_as_javascript_does(t *testing.T) {
 	l := local(t)
 	r := script(t, l, `
 		log("text", { a: 1, b: [1, "x"] }, 2, null, undefined, NaN)

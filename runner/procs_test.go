@@ -121,7 +121,7 @@ func several(t *testing.T, file string, count int) []int {
 	return pids
 }
 
-func Test_run_job_running_at_pass_end_is_stopped_and_answered(t *testing.T) {
+func Test_runner_job_running_at_pass_end_is_stopped_and_answered(t *testing.T) {
 	w := newWorld(t)
 	marker := filepath.Join(t.TempDir(), "running")
 	w.job(w.ctl, "long", `fs.write(input.marker, { text: exec.run(input.program, { args: ["says-its-parent"] }).out.trim() }); for (;;) {}`,
@@ -146,7 +146,7 @@ func Test_run_job_running_at_pass_end_is_stopped_and_answered(t *testing.T) {
 	}
 }
 
-func Test_run_job_end_stops_what_started_at_the_last_moment(t *testing.T) {
+func Test_runner_job_end_stops_what_started_at_the_last_moment(t *testing.T) {
 	w := newWorld(t)
 	// The last thing the script does is start a program that goes on by
 	// itself, and then it returns.
@@ -170,7 +170,7 @@ func Test_run_job_end_stops_what_started_at_the_last_moment(t *testing.T) {
 	soon(t, "the program the job started to be stopped", func() bool { return ended(pid) })
 }
 
-func Test_run_relative_scratch_setting_resolved_once(t *testing.T) {
+func Test_runner_relative_scratch_setting_resolved_once(t *testing.T) {
 	w := newWorld(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -204,7 +204,7 @@ func Test_run_relative_scratch_setting_resolved_once(t *testing.T) {
 	}
 }
 
-func Test_run_long_error_output_does_not_stall_job(t *testing.T) {
+func Test_runner_long_error_output_does_not_stall_job(t *testing.T) {
 	w := newWorld(t)
 	// A job whose process prints megabytes as errors before the script
 	// starts still runs.
@@ -261,7 +261,7 @@ func TestProcessGoneBeforeItsJobIsGivenSaysWhatItPrinted(t *testing.T) {
 	}
 }
 
-func Test_run_job_process_does_not_outlive_killed_runner(t *testing.T) {
+func Test_runner_job_process_does_not_outlive_killed_runner(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "job")
 	killed := exec.Command(os.Args[0], "runner-with-a-job", marker)
 	killed.Stderr = os.Stderr

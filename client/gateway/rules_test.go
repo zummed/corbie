@@ -539,7 +539,7 @@ states:
 
 // A start with no file is JSON: the request's body is what the part start
 // of an upload form holds.
-func TestStartIsJSONWhenItHasNoFile(t *testing.T) {
+func Test_client_start_is_json_when_it_has_no_file(t *testing.T) {
 	_, c := served(t)
 	at := c.place("statechart: sees\ninitial: over\nstates:\n  over: { end: done, output: \"${input.n}\" }\n", nil)
 	status, started, text := c.send("POST", "/runs", "application/json", strings.NewReader(`{"at": "`+at+`", "input": {"n": 7}}`))
@@ -576,7 +576,7 @@ func (f failing) List(ctx context.Context, under string) ([]store.Listed, error)
 
 // A stream the gateway stops because a look failed carries a last message
 // named error that gives the failure.
-func TestStreamSaysWhyItStopped(t *testing.T) {
+func Test_client_stream_says_why_it_stopped(t *testing.T) {
 	mem := store.NewMemory()
 	ctl, _ := identity.New("controller", identity.Controller)
 	cli, _ := identity.New("client", identity.Client)

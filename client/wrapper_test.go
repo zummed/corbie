@@ -32,7 +32,7 @@ func wrapped(t *testing.T, l *client.Local, name string) (read func() string) {
 	}
 }
 
-func Test_run_exec_wrapper_fronts_programs_a_plugin_starts(t *testing.T) {
+func Test_runner_exec_wrapper_fronts_programs_a_plugin_starts(t *testing.T) {
 	l := local(t, "all")
 	// Named with no path, the wrapper is found where the runner looks for
 	// programs.
@@ -75,7 +75,7 @@ func Test_run_exec_wrapper_fronts_programs_a_plugin_starts(t *testing.T) {
 	}
 }
 
-func Test_run_job_cannot_change_or_skip_exec_wrapper(t *testing.T) {
+func Test_runner_job_cannot_change_or_skip_exec_wrapper(t *testing.T) {
 	l := local(t, "all")
 	read := wrapped(t, l, "")
 	r := script(t, l, `
@@ -121,7 +121,7 @@ func Test_run_job_cannot_change_or_skip_exec_wrapper(t *testing.T) {
 	}
 }
 
-func Test_run_exec_checked_against_program_the_script_named(t *testing.T) {
+func Test_runner_exec_checked_against_program_the_script_named(t *testing.T) {
 	l := local(t, "all")
 	read := wrapped(t, l, "")
 	r := script(t, l, `return exec.run("echo", { args: ["allowed"] }).out.trim()`, `timeout: 10s, allow: ["exec:echo"]`)

@@ -15,7 +15,7 @@ import (
 
 // This runs on Linux only: the memory a job's process really holds is read
 // from /proc, and on no other system is the limit enforced from outside.
-func Test_run_memory_limit_enforced_from_outside(t *testing.T) {
+func Test_runner_memory_limit_enforced_from_outside(t *testing.T) {
 	w := newWorld(t)
 	limited := func(j *run.Job) { j.Memory, j.Timeout = 16<<20, machine.Duration(8*time.Second) }
 	// A script that holds values past the limit, though not far past it,

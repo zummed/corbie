@@ -751,7 +751,7 @@ func asking(address, askInput string) (def string, files map[string]string) {
 
 // A hook runs once for each job: two held calls of one turn start its job
 // twice, each named for the call and the hook.
-func Test_mach_a_hook_runs_once_for_each_job(t *testing.T) {
+func Test_machine_a_hook_runs_once_for_each_job(t *testing.T) {
 	twice := llmstandin.Reply{Calls: []llmstandin.ToolCall{{ID: "c1", Name: "add", Args: `{"n": 1}`}, {ID: "c2", Name: "add", Args: `{"n": 5}`}}}
 	m := newModel(t, twice, says("done"))
 	def, files := asking(m.URL, `{ r: "${Math.random()}" }`)

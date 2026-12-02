@@ -100,7 +100,7 @@ func listen(t *testing.T) *listening {
 	return here
 }
 
-func Test_sec_plugins_word_on_encryption(t *testing.T) {
+func Test_secret_plugins_word_on_encryption(t *testing.T) {
 	const value = "tok-en/123456789"
 	bound := newJob(t, map[string]string{"K": value}, "network", "secret:K@net:api.example")
 	anywhere := newJob(t, map[string]string{"K": value}, "network", "secret:K@*")
@@ -181,7 +181,7 @@ func Test_sec_plugins_word_on_encryption(t *testing.T) {
 	}
 }
 
-func Test_sec_all_checked_before_any_taken(t *testing.T) {
+func Test_secret_all_checked_before_any_taken(t *testing.T) {
 	const a, b = "aaaa-value-of-a", "bbbb-value-of-b"
 	server := listen(t)
 	host, _, _ := net.SplitHostPort(server.address)
@@ -243,7 +243,7 @@ func Test_sec_all_checked_before_any_taken(t *testing.T) {
 	}
 }
 
-func Test_sec_handle_never_the_data(t *testing.T) {
+func Test_secret_handle_never_the_data(t *testing.T) {
 	const value = "tok-en/123456789"
 	// Bound to anywhere, the secret could go to any place, and still it is
 	// not something to be worked on and handed back.
@@ -317,7 +317,7 @@ func TestBytesAndBlobsAreNotWrittenAsJSON(t *testing.T) {
 	}
 }
 
-func Test_sec_handle_only_where_sent_as_written(t *testing.T) {
+func Test_secret_handle_only_where_sent_as_written(t *testing.T) {
 	const value = "tok-en/123456789"
 	server := listen(t)
 	job := newJob(t, map[string]string{"K": value}, "network", "secret:K@*")
@@ -365,7 +365,7 @@ func Test_sec_handle_only_where_sent_as_written(t *testing.T) {
 	}
 }
 
-func Test_sec_no_line_break_into_a_header(t *testing.T) {
+func Test_secret_no_line_break_into_a_header(t *testing.T) {
 	server := listen(t)
 	values := map[string]string{
 		"BREAK":  "tok-en\r\nX-Made-Up: 1",

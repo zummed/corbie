@@ -1,4 +1,4 @@
-# R-chart-77, R-chart-72, R-chart-86: a state with no job keeps the sender,
+# R-statechart-77, R-statechart-72, R-statechart-86: a state with no job keeps the sender,
 # and the rules for done and failed reply to it after the job. A keyed chart
 # keeps a value by key, replies to get, and ends on delete or when its timer
 # is due.

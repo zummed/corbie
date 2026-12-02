@@ -187,7 +187,7 @@ func Test_xml_write_refuses_an_unknown_field_and_a_wrong_value(t *testing.T) {
 
 // An element's attributes are written in the order the script wrote them,
 // and a document's are read in the order it writes them.
-func Test_plug_map_written_out_in_its_order(t *testing.T) {
+func Test_plugin_map_written_out_in_its_order(t *testing.T) {
 	tree := plugin.NewOrdered().Set("tag", "manifest").Set("attrs", plugin.NewOrdered().Set("xmlns", "urn:x").Set("version", 2.0).Set("id", "m"))
 	got, err := call(t, "write", tree, nil)
 	if want := `<manifest xmlns="urn:x" version="2" id="m"></manifest>`; err != nil || got != want {

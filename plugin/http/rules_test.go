@@ -179,7 +179,7 @@ func onTheWire(t *testing.T) *wire {
 	return w
 }
 
-func Test_plug_connection_not_reused_across_destinations(t *testing.T) {
+func Test_plugin_connection_not_reused_across_destinations(t *testing.T) {
 	var mu sync.Mutex
 	var from []string
 	// The server would gladly serve many requests on one connection.
@@ -210,7 +210,7 @@ func Test_plug_connection_not_reused_across_destinations(t *testing.T) {
 	}
 }
 
-func Test_plug_http_address_escaped_as_written(t *testing.T) {
+func Test_plugin_http_address_escaped_as_written(t *testing.T) {
 	w := onTheWire(t)
 	job := newJob(t, map[string]string{"KEY": "k é"}, "network", "secret:*@*")
 	line := func(address any, opt plugin.Options) string {
@@ -295,7 +295,7 @@ func TestRequestTakesItsMethodFromEachCall(t *testing.T) {
 	}
 }
 
-func Test_plug_http_address_with_login_refused(t *testing.T) {
+func Test_plugin_http_address_with_login_refused(t *testing.T) {
 	asked := 0
 	var server *httptest.Server
 	server = httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
@@ -346,7 +346,7 @@ func Test_plug_http_address_with_login_refused(t *testing.T) {
 	}
 }
 
-func Test_plug_http_byte_order_mark_dropped(t *testing.T) {
+func Test_plugin_http_byte_order_mark_dropped(t *testing.T) {
 	const mark = "\xEF\xBB\xBF"
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		_, _ = io.WriteString(w, mark+`{"a":1}`)
@@ -368,7 +368,7 @@ func Test_plug_http_byte_order_mark_dropped(t *testing.T) {
 	}
 }
 
-func Test_plug_http_default_time_limit(t *testing.T) {
+func Test_plugin_http_default_time_limit(t *testing.T) {
 	if wait != 10*time.Second {
 		t.Fatalf("a request with no time of its own is given %s", wait)
 	}
@@ -425,7 +425,7 @@ func Test_plug_http_default_time_limit(t *testing.T) {
 	}
 }
 
-func Test_plug_http_given_certificates_every_hop(t *testing.T) {
+func Test_plugin_http_given_certificates_every_hop(t *testing.T) {
 	asked := map[string]int{}
 	var mu sync.Mutex
 	count := func(name string) {
@@ -520,7 +520,7 @@ func Test_plug_http_given_certificates_every_hop(t *testing.T) {
 	}
 }
 
-func Test_plug_http_headers_sent_as_written(t *testing.T) {
+func Test_plugin_http_headers_sent_as_written(t *testing.T) {
 	w := onTheWire(t)
 	job := newJob(t, map[string]string{"TOKEN": "tok-en/123456789"}, "network", "secret:*@*")
 	bearer, _ := plugin.Join("Bearer ", plugin.NewSecret("TOKEN"))
@@ -590,7 +590,7 @@ func Test_plug_http_headers_sent_as_written(t *testing.T) {
 	}
 }
 
-func Test_plug_http_no_body_on_fetch(t *testing.T) {
+func Test_plugin_http_no_body_on_fetch(t *testing.T) {
 	asked := 0
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		// The body is taken before the answer is given: a server that
@@ -637,7 +637,7 @@ func Test_plug_http_no_body_on_fetch(t *testing.T) {
 	}
 }
 
-func Test_plug_http_secret_not_carried_to_another_host(t *testing.T) {
+func Test_plugin_http_secret_not_carried_to_another_host(t *testing.T) {
 	const value = "tok-en/123456789"
 	cert, trust := newCertificate("127.0.0.1")
 	var mu sync.Mutex
@@ -689,7 +689,7 @@ func Test_plug_http_secret_not_carried_to_another_host(t *testing.T) {
 	}
 }
 
-func Test_sec_escaped_by_what_wrote_the_text(t *testing.T) {
+func Test_secret_escaped_by_what_wrote_the_text(t *testing.T) {
 	const value = `quo"te and back\slash & more`
 	var mu sync.Mutex
 	var bodies []string
@@ -859,7 +859,7 @@ func TestABodyThatIsNotJSONIsReadWhenTheStatusIsNot2xx(t *testing.T) {
 
 // The fields of query:, form: and upload: and the keys of json: are sent in
 // the order the script wrote them.
-func Test_plug_map_written_out_in_its_order(t *testing.T) {
+func Test_plugin_map_written_out_in_its_order(t *testing.T) {
 	var query, body string
 	var parts []string
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {

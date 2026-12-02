@@ -21,7 +21,7 @@ func blobsOf(t *testing.T, l *client.Local, r *client.Run) int {
 	return len(names)
 }
 
-func Test_run_source_map_named_in_script_is_never_read(t *testing.T) {
+func Test_runner_source_map_named_in_script_is_never_read(t *testing.T) {
 	l := local(t, "all")
 	// A map that says every place in a script is line 50 of another file.
 	named := filepath.Join(t.TempDir(), "there.map")
@@ -50,7 +50,7 @@ func Test_run_source_map_named_in_script_is_never_read(t *testing.T) {
 	}
 }
 
-func Test_run_file_made_a_blob_is_read_in_place(t *testing.T) {
+func Test_runner_file_made_a_blob_is_read_in_place(t *testing.T) {
 	l := local(t, "all")
 	lies := filepath.Join(t.TempDir(), "large.txt")
 	if err := os.WriteFile(lies, []byte(strings.Repeat("0123456789", 100000)), 0o644); err != nil {
@@ -104,7 +104,7 @@ func Test_blob_used_only_inside_a_job_never_reaches_the_store(t *testing.T) {
 	}
 }
 
-func Test_run_file_changed_after_opening_fails_the_read(t *testing.T) {
+func Test_runner_file_changed_after_opening_fails_the_read(t *testing.T) {
 	l := local(t, "all")
 	r := script(t, l, `
 		const checked = "the file that was checked"
@@ -160,7 +160,7 @@ func Test_run_file_changed_after_opening_fails_the_read(t *testing.T) {
 	}
 }
 
-func Test_run_opened_file_held_until_job_ends(t *testing.T) {
+func Test_runner_opened_file_held_until_job_ends(t *testing.T) {
 	l := local(t, "all")
 	// The file is removed as soon as it is made a blob, and others are
 	// made after it. The blob is read then, and again when it leaves the
@@ -188,7 +188,7 @@ func Test_run_opened_file_held_until_job_ends(t *testing.T) {
 	}
 }
 
-func Test_run_stopping_one_program_leaves_the_others(t *testing.T) {
+func Test_runner_stopping_one_program_leaves_the_others(t *testing.T) {
 	l := local(t, "all")
 	// One program goes on by itself; a second is stopped at the time its
 	// call gave it. The first is still there, and the script goes on.
@@ -201,7 +201,7 @@ func Test_run_stopping_one_program_leaves_the_others(t *testing.T) {
 	check(t, r.Status, r.Output, "done", `{"stopped": "timeout", "other": "is still there"}`)
 }
 
-func Test_run_program_that_cannot_start_is_in_the_calls_answer(t *testing.T) {
+func Test_runner_program_that_cannot_start_is_in_the_calls_answer(t *testing.T) {
 	l := local(t, "all")
 	r := script(t, l, `
 		const tried = function (program, options) {

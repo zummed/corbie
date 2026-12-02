@@ -1,4 +1,4 @@
-# R-chart-32
+# R-statechart-32
 test: root.yaml
 in: .
 at: /case

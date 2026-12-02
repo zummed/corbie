@@ -10,7 +10,7 @@ import (
 // corbie run remove removes a tree: it prints each location, the run it
 // cancelled and the secret and the value it removed, and the prefix then
 // holds no tree. What is set above the prefix stays.
-func TestRemoveRemovesATree(t *testing.T) {
+func Test_client_remove_removes_a_tree(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{
 		"home/devices/boiler.yaml": "statechart: boiler\nlifetime: singleton\ninitial: idle\nstates:\n  idle:\n    on: { stop: off }\n  off: { end: done }\n",
@@ -66,7 +66,7 @@ func TestRemoveRemovesATree(t *testing.T) {
 
 // corbie controller tree remove removes a tree whose client the controller
 // no longer trusts, and says so where no tree is.
-func TestOwnerRemovesAnyTree(t *testing.T) {
+func Test_client_owner_removes_any_tree(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{
 		"home/boiler.yaml": "statechart: boiler\nlifetime: singleton\ninitial: idle\nstates:\n  idle:\n    on: { stop: off }\n  off: { end: done }\n",

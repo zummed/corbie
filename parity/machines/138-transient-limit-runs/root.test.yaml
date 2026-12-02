@@ -1,4 +1,4 @@
-# R-mach-155, R-ctl-124: limits: { runs } caps the runs of a transient
+# R-machine-155, R-controller-124: limits: { runs } caps the runs of a transient
 # location; a send past it is noted and a call past it fails.
 test: root.yaml
 in: .

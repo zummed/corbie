@@ -1,4 +1,4 @@
-# R-kit-09, R-agent-59: an agent's model is offered a toolkit's tool that
+# R-toolkit-09, R-agent-59: an agent's model is offered a toolkit's tool that
 # names a machine with that machine's description and arguments, without the
 # names the tool fixes. The tool's approve: and meta: are its job's, which the
 # agent's hook reads, and a call that gives a fixed name does not fit.

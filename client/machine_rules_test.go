@@ -99,7 +99,7 @@ func TestAgentToolScopeIsFilledFromTheAgentsInput(t *testing.T) {
 // Whether a hook runs before the job is settled where it is started: under a
 // machine with a hook it runs, and with none anywhere above it the job is
 // denied, saying so.
-func TestMadeDefinitionsApprovalsAreCheckedWhereItIsStarted(t *testing.T) {
+func Test_machine_made_definitions_approvals_are_checked_where_it_is_started(t *testing.T) {
 	files := map[string]string{
 		"make.js": `
 			return machines.define(
@@ -478,7 +478,7 @@ func TestMetaIsKeptAndNeverRead(t *testing.T) {
 // A definition of any type, and a machine written in place, may give
 // description:, plain text kept with the stored definition as written. An
 // expression in it is refused.
-func Test_mach_description_is_kept_as_written(t *testing.T) {
+func Test_machine_description_is_kept_as_written(t *testing.T) {
 	const description = "description: Adds one to n, then tells nobody."
 	flow := `
 		flow: adder
@@ -525,7 +525,7 @@ func Test_mach_description_is_kept_as_written(t *testing.T) {
 // approve: at the top of a definition is a list of permissions, and in a job
 // true or false. Each written in the other's place is refused, and the
 // refusal tells the two apart.
-func Test_mach_approve_is_a_list_on_a_definition_and_a_flag_on_a_job(t *testing.T) {
+func Test_machine_approve_is_a_list_on_a_definition_and_a_flag_on_a_job(t *testing.T) {
 	for def, want := range map[string]string{
 		"flow: f\nhooks: { no: { before: ./ask.js } }\napprove: true\nstages:\n  a: { job: ./add.js }\n":                              "approve: at the top of a definition, this is a list of the permissions a job may use only after a yes",
 		"flow: f\nhooks: { no: { before: ./ask.js } }\nstages:\n  a: { job: { script: ./add.js, approve: [exec] } }\n":                "stages.a.job.approve: in a job, this is true or false",
@@ -563,7 +563,7 @@ func TestListFieldWrittenAsOneTextIsRefused(t *testing.T) {
 
 // Every field named when, in every shape of every type, is a condition: one
 // expression, written ${…}.
-func Test_mach_every_when_is_a_condition(t *testing.T) {
+func Test_machine_every_when_is_a_condition(t *testing.T) {
 	found := 0
 	for _, name := range machine.Types() {
 		d, _ := machine.Describe(name)
@@ -588,7 +588,7 @@ func Test_mach_every_when_is_a_condition(t *testing.T) {
 // the run when the run starts, as one line of at most 200 characters. Only
 // the client that started the run is shown it; a viewer, who reads the
 // head, is not.
-func TestTitleIsFilledInWhenTheRunStarts(t *testing.T) {
+func Test_machine_title_is_filled_in_when_the_run_starts(t *testing.T) {
 	l := local(t, "all")
 	flow := `
 		flow: release
@@ -685,7 +685,7 @@ func inPlaceAgent(field string) string {
 // No file a definition reads leads back to itself: a machine file or an
 // included file, with machines written in place between. Each is refused,
 // naming the chain, at once.
-func Test_mach_file_leading_back_to_itself_is_refused(t *testing.T) {
+func Test_machine_file_leading_back_to_itself_is_refused(t *testing.T) {
 	agent := "agent: a\n" + growModel + "\nprompt: hi\n"
 	for _, c := range []struct {
 		name, def string
@@ -733,7 +733,7 @@ func Test_mach_file_leading_back_to_itself_is_refused(t *testing.T) {
 
 // A machine a script defines that leads back to itself fails the job that
 // defined it, saying so, and the runner goes on to run the next job.
-func Test_mach_made_definition_leading_back_to_itself_fails_its_job(t *testing.T) {
+func Test_machine_made_definition_leading_back_to_itself_fails_its_job(t *testing.T) {
 	files := map[string]string{"make.js": `
 		return machines.define("agent: a\n` + growModel + `\nprompt: hi\ntools: { include: ./s.yaml }\n",
 			{ files: { "./s.yaml": "t: { description: x, job: ` + inPlaceAgent("tools: { include: ./s.yaml }") + ` }\n" } })
@@ -770,7 +770,7 @@ func definingFails(t *testing.T, cases map[string]struct{ script, want string })
 // A machine a script defines that is past 4 MiB as it is stored fails the job
 // that defined it, at once, and the runner goes on to run the next job. So
 // does one a client sends, before anything is stored.
-func Test_mach_made_definition_past_the_most_fails_its_job(t *testing.T) {
+func Test_machine_made_definition_past_the_most_fails_its_job(t *testing.T) {
 	definingFails(t, map[string]struct{ script, want string }{
 		"30,000 stages each naming a script of its own": {`
 			const stages = [], files = {}
@@ -799,7 +799,7 @@ const aliasBomb = "b0: &b0 [1,1,1,1,1,1,1,1,1,1]\nb1: &b1 [*b0,*b0,*b0,*b0,*b0,*
 
 // A run reads its own ID in every expression of every type of machine, and
 // a permission's scope stays filled from the input and from nothing else.
-func Test_mach_run_is_read_in_every_type(t *testing.T) {
+func Test_machine_run_is_read_in_every_type(t *testing.T) {
 	l := local(t)
 	echo := map[string]string{"echo.js": `return input`}
 	for name, def := range map[string]string{
@@ -909,7 +909,7 @@ func Test_mach_run_is_read_in_every_type(t *testing.T) {
 
 // A definition gives one type, written anywhere in it or given by a file it
 // includes, and the field named for it gives the name.
-func Test_mach_type_is_one_field_anywhere(t *testing.T) {
+func Test_machine_type_is_one_field_anywhere(t *testing.T) {
 	post := map[string]string{"m.yaml": "flow: post\nstages: { s: { job: ./s.js } }\n", "s.js": "return 1", "b.yaml": "statechart: b\n"}
 	for def, want := range map[string]string{
 		"stages: { s: { job: ./s.js } }\nflow: late\n": "flow late",

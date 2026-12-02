@@ -1,4 +1,4 @@
-# R-mach-147: a title whose expressions cannot be filled in fails the run at
+# R-machine-147: a title whose expressions cannot be filled in fails the run at
 # its first step, as an input that does not fit does, and nothing starts.
 test: root.yaml
 in: .

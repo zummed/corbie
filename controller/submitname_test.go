@@ -18,7 +18,7 @@ import (
 // written for, and only where the checks a submit is given pass at that
 // moment. A message under the name of an earlier submit, with another
 // content, records nothing.
-func Test_ctl_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
+func Test_controller_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
 	plain := "flow: plain\nstages:\n  s: { job: { script: ./one.js } }\n"
 	hashAt := func(w *world, location string) string {
 		t.Helper()

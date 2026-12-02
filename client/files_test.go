@@ -557,7 +557,7 @@ func TestFileGivenTwiceIsOneBlob(t *testing.T) {
 // A value that is itself a blob is shown with the path file, and never
 // with an empty one: a run's whole output and its whole input are each
 // listed, fetched and named under it.
-func TestAValueThatIsItselfABlobHasThePathFile(t *testing.T) {
+func Test_client_a_value_that_is_itself_a_blob_has_the_path_file(t *testing.T) {
 	l := local(t)
 	whole := runToEnd(t, l, "flow: whole\nstages:\n  make: { job: { script: ./make.js } }\n",
 		map[string]string{"make.js": `return blobs.make("all of it", { type: "text/markdown" })`}, nil)

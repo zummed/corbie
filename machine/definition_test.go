@@ -187,7 +187,7 @@ work:
 	}
 }
 
-func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
+func Test_machine_unknown_or_repeated_field_is_refused(t *testing.T) {
 	if got := problems(t, "probe: p\nvalue: 1\nvalue: 2\n", nil); !strings.Contains(got, "written twice") {
 		t.Fatalf("a repeated field: %s", got)
 	}
@@ -237,7 +237,7 @@ func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
 	}
 }
 
-func Test_mach_problem_is_one_line(t *testing.T) {
+func Test_machine_problem_is_one_line(t *testing.T) {
 	got := problems(t, "probe: p\nvalue: \"a long prompt\\nof several lines\\nthen ${input.a +} more\"\n", nil)
 	for _, line := range strings.Split(got, "\n") {
 		if !strings.Contains(line, "value") {
@@ -249,7 +249,7 @@ func Test_mach_problem_is_one_line(t *testing.T) {
 // An alias that contains itself is refused, and so is a document whose
 // aliases make far more than it writes, at once. Aliases as people write
 // them are read.
-func Test_mach_alias_growth_is_refused(t *testing.T) {
+func Test_machine_alias_growth_is_refused(t *testing.T) {
 	bomb := func(levels int) string {
 		text := "probe: p\nvalue:\n  l0: &l0 [x,x,x,x,x,x,x,x,x,x]\n"
 		for i := 1; i < levels; i++ {
@@ -279,7 +279,7 @@ func Test_mach_alias_growth_is_refused(t *testing.T) {
 // What a definition holds is counted as it is stored: the size counted for
 // each machine is the size of the definition Store writes, its files and
 // child definitions named by their references.
-func Test_mach_definition_counted_as_stored(t *testing.T) {
+func Test_machine_definition_counted_as_stored(t *testing.T) {
 	contents := map[string]string{"a.js": "return 1", "b.js": strings.Repeat("x", 3000), "lib/c.js": "", "kid.yaml": "probe: kid\nwork:\n  one: ./a.js\n"}
 	draft, err := Parse([]byte("probe: p\nmeta: { owner: alice }\nwork:\n  a: { script: ./a.js, files: [./lib/c.js] }\n  b: ./b.js\n  kid: { machine: ./kid.yaml }\n  here: { machine: { probe: here, work: { one: ./b.js } } }\n"), files(contents))
 	if err != nil {
@@ -330,13 +330,13 @@ func Test_mach_definition_counted_as_stored(t *testing.T) {
 	}
 }
 
-func Test_mach_unquoted_expression_gets_quoting_hint(t *testing.T) {
+func Test_machine_unquoted_expression_gets_quoting_hint(t *testing.T) {
 	if got := problems(t, "probe: p\nwork:\n  a: { script: ./a.js, input: { n: ${input.n} } }\n", nil); !strings.Contains(got, "put it in quotes") {
 		t.Fatalf("an unquoted expression: %s", got)
 	}
 }
 
-func Test_mach_date_like_value_stays_text(t *testing.T) {
+func Test_machine_date_like_value_stays_text(t *testing.T) {
 	draft, err := Parse([]byte("probe: p\nvalue: { day: 2026-10-01, time: 12:30:00, n: 3, yes: true, none: null, text: hello }\n"), files(nil))
 	if err != nil {
 		t.Fatal(err)
@@ -349,7 +349,7 @@ func Test_mach_date_like_value_stays_text(t *testing.T) {
 	}
 }
 
-func Test_mach_stored_expression_reads_back_as_written(t *testing.T) {
+func Test_machine_stored_expression_reads_back_as_written(t *testing.T) {
 	draft, err := Parse([]byte("probe: p\nvalue: \"${input.a && input.b < 3 ? '<ok>' : 'no'}\"\n"), files(nil))
 	if err != nil {
 		t.Fatal(err)
@@ -359,7 +359,7 @@ func Test_mach_stored_expression_reads_back_as_written(t *testing.T) {
 	}
 }
 
-func Test_mach_check_compiles_every_expression(t *testing.T) {
+func Test_machine_check_compiles_every_expression(t *testing.T) {
 	for src, want := range map[string]string{
 		"probe: p\nvalue: \"${input.a +}\"\n":              "value",
 		"probe: p\nvalue: { deep: [1, \"${let = 3}\"] }\n": "value.deep[1]",
@@ -486,7 +486,7 @@ work:
 	}
 }
 
-func Test_mach_step_taken_twice_makes_the_same_names(t *testing.T) {
+func Test_machine_step_taken_twice_makes_the_same_names(t *testing.T) {
 	draft, err := Parse([]byte("probe: p\nwork:\n  a: { script: ./a.js, input: { r: \"${Math.random()}\", at: \"${Date.now()}\" } }\n"), files(map[string]string{"a.js": ""}))
 	if err != nil {
 		t.Fatal(err)
@@ -522,7 +522,7 @@ func TestDurations(t *testing.T) {
 
 // A file that is not YAML names the line its problem is on, whether the
 // YAML reader's parser or its scanner found it.
-func Test_mach_not_yaml_names_its_line(t *testing.T) {
+func Test_machine_not_yaml_names_its_line(t *testing.T) {
 	for src, line := range map[string]string{
 		"probe: p\n# c\n# c\ninput: { days: number? }\n": "line 4:",
 		"probe: p\nmeta: [1, 2\n":                        "line 2:",

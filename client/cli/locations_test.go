@@ -12,7 +12,7 @@ import (
 // A submit prints changed for a changed keyed or transient file, restarted
 // and the new run for a changed singleton, recorded for an unchanged file,
 // each *.yaml file with no type, and each run it cancelled.
-func TestSubmitPrintsWhatChanged(t *testing.T) {
+func Test_client_submit_prints_what_changed(t *testing.T) {
 	m, _ := working(t, "all")
 	steady := "statechart: steady\nlifetime: singleton\ninitial: waiting\nstates:\n  waiting: {}\n"
 	waits := "statechart: waits\ninitial: w\nstates:\n  w: {}\n"
@@ -36,7 +36,7 @@ func TestSubmitPrintsWhatChanged(t *testing.T) {
 // A file given alone is a tree of one file, whose location is its prefix,
 // and a location given is started there, with the run's ID printed and
 // nothing else.
-func TestSubmitRecordsAFileAndStartsALocation(t *testing.T) {
+func Test_client_submit_records_a_file_and_starts_a_location(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{
 		"hello.yaml": hello,

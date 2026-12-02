@@ -1,4 +1,4 @@
-# R-mach-114: a child run whose definition marks a job, with no before hook in
+# R-machine-114: a child run whose definition marks a job, with no before hook in
 # it or in a machine above it, is refused as it starts with status error, and
 # its parent's stage fails.
 test: root.yaml

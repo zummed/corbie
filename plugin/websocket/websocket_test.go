@@ -240,7 +240,7 @@ func Test_websocket_kept_alive_while_the_script_works(t *testing.T) {
 	}
 }
 
-func Test_plug_every_wait_has_a_deadline(t *testing.T) {
+func Test_plugin_every_wait_has_a_deadline(t *testing.T) {
 	wait = 100 * time.Millisecond
 	t.Cleanup(func() { wait = 30 * time.Second })
 	job := newJob(t, "all")
@@ -276,7 +276,7 @@ func Test_plug_every_wait_has_a_deadline(t *testing.T) {
 	}
 }
 
-func Test_plug_left_open_closed_at_job_end(t *testing.T) {
+func Test_plugin_left_open_closed_at_job_end(t *testing.T) {
 	closed := make(chan error, 1)
 	address := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 		_, _, err := conn.Read(ctx)
@@ -309,7 +309,7 @@ func Test_websocket_refused_without_permission(t *testing.T) {
 	}
 }
 
-func Test_plug_wrapped_library_makes_no_lookup(t *testing.T) {
+func Test_plugin_wrapped_library_makes_no_lookup(t *testing.T) {
 	// A proxy the machine is set to use is not used, and a name reaches
 	// the check as it was written, not looked up.
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")

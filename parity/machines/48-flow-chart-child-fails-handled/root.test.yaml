@@ -1,4 +1,4 @@
-# R-flow-22 and R-mach-48: a stage that reads a failure can read the failed
+# R-flow-22 and R-machine-48: a stage that reads a failure can read the failed
 # stage's error and whatever output it still gave, so the failed final state's
 # output is read.
 test: root.yaml

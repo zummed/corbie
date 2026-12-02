@@ -90,7 +90,7 @@ func TestWrongRunnersResultDoesNotCancelTheDueTime(t *testing.T) {
 
 // A result that has arrived wins over its own due time, however late the
 // controller is in looking.
-func Test_ctl_waiting_result_beats_its_due_wake(t *testing.T) {
+func Test_controller_waiting_result_beats_its_due_wake(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -110,7 +110,7 @@ func Test_ctl_waiting_result_beats_its_due_wake(t *testing.T) {
 
 // A timer set again for the same moment as the one it replaces is still
 // delivered.
-func Test_ctl_wake_set_again_survives_delete_of_used_one(t *testing.T) {
+func Test_controller_wake_set_again_survives_delete_of_used_one(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(`
 		statechart: daily
@@ -146,7 +146,7 @@ func Test_ctl_wake_set_again_survives_delete_of_used_one(t *testing.T) {
 
 // A timer cleared and set again in the step that set it keeps its wake, and
 // is delivered.
-func Test_ctl_wake_set_again_in_one_step_survives(t *testing.T) {
+func Test_controller_wake_set_again_in_one_step_survives(t *testing.T) {
 	// A keyed chart whose first state enters itself again on the event that
 	// starts the run: the start sets the timer, the event sets it again.
 	t.Run("on the starting event", func(t *testing.T) {
@@ -206,7 +206,7 @@ func Test_ctl_wake_set_again_in_one_step_survives(t *testing.T) {
 
 // What a step refuses is answered only once the step's entry is the one
 // that was written: the receipt follows the entry.
-func Test_ctl_loser_of_step_carries_out_winners_entry(t *testing.T) {
+func Test_controller_loser_of_step_carries_out_winners_entry(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(door, nil, map[string]any{"greeting": "x"})
 	w.settle()

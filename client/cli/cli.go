@@ -148,10 +148,9 @@ var errRunFailed = errors.New("the run did not end well")
 // for a mistake in how the command was written, 1 for failure. more are
 // the binary's commands beside Corbie's own, such as corbie ui.
 func Main(args []string, in io.Reader, out, errOut io.Writer, more ...Command) int {
-	Commands = append(Commands, more...)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return Run(ctx, args, in, out, errOut)
+	return Run(ctx, slices.Concat(Commands, more), args, in, out, errOut)
 }
 
 // Program runs the command line of a program that corbie <name> runs,
@@ -177,14 +176,14 @@ func Program(name string, commands []Command, args []string, in io.Reader, out, 
 	return 2
 }
 
-// Run is Main under a context.
-func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) int {
-	t := own()
+// Run is Main under a context, with the binary's table of commands.
+func Run(ctx context.Context, commands []Command, args []string, in io.Reader, out, errOut io.Writer) int {
+	t := own(commands)
 	args = t.hoist(args)
 	cmd, rest := t.find(args)
 	if cmd == nil {
 		if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
-			_, _ = fmt.Fprint(out, overview())
+			_, _ = fmt.Fprint(out, t.overview())
 			return 0
 		}
 		// The first word of several commands, with nothing after it or with
@@ -199,7 +198,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		}
 		// A word that begins commands runs no program: what follows it is
 		// a mistake, answered with those commands.
-		if taken(args[0]) {
+		if t.taken(args[0]) {
 			_, _ = fmt.Fprintf(errOut, "corbie: %q is not a command.\n\n%s", strings.Join(group, " "), t.groupHelp(args[0]))
 			return 2
 		}
@@ -258,7 +257,7 @@ type program struct {
 // exec.LookPath finds, as corbie <name> does. A directory that cannot be
 // read is skipped, and so is a name that is a command's or begins
 // commands.
-func programs() []string {
+func (t table) programs() []string {
 	var found []string
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		entries, err := os.ReadDir(dir)
@@ -270,7 +269,7 @@ func programs() []string {
 			if runtime.GOOS == "windows" {
 				name = strings.TrimSuffix(name, ".exe")
 			}
-			if !ok || name == "" || slices.Contains(found, name) || taken(name) {
+			if !ok || name == "" || slices.Contains(found, name) || t.taken(name) {
 				continue
 			}
 			if _, err := exec.LookPath("corbie-" + name); err == nil {
@@ -283,12 +282,12 @@ func programs() []string {
 
 // taken says whether a word is help, a command's name or begins the names
 // of commands: corbie <word> runs no program under it.
-func taken(word string) bool {
+func (t table) taken(word string) bool {
 	if word == "help" {
 		return true
 	}
-	cmd, _ := own().find([]string{word})
-	return cmd != nil || len(own().rows(word+" ")) > 0
+	cmd, _ := t.find([]string{word})
+	return cmd != nil || len(t.rows(word+" ")) > 0
 }
 
 // A table is the commands a command line is read against: corbie's own, or
@@ -300,11 +299,13 @@ type table struct {
 	guests   []guest // the programs corbie mcp allows commands of
 }
 
-// own is corbie's own table.
-func own() table { return table{name: "corbie", commands: Commands, ends: everywhere} }
+// own is corbie's own table, of the binary's commands.
+func own(commands []Command) table {
+	return table{name: "corbie", commands: commands, ends: everywhere}
+}
 
 // own says whether the table is corbie's own.
-func (t table) own() bool { return t.name == own().name }
+func (t table) own() bool { return t.name == "corbie" }
 
 // pages are the manual's pages, with a program's commands among them:
 // corbie's own are in the manual already. A guest's pages go after the
@@ -428,7 +429,7 @@ func (t table) hoist(args []string) []string {
 }
 
 // Find gives the command a command line names, as the one reading of it.
-func Find(args []string) (*Command, []string) { return own().find(args) }
+func Find(commands []Command, args []string) (*Command, []string) { return own(commands).find(args) }
 
 // Parse reads a command's flags, which may be written anywhere among its
 // arguments, and gives the arguments that are not flags.
@@ -770,12 +771,12 @@ func (t table) groupHelp(group string) string {
 
 // overview is what corbie prints when asked for help with no command: the
 // commands, then the names of the programs on PATH.
-func overview() string {
-	commands := own().rows("")
+func (t table) overview() string {
+	commands := t.rows("")
 	var b strings.Builder
 	b.WriteString("Corbie runs machines. A machine is a YAML definition of type flow, statechart,\nagent, decision or toolkit, and each of its jobs is a script, a machine, or a\nsend.\n\n")
 	b.WriteString(lines(commands, width(commands)))
-	if found := programs(); len(found) > 0 {
+	if found := t.programs(); len(found) > 0 {
 		b.WriteString("\n" + wrap("Programs on PATH, which corbie <name> runs: "+strings.Join(found, ", ")+".", 0) + "\n")
 	}
 	b.WriteString(`

@@ -691,7 +691,7 @@ func Test_role_loop_survives_store_out_of_reach(t *testing.T) {
 	run := w.submit(everything, map[string]string{"work.js": "return 1"}, nil)
 	s := &away{Store: w.h.mem.As(store.Party{Kind: store.Controller, Name: "ctl"})}
 	s.out.Store(true)
-	made := controller.New(w.ctl, s)
+	made := controller.New(w.ctl, s, controller.Reads{})
 	made.Now = w.h.clock
 	loop, stop := context.WithCancel(ctx)
 	reported, over := make(chan error, 1000), make(chan struct{})

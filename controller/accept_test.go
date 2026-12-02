@@ -155,7 +155,7 @@ func Test_identity_removal_holds_in_every_copy_at_next_pass(t *testing.T) {
 	w.enrol(r1, permission.Layer{}, nil)
 	// Two copies of the controller, each of which has accepted messages
 	// from the client and from the runner.
-	copies := []*controller.Controller{w.ctrl, controller.New(w.ctl, w.ctrl.Store)}
+	copies := []*controller.Controller{w.ctrl, controller.New(w.ctl, w.ctrl.Store, controller.Reads{})}
 	copies[1].Now = w.clock
 	var waiting []string
 	for _, c := range copies {

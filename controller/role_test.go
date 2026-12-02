@@ -86,7 +86,7 @@ func Test_role_pass_bounded_side_by_side(t *testing.T) {
 	w := newWorld(t)
 	w.enrol(w.party("r1", identity.Runner), permission.Layer{}, nil)
 	o := &open{Store: w.ctrl.Store}
-	w.ctrl = controller.New(w.ctl, o)
+	w.ctrl = controller.New(w.ctl, o, controller.Reads{})
 	w.ctrl.Now = w.clock
 	// Forty runs are owed a step in one pass, and each step asks for
 	// forty jobs: the pass works on the runs side by side, and on each

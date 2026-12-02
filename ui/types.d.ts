@@ -309,6 +309,7 @@ export interface StepsPart {
   Count: number;
   Dated: boolean;
   Follows: string;
+  Failed: string;
 }
 
 export interface Card {

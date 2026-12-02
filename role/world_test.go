@@ -90,7 +90,7 @@ func newWorld(t *testing.T) *world {
 // controller makes a copy's controller: one that has never run before,
 // with its key and its way to the store.
 func (w *world) controller(c *copyOf) role.Pass {
-	made := controller.New(w.ctl, c.store(store.Controller))
+	made := controller.New(w.ctl, c.store(store.Controller), controller.Reads{})
 	made.Now = w.h.clock
 	return made.Pass
 }

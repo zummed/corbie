@@ -484,14 +484,14 @@ func Test_controller_limit_runs_transient_start_stopped_after_every_write(t *tes
 		inner := w.ctrl.Store
 		s := &stopping{Store: inner}
 		s.left.Store(n)
-		w.ctrl = controller.New(w.ctl, s)
+		w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 		w.ctrl.Now = w.clock
 		for range 4 {
 			if _, err := w.ctrl.Pass(ctx); err != nil {
 				break
 			}
 		}
-		w.ctrl = controller.New(w.ctl, inner)
+		w.ctrl = controller.New(w.ctl, inner, controller.Reads{})
 		w.ctrl.Now = w.clock
 		w.settle()
 		r, err := w.client.Receipt(ctx, strings.SplitN(id, "/", 2)[1])

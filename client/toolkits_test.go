@@ -107,7 +107,7 @@ func startWith(t *testing.T, l *client.Local, def string, files map[string]strin
 // are shown from the next turn, each under the agent's tool's name and
 // their own. A run that
 // carries the conversation on has every toolkit closed.
-func TestAgentToolkitsAreOpenedByTheModel(t *testing.T) {
+func Test_agent_toolkits_are_opened_by_the_model(t *testing.T) {
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "net_show", `{"command": "show route"}`),
 		calls("c3", "open", opens("payments")), says("done"))
 	l := local(t, "all")
@@ -216,7 +216,7 @@ func Test_agent_conversation_opens_only_what_open_would(t *testing.T) {
 // A list too large to show is a blob: the open gives its handle, the model
 // searches it with the blob tools, and calls open with a tool's name. The
 // tool is offered from the next turn.
-func TestAgentListTooLargeToShowIsABlob(t *testing.T) {
+func Test_agent_list_too_large_to_show_is_a_blob(t *testing.T) {
 	files := maps.Clone(toolkits)
 	files["toolkits/net.yaml"] = "toolkit: net\ndescription: The firewall and the switch.\ninput: { asker: any }\njob: ./many.js\n"
 	files["toolkits/many.js"] = `
@@ -280,7 +280,7 @@ func TestAgentListTooLargeToShowIsABlob(t *testing.T) {
 // place, and a
 // toolkit's tool that would be shown under the name of another tool is an
 // error from the open.
-func TestAgentToolkitToolNamesAreTheirOwn(t *testing.T) {
+func Test_agent_toolkit_tool_names_are_their_own(t *testing.T) {
 	refused := func(old, new, want string) {
 		t.Helper()
 		_, err := machineParse(strings.Replace(helper("http://127.0.0.1:1", ""), old, new, 1), toolkits)
@@ -336,7 +336,7 @@ func approved(address, ask string) (string, map[string]string) {
 // open of its toolkit and each call of a tool. A hook reads the tool's name
 // as toolkit, and open or the tool's own name. An open a hook refuses goes
 // back to the model as denied, with the hook's note, and opens nothing.
-func TestAgentToolkitOpenWaitsForAHook(t *testing.T) {
+func Test_agent_toolkit_open_waits_for_a_hook(t *testing.T) {
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "net_show", `{"command": "a"}`), says("done"))
 	def, files := approved(m.URL, `
 		const tool = input.job.tool
@@ -372,7 +372,7 @@ func TestAgentToolkitOpenWaitsForAHook(t *testing.T) {
 
 // A toolkit writes hooks of its own, which run for its tools' jobs whichever
 // agent names it.
-func TestAgentToolkitHooksAreItsOwn(t *testing.T) {
+func Test_agent_toolkit_hooks_are_its_own(t *testing.T) {
 	files := maps.Clone(toolkits)
 	files["toolkits/net.yaml"] = strings.Replace(strings.Replace(toolkits["toolkits/net.yaml"], "tools:\n", "hooks: { team: { before: ./team.js, when: \"${job.approve}\" } }\n\t\ttools:\n", 1),
 		`input: { command: "${args.command}" } }`, `input: { command: "${args.command}" }, approve: true }`, 1)
@@ -388,7 +388,7 @@ func TestAgentToolkitHooksAreItsOwn(t *testing.T) {
 // A toolkit named by its file runs at the agent's location, where the
 // agent's hooks run for its tools' jobs. Such a hook reads what the model
 // said as it called, as it does for a tool of the agent's own.
-func TestAgentHookReadsWhatTheModelSaidInAToolkitsRun(t *testing.T) {
+func Test_agent_hook_reads_what_the_model_said_in_a_toolkits_run(t *testing.T) {
 	files := maps.Clone(toolkits)
 	files["toolkits/net.yaml"] = strings.Replace(toolkits["toolkits/net.yaml"],
 		`input: { command: "${args.command}" } }`, `input: { command: "${args.command}" }, approve: true }`, 1)
@@ -406,7 +406,7 @@ func TestAgentHookReadsWhatTheModelSaidInAToolkitsRun(t *testing.T) {
 // A call of open for a toolkit that is open opens it again: the open's job
 // runs, the model is shown the instructions, and the tools are offered as
 // they were.
-func TestAgentOpensAnOpenToolkitAgain(t *testing.T) {
+func Test_agent_opens_an_open_toolkit_again(t *testing.T) {
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "open", opens("net")), calls("c3", "net_show", `{"command": "a"}`), says("done"))
 	l := local(t, "all")
 	f := follow(t, l, startHelper(t, l, helper(m.URL, ""), map[string]any{"question": "q"}))
@@ -427,7 +427,7 @@ func TestAgentOpensAnOpenToolkitAgain(t *testing.T) {
 // A when: on a tool is a condition on the agent's input, checked once
 // when the run starts. A tool whose when: does not hold is not offered:
 // open does not name its toolkit, and a call of it runs nothing.
-func TestAgentWhenSaysWhatIsOffered(t *testing.T) {
+func Test_agent_when_says_what_is_offered(t *testing.T) {
 	const scoped = `payments: { machine: ./toolkits/payments.yaml, open: true, when: "${input.so == 'pay'}" }`
 	def := func(address string) string {
 		d := strings.Replace(helper(address, ""), "payments: { machine: ./toolkits/payments.yaml }", scoped, 1)
@@ -468,7 +468,7 @@ func TestAgentWhenSaysWhatIsOffered(t *testing.T) {
 
 // A toolkit's instructions are filled from the input the agent's tool gives, and
 // are the result of open, shown to the model whole.
-func TestAgentOpenGivesTheInstructions(t *testing.T) {
+func Test_agent_open_gives_the_instructions(t *testing.T) {
 	long := strings.Repeat("x", 40<<10)
 	m := newModel(t, calls("c1", "open", opens("net")), says("done"))
 	l := local(t, "all")
@@ -483,7 +483,7 @@ func TestAgentOpenGivesTheInstructions(t *testing.T) {
 // A toolkit with open: true is opened before the first turn: the first turn
 // is offered its tools and holds its instructions. One that fails to open
 // fails the agent.
-func TestAgentToolkitOpenBeforeTheFirstTurn(t *testing.T) {
+func Test_agent_toolkit_open_before_the_first_turn(t *testing.T) {
 	const net = `input: { asker: "${input.question}" } }`
 	m := newModel(t, calls("c1", "net_show", `{"command": "a"}`), says("done"))
 	l := local(t, "all")
@@ -527,7 +527,7 @@ func TestAgentToolkitOpenBeforeTheFirstTurn(t *testing.T) {
 
 // The toolkit checks a call's arguments: the agent gives them as the model
 // did, and arguments that do not fit go back to the model as an error.
-func TestAgentToolkitChecksTheArguments(t *testing.T) {
+func Test_agent_toolkit_checks_the_arguments(t *testing.T) {
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "net_show", `{"command": 4}`), calls("c3", "net_show", `{"command": "a"}`), says("done"))
 	l := local(t, "all")
 	if r := wait(t, l, startHelper(t, l, helper(m.URL, ""), map[string]any{"question": "q"})); r.Status != "done" {
@@ -544,7 +544,7 @@ func TestAgentToolkitChecksTheArguments(t *testing.T) {
 // A toolkit's open may give a toolkit inside it. The model opens it from
 // the toolkit's list, and the agent's tool's job is asked with the names that lead
 // to it.
-func TestAgentOpensAToolkitInsideAToolkit(t *testing.T) {
+func Test_agent_opens_a_toolkit_inside_a_toolkit(t *testing.T) {
 	files := maps.Clone(toolkits)
 	files["toolkits/net.yaml"] = "toolkit: net\ndescription: The firewall and the switch.\ninput: { asker: any }\njob: ./answer.js\n"
 	files["toolkits/answer.js"] = `
@@ -582,7 +582,7 @@ func TestAgentOpensAToolkitInsideAToolkit(t *testing.T) {
 
 // A tool that names a machine by its file is offered with the machine's
 // description and its input without the names the tool fixes, and a call runs the machine as a child run.
-func TestAgentToolNamesAMachineByItsFile(t *testing.T) {
+func Test_agent_tool_names_a_machine_by_its_file(t *testing.T) {
 	m := newModel(t, calls("c1", "sum", `{"n": 5}`), says("done"))
 	def := strings.Replace(helper(m.URL, ""), "payments: { machine: ./toolkits/payments.yaml }", "sum: { machine: ./sum.yaml, input: { by: 2 } }", 1)
 	files := maps.Clone(toolkits)
@@ -649,7 +649,7 @@ func slow() map[string]string {
 // and gives its result. resume with cancel: true cancels it. An agent that
 // ends with a task working names it in its conversation, and a run that
 // carries the conversation on resumes it.
-func TestAgentResumesACallThatHasNotEnded(t *testing.T) {
+func Test_agent_resumes_a_call_that_has_not_ended(t *testing.T) {
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "net_export", `{"what": "notes"}`),
 		calls("c3", "resume", `{"task": "task1"}`), calls("c4", "resume", `{"task": "task1"}`), says("done"))
 	l := local(t, "all")
@@ -714,7 +714,7 @@ func TestAgentResumesACallThatHasNotEnded(t *testing.T) {
 // and gives its responses with resume. A resume is the call carried on, so
 // the hook that holds the agent's tool's jobs holds it, reads the requests and the
 // model's responses, and gives a person's answer in place of the model's.
-func TestAgentHookHoldsAResume(t *testing.T) {
+func Test_agent_hook_holds_a_resume(t *testing.T) {
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "net_choose", `{}`),
 		calls("c3", "resume", `{"task": "task1", "responses": {"colour": "red"}}`), says("done"))
 	def, files := approved(m.URL, `
@@ -778,7 +778,7 @@ func Test_machine_a_hook_runs_once_for_each_job(t *testing.T) {
 
 // A hook whose values cannot be filled in denies the job held for it, with a
 // note that names the fault, and the agent carries on.
-func TestAgentHookThatCannotBeFilledDenies(t *testing.T) {
+func Test_machine_agent_hook_that_cannot_be_filled_denies(t *testing.T) {
 	m := newModel(t, calls("c1", "add", `{"n": 1}`), says("done"))
 	def, files := asking(m.URL, `{ who: "${input.question.nothing.here}" }`)
 	l := local(t, "all")
@@ -857,7 +857,7 @@ func follow(t *testing.T, l *client.Local, id string) following {
 // and whose files: are its other files. The toolkit then has the tool read,
 // which gives one of them as text, a script and YAML included, and takes no
 // other path.
-func TestAgentOpensASkillWrittenAsAToolkit(t *testing.T) {
+func Test_toolkit_agent_opens_a_skill_written_as_a_toolkit(t *testing.T) {
 	files := maps.Clone(toolkits)
 	files["toolkits/review/toolkit.yaml"] = `
 		toolkit: review
@@ -907,7 +907,7 @@ func TestAgentOpensASkillWrittenAsAToolkit(t *testing.T) {
 // first turn at every turn, and a tool added or removed later is a message
 // of the conversation, at the place the change was made. A run that carries
 // the conversation on sends the same tools and the same messages.
-func TestAgentToolChangesAreSentAsMessages(t *testing.T) {
+func Test_model_agent_tool_changes_are_sent_as_messages(t *testing.T) {
 	changesIn := func(c llmstandin.Call) []string {
 		var out []string
 		for i, m := range c.Messages {
@@ -988,7 +988,7 @@ func TestAgentToolChangesAreSentAsMessages(t *testing.T) {
 // shown as its names. The agent keeps the list as a blob, and of it only
 // the tools the model named in open. The model calls open with a name: a
 // tool is offered from the next turn, and a toolkit is opened as any is.
-func TestAgentLongListIsShownAsItsNames(t *testing.T) {
+func Test_agent_long_list_is_shown_as_its_names(t *testing.T) {
 	files := maps.Clone(toolkits)
 	files["toolkits/net.yaml"] = "toolkit: net\ndescription: The firewall and the switch.\ninput: { asker: any }\njob: ./many.js\n"
 	files["toolkits/many.js"] = `
@@ -1045,7 +1045,7 @@ func TestAgentLongListIsShownAsItsNames(t *testing.T) {
 // limits: { show: } is the most the model is shown in place: a larger
 // result is a blob, and a blob tool gives the items that fit, with the place
 // to go on from.
-func TestAgentShowLimitsWhatTheModelIsShown(t *testing.T) {
+func Test_agent_show_limits_what_the_model_is_shown(t *testing.T) {
 	def := strings.Replace(agentDef("ADDRESS", "limits: { show: 2KB }"), "tools:\n", `tools:
 		  lines:
 		    description: Make some lines
@@ -1076,7 +1076,7 @@ func TestAgentShowLimitsWhatTheModelIsShown(t *testing.T) {
 
 // A blob among the arguments of a toolkit's tool is the name the model was
 // shown: the agent turns it into the blob, and the tool's job reads it.
-func TestAgentGivesAToolkitsToolABlob(t *testing.T) {
+func Test_agent_gives_a_toolkits_tool_a_blob(t *testing.T) {
 	files := maps.Clone(toolkits)
 	files["toolkits/net.yaml"] = `
 		toolkit: net
@@ -1116,7 +1116,7 @@ func TestAgentGivesAToolkitsToolABlob(t *testing.T) {
 
 // A resume sends the blob the call was sent, and a hook reads the
 // arguments of the call and of its resume as the model gave them.
-func TestAgentResumeSendsTheBlobAgain(t *testing.T) {
+func Test_agent_resume_sends_the_blob_again(t *testing.T) {
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "net_make", `{"text": "some text"}`),
 		calls("c3", "net_later", `{"file": "blob1"}`), calls("c4", "resume", `{"task": "task1"}`), says("done"))
 	def, files := approved(m.URL, `

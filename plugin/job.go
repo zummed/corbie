@@ -683,7 +683,7 @@ type Told struct {
 
 // Add takes the next piece, and emits what can no longer be part of a
 // value: all but the end, as long as the longest form less one.
-func (t *Told) Add(piece string) {
+func (t *Told) Add(piece string) error {
 	t.held = t.job.Mask(t.held + piece)
 	cut := len(t.held)
 	if forms := t.job.maskForms(); len(forms) > 0 {
@@ -692,22 +692,26 @@ func (t *Told) Add(piece string) {
 	for cut > 0 && cut < len(t.held) && !utf8.RuneStart(t.held[cut]) {
 		cut--
 	}
-	if cut > 0 {
-		t.emit(t.held[:cut])
-		t.held = t.held[cut:]
+	if cut <= 0 {
+		return nil
 	}
+	text := t.held[:cut]
+	t.held = t.held[cut:]
+	return t.emit(text)
 }
 
 // End emits what was held back: nothing more is coming.
-func (t *Told) End() {
-	t.emit(t.held)
+func (t *Told) End() error {
+	text := t.held
 	t.held = ""
+	return t.emit(text)
 }
 
-func (t *Told) emit(text string) {
-	if text != "" && t.job.Channel != nil {
-		_ = t.job.Channel.Emit(t.name, text)
+func (t *Told) emit(text string) error {
+	if text == "" || t.job.Channel == nil {
+		return nil
 	}
+	return t.job.Channel.Emit(t.name, text)
 }
 
 // maskForm is one form a secret's value can leave in.

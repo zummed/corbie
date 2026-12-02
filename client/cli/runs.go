@@ -1319,14 +1319,25 @@ func cmdLs(e *Env, args []string) error {
 		return line + "\n"
 	}
 	if watch {
-		return c.Watch(e.ctx, filter, interval, func(u client.Update) {
-			_ = e.Print(u, func() string {
+		// A watch ends when what it prints cannot be written.
+		ctx, stop := context.WithCancel(e.ctx)
+		defer stop()
+		var printed error
+		err := c.Watch(ctx, filter, interval, func(u client.Update) {
+			if printed != nil {
+				return
+			}
+			printed = e.Print(u, func() string {
 				if u.Listed {
 					return "-- everything that already existed is above --\n"
 				}
 				return row(u.Run)
 			})
+			if printed != nil {
+				stop()
+			}
 		})
+		return errors.Join(err, printed)
 	}
 	runs, err := c.List(e.ctx, filter)
 	if err != nil {

@@ -37,6 +37,8 @@ type issuer struct {
 	next  *rsa.PrivateKey
 	// withdrawn says the issuer no longer publishes its key ec-1.
 	withdrawn atomic.Bool
+	// down says the issuer answers no read of its keys.
+	down atomic.Bool
 }
 
 func b64(data []byte) string { return base64.RawURLEncoding.EncodeToString(data) }
@@ -62,6 +64,10 @@ func newIssuer(t *testing.T) *issuer {
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
 		i.keys.Add(1)
+		if i.down.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
 		key, id := &i.rsa.PublicKey, "rsa-1"
 		if i.later.Load() {
 			key, id = &i.next.PublicKey, "rsa-2"
@@ -251,6 +257,14 @@ func Test_client_gateway_takes_an_issuers_tokens(t *testing.T) {
 	ahead.Add(int64(time.Hour))
 	if status, _, text := withdrawn.do("GET", "/runs", ""); status != 401 || !strings.Contains(text, `the key \"ec-1\"`) || idp.keys.Load() != read+1 {
 		t.Errorf("an hour on, a token signed with a withdrawn key was answered %d %s, and the keys were read %d times more", status, text, idp.keys.Load()-read)
+	}
+
+	// The issuer's keys cannot be read: a token signed with a key the
+	// gateway does not have is refused, saying why the read failed.
+	idp.down.Store(true)
+	ahead.Add(int64(2 * time.Minute))
+	if status, _, text := as(idp.token("RS256", "unknown", claims(nil))).do("GET", "/runs", ""); status != 401 || !strings.Contains(text, "503 Service Unavailable") {
+		t.Errorf("with the issuer's keys not read, a token signed with a key the gateway does not have was answered %d %s", status, text)
 	}
 }
 

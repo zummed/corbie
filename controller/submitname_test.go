@@ -120,7 +120,7 @@ func Test_controller_submit_carried_on_only_as_entered_and_allowed(t *testing.T)
 		inner := w.ctrl.Store
 		s := &stopping{Store: inner}
 		s.left.Store(1)
-		w.ctrl = controller.New(w.ctl, s)
+		w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 		w.ctrl.Now = w.clock
 		_, _ = w.ctrl.Pass(ctx)
 		if !s.stopped.Load() || hashAt(w, "/t/m") != "" {

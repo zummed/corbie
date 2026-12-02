@@ -477,6 +477,8 @@ type signIn struct {
 	secret string
 	key    ed25519.PublicKey
 	token  string
+	// garbled says it answers a token with text that is not JSON.
+	garbled bool
 	// asked are the forms it was sent.
 	asked []map[string]string
 }
@@ -505,6 +507,10 @@ func newSignIn(t *testing.T, token string) *signIn {
 			if !good || form["grant_type"] != "client_credentials" {
 				w.WriteHeader(401)
 				_ = json.NewEncoder(w).Encode(map[string]any{"error": "invalid_client", "error_description": "the client is not known"})
+				return
+			}
+			if s.garbled {
+				_, _ = w.Write([]byte("access_token=" + s.token))
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": s.token, "token_type": "Bearer"})
@@ -591,6 +597,11 @@ func TestSignIn(t *testing.T) {
 	if err := works(job, plugin.Options{"client": client}); codeOf(err) != plugin.Refused || !strings.Contains(err.Error(), "the client is not known") {
 		t.Errorf("a wrong secret gave %v", err)
 	}
+	signIn.secret, signIn.garbled = secrets["CLIENT_SECRET"], true
+	if err := works(job, plugin.Options{"client": client}); codeOf(err) != plugin.Failed || !strings.Contains(err.Error(), "is not JSON") {
+		t.Errorf("an answer that is not JSON gave %v", err)
+	}
+	signIn.garbled = false
 
 	// A client's key, which the plugin signs with: a key is used only when
 	// it may go anywhere.
@@ -619,7 +630,7 @@ func TestSignIn(t *testing.T) {
 // with its name and description, an open of one gives its SKILL.md as the
 // instructions and the tool read, and read gives a file the skill lists.
 // A file that differs from the digest its skill lists is refused.
-func TestServerSkillsAreToolkits(t *testing.T) {
+func Test_plugin_server_skills_are_toolkits(t *testing.T) {
 	for _, w := range ways(t, "") {
 		if w.server == nil {
 			continue

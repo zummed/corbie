@@ -29,7 +29,7 @@ import (
 func corbie(t *testing.T, stdin string, args ...string) string {
 	t.Helper()
 	var out, said bytes.Buffer
-	if status := cli.Run(context.Background(), args, strings.NewReader(stdin), &out, &said); status != 0 {
+	if status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(stdin), &out, &said); status != 0 {
 		t.Fatalf("corbie %s: %s%s", strings.Join(args, " "), said.String(), out.String())
 	}
 	return out.String()
@@ -142,7 +142,7 @@ func submit(t *testing.T, config string, s store.Store, ctl *identity.Identity, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := corbiectl.New(ctl, s).Pass(ctx); err != nil {
+	if _, err := corbiectl.New(ctl, s, corbiectl.Reads{}).Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if receipt, err := c.WaitReceipt(ctx, message, time.Minute, 10*time.Millisecond); err != nil || !receipt.Taken {
@@ -263,7 +263,7 @@ func Test_controller_actions_run_their_commands(t *testing.T) {
 		if c.String() != want[i] {
 			t.Errorf("an action ran %q, not %q", c.String(), want[i])
 		}
-		if found, _ := cli.Find(c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
+		if found, _ := cli.Find(cli.Commands, c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
 			t.Errorf("%q is not one of Corbie's commands", strings.Join(c.Words, " "))
 		}
 	}
@@ -345,7 +345,7 @@ func Test_controller_check_runs_corbie_check(t *testing.T) {
 	command := func(ctx context.Context, c page.Call) page.Answer {
 		args := append(append(append(append([]string{}, c.Words...), c.Args...), c.Flags...), "--json", "--config", config, "--wait", "1s")
 		var out, said bytes.Buffer
-		status := cli.Run(ctx, args, strings.NewReader(c.Stdin), &out, &said)
+		status := cli.Run(ctx, cli.Commands, args, strings.NewReader(c.Stdin), &out, &said)
 		return page.Answer{Status: status, Out: out.String(), Said: said.String()}
 	}
 	h := New(Config{Controller: ctl, Store: s, Command: command, Interval: time.Second, Changed: (&signal{}).next})

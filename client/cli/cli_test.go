@@ -71,7 +71,7 @@ func (m machine) runFor(limit time.Duration, stdin string, args ...string) (int,
 	ctx, cancel := context.WithCancel(context.Background())
 	defer time.AfterFunc(limit, cancel).Stop()
 	defer cancel()
-	status := cli.Run(ctx, full, strings.NewReader(stdin), &out, &said)
+	status := cli.Run(ctx, cli.Commands, full, strings.NewReader(stdin), &out, &said)
 	return status, out.String(), said.String()
 }
 
@@ -143,7 +143,7 @@ func TestTestNeedsNothingSetUp(t *testing.T) {
 
 // With --json, corbie test prints one value: its run, with each other run it
 // shows as others.
-func TestTestPrintsOneValueInJSON(t *testing.T) {
+func Test_client_test_prints_one_value_in_json(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{
 		// The flow waits for the keyed run's answer, so that run is there
@@ -179,7 +179,7 @@ func TestAScriptFileIsSubmittedAsItIs(t *testing.T) {
 
 // A script file given --files loads them, each path read as a job's files:
 // reads it, and runs alone.
-func TestAScriptFileLoadsItsFiles(t *testing.T) {
+func Test_client_a_script_file_loads_its_files(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{"sub/double.js": `return require("./lib.js").double(input.n)`,
 		"sub/lib.js": `exports.double = (n) => n * 2`})
@@ -229,7 +229,7 @@ func TestInitRunSubmitStart(t *testing.T) {
 		ctx, stop = context.WithCancel(context.Background())
 		go func() {
 			var out, said bytes.Buffer
-			roles <- cli.Run(ctx, []string{"start", "controller", "--interval", "200ms", "runner", "--interval", "200ms", "--config", m.config}, strings.NewReader(""), &out, &said)
+			roles <- cli.Run(ctx, cli.Commands, []string{"start", "controller", "--interval", "200ms", "runner", "--interval", "200ms", "--config", m.config}, strings.NewReader(""), &out, &said)
 		}()
 	}
 	start()
@@ -680,7 +680,7 @@ func TestViewerNeedsNoIdentity(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		var out, said bytes.Buffer
-		done <- cli.Run(ctx, []string{"start", "controller", "--interval", "100ms", "runner", "--interval", "100ms", "--config", m.config}, strings.NewReader(""), &out, &said)
+		done <- cli.Run(ctx, cli.Commands, []string{"start", "controller", "--interval", "100ms", "runner", "--interval", "100ms", "--config", m.config}, strings.NewReader(""), &out, &said)
 	}()
 	id := strings.TrimSpace(m.ok("", "run", "start", m.recorded(filepath.Join(dir, "hello.yaml")), "--input", `{"name": "x"}`))
 	m.ok("", "run", "show", id, "--wait")
@@ -894,7 +894,7 @@ func Test_client_test_checks_the_sends_of_a_tree(t *testing.T) {
 
 // corbie test runs a file by its lifetime: a transient file with its input,
 // a singleton started by its submit, and a keyed file not at all.
-func TestTestRunsEachLifetime(t *testing.T) {
+func Test_client_test_runs_each_lifetime(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{"hello.yaml": hello, "greet.js": `return { text: "hello " + input.name }`,
 		"once.yaml": "statechart: once\nlifetime: singleton\ninitial: over\nstates:\n  over: { end: done, output: once }\n",
@@ -911,7 +911,7 @@ func TestTestRunsEachLifetime(t *testing.T) {
 	}
 }
 
-func TestTestEndsWhenNothingCanSend(t *testing.T) {
+func Test_client_test_ends_when_nothing_can_send(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	const waits = "each run still running waits on an event that nothing in this process sends"
 	dir := files(t, map[string]string{

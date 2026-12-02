@@ -33,7 +33,7 @@ func TestEveryCommandAskedForJSONPrintsOnlyJSON(t *testing.T) {
 	// it as JSON, whichever way the command ends.
 	asked := func(m machine, stdin string, result bool, args ...string) string {
 		t.Helper()
-		cmd, _ := cli.Find(args)
+		cmd, _ := cli.Find(cli.Commands, args)
 		if cmd == nil {
 			t.Fatalf("corbie %s is no command", strings.Join(args, " "))
 		}

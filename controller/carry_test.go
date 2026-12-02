@@ -596,7 +596,7 @@ func Test_role_two_copies_send_one_job_to_one_runner(t *testing.T) {
 		w := newWorld(t)
 		w.enrol(w.party("r1", identity.Runner), permission.Layer{}, nil)
 		id := w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
-		other := controller.New(w.ctl, w.ctrl.Store)
+		other := controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 		other.Now = w.clock
 		w.afresh(&meanwhile{Store: w.ctrl.Store,
 			at: func(name string, how store.How) bool { return name == store.Step("ctl", id, 1) },

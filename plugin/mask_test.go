@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -164,9 +165,13 @@ func TestSecretHandles(t *testing.T) {
 type said struct {
 	Channel
 	pieces []string
+	failed error // what each emit gives, when set
 }
 
 func (s *said) Emit(name string, data any) error {
+	if s.failed != nil {
+		return s.failed
+	}
 	s.pieces = append(s.pieces, data.(string))
 	return nil
 }
@@ -183,9 +188,13 @@ func Test_secret_mask_across_pieces(t *testing.T) {
 		j.Channel = out
 		telling := j.Telling("text")
 		for at := 0; at < len(text); at += size {
-			telling.Add(text[at:min(at+size, len(text))])
+			if err := telling.Add(text[at:min(at+size, len(text))]); err != nil {
+				t.Fatal(err)
+			}
 		}
-		telling.End()
+		if err := telling.End(); err != nil {
+			t.Fatal(err)
+		}
 		if got := strings.Join(out.pieces, ""); got != want {
 			t.Fatalf("in pieces of %d the text went out as %q", size, got)
 		}
@@ -196,15 +205,35 @@ func Test_secret_mask_across_pieces(t *testing.T) {
 	j := job(map[string]string{"TOKEN": value})
 	j.Channel = out
 	telling := j.Telling("text")
-	telling.Add(strings.Repeat("word ", 20))
+	if err := telling.Add(strings.Repeat("word ", 20)); err != nil {
+		t.Fatal(err)
+	}
 	if len(out.pieces) != 1 || len(out.pieces[0]) < 50 {
 		t.Fatalf("before the end, %q had gone out", out.pieces)
 	}
 	// With no secret nothing is held back.
 	out = &said{}
 	plain := &Job{Channel: out}
-	plain.Telling("text").Add("at once")
+	if err := plain.Telling("text").Add("at once"); err != nil {
+		t.Fatal(err)
+	}
 	if len(out.pieces) != 1 || out.pieces[0] != "at once" {
 		t.Fatalf("with no secret, %q went out", out.pieces)
+	}
+	// An emit that fails is the error of the piece that sent it, and of
+	// the end.
+	lost := errors.New("the runner is gone")
+	failing := &Job{Channel: &said{failed: lost}}
+	told := failing.Telling("text")
+	if err := told.Add("at once"); !errors.Is(err, lost) {
+		t.Errorf("a piece whose emit failed gave %v", err)
+	}
+	failing = &Job{Channel: &said{failed: lost}, Secrets: map[string]string{"TOKEN": value}}
+	told = failing.Telling("text")
+	if err := told.Add("held"); err != nil {
+		t.Fatal(err)
+	}
+	if err := told.End(); !errors.Is(err, lost) {
+		t.Errorf("an end whose emit failed gave %v", err)
 	}
 }

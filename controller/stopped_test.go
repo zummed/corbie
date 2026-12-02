@@ -167,7 +167,7 @@ func play(t *testing.T, stopAfter int64) (string, bool) {
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(stopAfter)
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 	for range 12 {
 		if _, err := w.ctrl.Pass(ctx); err != nil {
@@ -177,7 +177,7 @@ func play(t *testing.T, stopAfter int64) (string, bool) {
 	}
 	// A controller that has never run before, with only its key and the
 	// store's address.
-	w.ctrl = controller.New(w.ctl, inner)
+	w.ctrl = controller.New(w.ctl, inner, controller.Reads{})
 	w.ctrl.Now = w.clock
 	for range 8 {
 		w.settle()
@@ -216,7 +216,7 @@ func TestTwoCopiesAtOnce(t *testing.T) {
 	for round := range 20 {
 		w := newWorld(t)
 		w.submit(family, nil, nil)
-		other := controller.New(w.ctl, w.ctrl.Store)
+		other := controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 		other.Now = w.clock
 		for range 10 {
 			done := make(chan error, 2)
@@ -274,7 +274,7 @@ func passes(t *testing.T, w *world, id string, writes int64) int {
 		limited, end := context.WithCancel(ctx)
 		s := &cutShort{Store: inner, end: end}
 		s.left.Store(writes)
-		w.ctrl = controller.New(w.ctl, s)
+		w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 		w.ctrl.Now = w.clock
 		_, _ = w.ctrl.Pass(limited)
 		end()
@@ -357,7 +357,7 @@ func Test_role_long_carry_out_finishes_over_several_passes(t *testing.T) {
 		limited, end := context.WithCancel(ctx)
 		s := &cutShort{Store: inner, end: end}
 		s.left.Store(200)
-		w.ctrl = controller.New(w.ctl, s)
+		w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 		w.ctrl.Now = w.clock
 		_, _ = w.ctrl.Pass(limited)
 		end()
@@ -467,7 +467,7 @@ func Test_controller_copy_that_read_too_early_finishes_nothing(t *testing.T) {
 	// deletes the start.
 	e := &early{Store: w.ctrl.Store}
 	e.then = func() { w.pass() }
-	other := controller.New(w.ctl, e)
+	other := controller.New(w.ctl, e, controller.Reads{})
 	other.Now = w.clock
 	if _, err := other.Pass(ctx); err != nil {
 		t.Fatal(err)

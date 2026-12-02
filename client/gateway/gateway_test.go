@@ -61,7 +61,10 @@ func (c caller) listed(path, id string) (int, string) {
 
 func (c caller) send(method, path, kind string, body io.Reader) (int, map[string]any, string) {
 	c.t.Helper()
-	req, _ := http.NewRequest(method, c.url+path, body)
+	req, err := http.NewRequest(method, c.url+path, body)
+	if err != nil {
+		c.t.Fatal(err)
+	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)
@@ -72,9 +75,19 @@ func (c caller) send(method, path, kind string, body io.Reader) (int, map[string
 		c.t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, _ := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	// An answer in JSON is read: an object is given as the map.
 	var v map[string]any
-	_ = json.Unmarshal(data, &v)
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		var answer any
+		if err := json.Unmarshal(data, &answer); err != nil {
+			c.t.Fatalf("%s %s was answered %d with JSON that cannot be read: %v\n%s", method, path, resp.StatusCode, err, data)
+		}
+		v, _ = answer.(map[string]any)
+	}
 	return resp.StatusCode, v, string(data)
 }
 

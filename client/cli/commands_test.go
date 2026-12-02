@@ -157,7 +157,7 @@ func Test_plugin_job_exports_builds_and_submits_a_tree(t *testing.T) {
 // client: each run of the listing as corbie run ls --json gives it, and a
 // run as corbie run show --json gives it, with its record as a blob a
 // script reads.
-func TestJobListsAndShowsRuns(t *testing.T) {
+func Test_permission_job_lists_and_shows_runs(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{
 		"home/hall.yaml":  "flow: hall\nstages:\n  say: { job: { script: ./hall.js } }\noutput: ${stages.say.output}\n",
@@ -271,7 +271,7 @@ func TestJobListsAndShowsRuns(t *testing.T) {
 // takes, and a job that writes client: is told a job takes command:. A
 // submit of a tree built from a version the tree has left is refused with
 // the reason, and the flow reads the tree again.
-func TestJobsCommandIsWrittenOutAndRefusedWhenStale(t *testing.T) {
+func Test_machine_jobs_command_is_written_out_and_refused_when_stale(t *testing.T) {
 	m, _ := working(t, "all")
 	job := func(rest string) string { return "flow: f\nstages:\n  s:\n    job:\n" + rest }
 	dir := files(t, map[string]string{

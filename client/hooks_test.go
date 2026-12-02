@@ -299,7 +299,7 @@ func Test_machine_hook_whose_when_cannot_be_evaluated_denies(t *testing.T) {
 
 // A hook refused a permission fails its job as denied, with the refusal
 // unchanged, which names the hook as the place the line goes.
-func TestAHooksDenialPassesUp(t *testing.T) {
+func Test_permission_a_hooks_denial_passes_up(t *testing.T) {
 	l := local(t, "all")
 	for _, when := range []string{"before", "after"} {
 		r := runToEnd(t, l, `

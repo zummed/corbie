@@ -38,7 +38,7 @@ func runParts(v runView) RunParts {
 		Children: v.Children,
 	}
 	if v.Reads {
-		parts.Steps = &StepsPart{Ended: r.HasEnded(), Rows: v.Rows, Count: v.Count, Dated: v.Dated, Follows: v.Follows}
+		parts.Steps = &StepsPart{Ended: r.HasEnded(), Rows: v.Rows, Count: v.Count, Dated: v.Dated, Follows: v.Follows, Failed: v.Failed}
 		parts.Shown = v.Shown
 	}
 	return parts
@@ -115,6 +115,8 @@ type StepsPart struct {
 	Count   int
 	Dated   bool
 	Follows string
+	// Failed is why the record is no longer followed.
+	Failed string
 }
 
 // runView is a run's page as it is drawn.
@@ -146,6 +148,8 @@ type runView struct {
 	Differs              []string
 	Timeout              string
 	Follows              string
+	// Failed is why the record is no longer followed.
+	Failed string
 }
 
 // A link is a run by its machine, as the path, the waits and the steps
@@ -273,10 +277,12 @@ type child struct {
 	Ended                                                          bool
 }
 
-// record is what a run's page has read of its record, as it is read.
+// record is what a run's page has read of its record, as it is read, and
+// why the follow failed when it did.
 type record struct {
 	mu      sync.Mutex
 	entries []client.Entry
+	failed  string
 	changed chan struct{}
 }
 
@@ -288,6 +294,21 @@ func (r *record) add(e client.Entry) {
 	r.entries = append(r.entries, e)
 	close(r.changed)
 	r.changed = make(chan struct{})
+}
+
+// fail keeps why the follow of the record failed.
+func (r *record) fail(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failed = err.Error()
+	close(r.changed)
+	r.changed = make(chan struct{})
+}
+
+func (r *record) failure() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.failed
 }
 
 func (r *record) all() []client.Entry {

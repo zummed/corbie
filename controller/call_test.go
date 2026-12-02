@@ -556,7 +556,7 @@ func callsStopped(t *testing.T, stopAfter int64) (string, bool) {
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(stopAfter)
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 	for range 12 {
 		if _, err := w.ctrl.Pass(ctx); err != nil {
@@ -564,7 +564,7 @@ func callsStopped(t *testing.T, stopAfter int64) (string, bool) {
 		}
 		w.tick(400 * time.Millisecond)
 	}
-	w.ctrl = controller.New(w.ctl, inner)
+	w.ctrl = controller.New(w.ctl, inner, controller.Reads{})
 	w.ctrl.Now = w.clock
 	for range 8 {
 		w.settle()
@@ -885,14 +885,14 @@ func answeredStopped(t *testing.T, stopAfter int64) (string, bool) {
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(stopAfter)
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 	for range 12 {
 		if _, err := w.ctrl.Pass(ctx); err != nil {
 			break
 		}
 	}
-	w.ctrl = controller.New(w.ctl, inner)
+	w.ctrl = controller.New(w.ctl, inner, controller.Reads{})
 	w.ctrl.Now = w.clock
 	w.settle()
 	var b strings.Builder

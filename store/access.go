@@ -22,8 +22,9 @@ const (
 	Owner
 )
 
-// A Party is one row of the table of who may touch what. Controller is the
-// controller whose area a runner, a client or a viewer works in.
+// A Party is one row of the table of who may read and write what.
+// Controller is the controller whose area a runner, a client or a viewer
+// works in.
 type Party struct {
 	Kind       Kind
 	Name       string

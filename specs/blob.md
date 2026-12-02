@@ -25,7 +25,6 @@ the files a client sends with a submit                   to their locations
 a location's file                                        into the record of each run it starts there
 a client's input to a call into a tree it does not own   into the called run's record
 the blobs the called run's output names                  beside the call's result
-the blobs a singleton's handed-over value names          into the record of the run started in its place
 ```
 
 A value handed **down** to a child is read where it is. A child never outlives its parent, and a parent keeps what its running children still use.

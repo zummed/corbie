@@ -421,7 +421,7 @@ func Test_controller_hook_reads_a_held_call_or_send(t *testing.T) {
 // A run's list of what it used holds send: and the location of each send
 // job, call and send action it made, and not that of a send job a hook
 // refused.
-func TestASendIsAmongWhatARunUsed(t *testing.T) {
+func Test_permission_a_send_is_among_what_a_run_used(t *testing.T) {
 	const caller = `
 		flow: caller
 		allow: ["send:**"]

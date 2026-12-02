@@ -9,10 +9,10 @@ It brings nothing with it but its private key. Its list of trusted parties, its 
 Everything that makes a machine move arrives as a message in the controller's inbox or as a wake coming due:
 
 ```
-  a client's message        it submits a tree, starts or cancels a run, sends an event, calls a location, answers a ticket, or sets, removes or lists its secrets and values
-  a runner's message        it returns a job's result, or passes on an emit the machine wants
-  the controller's message  a child's start, a child's ending, events between a parent and a child, and sends and calls between runs
-  a wake                    a machine's timer, a machine's timeout, a job's result falling due, the next attempt at a job
+  a client's message        a submit, a start, a cancel, an event, a call, a ticket's answer, or its secrets and values
+  a runner's message        a job's result, or an emit the machine wants
+  the controller's message  a child's start or end, an event between parent and child, a send or a call between runs
+  a wake                    a timer, a timeout, a job's result falling due, the next attempt at a job
 ```
 
 The controller accepts a message only from a party it trusts, signed by that party and sealed to itself.
@@ -91,9 +91,12 @@ A step past a limit, or whose process ends without an answer, ends the machine a
 A controller that stops ends the step's process too, and leaves the note. A pass that finds the note acts by its age:
 
 ```
-  less than 15 seconds, a step's time and 5 seconds   leaves the step alone, since another copy may be taking it
-  15 seconds or more                                  takes the step once more
+  under 15 seconds     the step is left alone
+  15 seconds or more   the step is taken once more
 ```
+
+- 15 seconds is a step's 10 seconds and 5 more.
+- A step whose note is younger may be under way in another copy of the controller.
 
 A step taken twice with no answer ends the machine, so a step that ends its controller does so twice at most.
 
@@ -387,6 +390,6 @@ It removes them a little at a time as part of its passes, and a pass that is bus
 
 ## When things go wrong
 
-If the store cannot be read or written, nothing fails. The pass ends, and what was waiting is still waiting for the next one.
+When the controller could not reach the store, nothing fails. The pass ends, and what was waiting is still waiting for the next one.
 
 If a message is too large to send, or a result too large to deliver, the job it belongs to fails with a reason, and nothing is left waiting for something that will never come. The same goes for a message to the controller itself that finds its name holding another message. A carry-out done again finds the same message there, and that is no fault.

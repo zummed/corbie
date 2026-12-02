@@ -77,7 +77,7 @@ func support(address, tools string) map[string]string {
 // the names the tool fixes, and its call runs there. A run keeps what it
 // read: the machine changed and submitted again is offered changed to the
 // next run, and unchanged to a run already started.
-func TestAgentToolCallsAMachineOfAnotherTree(t *testing.T) {
+func Test_agent_tool_calls_a_machine_of_another_tree(t *testing.T) {
 	gate := make(chan struct{})
 	replies := []llmstandin.Reply{calls("c1", "show", `{"command": "uptime"}`), says("done"), says("done")}
 	m := &model{Server: &llmstandin.Server{Answer: func(c llmstandin.Call) llmstandin.Reply {
@@ -140,7 +140,7 @@ func TestAgentToolCallsAMachineOfAnotherTree(t *testing.T) {
 // A tool written call: with a location in full that is offered and cannot
 // be read fails the agent at its start, naming the tool's place and the
 // reason; one that is not offered is not read against.
-func TestAgentToolOfAnotherTreeThatCannotBeRead(t *testing.T) {
+func Test_agent_tool_of_another_tree_that_cannot_be_read(t *testing.T) {
 	m := newModel(t, says("done"), says("done"))
 	l := local(t, "all")
 	setSecret(t, l, "TEST_KEY", "sk-test-key")

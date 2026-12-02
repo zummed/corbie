@@ -398,7 +398,7 @@ func Test_runs_keyed_runs_are_listed_by_key(t *testing.T) {
 func Test_runs_location_actions_run_their_commands(t *testing.T) {
 	var calls []string
 	command := func(_ context.Context, c page.Call) page.Answer {
-		if found, _ := cli.Find(c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
+		if found, _ := cli.Find(cli.Commands, c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
 			t.Errorf("%q is not one of Corbie's commands", strings.Join(c.Words, " "))
 		}
 		calls = append(calls, c.String())
@@ -930,7 +930,7 @@ func Test_runs_other_clients_run_shows_no_record(t *testing.T) {
 func Test_runs_actions_run_their_commands(t *testing.T) {
 	var calls []page.Call
 	command := func(_ context.Context, c page.Call) page.Answer {
-		if found, _ := cli.Find(c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
+		if found, _ := cli.Find(cli.Commands, c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
 			t.Errorf("%q is not one of Corbie's commands", strings.Join(c.Words, " "))
 		}
 		calls = append(calls, c)
@@ -1396,6 +1396,24 @@ func Test_runs_follow_returns_to_the_newest_row(t *testing.T) {
 		}
 	}
 	// On the page, Follow selects the newest row: see run_test.js.
+}
+
+func Test_runs_steps_say_why_the_record_is_not_followed(t *testing.T) {
+	// A follow of the record that fails is kept, the page is told, and
+	// Steps are sent with why.
+	rec := newRecord()
+	told := rec.Changed()
+	rec.fail(fmt.Errorf("the record of a-client/1 cannot be read: permission denied"))
+	select {
+	case <-told:
+	default:
+		t.Error("the page was not told the follow failed")
+	}
+	parts := runParts(runView{Run: newRun("a-client/1", "conversation", "statechart", "running", time.Hour, 0, nil), Mine: true, Reads: true, Failed: rec.failure()})
+	if parts.Steps == nil || parts.Steps.Failed != "the record of a-client/1 cannot be read: permission denied" {
+		t.Errorf("the Steps of a run whose follow failed are sent as %+v", parts.Steps)
+	}
+	// On the page, Steps show it: see run_test.js.
 }
 
 func Test_runs_a_run_links_to_its_machine(t *testing.T) {

@@ -544,7 +544,7 @@ func playKeys(t *testing.T, stopAfter int64) (string, bool) {
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(stopAfter)
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 	for range 12 {
 		if _, err := w.ctrl.Pass(ctx); err != nil {
@@ -599,7 +599,7 @@ func Test_controller_two_senders_stopped_after_every_write(t *testing.T) {
 		inner := w.ctrl.Store
 		s := &stopping{Store: inner}
 		s.left.Store(n)
-		w.ctrl = controller.New(w.ctl, s)
+		w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 		w.ctrl.Now = w.clock
 		for range 12 {
 			if _, err := w.ctrl.Pass(ctx); err != nil {
@@ -635,7 +635,7 @@ func Test_controller_two_copies_race_for_one_key(t *testing.T) {
 		w.say(first, "say", 1, "a")
 		w.say(second, "say", 1, "b")
 		w.pass() // the sends are routed to the routers
-		other := controller.New(w.ctl, w.ctrl.Store)
+		other := controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 		other.Now = w.clock
 		done := make(chan error)
 		go func() { _, err := other.Pass(ctx); done <- err }()
@@ -1108,7 +1108,7 @@ func Test_controller_step_sends_to_any_number_of_keys(t *testing.T) {
 	}
 	w.pass() // routed
 	inner := w.ctrl.Store
-	w.ctrl = controller.New(w.ctl, &delayedKeys{Store: inner})
+	w.ctrl = controller.New(w.ctl, &delayedKeys{Store: inner}, controller.Reads{})
 	w.ctrl.Now = w.clock
 	limited, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -1118,7 +1118,7 @@ func Test_controller_step_sends_to_any_number_of_keys(t *testing.T) {
 	if steps := w.steps(sender); len(steps) != 2 {
 		t.Fatalf("the sender took %d steps in the pass", len(steps))
 	}
-	w.ctrl = controller.New(w.ctl, inner)
+	w.ctrl = controller.New(w.ctl, inner, controller.Reads{})
 	w.ctrl.Now = w.clock
 	w.settle()
 	if st := w.latest(sender).State; st.Status != run.Running {
@@ -1518,7 +1518,7 @@ func Test_controller_events_of_a_step_stopped_after_every_write(t *testing.T) {
 			inner := w.ctrl.Store
 			s := &stopping{Store: inner}
 			s.left.Store(stopAfter)
-			w.ctrl = controller.New(w.ctl, s)
+			w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 			w.ctrl.Now = w.clock
 			for range 12 {
 				if _, err := w.ctrl.Pass(ctx); err != nil {
@@ -1755,7 +1755,7 @@ func Test_controller_event_another_copy_moved_on_is_not_noted_as_lost(t *testing
 		t.Fatal(err)
 	}
 	inner := w.ctrl.Store
-	w.ctrl = controller.New(w.ctl, &moving{Store: inner, name: name, with: moved})
+	w.ctrl = controller.New(w.ctl, &moving{Store: inner, name: name, with: moved}, controller.Reads{})
 	w.ctrl.Now = w.clock
 	w.pass()
 	if notes := w.keyNotes(sender); len(notes) != 0 {

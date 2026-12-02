@@ -136,7 +136,7 @@ func Test_runner_error_position_matches_script_as_written(t *testing.T) {
 
 // A run failed by a hook whose script threw, before or after a job, shows
 // where the hook's script threw.
-func TestShowGivesWhereAHooksScriptThrew(t *testing.T) {
+func Test_client_show_gives_where_a_hooks_script_threw(t *testing.T) {
 	l := local(t, "all")
 	for when, failure := range map[string]string{"before": "denied", "after": "error"} {
 		def := "flow: hooked\nhooks: { b: { " + when + ": ./b.js } }\nstages:\n  s: { job: ./s.js }\n"
@@ -155,7 +155,7 @@ func TestShowGivesWhereAHooksScriptThrew(t *testing.T) {
 
 // A run failed by a job that restarted, or that its state asked for
 // again, shows where the last of its scripts threw.
-func TestShowGivesWhereTheLastAttemptThrew(t *testing.T) {
+func Test_client_show_gives_where_the_last_attempt_threw(t *testing.T) {
 	l := local(t, "all")
 	src := "if (job.attempt == 1) throw new Error(\"first\")\n\nthrow new Error(\"last\")"
 	r := runToEnd(t, l, "flow: again\nstages:\n  rd: { job: { script: ./rd.js, restart: { limit: 1, delay: 10ms } } }\n",
@@ -180,7 +180,7 @@ states:
 // A run failed by a job that is a machine or a call shows where the script
 // threw in the run the job started. A call into a tree of another client,
 // which this client cannot read, shows no place.
-func TestShowFollowsAThrownErrorToTheRunThatThrew(t *testing.T) {
+func Test_client_show_follows_a_thrown_error_to_the_run_that_threw(t *testing.T) {
 	l := local(t, "all")
 	inner := map[string]string{
 		"inner.yaml": "flow: inner\nreceive: [/x/calls, /x/far]\nstages:\n  book: { job: ./book.js }\n",

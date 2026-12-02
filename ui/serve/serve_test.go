@@ -29,7 +29,7 @@ import (
 func corbie(t *testing.T, stdin string, args ...string) string {
 	t.Helper()
 	var out, said bytes.Buffer
-	if status := cli.Run(context.Background(), args, strings.NewReader(stdin), &out, &said); status != 0 {
+	if status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(stdin), &out, &said); status != 0 {
 		t.Fatalf("corbie %s: %s%s", strings.Join(args, " "), said.String(), out.String())
 	}
 	return out.String()
@@ -359,7 +359,12 @@ func Test_serve_refuses_to_start_without_the_store(t *testing.T) {
 	broken := labbed(t)
 	entries, _ := os.ReadDir(filepath.Join(broken, "lab", "client"))
 	for _, entry := range entries {
-		_ = os.WriteFile(filepath.Join(broken, "lab", "client", entry.Name()), []byte("not a key"), 0o600)
+		if entry.IsDir() {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(broken, "lab", "client", entry.Name()), []byte("not a key"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if len(entries) == 0 {
 		t.Fatalf("the config holds no client's files to break")

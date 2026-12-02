@@ -1431,7 +1431,7 @@ func (m *Member) becomeFirst() error {
 	}
 	if err != nil {
 		// Nothing is in the log: the directory has one member still.
-		_ = LeaveMembers(m.dir.root)
+		err = errors.Join(err, LeaveMembers(m.dir.root))
 		m.mu.Lock()
 		m.many = false
 		m.mu.Unlock()

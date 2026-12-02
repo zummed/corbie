@@ -825,7 +825,7 @@ func TestAgentAsATool(t *testing.T) {
 // A hook reads each call's tool by name: for a call of a toolkit's tool, the
 // entry's name as toolkit and the tool's own name, and for any other tool
 // its name and no toolkit.
-func TestAgentHookReadsTheToolOfEachCall(t *testing.T) {
+func Test_agent_hook_reads_the_tool_of_each_call(t *testing.T) {
 	both := llmstandin.Reply{Text: "let me see", Calls: []llmstandin.ToolCall{{ID: "issue", Name: "github_create_issue", Args: `{"title":"Broken"}`}, {ID: "sum", Name: "add", Args: `{"n":1}`}}}
 	m := newModel(t, both, says("done"))
 	def := strings.Replace(agentDef(m.URL, ""), "tools:\n", `hooks: { check: { before: ./check.js, when: "${job.approve}" } }
@@ -887,7 +887,7 @@ func Test_agent_tree_shaped_tools_and_reply(t *testing.T) {
 
 // A toolkit whose job answers for an MCP server gives an agent the server's
 // tools: one script opens it and calls the tool the model picks.
-func TestAgentWithTheToolsOfAnMCPServer(t *testing.T) {
+func Test_agent_with_the_tools_of_an_mcp_server(t *testing.T) {
 	notes := httptest.NewServer(&standin.Server{Only: []string{"add_note", "find_notes"}})
 	t.Cleanup(notes.Close)
 	m := newModel(t, calls("c1", "notes_find_notes", `{"text": "tea"}`), says("Two notes."))
@@ -910,7 +910,7 @@ func TestAgentWithTheToolsOfAnMCPServer(t *testing.T) {
 
 // A call that an MCP server makes a task ends working, and a resume waits
 // for the task at the toolkit's location, asking the server on a timer.
-func TestAgentResumesAnMCPServersTask(t *testing.T) {
+func Test_agent_resumes_an_mcp_servers_task(t *testing.T) {
 	notes := httptest.NewServer(&standin.Server{Slow: 2})
 	t.Cleanup(notes.Close)
 	m := newModel(t, calls("c1", "notes_export_notes", `{}`), calls("c2", "resume", `{"task": "task1"}`), says("Exported."))
@@ -933,7 +933,7 @@ func TestAgentResumesAnMCPServersTask(t *testing.T) {
 
 // A skill of an MCP server is a toolkit in the server's list: the model
 // opens it, is shown its SKILL.md, and reads its other files with read.
-func TestAgentOpensASkillOfAnMCPServer(t *testing.T) {
+func Test_plugin_agent_opens_a_skill_of_an_mcp_server(t *testing.T) {
 	notes := httptest.NewServer(&standin.Server{Only: []string{"add_note"}, Skills: true})
 	t.Cleanup(notes.Close)
 	m := newModel(t, calls("c1", "open", `{"list": "notes", "name": "code-review"}`),

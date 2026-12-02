@@ -51,7 +51,7 @@ cases:
 `,
 }
 
-func TestTestFileRunsItsCases(t *testing.T) {
+func Test_client_test_file_runs_its_cases(t *testing.T) {
 	m := machine{t, filepath.Join(t.TempDir(), "config")}
 	dir := files(t, refundFiles)
 	file := filepath.Join(dir, "refund.test.yaml")
@@ -116,7 +116,7 @@ func TestTestFileRunsItsCases(t *testing.T) {
 	}
 }
 
-func TestTestRunsTheTestFilesOfADirectory(t *testing.T) {
+func Test_client_test_runs_the_test_files_of_a_directory(t *testing.T) {
 	m := machine{t, filepath.Join(t.TempDir(), "config")}
 	dir := t.TempDir()
 	for name, text := range refundFiles {

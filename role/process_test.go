@@ -45,7 +45,7 @@ func passFrom(name, config, address string) (role.Pass, error) {
 		if err != nil {
 			return nil, err
 		}
-		return controller.New(id, s).Pass, nil
+		return controller.New(id, s, controller.Reads{}).Pass, nil
 	case "runner":
 		id, err := cfg.Load(ctx, identity.Runner)
 		if err != nil {

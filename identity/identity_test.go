@@ -287,7 +287,9 @@ func Test_identity_removed_name_stays_reserved(t *testing.T) {
 	if err := WriteTrust(ctx, s, ctl, *held); err != nil {
 		t.Fatal(err)
 	}
-	held, _ = ReadTrust(ctx, s, ctl.Card, "laptop")
+	if held, err = ReadTrust(ctx, s, ctl.Card, "laptop"); err != nil {
+		t.Fatal(err)
+	}
 	if held == nil || held.Trusted() {
 		t.Fatal("a removed party is erased or still trusted")
 	}

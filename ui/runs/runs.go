@@ -232,7 +232,11 @@ func (h *handler) runStream(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rec := newRecord()
 	if h.reads(ctx, id) {
-		go func() { _, _ = h.Client.Follow(ctx, id, h.Interval, rec.add) }()
+		go func() {
+			if _, err := h.Client.Follow(ctx, id, h.Interval, rec.add); err != nil && ctx.Err() == nil {
+				rec.fail(err)
+			}
+		}()
 	}
 	changed := func() <-chan struct{} { return either(ctx, h.List.Changed(), rec.Changed()) }
 	read := &reading{}
@@ -245,6 +249,7 @@ func (h *handler) runStream(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		v.Failed = rec.failure()
 		return runParts(v), nil
 	})
 }

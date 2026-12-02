@@ -380,8 +380,10 @@ Everything a machine is given is an event, and every event has the same shape: a
   done              a job ended well; its data is the job's output
   failed            a job did not end well; its data is its error and whatever output it still gave
   a timer's name    the timer came due
-  a ticket's name   an answer to the ticket, marked as an answer, which no other event can be
+  a ticket's name   an answer to the ticket
 ```
+
+An answer to a ticket is marked as an answer, and no other event can be.
 
 A job can also send events up while it is still going. A script does it by emitting a named value, and a child machine by sending an event to its parent. The two are the same thing and arrive the same way, as an event with that name from that job.
 

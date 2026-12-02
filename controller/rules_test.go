@@ -137,12 +137,12 @@ func Test_controller_message_past_its_time_named_by_step_still_finishes_it(t *te
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(2) // the copy of the location's file, the step's entry, and nothing after
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 	_, _ = w.ctrl.Pass(ctx)
 	// Away for longer than the start is good for.
 	w.tick(2 * time.Hour)
-	w.ctrl = controller.New(w.ctl, inner)
+	w.ctrl = controller.New(w.ctl, inner, controller.Reads{})
 	w.ctrl.Now = w.clock
 	w.settle()
 	if head := w.head(id); head == nil || head.Status != run.Running || head.Step != 1 {
@@ -245,7 +245,7 @@ func Test_controller_repeated_message_recognised_by_fresh_controller(t *testing.
 	w.settle()
 	// A controller started afresh, which remembers nothing, is given the
 	// same message again; and the same start again.
-	w.ctrl = controller.New(w.ctl, w.ctrl.Store)
+	w.ctrl = controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 	w.ctrl.Now = w.clock
 	w.leave(w.c1, message, &run.Message{Kind: run.KindEvent, Run: id, Event: &machine.Event{Name: "tick"}})
 	w.leave(w.c1, id[strings.IndexByte(id, '/')+1:], &run.Message{Kind: run.KindStart, Run: id,
@@ -278,7 +278,7 @@ func Test_controller_unreadable_runner_ends_pass_not_run(t *testing.T) {
 	w.enrol(r1, permission.Layer{}, nil)
 	f := &failingLists{Store: w.ctrl.Store}
 	f.fail.Store(true)
-	w.ctrl = controller.New(w.ctl, f)
+	w.ctrl = controller.New(w.ctl, f, controller.Reads{})
 	w.ctrl.Now = w.clock
 	id := w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
 	if _, err := w.ctrl.Pass(ctx); err == nil {
@@ -332,7 +332,7 @@ func Test_controller_thousand_jobs_sent_in_bounded_batches(t *testing.T) {
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
 	c := &counting{Store: w.ctrl.Store}
-	w.ctrl = controller.New(w.ctl, c)
+	w.ctrl = controller.New(w.ctl, c, controller.Reads{})
 	w.ctrl.Now = w.clock
 	// The flow type is not in this package's tests: a chart with many
 	// named jobs asks for them all in one step.
@@ -503,7 +503,7 @@ func Test_controller_later_attempt_emits_not_delivered_twice(t *testing.T) {
 // A job that cannot be built, whether it is a script or a child, fails,
 // and the machine is told as it is of any failure: nothing is sent, and
 // nothing is left waiting.
-func TestJobThatCannotBeBuiltFails(t *testing.T) {
+func Test_controller_job_that_cannot_be_built_fails(t *testing.T) {
 	w := newWorld(t)
 	w.enrol(w.party("r1", identity.Runner), permission.Layer{Allow: []string{"all"}}, nil)
 	const chart = `
@@ -535,7 +535,7 @@ func TestJobThatCannotBeBuiltFails(t *testing.T) {
 
 // A job that names two secrets, neither set, fails naming both, each with
 // the command that sets it, and a third that is set is not named.
-func TestEveryUnsetSecretIsNamed(t *testing.T) {
+func Test_secret_every_unset_secret_is_named(t *testing.T) {
 	w := newWorld(t)
 	w.enrol(w.party("r1", identity.Runner), permission.Layer{Allow: []string{"all"}}, nil)
 	w.secret("SET", "v", "/")
@@ -800,7 +800,7 @@ func Test_controller_head_write_that_finds_a_change_reads_again(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
-	other := controller.New(w.ctl, w.ctrl.Store)
+	other := controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 	other.Now = w.clock
 	slow := &meanwhile{Store: w.ctrl.Store,
 		at: func(name string, how store.How) bool {
@@ -844,7 +844,7 @@ func Test_controller_head_write_that_finds_a_change_reads_again(t *testing.T) {
 	// among the finished and gone from the running.
 	w = newWorld(t)
 	id = w.submit(kept, nil, nil)
-	other = controller.New(w.ctl, w.ctrl.Store)
+	other = controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 	other.Now = w.clock
 	slow = &meanwhile{Store: w.ctrl.Store,
 		at: func(name string, how store.How) bool { return name == store.RunningHead("ctl", id) },

@@ -53,7 +53,7 @@ func step(t *testing.T, src string, request any, events ...machine.Event) *machi
 	return out
 }
 
-func TestToolkitDefinitionIsChecked(t *testing.T) {
+func Test_toolkit_definition_is_checked(t *testing.T) {
 	for _, c := range []struct{ change, with, problem string }{
 		{"description: Notes kept on shelves.\n", "", "description: a toolkit says what it is for"},
 		{"tools:", "job: { script: ./add.js }\ntools:", "job: a toolkit has job:, which answers every request, or instructions: and tools:, and not both"},
@@ -77,7 +77,7 @@ func TestToolkitDefinitionIsChecked(t *testing.T) {
 	}
 }
 
-func TestToolkitRefusesARequestItCannotRead(t *testing.T) {
+func Test_toolkit_refuses_a_request_it_cannot_read(t *testing.T) {
 	for _, c := range []struct {
 		request any
 		problem string
@@ -279,7 +279,7 @@ func TestToolkitToolNamesAMachine(t *testing.T) {
 }
 
 // What a tool that names a machine is refused for, each at its place.
-func TestToolkitToolThatNamesAMachineIsChecked(t *testing.T) {
+func Test_toolkit_tool_that_names_a_machine_is_checked(t *testing.T) {
 	for _, c := range []struct{ tool, problem string }{
 		{"{ call: files/read, description: Reads. }", "tools.t.description: a tool with machine: or call: has no description"},
 		{"{ call: files/read, machine: ./change.yaml }", "tools.t: a tool or toolkit names its machine by its file with machine:, or by its location with call:, and not both"},

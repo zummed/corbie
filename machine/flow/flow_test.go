@@ -10,7 +10,7 @@ import (
 
 // A flow that fails at an item's failure names that item's job as the job
 // that failed it, whichever item's failure arrived first.
-func TestAFlowNamesTheJobThatFailedIt(t *testing.T) {
+func Test_client_a_flow_names_the_job_that_failed_it(t *testing.T) {
 	draft, err := machine.Parse([]byte("flow: f\nstages:\n  t: { each: [0, 1], job: { script: ./t.js } }\n"),
 		machine.Given(map[string]string{"t.js": "return 1"}))
 	if err != nil {

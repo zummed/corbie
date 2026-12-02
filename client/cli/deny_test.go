@@ -138,7 +138,7 @@ func TestStartIsGivenADenyList(t *testing.T) {
 }
 
 // A client's ceiling takes at entries, and a runner's does not.
-func TestOnlyAClientsCeilingTakesAt(t *testing.T) {
+func Test_permission_only_a_clients_ceiling_takes_at(t *testing.T) {
 	m := machine{t, filepath.Join(t.TempDir(), "config")}
 	m.ok("", "init", "--store", filepath.Join(t.TempDir(), "store"), "--name", "box", "--ceiling", "all")
 	m.ok("", "controller", "enrol", "box-client", "--ceiling", "at:/work,send:/work/**,network")

@@ -79,7 +79,7 @@ func items(e *Env, args []string) (own []string, named []item, err error) {
 				}
 				continue
 			}
-		} else if name(word) {
+		} else if name(e.table, word) {
 			named = append(named, item{name: word})
 			continue
 		}
@@ -99,19 +99,19 @@ func boolean(f *flag.Flag) bool {
 
 // name says whether a word on corbie start's line is a name: a role's, or a
 // program's.
-func name(word string) bool {
+func name(t table, word string) bool {
 	if slices.Contains(roles, word) {
 		return true
 	}
-	_, _, err := programOf(word)
+	_, _, err := programOf(t, word)
 	return err == nil
 }
 
 // programOf finds the program corbie start runs under a name: this binary
-// with the name as its first word, for a command that runs beside the
-// roles, or else corbie-<name> on PATH.
-func programOf(word string) (path string, args []string, err error) {
-	if cmd, rest := own().find([]string{word}); cmd != nil && len(rest) == 0 && cmd.Beside {
+// with the name as its first word, for a command of the table that runs
+// beside the roles, or else corbie-<name> on PATH.
+func programOf(t table, word string) (path string, args []string, err error) {
+	if cmd, rest := t.find([]string{word}); cmd != nil && len(rest) == 0 && cmd.Beside {
 		path, err = os.Executable()
 		return path, []string{word}, err
 	}
@@ -267,7 +267,7 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 			}
 			continue
 		}
-		path, first, err := programOf(it.name)
+		path, first, err := programOf(e.table, it.name)
 		if err != nil {
 			return Mistake("%q is not a role, and no program corbie-%s is on PATH: the roles are controller, runner, gateway and store", it.name, it.name)
 		}
@@ -316,8 +316,7 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 			}
 			notice, stop := s.Notice(store.Inbox(id.Name))
 			defer stop()
-			ctl := controller.New(id, s)
-			ctl.Reads = client.Reads()
+			ctl := controller.New(id, s, client.Reads())
 			pass := e.warned(name, set.interval, ctl.Pass, map[string]store.Store{"": s})
 			running = append(running, role.Role{Name: name, Pass: pass, Interval: set.interval, Notice: notice})
 			e.Say("controller %s  (%s)", id.Name, id.Fingerprint())
@@ -608,9 +607,14 @@ func cmdManualWeb(e *Env, args []string) error {
 		return err
 	}
 	server := &http.Server{Handler: manual.Site(), ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = server.Serve(listener) }()
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
 	e.Say("the manual is at http://%s until this is stopped", listener.Addr())
-	<-e.ctx.Done()
+	select {
+	case err := <-served:
+		return err
+	case <-e.ctx.Done():
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	_ = server.Shutdown(ctx)
@@ -629,13 +633,18 @@ func cmdVersion(e *Env, args []string) error {
 }
 
 func init() {
-	// The manual's pages for commands are made from the one table.
-	manual.Add(func() []manual.Page {
-		var pages []manual.Page
-		for i := range Commands {
-			c := &Commands[i]
-			pages = append(pages, manual.Page{Name: "corbie " + c.Name, Group: "Commands", Summary: c.Summary, Text: own().helpOf(c)})
-		}
-		return pages
-	})
+	manual.Add(func() []manual.Page { return Pages(Commands) })
+}
+
+// Pages are the manual's pages of commands, each the command's help. The
+// binary adds the pages of its commands beside Corbie's own, such as
+// corbie ui's, to the manual with these.
+func Pages(commands []Command) []manual.Page {
+	var pages []manual.Page
+	t := own(commands)
+	for i := range commands {
+		c := &commands[i]
+		pages = append(pages, manual.Page{Name: "corbie " + c.Name, Group: "Commands", Summary: c.Summary, Text: t.helpOf(c)})
+	}
+	return pages
 }

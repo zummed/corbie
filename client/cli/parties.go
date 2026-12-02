@@ -200,7 +200,9 @@ func initStore(e *Env, listen string, set setting, name string) error {
 	}
 	var members []store.MemberAt
 	if dir, err := store.DirectoryAt(address); err == nil {
-		members, _ = store.MembersOf(dir)
+		if members, err = store.MembersOf(dir); err != nil {
+			return err
+		}
 	}
 	if len(members) > 0 && listen == "" {
 		return fmt.Errorf("this computer is the store's member %s, and a member is reached by the others: corbie init store --remove %s on another member removes it", self.Name, self.Name)
@@ -1766,7 +1768,7 @@ func cmdControllerTreeRemove(e *Env, args []string) error {
 }
 
 // cmdPolicy prints the policy that limits one party's key to a bucket to
-// what that party may touch.
+// what that party may read and write.
 func cmdPolicy(e *Env, args []string) error {
 	var viewer bool
 	e.Flags.BoolVar(&viewer, "viewer", false, "")

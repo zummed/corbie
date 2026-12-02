@@ -87,7 +87,7 @@ func offeredTool(tools []any, name string) map[string]any {
 // optional argument left out is absent. A call marked approve: true waits for
 // the agent's hook, which reads the tool's name and the model's arguments.
 // A toolkit at a location is opened and called with no allow: of the agent's.
-func TestAgentToolCallsAMachineOfTheTree(t *testing.T) {
+func Test_agent_tool_calls_a_machine_of_the_tree(t *testing.T) {
 	m := newModel(t,
 		llmstandin.Reply{Text: "reading", Calls: []llmstandin.ToolCall{
 			{ID: "c2", Name: "read_file", Args: `{"path": "a.txt"}`},
@@ -166,7 +166,7 @@ func Test_agent_call_tool_arguments_are_closed(t *testing.T) {
 }
 
 // A tool that calls an agent is shown what that agent replied.
-func TestAgentToolCallsAnAgent(t *testing.T) {
+func Test_agent_tool_calls_an_agent(t *testing.T) {
 	m := newModel(t, calls("c1", "helper", `{"question": "how?"}`), says("like this"), says("done"))
 	files := orders(m.URL)
 	files["agents/support.yaml"] = strings.Replace(files["agents/support.yaml"], "tools:\n", "tools:\n\t\t\t  helper: { call: agents/helper }\n", 1)
@@ -235,7 +235,7 @@ func TestAgentCallToolTakesABlobByItsName(t *testing.T) {
 
 // What a tool that calls a machine names is checked as the tree is read,
 // and a file with any of these problems is not submitted.
-func TestAgentCallToolIsRefused(t *testing.T) {
+func Test_agent_call_tool_is_refused(t *testing.T) {
 	cases := []struct {
 		name, tool, want string
 		files            map[string]string

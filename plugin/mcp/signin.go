@@ -145,15 +145,22 @@ func (c *client) token(ctx context.Context, w *web, header string) (string, erro
 		return "", err
 	}
 	defer func() { _ = got.Close() }()
+	whole, err := io.ReadAll(io.LimitReader(got, 1<<20))
+	if err != nil {
+		return "", err
+	}
 	var answer map[string]any
-	whole, _ := io.ReadAll(io.LimitReader(got, 1<<20))
-	_ = json.Unmarshal(whole, &answer)
+	unread := json.Unmarshal(whole, &answer)
 	if status != 200 {
+		// A refusal that is not JSON is given without its description.
 		description, _ := answer["error_description"].(string)
 		if description == "" {
 			description, _ = answer["error"].(string)
 		}
 		return "", plugin.Errorf(plugin.Refused, "the sign-in server %s refused the client %q (%d): %s", to.Host, c.id, status, description)
+	}
+	if unread != nil {
+		return "", plugin.Errorf(plugin.Failed, "the sign-in server %s gave an answer that is not JSON: %v", to.Host, unread)
 	}
 	token, _ := answer["access_token"].(string)
 	if token == "" {

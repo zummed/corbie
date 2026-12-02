@@ -199,6 +199,7 @@ Sends and calls between runs read:
 - A send a layer of the sender refused is `denied`: a send job's row shows `denied`, and a statechart's send ends its run `failed (denied)`, whose details give what was refused, the layer and the fix.
 - The row that started a child ends with the child's title where it has one, its status, its steps and those of the runs under it, and how long it took: `state answering started turn · running · 22 steps`. The child's rows fold into that row.
 - An ended child is folded, and a running one open. Open all and Fold all fold every group.
+- When the UI can no longer follow the record, Steps shows the error under the rows.
 - On the page of a run in another client's tree, there are no Steps.
 
 ### Following a request

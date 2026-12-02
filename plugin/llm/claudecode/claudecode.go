@@ -325,7 +325,6 @@ func read(job *plugin.Job, from io.Reader, offered []any, send func([]byte)) (*l
 	var used usage             // what the messages so far used
 	answered := false          // whether this message holds the answer
 	said := job.Telling("text")
-	defer said.End()
 	in := bufio.NewReaderSize(from, 64<<10)
 	for {
 		text, err := in.ReadString('\n')
@@ -350,16 +349,21 @@ func read(job *plugin.Job, from io.Reader, offered []any, send func([]byte)) (*l
 			case ev.Type == "message_stop" && len(direct) > 0 && !answered:
 				if reply := made(direct, names); reply != nil {
 					reply.Text, reply.Usage = spoken.String(), used.counted()
-					said.Add(reply.Text)
-					return nil, "", reply, nil
+					if err := said.Add(reply.Text); err != nil {
+						return nil, "", nil, err
+					}
+					return nil, "", reply, said.End()
 				}
 			case ev.Type == "content_block_start" && ev.Block.Type == "tool_use" && ev.Block.Name == structured:
 				answering[ev.Index], answered = &strings.Builder{}, true
 			case ev.Type == "content_block_start" && ev.Block.Type == "tool_use" && l.Parent == "" && strings.HasPrefix(ev.Block.Name, prefix):
 				direct[ev.Index], names[ev.Index] = &strings.Builder{}, strings.TrimPrefix(ev.Block.Name, prefix)
 			case ev.Type == "content_block_start" && ev.Block.Type == "tool_use":
-				if job.Channel != nil {
-					_ = job.Channel.Emit("own", map[string]any{"tool": ev.Block.Name})
+				if job.Channel == nil {
+					break
+				}
+				if err := job.Channel.Emit("own", map[string]any{"tool": ev.Block.Name}); err != nil {
+					return nil, "", nil, err
 				}
 			case ev.Type == "content_block_delta" && ev.Delta.Type == "text_delta":
 				spoken.WriteString(ev.Delta.Text)
@@ -368,7 +372,9 @@ func read(job *plugin.Job, from io.Reader, offered []any, send func([]byte)) (*l
 			case ev.Type == "content_block_delta" && ev.Delta.Type == "input_json_delta" && answering[ev.Index] != nil:
 				answering[ev.Index].WriteString(ev.Delta.JSON)
 				if so := textSoFar(answering[ev.Index].String()); len(so) > told {
-					said.Add(so[told:])
+					if err := said.Add(so[told:]); err != nil {
+						return nil, "", nil, err
+					}
 					told, arrived = len(so), so
 				}
 			}
@@ -377,7 +383,7 @@ func read(job *plugin.Job, from io.Reader, offered []any, send func([]byte)) (*l
 			if result != nil && result.StopReason == "" {
 				result.StopReason = stopped
 			}
-			return result, arrived, nil, nil
+			return result, arrived, nil, said.End()
 		}
 		if err != nil {
 			return nil, "", nil, plugin.Errorf(plugin.Failed, "what %s printed could not be read: %v", Program, err)

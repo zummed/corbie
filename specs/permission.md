@@ -263,7 +263,7 @@ Each step of a made machine is taken in a process of its own, with a limit on it
 
 ## What Corbie does not defend against
 
-A script acts outside itself only through the kinds above, and those are checked. Beyond that, these are true, and the manual states them.
+A script acts outside itself only through the kinds above, and those are checked. Beyond that, these are true. `corbie manual limits` states those of runners, definitions, addresses and the store.
 
 - A program a job starts does its own reading, writing and connecting, as the runner's user. The permissions govern the start and nothing after. A runner's owner can put a box around started programs (see Runner); Corbie does not build one.
 - A job allowed `runs:/house` reads the record of every run at `/house` or under it in a tree its client owns: each input, output, emit and ticket. A ticket's value is the right to answer it.
@@ -312,7 +312,7 @@ A script acts outside itself only through the kinds above, and those are checked
 - A step that asks for as much as fits in its 4 MiB delays other machines for as long as carrying it out takes.
 - A host with less memory than four steps' 4 GiB stops a step's process or the whole controller. The step is then taken once more, and its machine fails.
 - A stored definition is read as plain JSON by the controller, to keep or copy what it names and, for a made machine, for what its answer may not say. Each is at most 4 MiB, is read once in a pass, and nothing in it is compiled or evaluated.
-- A value is checked against a shape in time and memory that grow with the size of both, and nothing limits a shape. An owner's shape costs this to the controller. A made machine's shape stops at the step's limits. No step compiles a shape a toolkit's job gives. These were measured with a value of 256 KiB by default:
+- A value is checked against a shape in time and memory that grow with the size of both, and nothing limits a shape. An owner's shape costs this to the controller. A made machine's shape stops at the step's limits. No step compiles a shape a toolkit's job gives. These were measured with a value of 256 KiB, except in the row that gives how many numbers the value holds:
 
 ```
   a list of texts against items: { type: string }    0.07 µs for each character

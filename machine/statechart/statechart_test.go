@@ -447,7 +447,7 @@ func said(text string) machine.Event {
 	return machine.Event{Name: "said", Data: text, Sender: &machine.Address{Client: "panel"}}
 }
 
-func TestKeptEventsGoBeforeLaterOnes(t *testing.T) {
+func Test_statechart_kept_events_go_before_later_ones(t *testing.T) {
 	c := newChart(t, chat)
 	c.give(start())
 	c.want(c.give(said("a")), "job answering")
@@ -528,7 +528,7 @@ states:
 // Kept events are offered in the step in which the last state keeping them
 // is left, so a state entered in that step is given one before its own job's
 // result or its own timer.
-func TestKeptEventGoesBeforeTheEnteredStatesJobAndTimer(t *testing.T) {
+func Test_statechart_kept_event_goes_before_the_entered_states_job_and_timer(t *testing.T) {
 	c := newChart(t, `
 statechart: worker
 initial: busy

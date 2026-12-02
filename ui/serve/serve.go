@@ -52,6 +52,10 @@ config holds: it shows only the status of every run the store lets it read.
 A UI listens on this computer only, unless none is named. It prints no JSON.`,
 }}
 
+func init() {
+	manual.Add(func() []manual.Page { return cli.Pages(Commands) })
+}
+
 // options are what the command line gives.
 type options struct {
 	listen, tokenFile, config, store string

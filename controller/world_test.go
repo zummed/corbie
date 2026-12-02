@@ -64,8 +64,7 @@ func newWorld(t *testing.T) *world {
 	if err := store.SetUp(ctx, ctlStore); err != nil {
 		t.Fatal(err)
 	}
-	w.ctrl = controller.New(w.ctl, ctlStore)
-	w.ctrl.Reads = client.Reads()
+	w.ctrl = controller.New(w.ctl, ctlStore, client.Reads())
 	w.ctrl.Now = w.clock
 	w.enrol(w.c1, permission.Layer{Allow: []string{"all"}}, nil)
 	w.client = w.clientOf(w.c1)
@@ -357,7 +356,7 @@ func (w *world) wakes() []string {
 // afresh puts a controller that has never run before, with only its key
 // and a store, in the place of the one there is.
 func (w *world) afresh(s store.Store) {
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 }
 

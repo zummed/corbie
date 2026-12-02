@@ -270,7 +270,7 @@ func TestNotYAMLSaidOnce(t *testing.T) {
 	}
 }
 
-func TestLinksStayInTheContext(t *testing.T) {
+func Test_client_links_stay_in_the_context(t *testing.T) {
 	dir := house(t, map[string]string{
 		"outside/m.yaml":  "statechart: m\ninitial: e\nstates:\n  e: { end: done }\n",
 		"outside/s.js":    "return 1",

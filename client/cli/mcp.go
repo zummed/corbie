@@ -273,7 +273,7 @@ var errNamesConfig = errors.New("a call may not name a config, a store or a gate
 // allowed, it names a config, a store or a gateway itself, or it is a
 // corbie start that names a program. A program on PATH is never run.
 func Call(ctx context.Context, words []string, config, store string, may func(name string) bool, in io.Reader, out, errOut io.Writer) (int, error) {
-	return own().call(ctx, words, config, store, may, in, out, errOut)
+	return own(Commands).call(ctx, words, config, store, may, in, out, errOut)
 }
 
 // call is Call on a table. The name a command is allowed by and the command
@@ -346,7 +346,7 @@ func (e *Env) guests(allow []string) ([]guest, error) {
 		}
 		word, _, _ := strings.Cut(name, " ")
 		path, err := exec.LookPath("corbie-" + word)
-		if word == "" || taken(word) || err != nil {
+		if word == "" || e.table.taken(word) || err != nil {
 			return nil, Mistake("--allow %q: that is neither a command nor a program corbie-%s on PATH (corbie --help lists them)", name, word)
 		}
 		at := slices.IndexFunc(out, func(g guest) bool { return g.name == word })

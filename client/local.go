@@ -26,7 +26,7 @@ import (
 // Local is every role in one process with the store in memory: a
 // controller, a runner and a client that trust each other. It is the same
 // loop as on a computer, and each role works under its own row of
-// the table of who may touch what. Nothing is set up beforehand and
+// the table of who may read and write what. Nothing is set up beforehand and
 // nothing is left behind.
 type Local struct {
 	*Client
@@ -73,8 +73,7 @@ func NewLocal(ctx context.Context, ceiling permission.Layer, report func(role st
 		}
 	}
 	l := &Local{Memory: mem, done: make(chan struct{}), moved: make(chan struct{}, 1)}
-	l.Controller = controller.New(ctl, ctlStore)
-	l.Controller.Reads = Reads()
+	l.Controller = controller.New(ctl, ctlStore, Reads())
 	l.Runner = runner.New(runnerID, runner.Served{Controller: ctl.Card, Ceiling: ceiling, Store: as(store.Runner, runnerID.Name)})
 	l.Client = New(cli, ctl.Card, as(store.Client, cli.Name))
 	l.Controller.Now, l.Runner.Now, l.Client.Now = l.Now, l.Now, l.Now

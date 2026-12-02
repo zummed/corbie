@@ -110,7 +110,7 @@ func TestLocationScopes(t *testing.T) {
 	}
 }
 
-func TestWhereLocationsAreWritten(t *testing.T) {
+func Test_permission_where_locations_are_written(t *testing.T) {
 	// In a definition: send relative or in full, and at in full, for a job
 	// that submits a tree.
 	for _, entry := range []string{"send:thermostats/*", "send:/work/**", "send:${input.to}", "send:.work/*", "at:/home", "at:/**"} {
@@ -748,7 +748,7 @@ func Test_permission_at_entry_allows_sends_under_its_prefix(t *testing.T) {
 // A runs entry allows reading the runs at its prefix and under it, and an
 // at entry is a runs entry for its prefix. Neither is in a group but all,
 // and a runner's ceiling takes neither.
-func TestRunsMatchesAtAndUnderAPrefix(t *testing.T) {
+func Test_permission_runs_matches_at_and_under_a_prefix(t *testing.T) {
 	for _, c := range []struct {
 		allow string
 		at    string

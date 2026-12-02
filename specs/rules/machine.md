@@ -115,7 +115,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 *Accept:* a script job written with all six is sent, carrying that input, those permissions and both limits, to a runner holding the tags; a machine job written with an input, a time limit and a restart policy behaves as parity cases 30, 98 and 62 show, and a machine job written with memory or tags is refused when checked.
 
 **R-machine-175** A job may run a command: `command:` names `export`, `submit`, `ls` or `show`, written out, and the job takes `input:`, `allow:`, `deny:`, `timeout:`, `approve:` and `meta:` and nothing else. A hook runs no command, and a machine made while running that asks for a job that runs one fails.
-*Accept:* `TestJobsCommandIsWrittenOutAndRefusedWhenStale` and `Test_controller_made_machine_runs_no_command`.
+*Accept:* `Test_machine_jobs_command_is_written_out_and_refused_when_stale` and `Test_controller_made_machine_runs_no_command`.
 
 **R-machine-136** A program using Corbie as a library can list a definition's jobs, each with its place.
 *Accept:* a flow of the two stages `a` and `b` gives `stages.a.job` and `stages.b.job`, in that order. An agent with the one tool `add` gives `turn`, `tools.add.job`, and the jobs of the tools for working with blobs that every agent has.
@@ -305,7 +305,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 *Accept:* parity case 144: one tool's result is given to the model as the hook gave it, and the other as a failure with the hook's note. Parity case 150: a hook gives the output of a job that is a child machine. Parity case 147: the hook after `refund` runs for the job that ran, and not for the one a hook denied.
 
 **R-machine-106** A hook whose `when:` cannot be evaluated, that cannot be filled in or started, that fails, or whose result is neither `{ ok: true }` nor `{ ok: false }` refuses the job. A hook that is a send returns nothing, and refuses nothing.
-*Accept:* parity case 76: the first child's hook fails, the second's result holds no `ok`, and neither held job starts. An agent whose hook's input reads a field its input does not have: the held call is denied with an error naming `hooks.check.before.input`, and the agent carries on (`TestAgentHookThatCannotBeFilledDenies`). Parity case 147: a hook that sends to `log` refuses nothing. *Test:* `Test_machine_denial_says_why_a_hook_refused`, `Test_machine_hook_whose_when_cannot_be_evaluated_denies`
+*Accept:* parity case 76: the first child's hook fails, the second's result holds no `ok`, and neither held job starts. An agent whose hook's input reads a field its input does not have: the held call is denied with an error naming `hooks.check.before.input`, and the agent carries on (`Test_machine_agent_hook_that_cannot_be_filled_denies`). Parity case 147: a hook that sends to `log` refuses nothing. *Test:* `Test_machine_denial_says_why_a_hook_refused`, `Test_machine_hook_whose_when_cannot_be_evaluated_denies`
 
 **R-machine-97** Every hook whose `when:` holds runs for a job: its own machine's in the order of their names, then those of each machine above it, the nearest first. A machine adds hooks and takes none away.
 *Accept:* parity case 73: the child's own hook says yes and the root's says no, and the job is denied. Parity case 70 (one level up, yes), parity case 71 (one level up, no) and parity case 72 (two levels up, through a machine that writes no hook). Parity case 152: `finance` runs before `team` for a refund over 100, and its no denies the call.

@@ -311,7 +311,7 @@ func commandStory(t *testing.T, stopAfter int64) (string, bool) {
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(stopAfter)
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 	read := w.startAt(w.client, place, client.Start{Input: map[string]any{"at": "/x"}})
 	submit := w.built(submitAt, before.Tree.Version, map[string]string{"m.yaml": "kept", "notes": "two"}, nil)

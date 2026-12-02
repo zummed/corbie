@@ -46,11 +46,12 @@ type Controller struct {
 	Reads Reads
 }
 
-// New makes a controller on a store.
-func New(id *identity.Identity, s store.Store) *Controller {
+// New makes a controller on a store, which shows runs to a job that runs
+// ls or show with reads.
+func New(id *identity.Identity, s store.Store, reads Reads) *Controller {
 	exe, _ := os.Executable()
 	return &Controller{ID: id, Store: s, Now: time.Now, SideBySide: store.SideBySide,
-		Command: []string{exe, role.Arg, StepArg}, StepTime: StepTime}
+		Command: []string{exe, role.Arg, StepArg}, StepTime: StepTime, Reads: reads}
 }
 
 // A pass reads the first wakeFirst wakes, then wakeGrows times as many while

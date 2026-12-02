@@ -219,7 +219,7 @@ func Test_controller_made_step_is_taken_by_one_copy(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "started")
 	w.ctrl.Command = []string{os.Args[0], stepThatHangs, file}
 	w.pass()
-	first := controller.New(w.ctl, w.ctrl.Store)
+	first := controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 	first.Now = w.clock
 	first.Command = []string{os.Args[0], stepThatHangs, file}
 	done := make(chan struct{})
@@ -230,7 +230,7 @@ func Test_controller_made_step_is_taken_by_one_copy(t *testing.T) {
 		_, _ = first.Pass(short)
 	}()
 	soon(t, "the step's process to start", func() bool { return started(file) == 1 })
-	second := controller.New(w.ctl, w.ctrl.Store)
+	second := controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 	second.Now = w.clock
 	second.Command = first.Command
 	if _, err := second.Pass(ctx); err != nil {

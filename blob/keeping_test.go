@@ -92,7 +92,7 @@ func keeping(t *testing.T, st store.Store) *kept {
 	if err := store.SetUp(ctx, k.st); err != nil {
 		t.Fatal(err)
 	}
-	k.ctrl = controller.New(k.ctl, k.st)
+	k.ctrl = controller.New(k.ctl, k.st, controller.Reads{})
 	k.ctrl.Now = clock
 	if err := identity.WriteTrust(ctx, k.st, k.ctl, identity.Trust{Card: c1.Card, Ceiling: permission.Layer{Allow: []string{"all"}}}); err != nil {
 		t.Fatal(err)

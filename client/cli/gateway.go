@@ -162,7 +162,11 @@ func (e *Env) answer(handler http.Handler) (at, where string, stop func(), err e
 		return "", "", nil, err
 	}
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = server.Serve(listener) }()
+	go func() {
+		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			e.Say("gateway: %s", e.clean(err.Error()))
+		}
+	}()
 	at = "http://" + listener.Addr().String()
 	return at, "listening on " + at, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -330,7 +334,11 @@ func (e *Env) serve(listen string, timeout time.Duration) (func(), error) {
 	served := &store.Server{Directory: directory, Member: member, Who: who, Timeout: timeout,
 		Failed: func(err error) { e.Say("store: %s", e.clean(err.Error())) }}
 	server := served.HTTP()
-	go func() { _ = server.Serve(store.ServedListener(listener, proof)) }()
+	go func() {
+		if err := server.Serve(store.ServedListener(listener, proof)); !errors.Is(err, http.ErrServerClosed) {
+			e.Say("store: %s", e.clean(err.Error()))
+		}
+	}()
 	stop := func() {
 		// Every request in hand is answered before the server goes: one
 		// cut off would leave its party not knowing whether it was done.

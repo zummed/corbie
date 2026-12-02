@@ -183,18 +183,19 @@ func (i *Issuer) now() time.Time {
 // the gateway does not have, once a minute at most, since an issuer changes
 // its keys from time to time, and for any key once they are an hour old,
 // since an issuer withdraws a key by no longer publishing it. A read that
-// fails leaves the keys as they were.
-func (i *Issuer) key(ctx context.Context, id string) crypto.PublicKey {
+// fails leaves the keys as they were, and is given with the key.
+func (i *Issuer) key(ctx context.Context, id string) (crypto.PublicKey, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	age := refetch
 	if _, has := i.keys[id]; has {
 		age = reread
 	}
+	var err error
 	if i.now().Sub(i.fetched) >= age {
-		_ = i.readKeys(ctx)
+		err = i.readKeys(ctx)
 	}
-	return i.keys[id]
+	return i.keys[id], err
 }
 
 // Caller gives the client a token names, sending for the token's principal,
@@ -216,7 +217,11 @@ func (i *Issuer) Caller(ctx context.Context, token string) (*client.Client, erro
 	if err != nil || segment(parts[0], &header) != nil || segment(parts[1], &claims) != nil {
 		return nil, errors.New("it is no token of the issuer's")
 	}
-	key := i.key(ctx, header.Key)
+	// A key the gateway has is used when the keys cannot be read again.
+	key, err := i.key(ctx, header.Key)
+	if key == nil && err != nil {
+		return nil, fmt.Errorf("it is signed with the key %q, which the gateway does not have: %w", header.Key, err)
+	}
 	if key == nil {
 		return nil, fmt.Errorf("it is signed with the key %q, which the issuer does not publish", header.Key)
 	}

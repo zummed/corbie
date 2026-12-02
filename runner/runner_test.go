@@ -79,9 +79,16 @@ func newWorld(t *testing.T) *world {
 		w.mu.Unlock()
 	}
 	w.owner = w.mem.As(store.Party{Kind: store.Owner})
-	w.ctl, _ = identity.New("ctl", identity.Controller)
-	w.c1, _ = identity.New("c1", identity.Client)
-	w.run, _ = identity.New("r1", identity.Runner)
+	var err error
+	if w.ctl, err = identity.New("ctl", identity.Controller); err != nil {
+		t.Fatal(err)
+	}
+	if w.c1, err = identity.New("c1", identity.Client); err != nil {
+		t.Fatal(err)
+	}
+	if w.run, err = identity.New("r1", identity.Runner); err != nil {
+		t.Fatal(err)
+	}
 	return w
 }
 

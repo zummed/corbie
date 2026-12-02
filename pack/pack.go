@@ -71,7 +71,9 @@ func Parse(text string) (Source, error) {
 			root = filepath.Dir(root)
 		}
 		src.Repo = root
-		src.Path, _ = filepath.Rel(root, abs)
+		if src.Path, err = filepath.Rel(root, abs); err != nil {
+			return src, err
+		}
 		src.Name = filepath.Base(abs)
 	default:
 		parts := strings.Split(strings.Trim(at, "/"), "/")

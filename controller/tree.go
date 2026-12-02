@@ -880,36 +880,25 @@ func (p *pass) cancelAt(client, base string, locations []string, starts map[stri
 
 // replacing says whether a singleton started again still waits: while a
 // run it replaces is running, read by its head, and once those have ended,
-// while any other run of the tree's client is running at the location.
-func (p *pass) replacing(client, location, self string, replaces []string) (bool, error) {
-	running := make([]bool, len(replaces))
-	err := p.each(len(replaces), func(i int) error {
-		head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, replaces[i])
-		if isAltered(err) {
-			return nil
-		}
-		running[i] = head != nil && head.Status == run.Running
-		return err
-	})
-	if err != nil || slices.Contains(running, true) {
-		return true, err
+// while any other run of the run's client is running at the location, a
+// child included.
+func (b *build) replacing(location string, replaces []string) (running, known bool) {
+	known = true
+	for _, id := range replaces {
+		head, read := b.head(id)
+		known = known && read
+		running = running || head != nil && head.Status == run.Running
 	}
-	return p.runningAt(client, location, self)
-}
-
-// runningAt says whether a run of a client's other than one named is
-// running at a location, a child included.
-func (p *pass) runningAt(client, location, other string) (bool, error) {
-	heads, err := p.runningHeads(client)
-	if err != nil {
-		return false, err
+	if !known || running {
+		return running, known
 	}
+	heads, known := b.runningHeads()
 	for _, head := range heads {
-		if head != nil && head.Status == run.Running && head.Location == location && head.Name != other {
-			return true, nil
+		if head != nil && head.Status == run.Running && head.Location == location && head.Name != b.id {
+			return true, known
 		}
 	}
-	return false, nil
+	return false, known
 }
 
 // removeLocation removes what is recorded at a location whose file has
@@ -994,13 +983,13 @@ func (b *build) notStarted(start *arrival, why string) {
 // located gives the start of a run at a location, from the file recorded
 // there, which the run's first step copies into its record; with the
 // directory last submitted at its tree and the values set at the location
-// or above, read once here. A send to a key, or a call, starts a run as a
-// client's start does, and keeps the depth, the sender and the call its
-// message gives. A client's start of a location in another client's tree
-// is a call. It gives nil where the start is refused, is a call, or waits
-// for a later pass.
+// or above. A send to a key, or a call, starts a run as a client's start
+// does, and keeps the depth, the sender and the call its message gives. A
+// client's start of a location in another client's tree is a call. It gives
+// nil where the start is refused, is a call, waits for a later pass, or
+// lacks a fact.
 func (b *build) located(start *arrival) (*run.Start, error) {
-	p, s := b.p, *start.msg.Start
+	s := *start.msg.Start
 	sent, call := start.isSend(), isCall(&s)
 	no := func(format string, args ...any) (*run.Start, error) {
 		b.notStarted(start, fmt.Sprintf(format, args...))
@@ -1012,11 +1001,10 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 	if !sent && (s.Key != "" || s.Run != "") {
 		return no("a start of a location names no key")
 	}
-	file, err := p.readLocated(s.Location)
-	if err != nil && !isAltered(err) {
-		return nil, err
-	}
+	file, known := b.location(s.Location)
 	switch {
+	case !known:
+		return nil, nil
 	case file == nil:
 		return no("%s", delivery.NothingAt(s.Location))
 	case start.kind == identity.Client && file.Client != start.sender:
@@ -1043,38 +1031,34 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 	// children included, and so does everything waiting for it: until no
 	// other run is running at its location.
 	if len(s.Replaces) > 0 {
-		running, err := p.replacing(file.Client, s.Location, b.id, s.Replaces)
-		if err != nil {
-			return nil, err
+		running, known := b.replacing(s.Location, s.Replaces)
+		if !known {
+			return nil, nil
 		}
 		if running {
 			b.out.rest = nil
-			p.due(p.now.Add(time.Second))
+			b.out.due = b.p.now.Add(time.Second)
 			return nil, nil
 		}
 	}
+	input, inputKnown := startInput{}, true
 	if start.kind == identity.Client {
-		input, why, err := b.clientInput(&s)
-		if err != nil || why != "" {
-			if why != "" {
-				return no("%s", why)
-			}
-			return nil, err
-		}
-		s.Input = input
+		input, inputKnown = b.clientInput(&s)
 	}
-	tree, _, err := p.readTree(file.Tree)
-	if err != nil && !isAltered(err) {
-		return nil, err
+	tree, treeKnown := b.tree(file.Tree)
+	values, valuesKnown := b.valuesAt(s.Location)
+	switch {
+	case !inputKnown || !treeKnown || !valuesKnown:
+		return nil, nil
+	case input.why != "":
+		return no("%s", input.why)
+	case values.err != nil:
+		return no("the values set at %s or above cannot be read: %v", s.Location, values.err)
 	}
-	values, err := secret.Values(p.ctx, p.store, p.c.ID, s.Location)
-	if err != nil {
-		if !isAltered(err) {
-			return nil, err
-		}
-		return no("the values set at %s or above cannot be read: %v", s.Location, err)
+	if start.kind == identity.Client {
+		s.Input = input.value
 	}
-	above := &run.Above{Values: values}
+	above := &run.Above{Values: values.values}
 	if (sent || call) && s.Above != nil {
 		// A run a send or a call starts is a root: it takes from its sender
 		// how far down it is and the call it answers, and nothing else.
@@ -1089,22 +1073,29 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 	return &s, nil
 }
 
-// clientInput reads a client's input: the blob its start names in the
-// record of the run it names. It gives why it cannot be read, if it cannot.
-func (b *build) clientInput(s *run.Start) (input any, why string, err error) {
-	p, in := b.p, s.InputBlob
-	if in.At != store.Blob(p.ctl, b.id, path.Base(in.At)) {
-		return nil, "a client's start names its input, written in the run's record", nil
+// clientInput gives a client's input: the blob its start names in the
+// record of the run it names, or why it cannot be read.
+func (b *build) clientInput(s *run.Start) (startInput, bool) {
+	in := s.InputBlob
+	if in.At != store.Blob(b.p.ctl, b.id, path.Base(in.At)) {
+		return startInput{why: "a client's start names its input, written in the run's record"}, true
 	}
+	return b.input(in)
+}
+
+// clientInput reads a client's input from the blob its start names, or
+// why it cannot be read.
+func (p *pass) clientInput(in blob.Ref) (startInput, error) {
 	data, err := blob.ReadAll(p.ctx, p.store, in, blob.StepLimit)
 	if err != nil {
 		if p.blobError(err) != nil {
-			return nil, "", err
+			return startInput{}, err
 		}
-		return nil, "the start's input cannot be read: " + err.Error(), nil
+		return startInput{why: "the start's input cannot be read: " + err.Error()}, nil
 	}
+	var input any
 	if err := identity.Decode(data, &input); err != nil {
-		return nil, "the start's input is not JSON", nil
+		return startInput{why: "the start's input is not JSON"}, nil
 	}
-	return input, "", nil
+	return startInput{value: input}, nil
 }

@@ -207,21 +207,20 @@ func (p *pass) giveAnswer(id string, step *run.Step, ask *run.Ask) error {
 // first step writes the receipt, and its end the result beside it. It
 // writes nothing, and a call done again writes the same start.
 func (b *build) callIn(start *arrival, file *delivery.Location, s *run.Start) error {
-	p := b.p
-	o := p.clientOrigin(start)
-	done, err := p.already(start, o.Name)
-	if err != nil {
-		return err
-	}
-	if done {
+	o := b.p.clientOrigin(start)
+	done, known := b.already(start, o.Name)
+	switch {
+	case !known:
+		return nil
+	case done:
 		b.drop(start)
 		return nil
 	}
-	r, err := p.overClientCeiling(start.sender, s.Location)
-	if err != nil {
-		return err
+	client, known := b.trusted(start.sender)
+	if !known {
+		return nil
 	}
-	if r != nil {
+	if r := overClientCeiling(client, s.Location); r != nil {
 		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: r})
 		return nil
 	}
@@ -233,15 +232,16 @@ func (b *build) callIn(start *arrival, file *delivery.Location, s *run.Start) er
 		b.refuse(start, "%s is in a tree of the client %s: a call gives an input and a timeout, and labels and an allow list are for runs of the client's own trees", s.Location, file.Client)
 		return nil
 	}
-	input, why, err := b.clientInput(s)
-	if err != nil || why != "" {
-		if why != "" {
-			b.refuse(start, "%s", why)
-		}
-		return err
+	input, known := b.clientInput(s)
+	switch {
+	case !known:
+		return nil
+	case input.why != "":
+		b.refuse(start, "%s", input.why)
+		return nil
 	}
 	to := machine.Address{At: s.Location}
-	ask, ok, err := b.deliver(delivery.Sending{Origin: o, To: to, Job: &machine.Job{Call: &to, Input: input, Timeout: s.Timeout}})
+	ask, ok, err := b.deliver(delivery.Sending{Origin: o, To: to, Job: &machine.Job{Call: &to, Input: input.value, Timeout: s.Timeout}})
 	if ok {
 		b.out.dropped = append(b.out.dropped, dropped{a: start, call: &clientCall{o, ask}})
 	}
@@ -299,27 +299,26 @@ func (p *pass) result(ask *run.Ask) error {
 // input, type and lifetime, given only where a call from the run would
 // pass, and otherwise why a call would not. A machine made while running
 // calls nothing, and reads nothing.
-func (b *build) recorded(def *machine.Definition) error {
+func (b *build) recorded(def *machine.Definition) {
 	calls := machine.Calls(def)
 	if b.st.Above.Made || len(calls) == 0 {
-		return nil
+		return
 	}
 	to := make([]machine.Address, len(calls))
 	for i, at := range calls {
 		to[i] = machine.Address{At: at}
 	}
-	if err := b.delivery.Read(b.p.ctx, b.p.env(), to); err != nil {
-		return err
+	if !b.addressed(to) {
+		return
 	}
 	b.st.Recorded = map[string]machine.Recorded{}
 	for _, at := range calls {
 		r, known := b.recordedAt(def, at)
 		if !known {
-			return nil
+			return
 		}
 		b.st.Recorded[at] = r
 	}
-	return nil
 }
 
 // recordedAt gives the machine recorded at one location, checked as a call

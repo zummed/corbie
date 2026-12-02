@@ -72,6 +72,7 @@ func (p *pass) advance(id string, waiting []*arrival) error {
 		if err != nil {
 			return err
 		}
+		p.due(taken.due)
 		// What was refused or dropped is answered and deleted, the receipt
 		// before the message.
 		moved := map[sendingTo]bool{}

@@ -450,11 +450,11 @@ func (p *pass) sendFor(a *arrival, o delivery.Origin) error {
 		return err
 	}
 	if facts.Client(to) != a.sender && to.Client == "" && strings.HasPrefix(to.At, "/") && store.CheckLocation(to.At) == nil {
-		r, err := p.overClientCeiling(a.sender, to.At)
+		client, err := p.trusted(a.sender)
 		if err != nil {
 			return err
 		}
-		if r != nil {
+		if r := overClientCeiling(client, to.At); r != nil {
 			return p.writeReceipt(a.sender, a.name, r)
 		}
 	}
@@ -479,31 +479,49 @@ func (p *pass) clientOrigin(a *arrival) delivery.Origin {
 		Time: a.sent, Name: clientPrefix + a.sender + "." + base, Seed: p.c.ID.Secret([]byte(a.name + "\x00" + a.sent.Format(time.RFC3339Nano)))}
 }
 
-// already says whether a client's send or call was carried out already: it
-// has its receipt, or the message the controller writes for it, under the
-// name given, is there. The run takes what was written, whatever has
+// already says whether a client's send or call was carried out already: a
+// file doneBy names is there. The run takes what was written, whatever has
 // changed since.
 func (p *pass) already(a *arrival, name string) (bool, error) {
-	answered, err := p.answered(a)
-	if err != nil || answered {
-		return answered, err
+	for _, at := range p.doneBy(a, name) {
+		_, mark, err := p.store.Read(p.ctx, at)
+		if err != nil || mark != store.None {
+			return mark != store.None, err
+		}
 	}
-	_, mark, err := p.store.Read(p.ctx, store.Message(p.ctl, p.ctl, name))
-	return mark != store.None, err
+	return false, nil
+}
+
+// already says, from the facts, whether a client's call was carried out
+// already, as the pass's already reads it.
+func (b *build) already(a *arrival, name string) (done, known bool) {
+	for _, at := range b.p.doneBy(a, name) {
+		if done, known := b.isWritten(at); done || !known {
+			return done, known
+		}
+	}
+	return false, true
+}
+
+// doneBy names, in the order they are read, the files that say a client's
+// send or call was carried out: its receipt, and the message the controller
+// writes for it under the name given.
+func (p *pass) doneBy(a *arrival, name string) []string {
+	return []string{store.Receipt(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:]), store.Message(p.ctl, p.ctl, name)}
 }
 
 // overClientCeiling gives a client's send or call to a location its ceiling
 // refuses as the receipt that refuses it, denied, with what was refused,
-// the layer and the fix; or nil.
-func (p *pass) overClientCeiling(sender, at string) (*run.Receipt, error) {
-	client, err := p.trusted(sender)
-	if err != nil || client == nil {
-		return nil, err
+// the layer and the fix; or nil. A client the controller has no card for is
+// refused nothing here.
+func overClientCeiling(client *identity.Trust, at string) *run.Receipt {
+	if client == nil {
+		return nil
 	}
 	if r := overCeiling(client, permission.Send, at); r != nil {
-		return &run.Receipt{Refused: r.Error(), Denied: denied(r)}, nil
+		return &run.Receipt{Refused: r.Error(), Denied: denied(r)}
 	}
-	return nil, nil
+	return nil
 }
 
 // later says there is more for the next pass to do at once.

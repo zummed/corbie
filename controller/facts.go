@@ -10,12 +10,15 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/run"
+	"github.com/zummed/corbie/secret"
+	"github.com/zummed/corbie/store"
 )
 
 // What a step reads
 //
-//  1. take reads a running run's definition, and works the step out from
-//     what it has read.
+//  1. take reads a running run's definition, or the file recorded at the
+//     location a first step starts from, and works the step out from what it
+//     has read.
 //  2. A lookup that finds a fact not read lists it as a need, and the step
 //     worked out is thrown away.
 //  3. take reads every need side by side, and works the step out again from
@@ -36,7 +39,15 @@ type facts struct {
 	heads    map[string]*run.Head       // the heads of runs, by ID; nil for none
 	prefixes map[string]string          // why the run's client may not name a tree at a prefix; "" where it may
 
+	locations map[string]*delivery.Location // the file recorded at a location; nil for none
+	trees     map[string]*treeEntry         // the entry of a tree, by its prefix; nil for none
+	values    map[string]setValues          // the values set at a location or above
+	inputs    map[string]startInput         // a client's input, by the name of the blob
+	written   map[string]bool               // whether a file is in the store, by name
+	running   []*run.Head                   // the heads of the runs of the run's client listed as running, once runningRead
+
 	runnersRead bool
+	runningRead bool
 	// made is the answer of the step's process, for a machine made while
 	// running: the process runs once for the step.
 	made *madeAnswer
@@ -51,6 +62,19 @@ type loaded struct {
 	err error
 }
 
+// setValues are the values set at a location or above, or why they cannot
+// be read.
+type setValues struct {
+	values map[string]string
+	err    error
+}
+
+// A startInput is a client's input, or why it cannot be read.
+type startInput struct {
+	value any
+	why   string
+}
+
 // needs are the facts an attempt at a step looked up and did not find.
 type needs struct {
 	defs     []blob.Ref
@@ -59,21 +83,32 @@ type needs struct {
 	to       []machine.Address
 	heads    []string
 	prefixes []string
+
+	locations []string
+	trees     []string
+	values    []string
+	inputs    []blob.Ref
+	written   []string
+	running   bool
 }
 
 // newFacts gives a step's facts before anything is read.
 func newFacts() *facts {
-	return &facts{defs: map[string]loaded{}, trust: map[string]*identity.Trust{}, heads: map[string]*run.Head{}, prefixes: map[string]string{}}
+	return &facts{defs: map[string]loaded{}, trust: map[string]*identity.Trust{}, heads: map[string]*run.Head{}, prefixes: map[string]string{},
+		locations: map[string]*delivery.Location{}, trees: map[string]*treeEntry{}, values: map[string]setValues{},
+		inputs: map[string]startInput{}, written: map[string]bool{}}
 }
 
 // none says nothing was missing.
 func (n *needs) none() bool {
-	return len(n.defs)+len(n.trust)+len(n.to)+len(n.heads)+len(n.prefixes) == 0 && !n.runners
+	return len(n.defs)+len(n.trust)+len(n.to)+len(n.heads)+len(n.prefixes)+
+		len(n.locations)+len(n.trees)+len(n.values)+len(n.inputs)+len(n.written) == 0 && !n.runners && !n.running
 }
 
-// fill reads what a step lacked into its facts, side by side, the trees
-// as the client of the run's tree names them. What the facts hold already
-// is not read again.
+// fill reads what a step lacked into its facts, side by side: the prefixes
+// a command names as the client of the run's tree names them, and the
+// running runs of that client. What the facts hold already is not read
+// again.
 func (p *pass) fill(f *facts, n *needs, client string) error {
 	var mu sync.Mutex
 	set := func(do func()) {
@@ -140,6 +175,76 @@ func (p *pass) fill(f *facts, n *needs, client string) error {
 			})
 		}
 	}
+	for _, at := range n.locations {
+		if _, read := f.locations[at]; !read {
+			reads = append(reads, func() error {
+				file, err := p.readLocated(at)
+				if err != nil && !isAltered(err) {
+					return err
+				}
+				set(func() { f.locations[at] = file })
+				return nil
+			})
+		}
+	}
+	for _, prefix := range n.trees {
+		if _, read := f.trees[prefix]; !read {
+			reads = append(reads, func() error {
+				entry, _, err := p.readTree(prefix)
+				if err != nil && !isAltered(err) {
+					return err
+				}
+				set(func() { f.trees[prefix] = entry })
+				return nil
+			})
+		}
+	}
+	for _, at := range n.values {
+		if _, read := f.values[at]; !read {
+			reads = append(reads, func() error {
+				values, err := secret.Values(p.ctx, p.store, p.c.ID, at)
+				if err != nil && !isAltered(err) {
+					return err
+				}
+				set(func() { f.values[at] = setValues{values, err} })
+				return nil
+			})
+		}
+	}
+	for _, in := range n.inputs {
+		if _, read := f.inputs[in.At]; !read {
+			reads = append(reads, func() error {
+				input, err := p.clientInput(in)
+				if err != nil {
+					return err
+				}
+				set(func() { f.inputs[in.At] = input })
+				return nil
+			})
+		}
+	}
+	for _, name := range n.written {
+		if _, read := f.written[name]; !read {
+			reads = append(reads, func() error {
+				_, mark, err := p.store.Read(p.ctx, name)
+				if err != nil {
+					return err
+				}
+				set(func() { f.written[name] = mark != store.None })
+				return nil
+			})
+		}
+	}
+	if n.running && !f.runningRead {
+		reads = append(reads, func() error {
+			heads, err := p.runningHeads(client)
+			if err != nil {
+				return err
+			}
+			set(func() { f.running, f.runningRead = heads, true })
+			return nil
+		})
+	}
 	if len(n.to) > 0 {
 		// Only this read writes what the addresses have.
 		reads = append(reads, func() error { return f.delivery.Read(p.ctx, p.env(), n.to) })
@@ -202,6 +307,63 @@ func (b *build) prefixRefused(at string) (string, bool) {
 		b.needs.prefixes = need(b.needs.prefixes, at)
 	}
 	return why, read
+}
+
+// location gives the file recorded at a location: nil where there is none,
+// or it does not check.
+func (b *build) location(at string) (*delivery.Location, bool) {
+	file, read := b.facts.locations[at]
+	if !read {
+		b.needs.locations = need(b.needs.locations, at)
+	}
+	return file, read
+}
+
+// tree gives the entry of the tree at a prefix: nil where there is none, or
+// it does not check.
+func (b *build) tree(prefix string) (*treeEntry, bool) {
+	entry, read := b.facts.trees[prefix]
+	if !read {
+		b.needs.trees = need(b.needs.trees, prefix)
+	}
+	return entry, read
+}
+
+// valuesAt gives the values set at a location or above, and what is wrong
+// with one that does not check.
+func (b *build) valuesAt(at string) (setValues, bool) {
+	values, read := b.facts.values[at]
+	if !read {
+		b.needs.values = need(b.needs.values, at)
+	}
+	return values, read
+}
+
+// input gives a client's input, read from the blob its start names.
+func (b *build) input(in blob.Ref) (startInput, bool) {
+	input, read := b.facts.inputs[in.At]
+	if !read {
+		b.needs.inputs = need(b.needs.inputs, in)
+	}
+	return input, read
+}
+
+// isWritten says whether a file is in the store.
+func (b *build) isWritten(name string) (written, known bool) {
+	written, known = b.facts.written[name]
+	if !known {
+		b.needs.written = need(b.needs.written, name)
+	}
+	return written, known
+}
+
+// runningHeads gives the heads of the run's client's runs that are listed
+// as running, a child's included. One that cannot be read is nil.
+func (b *build) runningHeads() ([]*run.Head, bool) {
+	if !b.facts.runningRead {
+		b.needs.running = true
+	}
+	return b.facts.running, b.facts.runningRead
 }
 
 // addressed says whether what each address has is read, and lists those

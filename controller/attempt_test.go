@@ -285,3 +285,49 @@ func Test_controller_step_lists_the_tree_a_command_names(t *testing.T) {
 		t.Fatalf("the step asked for %+v", step.Asks)
 	}
 }
+
+// firstStep works the first step of the run out once, from a start.
+func (b *bench) firstStep(start *arrival, f *facts) (*run.Step, *needs) {
+	b.t.Helper()
+	t, lacks, err := b.p.attempt(b.id, nil, []*arrival{start}, f)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return t.step, lacks
+}
+
+// A client's start at a location needs, beside the file recorded there, its
+// input, its tree and the values set there, and then the definition the file
+// names. Given those, its first step starts the run from them.
+func Test_controller_first_step_lists_what_a_client_start_needs(t *testing.T) {
+	b := newBench(t, bell, nil)
+	in := blob.Ref{At: store.Blob(b.p.ctl, b.id, "input"), Type: "application/json"}
+	start := &arrival{name: store.Message(b.p.ctl, "c1", "0001-start"), kind: identity.Client, sender: "c1", sent: benchTime,
+		msg: &run.Message{Kind: run.KindStart, Run: b.id, Start: &run.Start{Location: "/t/bell", InputBlob: in}}}
+	f := newFacts()
+	f.locations["/t/bell"] = &delivery.Location{Tree: "/t", Client: "c1", Definition: benchRef("bell"), Lifetime: machine.LifetimeTransient}
+	want := &needs{inputs: []blob.Ref{in}, trees: []string{"/t"}, values: []string{"/t/bell"}}
+	if _, lacks := b.firstStep(start, f); !reflect.DeepEqual(lacks, want) {
+		t.Fatalf("the step lacks %+v, not %+v", lacks, want)
+	}
+	f.inputs[in.At] = startInput{value: map[string]any{"n": 1.0}}
+	f.trees["/t"] = &treeEntry{Client: "c1", Directory: "/home/c1/t"}
+	f.values["/t/bell"] = setValues{values: map[string]string{"colour": "red"}}
+	if _, lacks := b.firstStep(start, f); !reflect.DeepEqual(lacks, &needs{defs: []blob.Ref{benchRef("bell")}}) {
+		t.Fatalf("the step lacks %+v", lacks)
+	}
+	f.defs[benchRef("bell").At] = loaded{def: benchDefinition(t, bell, nil)}
+	f.copied = blob.Ref{At: store.Blob(b.p.ctl, b.id, "bell"), Type: blob.Definition}
+	step, lacks := b.firstStep(start, f)
+	if !lacks.none() {
+		t.Fatalf("the step still lacks %+v", lacks)
+	}
+	st := step.State
+	if st.Status != run.Running || st.Definition != f.copied || st.Location != "/t/bell" || st.Above.Context != "/home/c1/t" ||
+		!reflect.DeepEqual(st.Input, map[string]any{"n": 1.0}) || !reflect.DeepEqual(st.Above.Values, map[string]string{"colour": "red"}) {
+		t.Fatalf("the run starts as %+v", st)
+	}
+	if r := asksOf(step, run.AskReceipt); len(r) != 1 || r[0].Sender != "c1" || r[0].Message != start.name || !r[0].Receipt.Taken {
+		t.Fatalf("the step answered %+v", r)
+	}
+}

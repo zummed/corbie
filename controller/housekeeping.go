@@ -165,7 +165,10 @@ func (p *pass) frame(name string) (sent, until time.Time, err error) {
 		Sent  time.Time `json:"sent"`
 		Until time.Time `json:"until"`
 	}
-	json.Unmarshal([]byte(line), &frame)
+	if json.Unmarshal([]byte(line), &frame) != nil {
+		// A value with no frame has no times.
+		return time.Time{}, time.Time{}, nil
+	}
 	return frame.Sent, frame.Until, nil
 }
 

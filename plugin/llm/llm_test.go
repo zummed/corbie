@@ -60,7 +60,9 @@ func newStandIn(t *testing.T, events ...string) *standIn {
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var sent map[string]any
 		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &sent)
+		if err := json.Unmarshal(body, &sent); err != nil {
+			t.Error(err)
+		}
 		s.sent = append(s.sent, sent)
 		s.paths = append(s.paths, r.URL.Path)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -72,7 +74,7 @@ func newStandIn(t *testing.T, events ...string) *standIn {
 				}
 				continue
 			}
-			fmt.Fprintf(w, "data: %s\n\n", event)
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", event)
 			w.(http.Flusher).Flush()
 		}
 	}))
@@ -417,13 +419,15 @@ func newDecisions(t *testing.T, answer string) *decisions {
 	d.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var sent map[string]any
 		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &sent)
+		if err := json.Unmarshal(body, &sent); err != nil {
+			t.Error(err)
+		}
 		d.sent = append(d.sent, sent)
 		d.paths = append(d.paths, r.URL.Path)
 		d.headers = append(d.headers, r.Header)
 		time.Sleep(d.delay)
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, answer)
+		_, _ = io.WriteString(w, answer)
 	}))
 	t.Cleanup(d.Close)
 	d.job = &plugin.Job{Context: context.Background(),
@@ -478,7 +482,9 @@ func TestQuestionsReachTheModelAndAnswersComeBackAsWritten(t *testing.T) {
 		t.Fatalf("the service was sent %s\n at %s with %q", got, d.paths[0], d.headers[0].Get("Authorization"))
 	}
 	var sent map[string]any
-	json.Unmarshal([]byte(answered), &sent)
+	if err := json.Unmarshal([]byte(answered), &sent); err != nil {
+		t.Fatal(err)
+	}
 	if text(out["answers"]) != text(sent["answers"]) || out["model"] != "jev-1.13.0" || text(out["usage"]) != `{"input":428,"output":73}` {
 		t.Fatalf("the call gave %s", text(out))
 	}
@@ -876,7 +882,7 @@ func TestAnAnswerThatIsNoEventStreamIsRefused(t *testing.T) {
 	s := newStandIn(t)
 	s.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"status":"completed","output":[]}`)
+		_, _ = fmt.Fprint(w, `{"status":"completed","output":[]}`)
 	})
 	_, err := s.ask(t, "openai", nil)
 	if codeOf(err) != plugin.Refused || err.Error() != "the model service's answer is not an event stream" {

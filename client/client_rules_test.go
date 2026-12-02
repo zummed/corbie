@@ -128,7 +128,9 @@ func Test_client_step_moved_between_records_not_believed(t *testing.T) {
 		t.Fatalf("a follow believed a step moved in from another record: %+v, %v", r, err)
 	}
 	// A step of its own under another number is no better.
-	a.owner.Delete(ctx, store.Step("controller", going, 2), store.Overwrite)
+	if _, err := a.owner.Delete(ctx, store.Step("controller", going, 2), store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	own, _, err := a.owner.Read(ctx, store.Step("controller", going, 1))
 	a.put(store.Step("controller", going, 2), own, err)
 	if r, err := a.Show(ctx, going); !errors.Is(err, identity.ErrAltered) {

@@ -71,10 +71,10 @@ func (c caller) send(method, path, kind string, body io.Reader) (int, map[string
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(resp.Body)
 	var v map[string]any
-	json.Unmarshal(data, &v)
+	_ = json.Unmarshal(data, &v)
 	return resp.StatusCode, v, string(data)
 }
 
@@ -103,9 +103,9 @@ func (c caller) uploadTo(route string, parts ...part) (int, map[string]any, stri
 		if err != nil {
 			c.t.Fatal(err)
 		}
-		io.WriteString(w, p.contents)
+		_, _ = io.WriteString(w, p.contents)
 	}
-	form.Close()
+	_ = form.Close()
 	return c.send("POST", route, form.FormDataContentType(), &body)
 }
 
@@ -223,7 +223,7 @@ func TestGateway(t *testing.T) {
 			stream <- err.Error()
 			return
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		var all strings.Builder
 		lines := bufio.NewScanner(resp.Body)
 		for lines.Scan() {
@@ -309,7 +309,9 @@ func TestOnlyTheWholeTokenIsTaken(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
+		if err := resp.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("Authorization: %s was answered %d", shown, resp.StatusCode)
 		}

@@ -144,10 +144,10 @@ func (c *client) token(ctx context.Context, w *web, header string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	defer got.Close()
+	defer func() { _ = got.Close() }()
 	var answer map[string]any
 	whole, _ := io.ReadAll(io.LimitReader(got, 1<<20))
-	json.Unmarshal(whole, &answer)
+	_ = json.Unmarshal(whole, &answer)
 	if status != 200 {
 		description, _ := answer["error_description"].(string)
 		if description == "" {
@@ -248,7 +248,7 @@ func (c *client) fetch(ctx context.Context, w *web, place string) (map[string]an
 	if err != nil {
 		return nil, err
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	if status != 200 {
 		return nil, nil
 	}

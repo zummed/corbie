@@ -93,7 +93,7 @@ func Check(ctx context.Context, s Store) error {
 			if file, err := openFile(f.path(VersionName)); errors.Is(err, fs.ErrPermission) {
 				return fmt.Errorf("store: %w", err)
 			} else if err == nil {
-				file.Close()
+				_ = file.Close()
 			}
 		case *bucket:
 			return fmt.Errorf("store: this is not a Corbie store, or this key may not read it: the bucket gave no %s (corbie init sets a store up)", VersionName)

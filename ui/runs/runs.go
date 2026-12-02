@@ -83,7 +83,7 @@ func (h *handler) mux() http.Handler {
 	mux.HandleFunc("POST /runs/at/{act}", h.atAct)
 	mux.HandleFunc("GET /runs/script.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		w.Write(script)
+		_, _ = w.Write(script)
 	})
 	mux.HandleFunc("GET /run/{who}/{stamp}", h.runPage)
 	mux.HandleFunc("GET /run/{who}/{stamp}/stream", h.runStream)
@@ -162,7 +162,7 @@ func (h *handler) listPage(w http.ResponseWriter, r *http.Request) {
 	v, _ := h.listOf(r.Context(), n)
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = "Runs", "Runs", "/runs/stream"+n.query(), "/runs/script.js"
-	page.Write(w, s, listParts(v))
+	_ = page.Write(w, s, listParts(v))
 }
 
 func (h *handler) listStream(w http.ResponseWriter, r *http.Request) {
@@ -187,9 +187,12 @@ func (h *handler) runPage(w http.ResponseWriter, r *http.Request) {
 	}
 	var entries []client.Entry
 	if h.reads(r.Context(), id) {
-		h.Client.Record(r.Context(), id, func(e client.Entry) { entries = append(entries, e) })
+		_, err = h.Client.Record(r.Context(), id, func(e client.Entry) { entries = append(entries, e) })
 	}
-	v, err := h.runOf(r.Context(), id, entries, &reading{})
+	var v runView
+	if err == nil {
+		v, err = h.runOf(r.Context(), id, entries, &reading{})
+	}
 	if err == nil {
 		err = h.newestShown(r.Context(), &v, entries)
 	}
@@ -203,7 +206,7 @@ func (h *handler) runPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = v.Name, "Runs", "/run/"+id+"/stream", "/runs/script.js"
-	page.Write(w, s, runParts(v))
+	_ = page.Write(w, s, runParts(v))
 }
 
 // newestShown gives a run in a tree of the UI's client the drawing and the
@@ -229,7 +232,7 @@ func (h *handler) runStream(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rec := newRecord()
 	if h.reads(ctx, id) {
-		go h.Client.Follow(ctx, id, h.Interval, rec.add)
+		go func() { _, _ = h.Client.Follow(ctx, id, h.Interval, rec.add) }()
 	}
 	changed := func() <-chan struct{} { return either(ctx, h.List.Changed(), rec.Changed()) }
 	read := &reading{}
@@ -284,7 +287,7 @@ func (h *handler) at(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.MarshalWrite(w, s, json.Deterministic(true))
+	_ = json.MarshalWrite(w, s, json.Deterministic(true))
 }
 
 // group answers the rows of a send's or a call's group, as JSON: the row named by
@@ -323,7 +326,7 @@ func (h *handler) group(w http.ResponseWriter, r *http.Request) {
 		depth = d
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.MarshalWrite(w, traced(row.Trace, reached, byID, h.reader(ctx), at, day, depth+1), json.Deterministic(true))
+	_ = json.MarshalWrite(w, traced(row.Trace, reached, byID, h.reader(ctx), at, day, depth+1), json.Deterministic(true))
 }
 
 // titled gives the runs of the list, each run in a tree of the UI's client
@@ -477,7 +480,7 @@ func download(w http.ResponseWriter, path string, r io.Reader) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	io.Copy(w, r)
+	_, _ = io.Copy(w, r)
 }
 
 // act runs the command of an action on a run, and answers with what it
@@ -535,7 +538,7 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	io.WriteString(w, receipt(answer))
+	_, _ = io.WriteString(w, receipt(answer))
 }
 
 // refusal is what a command that failed answered: the reason its receipt

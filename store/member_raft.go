@@ -215,7 +215,7 @@ func (m *Member) loadEntries(compact, term uint64) ([]*pb.Entry, error) {
 	for _, file := range files {
 		index, err := strconv.ParseUint(file.Name(), 10, 64)
 		if err != nil || index <= compact || index > compact+uint64(len(entries)) {
-			os.Remove(filepath.Join(m.log, "entries", file.Name()))
+			_ = os.Remove(filepath.Join(m.log, "entries", file.Name()))
 		}
 	}
 	return entries, nil
@@ -225,7 +225,7 @@ func (m *Member) loadEntries(compact, term uint64) ([]*pb.Entry, error) {
 func (m *Member) saveEntries(entries []*pb.Entry) error {
 	from := entries[0].GetIndex()
 	for index := m.last; index >= from && index > 0; index-- {
-		os.Remove(m.entryPath(index))
+		_ = os.Remove(m.entryPath(index))
 	}
 	for _, e := range entries {
 		data, err := proto.Marshal(e)
@@ -266,7 +266,9 @@ func (m *Member) run() {
 		select {
 		case <-m.stop:
 			if memberStopRecords {
-				m.record(true)
+				if err := m.record(true); err != nil {
+					m.fail(err)
+				}
 			}
 			return
 		case <-tick.C:
@@ -371,7 +373,9 @@ func (m *Member) apply(e *pb.Entry) error {
 		if err := proto.Unmarshal(e.GetData(), cc); err != nil {
 			return err
 		}
-		json.Unmarshal(cc.GetContext(), &about)
+		if err := json.Unmarshal(cc.GetContext(), &about); err != nil {
+			return err
+		}
 		cs := m.rn.ApplyConfChange(cc)
 		m.mu.Lock()
 		m.voters, m.learners = cs.GetVoters(), cs.GetLearners()
@@ -515,7 +519,7 @@ func (m *Member) pull(c change, index uint64) error {
 			if !done && err == nil {
 				id := newID()
 				done, err = m.fetch(ctx, address, "/member/value?name="+url.QueryEscape(c.Name)+"&at="+strconv.FormatUint(index, 10), m.staged(id), c.Name)
-				os.Remove(m.staged(id))
+				_ = os.Remove(m.staged(id))
 				if !done && err == nil {
 					// The name holds nothing there: it was deleted since.
 					_, err = m.dir.Delete(ctx, c.Name, Overwrite)
@@ -552,7 +556,7 @@ func (m *Member) fetch(ctx context.Context, address, route, path, name string) (
 	if err != nil {
 		return false, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusNotFound {
 		return false, nil
 	}
@@ -567,7 +571,7 @@ func (m *Member) fetch(ctx context.Context, address, route, path, name string) (
 		return false, err
 	}
 	if err := rename(tmp, path); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return false, err
 	}
 	return true, m.dir.adopt(ctx, path, name)
@@ -581,7 +585,9 @@ func (m *Member) fetch(ctx context.Context, address, route, path, name string) (
 func (m *Member) restore(snap *pb.Snapshot) error {
 	index, term := snap.GetMetadata().GetIndex(), snap.GetMetadata().GetTerm()
 	addresses := map[uint64]memberAt{}
-	json.Unmarshal(snap.GetData(), &addresses)
+	if err := json.Unmarshal(snap.GetData(), &addresses); err != nil {
+		return fmt.Errorf("store: the snapshot's members cannot be read: %w", err)
+	}
 	m.mu.Lock()
 	for id, member := range addresses {
 		m.called[id] = member.Name
@@ -627,7 +633,7 @@ func (m *Member) restore(snap *pb.Snapshot) error {
 		return err
 	}
 	for ; m.first != 0 && m.first <= m.last; m.first++ {
-		os.Remove(m.entryPath(m.first))
+		_ = os.Remove(m.entryPath(m.first))
 	}
 	m.first, m.last = 0, 0
 	if err := m.ms.ApplySnapshot(snap); err != nil {
@@ -647,7 +653,7 @@ func (m *Member) copyFrom(address string, index uint64) error {
 		return err
 	}
 	said, err := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if err != nil {
 		return fmt.Errorf("store: the member at %s did not list the whole directory: %w", address, err)
 	}
@@ -676,7 +682,7 @@ func (m *Member) copyFrom(address string, index uint64) error {
 	for name := range theirs {
 		id := newID()
 		_, err := m.fetch(ctx, address, "/member/value?name="+url.QueryEscape(name)+at, m.staged(id), name)
-		os.Remove(m.staged(id))
+		_ = os.Remove(m.staged(id))
 		if err != nil {
 			return err
 		}
@@ -743,11 +749,11 @@ func (m *Member) record(force bool) error {
 	}
 	m.state, m.recordedAt = state, time.Now()
 	for _, id := range m.since {
-		os.Remove(m.staged(id))
+		_ = os.Remove(m.staged(id))
 	}
 	m.since = nil
 	for ; m.first != 0 && m.first <= state.Compact; m.first++ {
-		os.Remove(m.entryPath(m.first))
+		_ = os.Remove(m.entryPath(m.first))
 	}
 	return nil
 }
@@ -803,7 +809,7 @@ func (m *Member) sweep() {
 	for _, file := range files {
 		info, err := file.Info()
 		if err == nil && !keep[file.Name()] && time.Since(info.ModTime()) > stagedMaxAge {
-			os.Remove(filepath.Join(m.log, "staged", file.Name()))
+			_ = os.Remove(filepath.Join(m.log, "staged", file.Name()))
 		}
 	}
 }
@@ -863,8 +869,8 @@ func (m *Member) sendTo(to uint64, queue chan *pb.Message) {
 			ctx, cancel := context.WithTimeout(m.ctx, memberElection*memberTick)
 			var resp *http.Response
 			if resp, err = m.call(ctx, address, http.MethodPost, "/member/raft", bytes.NewReader(body)); err == nil {
-				io.Copy(io.Discard, resp.Body)
-				resp.Body.Close()
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
 				if resp.StatusCode != http.StatusOK {
 					err = fmt.Errorf("store: the member at %s: %s", address, resp.Status)
 				}
@@ -952,7 +958,7 @@ func (m *Member) serveRaft(w http.ResponseWriter, r *http.Request) {
 		msg := &pb.Message{}
 		if proto.Unmarshal(body[4:4+n], msg) == nil && msg.GetFrom() == id {
 			select {
-			case m.do <- func() { m.rn.Step(msg) }:
+			case m.do <- func() { _ = m.rn.Step(msg) }:
 			case <-r.Context().Done():
 			case <-m.stop:
 			}

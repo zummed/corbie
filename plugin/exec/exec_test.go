@@ -34,7 +34,9 @@ func TestInputIsReadThroughAndOutputIsBounded(t *testing.T) {
 	t.Cleanup(job.End)
 	// Twenty megabytes in a file, as a blob, counted by a program.
 	big := filepath.Join(job.Scratch, "big.bin")
-	os.WriteFile(big, make([]byte, 20<<20), 0o600)
+	if err := os.WriteFile(big, make([]byte, 20<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	input, err := job.FileBlob("big.bin", "")
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +48,9 @@ func TestInputIsReadThroughAndOutputIsBounded(t *testing.T) {
 	// What a program prints may be as large as anything handed to a script
 	// whole; more than that fails the call, saying the way out, and the
 	// program is not held up.
-	os.WriteFile(filepath.Join(job.Scratch, "huge.bin"), make([]byte, plugin.MaxWhole+1<<20), 0o600)
+	if err := os.WriteFile(filepath.Join(job.Scratch, "huge.bin"), make([]byte, plugin.MaxWhole+1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if out, err = start(t, job, "cat", plugin.Options{"args": []any{"big.bin"}, "as": "bytes"}); err != nil || len(out["out"].(plugin.Bytes)) != 20<<20 {
 		t.Fatalf("twenty megabytes printed back gave %v", err)
 	}
@@ -75,8 +79,12 @@ func Test_plug_exec_relative_program_from_scratch(t *testing.T) {
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:bin/sh"}}}}}
 	job.Perms.Scratch = job.Scratch
 	t.Cleanup(job.End)
-	os.MkdirAll(filepath.Join(job.Scratch, "bin"), 0o755)
-	os.WriteFile(filepath.Join(job.Scratch, "bin", "sh"), []byte("#!/bin/sh\necho the one in the scratch directory\n"), 0o755)
+	if err := os.MkdirAll(filepath.Join(job.Scratch, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(job.Scratch, "bin", "sh"), []byte("#!/bin/sh\necho the one in the scratch directory\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	// The process stands at the root of the disk, where bin/sh is the
 	// machine's own shell. The one that runs is the scratch directory's.
 	t.Chdir("/")
@@ -110,9 +118,15 @@ func TestSecretGoesToAProgramNamedByItsPath(t *testing.T) {
 		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:bin/tool", "secret:K@exec:bin/tool"}}}}}
 	job.Perms.Scratch = job.Scratch
 	t.Cleanup(job.End)
-	os.MkdirAll(filepath.Join(job.Scratch, "bin"), 0o755)
-	os.WriteFile(filepath.Join(job.Scratch, "bin", "tool"), []byte("#!/bin/sh\necho got $1\n"), 0o755)
-	os.Symlink(filepath.Join(job.Scratch, "bin", "tool"), filepath.Join(job.Scratch, "other"))
+	if err := os.MkdirAll(filepath.Join(job.Scratch, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(job.Scratch, "bin", "tool"), []byte("#!/bin/sh\necho got $1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(job.Scratch, "bin", "tool"), filepath.Join(job.Scratch, "other")); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"bin/tool", "./bin/tool", filepath.Join(job.Scratch, "bin", "tool"), "./other"} {
 		out, err := start(t, job, name, plugin.Options{"args": []any{plugin.NewSecret("K")}})
 		if err != nil || out["out"] != "got value-of-k\n" {
@@ -120,7 +134,9 @@ func TestSecretGoesToAProgramNamedByItsPath(t *testing.T) {
 		}
 	}
 	// And not to a program it is not bound to.
-	os.WriteFile(filepath.Join(job.Scratch, "elsewhere"), []byte("#!/bin/sh\necho got $1\n"), 0o755)
+	if err := os.WriteFile(filepath.Join(job.Scratch, "elsewhere"), []byte("#!/bin/sh\necho got $1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	job.Perms.Layers[0].Allow = append(job.Perms.Layers[0].Allow, "exec:elsewhere")
 	if _, err := start(t, job, "./elsewhere", plugin.Options{"args": []any{plugin.NewSecret("K")}}); err == nil {
 		t.Error("the secret went to a program it is not bound to")

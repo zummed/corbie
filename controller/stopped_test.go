@@ -276,7 +276,7 @@ func passes(t *testing.T, w *world, id string, writes int64) int {
 		s.left.Store(writes)
 		w.ctrl = controller.New(w.ctl, s)
 		w.ctrl.Now = w.clock
-		w.ctrl.Pass(limited)
+		_, _ = w.ctrl.Pass(limited)
 		end()
 		if head := w.head(id); head != nil && head.Status != run.Running {
 			if head.Status != run.Done {
@@ -359,7 +359,7 @@ func Test_role_long_carry_out_finishes_over_several_passes(t *testing.T) {
 		s.left.Store(200)
 		w.ctrl = controller.New(w.ctl, s)
 		w.ctrl.Now = w.clock
-		w.ctrl.Pass(limited)
+		_, _ = w.ctrl.Pass(limited)
 		end()
 		if sent := len(w.list(store.Inbox("r1"))); sent == many {
 			if head := w.head(id); head == nil || head.Step != 1 {

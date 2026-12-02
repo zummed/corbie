@@ -193,11 +193,13 @@ func Test_inst_watch_store_unreachable_reports_nothing(t *testing.T) {
 	}
 	watching, stop := context.WithCancel(ctx)
 	defer stop()
-	go a.Watch(watching, client.Filter{Finished: true}, time.Millisecond, func(u client.Update) {
-		mu.Lock()
-		updates = append(updates, u)
-		mu.Unlock()
-	})
+	go func() {
+		_ = a.Watch(watching, client.Filter{Finished: true}, time.Millisecond, func(u client.Update) {
+			mu.Lock()
+			updates = append(updates, u)
+			mu.Unlock()
+		})
+	}()
 	until := func(what string, ok func() bool) {
 		t.Helper()
 		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(time.Millisecond) {
@@ -242,30 +244,34 @@ func Test_inst_watch_store_unreachable_reports_nothing(t *testing.T) {
 	b.head(two, run.Running, 1)
 	var ends []client.Update
 	turned := false
-	go b.Watch(watching, client.Filter{}, time.Millisecond, func(u client.Update) {
-		mu.Lock()
-		defer mu.Unlock()
-		if !u.Listed {
-			ends = append(ends, u)
-			return
-		}
-		// Both end, and the first read of the second's finished head is
-		// turned away.
-		ends = nil
-		for _, id := range []string{one, two} {
-			b.head(id, run.Done, 2)
-			b.owner.Delete(ctx, store.RunningHead("controller", id), store.Overwrite)
-		}
-		b.hooked.mu.Lock()
-		defer b.hooked.mu.Unlock()
-		b.hooked.before = func(act, name string) error {
-			if act == "read" && name == store.FinishedHead("controller", two) && !turned {
-				turned = true
-				return fmt.Errorf("%w: no answer", store.ErrUnreachable)
+	go func() {
+		_ = b.Watch(watching, client.Filter{}, time.Millisecond, func(u client.Update) {
+			mu.Lock()
+			defer mu.Unlock()
+			if !u.Listed {
+				ends = append(ends, u)
+				return
 			}
-			return nil
-		}
-	})
+			// Both end, and the first read of the second's finished head is
+			// turned away.
+			ends = nil
+			for _, id := range []string{one, two} {
+				b.head(id, run.Done, 2)
+				if _, err := b.owner.Delete(ctx, store.RunningHead("controller", id), store.Overwrite); err != nil {
+					t.Error(err)
+				}
+			}
+			b.hooked.mu.Lock()
+			defer b.hooked.mu.Unlock()
+			b.hooked.before = func(act, name string) error {
+				if act == "read" && name == store.FinishedHead("controller", two) && !turned {
+					turned = true
+					return fmt.Errorf("%w: no answer", store.ErrUnreachable)
+				}
+				return nil
+			}
+		})
+	}()
 	until("both runs' endings", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -394,15 +400,19 @@ func TestWatchGivesARunOnceMoreWhenItEnds(t *testing.T) {
 	var updates []client.Update
 	watching, stop := context.WithCancel(ctx)
 	defer stop()
-	go a.Watch(watching, client.Filter{Status: run.Running}, time.Millisecond, func(u client.Update) {
-		mu.Lock()
-		defer mu.Unlock()
-		if updates = append(updates, u); len(updates) == 2 {
-			// It has been listed: now it ends.
-			a.head(id, run.Done, 2)
-			a.owner.Delete(ctx, store.RunningHead("controller", id), store.Overwrite)
-		}
-	})
+	go func() {
+		_ = a.Watch(watching, client.Filter{Status: run.Running}, time.Millisecond, func(u client.Update) {
+			mu.Lock()
+			defer mu.Unlock()
+			if updates = append(updates, u); len(updates) == 2 {
+				// It has been listed: now it ends.
+				a.head(id, run.Done, 2)
+				if _, err := a.owner.Delete(ctx, store.RunningHead("controller", id), store.Overwrite); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 		mu.Lock()
 		n := len(updates)
@@ -443,19 +453,23 @@ func Test_inst_watch_reports_run_ended_between_looks(t *testing.T) {
 	var updates []client.Update
 	watching, stop := context.WithCancel(ctx)
 	defer stop()
-	go a.Watch(watching, client.Filter{Labels: []client.Label{{Name: "role", Value: "out", Valued: true}}}, time.Millisecond, func(u client.Update) {
-		mu.Lock()
-		defer mu.Unlock()
-		if updates = append(updates, u); u.Listed {
-			// Between this look and the next, two runs start and end.
-			for _, id := range []string{flash, other} {
-				role := map[string]string{flash: "role=out", other: "role=in"}[id]
-				a.head(id, run.Running, 1, role)
-				a.head(id, run.Done, 2, role)
-				a.owner.Delete(ctx, store.RunningHead("controller", id), store.Overwrite)
+	go func() {
+		_ = a.Watch(watching, client.Filter{Labels: []client.Label{{Name: "role", Value: "out", Valued: true}}}, time.Millisecond, func(u client.Update) {
+			mu.Lock()
+			defer mu.Unlock()
+			if updates = append(updates, u); u.Listed {
+				// Between this look and the next, two runs start and end.
+				for _, id := range []string{flash, other} {
+					role := map[string]string{flash: "role=out", other: "role=in"}[id]
+					a.head(id, run.Running, 1, role)
+					a.head(id, run.Done, 2, role)
+					if _, err := a.owner.Delete(ctx, store.RunningHead("controller", id), store.Overwrite); err != nil {
+						t.Error(err)
+					}
+				}
 			}
-		}
-	})
+		})
+	}()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 		mu.Lock()
 		n := len(updates)
@@ -600,11 +614,13 @@ func Test_inst_watch_reads_only_heads_that_changed(t *testing.T) {
 	var updates []client.Update
 	watching, stop := context.WithCancel(ctx)
 	defer stop()
-	go a.Watch(watching, client.Filter{Labels: []client.Label{{Name: "role", Value: "out", Valued: true}}, Finished: true}, time.Millisecond, func(u client.Update) {
-		mu.Lock()
-		defer mu.Unlock()
-		updates = append(updates, u)
-	})
+	go func() {
+		_ = a.Watch(watching, client.Filter{Labels: []client.Label{{Name: "role", Value: "out", Valued: true}}, Finished: true}, time.Millisecond, func(u client.Update) {
+			mu.Lock()
+			defer mu.Unlock()
+			updates = append(updates, u)
+		})
+	}()
 	after(5)
 	a.head(moves, run.Running, 2, "role=out")
 	after(5)

@@ -3,6 +3,7 @@ package fs
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -126,15 +127,16 @@ func write(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	file, err := os.OpenFile(real, flags, fs.FileMode(mode))
 	if err != nil {
-		failed := plugin.FileError(err, given).(*plugin.Error)
-		if failed.Code == plugin.NotFound {
-			failed.Message = "the directory to write " + given + " in is not there: fs.mkdir makes it"
+		failed := plugin.FileError(err, given)
+		var known *plugin.Error
+		if errors.As(failed, &known) && known.Code == plugin.NotFound {
+			known.Message = "the directory to write " + given + " in is not there: fs.mkdir makes it"
 		}
 		return nil, failed
 	}
 	if private {
 		if err := file.Chmod(0o600); err != nil {
-			file.Close()
+			_ = file.Close()
 			return nil, plugin.FileError(err, given)
 		}
 	}
@@ -269,7 +271,7 @@ func remove(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 // each by its own name: no link is gone through.
 func within(target string) []string {
 	var all []string
-	filepath.WalkDir(target, func(inside string, _ fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(target, func(inside string, _ fs.DirEntry, err error) error {
 		if err == nil {
 			all = append(all, inside)
 		}

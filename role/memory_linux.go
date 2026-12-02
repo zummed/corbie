@@ -24,5 +24,5 @@ func LimitMemory(limit uint64) {
 	if syscall.Getrlimit(syscall.RLIMIT_AS, &now) == nil && now.Max < limit {
 		return
 	}
-	syscall.Setrlimit(syscall.RLIMIT_AS, &syscall.Rlimit{Cur: limit, Max: limit})
+	_ = syscall.Setrlimit(syscall.RLIMIT_AS, &syscall.Rlimit{Cur: limit, Max: limit})
 }

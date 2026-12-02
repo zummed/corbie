@@ -447,8 +447,8 @@ func notingCalls() {
 		if err != nil {
 			return
 		}
-		fmt.Fprintln(f, line)
-		f.Close()
+		_, _ = fmt.Fprintln(f, line)
+		_ = f.Close()
 	}
 	for _, page := range manual.Pages() {
 		m, isPlugin := plugin.Find(page.Name)
@@ -929,7 +929,7 @@ func TestBrowserIsGivenThePagesAsPrinted(t *testing.T) {
 	ended := make(chan int, 1)
 	go func() {
 		ended <- cli.Run(ctx, []string{"manual", "web", "--listen", "127.0.0.1:0"}, strings.NewReader(""), io.Discard, saying)
-		saying.Close()
+		_ = saying.Close()
 	}()
 	line, _ := bufio.NewReader(said).ReadString('\n')
 	at := regexp.MustCompile(`http://\S+`).FindString(line)
@@ -942,7 +942,7 @@ func TestBrowserIsGivenThePagesAsPrinted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer answer.Body.Close()
+		defer func() { _ = answer.Body.Close() }()
 		body, err := io.ReadAll(answer.Body)
 		if err != nil {
 			t.Fatal(err)

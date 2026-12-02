@@ -45,13 +45,17 @@ func TestWhatEveryRunKeepsTo(t *testing.T) {
 	door := w.submit(door, nil, map[string]any{"greeting": marker})
 	fam := w.submit(family, nil, map[string]any{"note": marker})
 	w.settle()
-	w.client.Send(ctx, w.to(door), "open", map[string]any{"said": marker}, 0)
+	if _, err := w.client.Send(ctx, w.to(door), "open", map[string]any{"said": marker}, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	var ticket string
 	for _, k := range w.latest(door).State.Tickets {
 		ticket = k.Value
 	}
-	w.client.Reply(ctx, door, ticket, 42, 0)
+	if _, err := w.client.Reply(ctx, door, ticket, 42, 0); err != nil {
+		t.Fatal(err)
+	}
 	for range 6 {
 		w.settle()
 		w.tick(500 * time.Millisecond)

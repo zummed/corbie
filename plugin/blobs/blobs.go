@@ -182,7 +182,7 @@ func items(job *plugin.Job, first any) (next func() (any, bool, error), err erro
 	meter := &metered{from: b.Reader(job)}
 	in := bufio.NewReaderSize(meter, 64<<10)
 	if start, _ := in.Peek(3); bytes.Equal(start, []byte{0xEF, 0xBB, 0xBF}) {
-		in.Discard(3)
+		_, _ = in.Discard(3)
 	}
 	// line gives the next line, without its end.
 	line := func() (string, bool, error) {
@@ -214,10 +214,12 @@ func items(job *plugin.Job, first any) (next func() (any, bool, error), err erro
 			}
 			break
 		}
-		dec.ReadToken()
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, notJSON(err)
+		}
 		next = func() (any, bool, error) {
 			if kind := dec.PeekKind(); kind == ']' || kind == 0 {
-				if _, err := dec.ReadToken(); err != nil && err != io.EOF {
+				if _, err := dec.ReadToken(); err != nil && !errors.Is(err, io.EOF) {
 					return nil, false, notJSON(err)
 				}
 				return nil, false, nil
@@ -253,7 +255,7 @@ func items(job *plugin.Job, first any) (next func() (any, bool, error), err erro
 		var header []string
 		next = func() (any, bool, error) {
 			if header == nil {
-				if header, err = r.Read(); err == io.EOF {
+				if header, err = r.Read(); errors.Is(err, io.EOF) {
 					return nil, false, nil
 				}
 				// A name written twice would put two columns under one name.
@@ -270,7 +272,7 @@ func items(job *plugin.Job, first any) (next func() (any, bool, error), err erro
 			if err == nil {
 				record, err = r.Read()
 			}
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				return nil, false, nil
 			}
 			if err != nil {

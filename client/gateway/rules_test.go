@@ -147,7 +147,7 @@ func (c caller) events(path string) (names []string, data []map[string]any) {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
 		c.t.Fatalf("the stream %s was answered %d", path, resp.StatusCode)
 	}
@@ -219,7 +219,9 @@ func Test_client_gateway_blob_in_stream_entry_can_be_fetched(t *testing.T) {
 				t.Fatal(err)
 			}
 			text, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			if err := resp.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
 			if resp.StatusCode != 200 {
 				t.Errorf("the path %q, shown in the stream's %s, was answered %d %s", path, names[i], resp.StatusCode, text)
 				continue
@@ -423,7 +425,7 @@ func Test_client_gateway_unknown_run_is_not_found(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("the stream of a run just started was answered %d", resp.StatusCode)
 	}
@@ -589,7 +591,7 @@ func TestStreamSaysWhyItStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	lines := bufio.NewReader(resp.Body)
 	if first, err := lines.ReadString('\n'); err != nil || !strings.HasPrefix(first, "event: run") {
 		t.Fatalf("the stream began %q, %v", first, err)

@@ -183,11 +183,11 @@ type unhurried struct {
 }
 
 func (u unhurried) Read(p []byte) (int, error) {
-	u.conn.SetReadDeadline(time.Now().Add(u.timeout))
+	_ = u.conn.SetReadDeadline(time.Now().Add(u.timeout))
 	n, err := u.value.Read(p)
 	if err != nil {
 		// Whatever the request then takes on this computer is not timed.
-		u.conn.SetReadDeadline(time.Time{})
+		_ = u.conn.SetReadDeadline(time.Time{})
 	}
 	return n, err
 }
@@ -282,7 +282,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(a.status)
-	w.Write(a.body)
+	_, _ = w.Write(a.body)
 }
 
 func (s *Server) answer(r *http.Request) servedAnswer {

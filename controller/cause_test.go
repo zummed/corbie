@@ -364,12 +364,16 @@ func Test_machine_reads_the_principal_of_a_run_and_of_an_event(t *testing.T) {
 	// Alice asks. Her own answer is not taken as the approval, and Bob's is.
 	id := w.startAt(alice, "/t/signed", client.Start{})
 	w.settle()
-	alice.Reply(ctx, id, ticket(id), true, time.Hour)
+	if _, err := alice.Reply(ctx, id, ticket(id), true, time.Hour); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if head := w.head(id); head.Status != run.Running {
 		t.Fatalf("after the answer of the principal that asked, the run is %s", head.Status)
 	}
-	bob.Reply(ctx, id, ticket(id), true, time.Hour)
+	if _, err := bob.Reply(ctx, id, ticket(id), true, time.Hour); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	last := w.latest(id)
 	if out, _ := last.State.Output.(map[string]any); last.State.Status != run.Done || out["asked"] != "alice@example.com" || out["approved"] != "bob@example.com" {
@@ -378,7 +382,9 @@ func Test_machine_reads_the_principal_of_a_run_and_of_an_event(t *testing.T) {
 	// An event sent to the run by its address has its principal too.
 	id = w.startAt(alice, "/t/signed", client.Start{})
 	w.settle()
-	bob.Send(ctx, w.to(id), "note", nil, time.Hour)
+	if _, err := bob.Send(ctx, w.to(id), "note", nil, time.Hour); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if out, _ := w.latest(id).State.Output.(map[string]any); out["asked"] != "alice@example.com" || out["noted"] != "bob@example.com" {
 		t.Fatalf("the run ended with %v", w.latest(id).State.Output)
@@ -387,12 +393,16 @@ func Test_machine_reads_the_principal_of_a_run_and_of_an_event(t *testing.T) {
 	// nothing.
 	id = w.startAt(w.client, "/t/signed", client.Start{})
 	w.settle()
-	w.client.Reply(ctx, id, ticket(id), true, time.Hour)
+	if _, err := w.client.Reply(ctx, id, ticket(id), true, time.Hour); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if head := w.head(id); head.Status != run.Running {
 		t.Fatalf("after an answer that names no principal, the run is %s", head.Status)
 	}
-	w.client.Send(ctx, w.to(id), "note", nil, time.Hour)
+	if _, err := w.client.Send(ctx, w.to(id), "note", nil, time.Hour); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if out, _ := w.latest(id).State.Output.(map[string]any); out["asked"] != "" || out["noted"] != "" {
 		t.Fatalf("with no principal named, the run ended with %v", w.latest(id).State.Output)

@@ -445,7 +445,7 @@ func (t *Toolkit) start(in *machine.StepIn, r *request, input any) (any, *machin
 		return nil, nil, err
 	}
 	if err := machine.Fits(schema, r.Args); err != nil {
-		return nil, nil, fmt.Errorf("the arguments do not fit the tool %q: %v", r.Tool, err)
+		return nil, nil, fmt.Errorf("the arguments do not fit the tool %q: %w", r.Tool, err)
 	}
 	if tool.Named() {
 		// A tool that names a machine gives it the arguments as they were

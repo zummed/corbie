@@ -58,7 +58,7 @@ func newIssuer(t *testing.T) *issuer {
 	i.server = httptest.NewServer(mux)
 	t.Cleanup(i.server.Close)
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]string{"issuer": i.server.URL, "jwks_uri": i.server.URL + "/keys"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": i.server.URL, "jwks_uri": i.server.URL + "/keys"})
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
 		i.keys.Add(1)
@@ -73,7 +73,7 @@ func newIssuer(t *testing.T) *issuer {
 		if !i.withdrawn.Load() {
 			keys = append(keys, map[string]string{"kty": "EC", "kid": "ec-1", "crv": "P-256", "x": b64(i.ec.X.Bytes()), "y": b64(i.ec.Y.Bytes())})
 		}
-		json.NewEncoder(w).Encode(map[string]any{"keys": keys})
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})
 	})
 	return i
 }
@@ -279,10 +279,10 @@ func Test_client_gateway_issuer_is_checked_when_it_opens(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"issuer": %q, "jwks_uri": %q}`, server.URL, server.URL+"/keys")
+		_, _ = fmt.Fprintf(w, `{"issuer": %q, "jwks_uri": %q}`, server.URL, server.URL+"/keys")
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{
 			{"kty": "RSA", "kid": "weak", "n": b64(weak.N.Bytes()), "e": b64(big.NewInt(int64(weak.E)).Bytes())}}})
 	})
 	if err := (&gateway.Issuer{Address: server.URL, Audience: "a"}).Open(context.Background()); err == nil || !strings.Contains(err.Error(), "publishes no key the gateway takes") {
@@ -291,7 +291,7 @@ func Test_client_gateway_issuer_is_checked_when_it_opens(t *testing.T) {
 	// Keys published where another computer could change them on their way.
 	var elsewhere *httptest.Server
 	elsewhere = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"issuer": %q, "jwks_uri": "http://keys.example.com/keys"}`, elsewhere.URL)
+		_, _ = fmt.Fprintf(w, `{"issuer": %q, "jwks_uri": "http://keys.example.com/keys"}`, elsewhere.URL)
 	}))
 	defer elsewhere.Close()
 	if err := (&gateway.Issuer{Address: elsewhere.URL, Audience: "a"}).Open(context.Background()); err == nil || !strings.Contains(err.Error(), "neither https nor http on this computer") {

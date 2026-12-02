@@ -61,7 +61,7 @@ states:
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		data, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(data)
 	}
@@ -124,7 +124,9 @@ states:
 		"the-first-token-1 viewer\nshort editor\n":                                       "line 2: a token has at least 16 characters",
 	} {
 		bad := filepath.Join(t.TempDir(), "tokens")
-		os.WriteFile(bad, []byte(text), 0o600)
+		if err := os.WriteFile(bad, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		args := append(append([]string{"start", "gateway", "--listen", "127.0.0.1:0"}, clients...), "--token-file", bad)
 		if status, _, said := m.runFor(10*time.Second, "", args...); status != 1 || !strings.Contains(said, want) || strings.Contains(said, "listening") {
 			t.Errorf("the token file %q ended %d and said %s", text, status, said)
@@ -132,7 +134,9 @@ states:
 	}
 	// A line with a token alone names the client of a gateway that has one.
 	alone := filepath.Join(t.TempDir(), "token")
-	os.WriteFile(alone, []byte("the-token-of-sixteen\n"), 0o600)
+	if err := os.WriteFile(alone, []byte("the-token-of-sixteen\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	_, saying := m.staying("start", "gateway", "--listen", "127.0.0.1:0", "--token-file", alone)
 	until(t, "the gateway", func() bool { return listening.MatchString(saying.String()) })
 	if status, text := ask(listening.FindStringSubmatch(saying.String())[1], "the-token-of-sixteen", "GET", "/runs", ""); status != 200 || !strings.Contains(saying.String(), "gateway for the client box-client, listening on") {
@@ -308,10 +312,10 @@ func Test_client_gateway_oidc_flags(t *testing.T) {
 	idp := httptest.NewServer(mux)
 	defer idp.Close()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"issuer": %q, "jwks_uri": %q}`, idp.URL, idp.URL+"/keys")
+		_, _ = fmt.Fprintf(w, `{"issuer": %q, "jwks_uri": %q}`, idp.URL, idp.URL+"/keys")
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"keys": [{"kty": "RSA", "kid": "k1", "use": "sig", "n": %q, "e": %q}]}`, b64(key.N.Bytes()), b64(big.NewInt(int64(key.E)).Bytes()))
+		_, _ = fmt.Fprintf(w, `{"keys": [{"kty": "RSA", "kid": "k1", "use": "sig", "n": %q, "e": %q}]}`, b64(key.N.Bytes()), b64(big.NewInt(int64(key.E)).Bytes()))
 	})
 	token := func(claims string) string {
 		signed := b64([]byte(`{"alg":"RS256","kid":"k1"}`)) + "." + b64([]byte(claims))
@@ -400,7 +404,9 @@ states:
 			t.Fatal(err)
 		}
 		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		if err := resp.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if resp.StatusCode != 200 || string(body) != "hello "+path {
 			t.Errorf("%s was answered %d %q", path, resp.StatusCode, body)
 		}

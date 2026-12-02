@@ -56,7 +56,9 @@ func (probe) Check(c *Checker, def *Definition) {
 
 func (probe) Step(in *StepIn) (*StepOut, error) {
 	var body probeBody
-	json.Unmarshal(in.Definition.Body, &body)
+	if err := json.Unmarshal(in.Definition.Body, &body); err != nil {
+		return nil, err
+	}
 	out := &StepOut{State: map[string]any{}}
 	eval := NewEvaluator(in.Time, in.Seed, in.Run)
 	for _, name := range sortedKeys(body.Jobs) {
@@ -463,7 +465,9 @@ work:
 		t.Fatal(err)
 	}
 	var body probeBody
-	json.Unmarshal(draft.Definition.Body, &body)
+	if err := json.Unmarshal(draft.Definition.Body, &body); err != nil {
+		t.Fatal(err)
+	}
 	job := body.Jobs["job"]
 	if job.Script != "./a.js" || job.Memory != 256<<20 || job.Timeout != "90s" || job.Restart == nil || job.Restart.Limit != 2 || len(job.Files) != 1 {
 		t.Fatalf("the job is %+v", job)
@@ -495,7 +499,7 @@ func Test_mach_step_taken_twice_makes_the_same_names(t *testing.T) {
 		data, _ := json.Marshal(out.Requests, json.Deterministic(true))
 		return string(data)
 	}
-	if take("s") != take("s") {
+	if first := take("s"); first != take("s") {
 		t.Fatal("the same step taken twice asked for different things")
 	}
 	if take("s") == take("other") {

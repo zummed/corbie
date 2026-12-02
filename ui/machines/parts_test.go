@@ -44,7 +44,9 @@ func pageOf(t *testing.T, h http.Handler, target string) shown {
 		t.Fatalf("%s carries parts that do not read: %v", target, err)
 	}
 	var v jsontext.Value = []byte(m[1])
-	v.Indent()
+	if err := v.Indent(); err != nil {
+		t.Fatal(err)
+	}
 	s.JSON = string(v)
 	return s
 }
@@ -134,7 +136,9 @@ func card(s *drawing.Scene, name string) *drawing.Card {
 func write(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, text := range files {
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}

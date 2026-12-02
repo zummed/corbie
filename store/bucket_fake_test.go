@@ -238,7 +238,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", rep.etag)
 	}
 	w.WriteHeader(rep.status)
-	w.Write(rep.body)
+	_, _ = w.Write(rep.body)
 }
 
 // answer acts on a request and gives the answer, and whether to drop it.
@@ -503,6 +503,8 @@ func (f *fakeS3) list(q url.Values) reply {
 
 func xmlText(s string) string {
 	var b strings.Builder
-	xml.EscapeText(&b, []byte(s))
+	if err := xml.EscapeText(&b, []byte(s)); err != nil {
+		panic(err)
+	}
 	return b.String()
 }

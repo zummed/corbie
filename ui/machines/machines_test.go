@@ -173,8 +173,12 @@ states:
 		"toolkits/toolkit.yaml": "# the tools that send messages,\n# which more than one agent has\ntell: { description: tells, job: { machine: kit/post.yaml, approve: true } }\n",
 		"people/scopes.yaml":    "people: []\n",
 	} {
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
-		os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return dir
 }

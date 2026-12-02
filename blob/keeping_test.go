@@ -199,7 +199,9 @@ func Test_blob_trim_follows_references_inside_blobs(t *testing.T) {
 	for range 5 {
 		k.later(13 * time.Hour)
 		to, _ := k.client.Address(ctx, id)
-		k.client.Send(ctx, to, "tick", nil, 0)
+		if _, err := k.client.Send(ctx, to, "tick", nil, 0); err != nil {
+			t.Fatal(err)
+		}
 		k.later(0)
 	}
 	// The older history has been trimmed, and the blobs nothing refers to

@@ -92,7 +92,9 @@ func Test_id_identity_file_written_whole(t *testing.T) {
 	path := filepath.Join(dir, "identity")
 	// A party stopped while its identity was being made leaves a temporary
 	// file and nothing under the name.
-	os.WriteFile(filepath.Join(dir, ".tmp-123"), []byte(`{"name":"r1","ki`), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, ".tmp-123"), []byte(`{"name":"r1","ki`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if Exists(path) {
 		t.Fatal("half an identity is under the name")
 	}
@@ -111,11 +113,15 @@ func Test_id_identity_file_written_whole(t *testing.T) {
 func Test_id_private_key_never_printed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "identity")
 	id := party(t, "r1", Runner)
-	id.Save(path)
+	if err := id.Save(path); err != nil {
+		t.Fatal(err)
+	}
 	data, _ := os.ReadFile(path)
 	secrets := []string{b64.EncodeToString(id.signKey.Seed()), b64.EncodeToString(id.sealKey.Bytes())}
 	for _, damaged := range [][]byte{data[:len(data)/2], bytes.Replace(data, []byte(`"name"`), []byte(`"nome"`), 1), append(bytes.Clone(data[:len(data)-4]), "!!}"...)} {
-		os.WriteFile(path, damaged, 0o600)
+		if err := os.WriteFile(path, damaged, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		_, err := Load(path)
 		if err == nil {
 			t.Fatal("a damaged identity file was read")
@@ -278,7 +284,9 @@ func Test_id_removed_name_stays_reserved(t *testing.T) {
 	}
 	// Removed, the name stays on record with its key.
 	held.Removed = true
-	WriteTrust(ctx, s, ctl, *held)
+	if err := WriteTrust(ctx, s, ctl, *held); err != nil {
+		t.Fatal(err)
+	}
 	held, _ = ReadTrust(ctx, s, ctl.Card, "laptop")
 	if held == nil || held.Trusted() {
 		t.Fatal("a removed party is erased or still trusted")
@@ -292,7 +300,9 @@ func Test_id_removed_name_stays_reserved(t *testing.T) {
 	}
 	// A trust value someone altered is refused.
 	raw, _, _ := s.Read(ctx, store.Trust("ctl", "laptop"))
-	s.Write(ctx, store.Trust("ctl", "laptop"), bytes.Replace(raw, []byte("gpu"), []byte("cpu"), 1), store.Overwrite)
+	if _, err := s.Write(ctx, store.Trust("ctl", "laptop"), bytes.Replace(raw, []byte("gpu"), []byte("cpu"), 1), store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := ReadTrust(ctx, s, ctl.Card, "laptop"); !errors.Is(err, ErrAltered) {
 		t.Fatalf("altered trust: %v", err)
 	}

@@ -80,15 +80,21 @@ func Test_id_message_checked_before_contents_read(t *testing.T) {
 	raw, _, _ := w.owner.Read(ctx, at)
 	lines := bytes.Split(raw, []byte("\n"))
 	lines[1][len(lines[1])/2] ^= 1
-	w.owner.Write(ctx, at, bytes.Join(lines, []byte("\n")), store.Overwrite)
+	if _, err := w.owner.Write(ctx, at, bytes.Join(lines, []byte("\n")), store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	add("altered after it was signed", id, at)
 	// Signed by c1 for one name in the inbox, and found under another.
 	id, msg = w.start("c1", keptAt)
 	at = w.put(w.c1, "f-start", msg, w.ctl.Card, good)
 	raw, _, _ = w.owner.Read(ctx, at)
-	w.owner.Delete(ctx, at, store.Overwrite)
+	if _, err := w.owner.Delete(ctx, at, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	moved := store.Message("ctl", "c1", "g-start")
-	w.owner.Write(ctx, moved, raw, store.Overwrite)
+	if _, err := w.owner.Write(ctx, moved, raw, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	add("moved to another name", id, moved)
 	// Signed by c1, and sealed to another controller.
 	elsewhere := w.party("ctl2", identity.Controller)
@@ -134,7 +140,9 @@ func Test_id_message_checked_before_contents_read(t *testing.T) {
 	w.settle()
 	event, _ := w.client.Send(ctx, w.to(id), "tick", nil, 0)
 	raw, _, _ = w.owner.Read(ctx, store.Message("ctl", "c1", event))
-	w.owner.Write(ctx, store.Message("ctl", "c1", event+"-again"), raw, store.Overwrite)
+	if _, err := w.owner.Write(ctx, store.Message("ctl", "c1", event+"-again"), raw, store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if head := w.head(id); head.Step != 2 || len(w.list(store.Inbox("ctl"))) != 0 {
 		t.Fatalf("an event written a second time under another name moved the run to %+v", head)
@@ -178,7 +186,9 @@ func Test_id_removal_holds_in_every_copy_at_next_pass(t *testing.T) {
 	for i, c := range copies {
 		before := len(w.list(store.Running("ctl"))) + len(w.list(store.Finished("ctl")))
 		started := w.startAt(w.client, keptAt, client.Start{})
-		w.client.Send(ctx, w.to(waiting[i]), "tick", nil, 0)
+		if _, err := w.client.Send(ctx, w.to(waiting[i]), "tick", nil, 0); err != nil {
+			t.Fatal(err)
+		}
 		w.result(r1, waiting[i], "working", run.Result{Attempt: 1, Status: run.Done, Output: "from a runner that was removed"})
 		if _, err := c.Pass(ctx); err != nil {
 			t.Fatal(err)

@@ -162,7 +162,9 @@ func Test_ctl_job_sent_again_keeps_name_and_due_time(t *testing.T) {
 	first, firstValue := w.sent(r1, jobs[0])
 	// The runner takes the job out of its inbox; twenty seconds later the
 	// step that asked for it is carried out again.
-	w.owner.Delete(ctx, jobs[0], store.Overwrite)
+	if _, err := w.owner.Delete(ctx, jobs[0], store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	w.tick(20 * time.Second)
 	w.afresh(w.ctrl.Store)
 	w.again(id)
@@ -235,7 +237,9 @@ func Test_ctl_cancel_good_until_jobs_due_time(t *testing.T) {
 		t.Fatalf("the jobs sent are %v", jobs)
 	}
 	job, _ := w.sent(r1, jobs[0])
-	w.client.Cancel(ctx, id, 0)
+	if _, err := w.client.Cancel(ctx, id, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	cancel, value := w.sent(r1, jobs[0]+".cancel")
 	if cancel.Kind != run.KindCancel || !strings.HasSuffix(jobs[0], "/"+cancel.Cancel) {
@@ -324,7 +328,7 @@ func Test_ctl_blob_copied_up_before_parent_is_told(t *testing.T) {
 		s := &stopping{Store: inner}
 		s.left.Store(k)
 		w.afresh(s)
-		w.ctrl.Pass(ctx)
+		_, _ = w.ctrl.Pass(ctx)
 		if !s.stopped.Load() {
 			if k < 4 {
 				t.Fatalf("handing the file up took only %d writes", k)
@@ -391,7 +395,9 @@ func Test_ctl_stopped_between_last_events_and_ending_parent_sees_events_first(t 
 			  over: { end: done }
 		`, nil, nil)
 		w.settle()
-		w.client.Send(ctx, w.to(parent), "finish", nil, 0)
+		if _, err := w.client.Send(ctx, w.to(parent), "finish", nil, 0); err != nil {
+			t.Fatal(err)
+		}
 		return w
 	}
 	// What the parent was given, step by step.
@@ -550,7 +556,7 @@ func Test_ctl_attempt_goes_to_one_runner_when_runners_change(t *testing.T) {
 	inner := w.ctrl.Store
 	for range runs + 1 {
 		w.afresh(unsent{inner})
-		w.ctrl.Pass(ctx)
+		_, _ = w.ctrl.Pass(ctx)
 	}
 	for _, id := range ids {
 		if step := w.latest(id); step == nil || step.State.Jobs["working"].Runner != "r1" {
@@ -670,7 +676,9 @@ func TestEventTooLargeToSendFailsItsJob(t *testing.T) {
 		if w.head(id).Status != run.Running || w.head(kid).Status != run.Running {
 			t.Fatalf("%s: before the event the two are %s and %s", direction, w.head(id).Status, w.head(kid).Status)
 		}
-		w.client.Send(ctx, w.to(id), "poke", nil, 0)
+		if _, err := w.client.Send(ctx, w.to(id), "poke", nil, 0); err != nil {
+			t.Fatal(err)
+		}
 		w.settle()
 		last := w.latest(id)
 		if head := w.head(id); head.Status != run.Failed || last.State.Error == nil ||

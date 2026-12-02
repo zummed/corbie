@@ -24,14 +24,18 @@ import (
 
 // standInHere plays the processes only tests on unix need.
 func standInHere(as string, args []string) bool {
-	number := func() { os.WriteFile(args[0], []byte(strconv.Itoa(os.Getpid())), 0o600) }
+	number := func() {
+		if err := os.WriteFile(args[0], []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+			os.Exit(2)
+		}
+	}
 	// The two ends of a job's channel, which only a job's process has.
 	fromRunner := func() *os.File { return os.NewFile(3, "from the runner") }
 	toRunner := func() *os.File { return os.NewFile(4, "to the runner") }
 	switch as {
 	case "job-in-tokyo":
 		// A job's process on a computer set to a zone nine hours east.
-		syscall.Exec(os.Args[0], []string{os.Args[0], runner.JobArg}, []string{"TZ=Asia/Tokyo"})
+		_ = syscall.Exec(os.Args[0], []string{os.Args[0], runner.JobArg}, []string{"TZ=Asia/Tokyo"})
 		os.Exit(1)
 	case "job-with-output-held":
 		// A job's process that has started a program which holds the
@@ -42,7 +46,9 @@ func standInHere(as string, args []string) bool {
 		if err := holder.Start(); err != nil {
 			os.Exit(1)
 		}
-		os.WriteFile(args[0], []byte(strconv.Itoa(holder.Process.Pid)), 0o600)
+		if err := os.WriteFile(args[0], []byte(strconv.Itoa(holder.Process.Pid)), 0o600); err != nil {
+			os.Exit(1)
+		}
 		runner.JobMain()
 	case "job-that-says":
 		// A job's process that says something of its own on the channel,
@@ -50,8 +56,10 @@ func standInHere(as string, args []string) bool {
 		number()
 		var size [4]byte
 		binary.BigEndian.PutUint32(size[:], uint32(len(args[1])))
-		toRunner().Write(append(size[:], args[1]...))
-		io.Copy(io.Discard, fromRunner())
+		if _, err := toRunner().Write(append(size[:], args[1]...)); err != nil {
+			os.Exit(1)
+		}
+		_, _ = io.Copy(io.Discard, fromRunner())
 	case "job-that-holds-memory":
 		// A job's process that holds memory no script made, and stays.
 		number()
@@ -59,8 +67,8 @@ func standInHere(as string, args []string) bool {
 		for i := range held {
 			held[i] = 1
 		}
-		io.Copy(io.Discard, fromRunner())
-		os.Stdout.Write(held[:1])
+		_, _ = io.Copy(io.Discard, fromRunner())
+		_, _ = os.Stdout.Write(held[:1])
 	default:
 		return false
 	}
@@ -68,7 +76,7 @@ func standInHere(as string, args []string) bool {
 }
 
 // kill stops a process, if it is still there.
-func kill(pid int) { syscall.Kill(pid, syscall.SIGKILL) }
+func kill(pid int) { _ = syscall.Kill(pid, syscall.SIGKILL) }
 
 // ended says whether a process has ended: nothing has its number, or what
 // has it is only waiting to be collected.
@@ -134,7 +142,9 @@ func Test_run_unreadable_channel_stops_job_and_fails_it(t *testing.T) {
 		}
 		// The process had not ended by itself: the runner stopped it.
 		soon(t, "the job's process to be stopped", func() bool { return ended(pid) })
-		end()
+		if err := end(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

@@ -43,7 +43,7 @@ type starting struct {
 // close closes the files given as input.
 func (s *starting) close() {
 	for _, file := range s.opened {
-		file.Close()
+		_ = file.Close()
 	}
 }
 
@@ -709,7 +709,9 @@ func (e *Env) submit(tree *client.Tree) error {
 	// by location, as the text gives them under each file.
 	printed := tree.Answer(receipt)
 	if !receipt.Taken {
-		e.Print(printed, func() string { return "refused: " + receipt.Refused + "\n" })
+		if err := e.Print(printed, func() string { return "refused: " + receipt.Refused + "\n" }); err != nil {
+			return err
+		}
 		return errRunFailed
 	}
 	done := receipt.Tree
@@ -878,7 +880,7 @@ func cmdExport(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	done := struct {
 		Version string   `json:"version"`
 		Written []string `json:"written,omitzero"`
@@ -945,7 +947,9 @@ func cmdRemoveTree(e *Env, args []string) error {
 		return err
 	}
 	if !receipt.Taken {
-		e.Print(receipt, func() string { return "refused: " + receipt.Refused + "\n" })
+		if err := e.Print(receipt, func() string { return "refused: " + receipt.Refused + "\n" }); err != nil {
+			return err
+		}
 		return errRunFailed
 	}
 	done := receipt.Tree
@@ -1250,7 +1254,7 @@ func waitingOn(r *client.Run) string {
 func (e *Env) entry(entry client.Entry) {
 	if e.json {
 		data, _ := json.Marshal(entry, json.Deterministic(true))
-		fmt.Fprintln(e.Out, string(data))
+		_, _ = fmt.Fprintln(e.Out, string(data))
 		return
 	}
 	at := entry.Time.Format("15:04:05")
@@ -1258,13 +1262,13 @@ func (e *Env) entry(entry client.Entry) {
 	for _, line := range entry.Lines() {
 		switch line.Way {
 		case "emit":
-			fmt.Fprintf(e.Out, "%s %s  %s\n", at, short, line.Text)
+			_, _ = fmt.Fprintf(e.Out, "%s %s  %s\n", at, short, line.Text)
 		case "in":
-			fmt.Fprintf(e.Out, "%s %s  step %d  <- %s\n", at, short, entry.Step, line.Text)
+			_, _ = fmt.Fprintf(e.Out, "%s %s  step %d  <- %s\n", at, short, entry.Step, line.Text)
 		case "out":
-			fmt.Fprintf(e.Out, "%s %s  step %d  -> %s\n", at, short, entry.Step, line.Text)
+			_, _ = fmt.Fprintf(e.Out, "%s %s  step %d  -> %s\n", at, short, entry.Step, line.Text)
 		default:
-			fmt.Fprintf(e.Out, "%s %s  step %d  %s\n", at, short, entry.Step, line.Text)
+			_, _ = fmt.Fprintf(e.Out, "%s %s  step %d  %s\n", at, short, entry.Step, line.Text)
 		}
 	}
 }
@@ -1316,7 +1320,7 @@ func cmdLs(e *Env, args []string) error {
 	}
 	if watch {
 		return c.Watch(e.ctx, filter, interval, func(u client.Update) {
-			e.Print(u, func() string {
+			_ = e.Print(u, func() string {
 				if u.Listed {
 					return "-- everything that already existed is above --\n"
 				}

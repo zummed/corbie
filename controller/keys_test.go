@@ -428,7 +428,7 @@ func Test_ctl_a_key_names_runs_of_one_location(t *testing.T) {
 // A key past its bound, or empty, is undelivered before anything is read.
 func Test_mach_key_past_its_bound_writes_nothing(t *testing.T) {
 	w := newWorld(t)
-	sender := w.rooms(map[string]string{"/t/keys": `
+	w.rooms(map[string]string{"/t/keys": `
 		statechart: keys
 		allow: ["send:room"]
 		initial: ready
@@ -437,7 +437,7 @@ func Test_mach_key_past_its_bound_writes_nothing(t *testing.T) {
 		    on:
 		      go: { send: { to: { at: room, key: "${event.data}" }, event: said, data: { text: x } } }
 	`})
-	sender = w.startAt(w.client, "/t/keys", client.Start{})
+	sender := w.startAt(w.client, "/t/keys", client.Start{})
 	w.settle()
 	w.noted()
 	for _, key := range []any{strings.Repeat("a", 257), "", nil} {

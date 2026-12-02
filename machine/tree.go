@@ -1,6 +1,7 @@
 package machine
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -152,7 +153,7 @@ func ReadTree(at, only string, paths []string, load func(string) ([]byte, error)
 		} else {
 			m.Draft, m.Problem = ParseAt(file, src, load, true)
 		}
-		if m.Problem == errNoType {
+		if errors.Is(m.Problem, errNoType) {
 			noType = append(noType, file)
 			continue
 		}

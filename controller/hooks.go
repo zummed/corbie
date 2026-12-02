@@ -124,7 +124,7 @@ func (b *build) hooksFor(job *run.Going, after bool) ([]run.HookRef, error) {
 				eval := machine.NewEvaluator(b.time, b.seed("hook-when", fmt.Sprint(b.step.Number), job.Full(), name), b.hookRun(levels[i]))
 				holds, err := eval.Cond(h.When, b.hookScope(job, inputs[i], after), "hooks."+name+".when")
 				if err != nil {
-					return nil, fmt.Errorf("the hook %s could not be started: %v", name, err)
+					return nil, fmt.Errorf("the hook %s could not be started: %w", name, err)
 				}
 				if !holds {
 					continue

@@ -271,7 +271,9 @@ func Test_mach_values_are_read_by_name(t *testing.T) {
 		t.Errorf("the draft and its child read the values %v", got)
 	}
 	var body probeBody
-	unmarshalBody(d.Definition, &body)
+	if err := unmarshalBody(d.Definition, &body); err != nil {
+		t.Fatal(err)
+	}
 	if got := body.Jobs["a"].Values(); !slices.Equal(got, []string{"HUB", "ROOM"}) {
 		t.Errorf("the job reads the values %v", got)
 	}
@@ -319,13 +321,17 @@ func Test_mach_a_job_sends(t *testing.T) {
 func Test_mach_a_job_calls(t *testing.T) {
 	d := parsed(t, "probe: p\nwork:\n  a: { call: services/weather, input: { days: \"${input.days}\" }, timeout: 1m }\n", nil)
 	var body probeBody
-	unmarshalBody(d.Definition, &body)
+	if err := unmarshalBody(d.Definition, &body); err != nil {
+		t.Fatal(err)
+	}
 	job, err := body.Jobs["a"].Fill(eval(t), Scope{"input": map[string]any{"days": 2.0}}, "work.a", "a")
 	if err != nil || !job.IsCall() || job.Call.At != "services/weather" || job.IsMachine() || job.Input.(map[string]any)["days"] != 2.0 {
 		t.Errorf("the call was filled as %+v (%v)", job, err)
 	}
 	d = parsed(t, "probe: p\nwork:\n  a: { call: sessions, key: \"${input.user}\" }\n", nil)
-	unmarshalBody(d.Definition, &body)
+	if err := unmarshalBody(d.Definition, &body); err != nil {
+		t.Fatal(err)
+	}
 	job, err = body.Jobs["a"].Fill(eval(t), Scope{"input": map[string]any{"user": "ann"}}, "work.a", "a")
 	if err != nil || job.Call.At != "sessions" || job.Call.Key == nil || *job.Call.Key != "ann" {
 		t.Errorf("the keyed call was filled as %+v (%v)", job, err)

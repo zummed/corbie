@@ -146,7 +146,7 @@ func (t table) briefing() string {
 
 func (e *Env) respond(v any) {
 	data, _ := json.Marshal(v, json.Deterministic(true))
-	fmt.Fprintln(e.Out, string(data))
+	_, _ = fmt.Fprintln(e.Out, string(data))
 }
 
 // tools describes the two tools to the model: the manual, and the command
@@ -376,7 +376,7 @@ func (e *Env) readGuest(name, path string) (guest, error) {
 	}
 	var pages []manual.Page
 	if err := json.Unmarshal(out.Bytes(), &pages); err != nil {
-		return guest{}, fmt.Errorf("corbie %s manual --json printed no manual: %v", name, err)
+		return guest{}, fmt.Errorf("corbie %s manual --json printed no manual: %w", name, err)
 	}
 	own := manual.Pages()
 	g := guest{name: name, path: path}

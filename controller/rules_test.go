@@ -36,8 +36,12 @@ func Test_ctl_start_taken_alone_before_other_messages(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	// Events are waiting with the start, before any pass.
-	w.client.Send(ctx, w.to(id), "tick", nil, 0)
-	w.client.Send(ctx, w.to(id), "tick", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "tick", nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.client.Send(ctx, w.to(id), "tick", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	steps := w.steps(id)
 	if len(steps) != 2 || events(steps[0]) != "start" || events(steps[1]) != "tick tick" {
@@ -55,7 +59,9 @@ func Test_ctl_events_on_one_link_arrive_in_order_sent(t *testing.T) {
 	`, nil, nil)
 	w.settle()
 	for _, name := range []string{"a", "b", "c", "b", "a"} {
-		w.client.Send(ctx, w.to(id), name, nil, 0)
+		if _, err := w.client.Send(ctx, w.to(id), name, nil, 0); err != nil {
+			t.Fatal(err)
+		}
 	}
 	w.settle()
 	if got := events(w.latest(id)); got != "a b c b a" {
@@ -68,7 +74,9 @@ func Test_ctl_cancel_or_timeout_beats_events_in_one_step(t *testing.T) {
 	id := w.submit(kept, nil, nil)
 	w.settle()
 	event, _ := w.client.Send(ctx, w.to(id), "tick", nil, 0) // sorts ahead of the cancel
-	w.client.Cancel(ctx, id, 0)
+	if _, err := w.client.Cancel(ctx, id, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	steps := w.steps(id)
 	last := steps[len(steps)-1]
@@ -87,7 +95,9 @@ func Test_ctl_cancel_reaches_child_not_yet_started(t *testing.T) {
 	if got := w.list(store.Inbox("ctl")); len(got) != 1 {
 		t.Fatalf("after the parent's first step the inbox holds %v", got)
 	}
-	w.client.Cancel(ctx, id, 0)
+	if _, err := w.client.Cancel(ctx, id, 0); err != nil {
+		t.Fatal(err)
+	}
 	// Take the parent's cancel before the child has taken its start.
 	w.settle()
 	var child string
@@ -129,7 +139,7 @@ func Test_ctl_message_past_its_time_named_by_step_still_finishes_it(t *testing.T
 	s.left.Store(2) // the copy of the location's file, the step's entry, and nothing after
 	w.ctrl = controller.New(w.ctl, s)
 	w.ctrl.Now = w.clock
-	w.ctrl.Pass(ctx)
+	_, _ = w.ctrl.Pass(ctx)
 	// Away for longer than the start is good for.
 	w.tick(2 * time.Hour)
 	w.ctrl = controller.New(w.ctl, inner)
@@ -163,7 +173,9 @@ func Test_ctl_wake_for_something_no_longer_waited_on_does_nothing(t *testing.T) 
 	w.settle()
 	// Wakes nobody set: for a timer, a job and an attempt it never had.
 	for _, what := range []string{"timer.0.waiting~1", "due.work~1", "again.work~1", "nonsense"} {
-		w.owner.Write(ctx, store.Wake("ctl", w.clock().Add(-time.Second), id, what), []byte("\n"), store.OnlyIfNew)
+		if _, err := w.owner.Write(ctx, store.Wake("ctl", w.clock().Add(-time.Second), id, what), []byte("\n"), store.OnlyIfNew); err != nil {
+			t.Fatal(err)
+		}
 	}
 	w.settle()
 	if n := len(w.steps(id)); n != 1 {
@@ -181,7 +193,9 @@ func Test_ctl_message_for_removed_run_dropped(t *testing.T) {
 	w.enrol(r1, permission.Layer{}, nil)
 	w.leave(r1, "20261010T120000.000000Z-late", &run.Message{Kind: run.KindResult, Run: gone,
 		Result: &run.Result{Job: "x", Status: run.Done}})
-	w.owner.Write(ctx, store.Wake("ctl", w.clock().Add(-time.Second), gone, "timer.x~1"), []byte("\n"), store.OnlyIfNew)
+	if _, err := w.owner.Write(ctx, store.Wake("ctl", w.clock().Add(-time.Second), gone, "timer.x~1"), []byte("\n"), store.OnlyIfNew); err != nil {
+		t.Fatal(err)
+	}
 	message, _ := w.client.Send(ctx, machine.Address{At: "/nowhere", Run: gone}, "tick", nil, 0)
 	w.settle()
 	if left := append(w.list(store.Inbox("ctl")), w.wakes()...); len(left) != 0 {
@@ -196,7 +210,9 @@ func Test_ctl_refusal_receipt_written_before_message_deleted(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
-	w.client.Send(ctx, w.to(id), "stop", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "stop", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	w.mu.Lock()
 	w.ops = nil
@@ -355,7 +371,9 @@ func Test_mach_undelivered_event_is_named_in_record(t *testing.T) {
 		    job: { machine: { statechart: kid, states: { k: { end: done } } } }
 	`, nil, nil)
 	w.settle()
-	w.client.Send(ctx, w.to(id), "poke", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "poke", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	found := false
 	for _, ask := range w.latest(id).Asks {
@@ -372,7 +390,9 @@ func Test_mach_ticket_not_derivable_from_public_names(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(door, nil, map[string]any{"greeting": "x"})
 	w.settle()
-	w.client.Send(ctx, w.to(id), "open", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "open", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	var ticket string
 	for _, k := range w.latest(id).State.Tickets {
@@ -390,7 +410,9 @@ func Test_mach_ticket_not_derivable_from_public_names(t *testing.T) {
 	// Two runs of one chart get different tickets.
 	other := w.submit(door, nil, map[string]any{"greeting": "x"})
 	w.settle()
-	w.client.Send(ctx, w.to(other), "open", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(other), "open", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	for _, k := range w.latest(other).State.Tickets {
 		if k.Value == ticket {
@@ -629,7 +651,9 @@ func TestControllerSecret(t *testing.T) {
 				t.Fatal(err)
 			}
 			sent = append(sent, msg.Job.Secrets["K"])
-			w.owner.Delete(ctx, name, store.Overwrite)
+			if _, err := w.owner.Delete(ctx, name, store.Overwrite); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return failure, sent
 	}
@@ -732,7 +756,7 @@ func Test_ctl_wake_time_fixed_by_entry(t *testing.T) {
 		return names
 	}
 	w = newWorld(t)
-	id = w.submit(kept, nil, nil)
+	w.submit(kept, nil, nil)
 	w.settle()
 	due := trims()
 	w.tick(24*time.Hour + time.Minute)
@@ -741,7 +765,9 @@ func Test_ctl_wake_time_fixed_by_entry(t *testing.T) {
 	if len(due) != 1 || len(next) != 1 || next[0] == due[0] {
 		t.Fatalf("the wake for its history was %v and after a day is %v", due, next)
 	}
-	w.owner.Write(ctx, due[0], []byte("\n"), store.OnlyIfNew) // as if stopped before it was deleted
+	if _, err := w.owner.Write(ctx, due[0], []byte("\n"), store.OnlyIfNew); err != nil {
+		t.Fatal(err)
+	} // as if stopped before it was deleted
 	w.tick(3 * time.Hour)
 	w.afresh(w.ctrl.Store)
 	w.settle()
@@ -781,7 +807,9 @@ func Test_ctl_head_write_that_finds_a_change_reads_again(t *testing.T) {
 			return name == store.RunningHead("ctl", id) && how != store.OnlyIfNew
 		},
 		then: func() {
-			w.client.Send(ctx, w.to(id), "tick", nil, 0)
+			if _, err := w.client.Send(ctx, w.to(id), "tick", nil, 0); err != nil {
+				t.Fatal(err)
+			}
 			for range 3 {
 				if _, err := other.Pass(ctx); err != nil {
 					t.Error(err)
@@ -792,7 +820,9 @@ func Test_ctl_head_write_that_finds_a_change_reads_again(t *testing.T) {
 			}
 		}}
 	w.afresh(slow)
-	w.client.Send(ctx, w.to(id), "tick", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "tick", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.pass() // routed to the run
 	w.noted()
 	w.pass()
@@ -819,7 +849,9 @@ func Test_ctl_head_write_that_finds_a_change_reads_again(t *testing.T) {
 	slow = &meanwhile{Store: w.ctrl.Store,
 		at: func(name string, how store.How) bool { return name == store.RunningHead("ctl", id) },
 		then: func() {
-			w.client.Cancel(ctx, id, 0)
+			if _, err := w.client.Cancel(ctx, id, 0); err != nil {
+				t.Fatal(err)
+			}
 			for range 3 {
 				if _, err := other.Pass(ctx); err != nil {
 					t.Error(err)

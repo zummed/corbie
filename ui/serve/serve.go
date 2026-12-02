@@ -139,7 +139,7 @@ func cmdUI(e *cli.Env, args []string) error {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		server.Shutdown(shut)
+		_ = server.Shutdown(shut)
 	}()
 	who := "a viewer"
 	if len(u.parties.names) > 0 {
@@ -149,7 +149,7 @@ func cmdUI(e *cli.Env, args []string) error {
 	if o.tokenFile == "" {
 		address += "?token=" + token
 	}
-	fmt.Fprintf(out, "ui for %s, at %s\n", who, address)
+	_, _ = fmt.Fprintf(out, "ui for %s, at %s\n", who, address)
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

@@ -5,6 +5,7 @@ package xml
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"io"
 	"slices"
 	"strconv"
@@ -60,7 +61,7 @@ func parse(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		// Names are taken as written, so what closes what is checked here,
 		// and so is what else a document may not have.
 		token, err := d.RawToken()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
@@ -174,13 +175,17 @@ func element(enc *xml.Encoder, v any) error {
 		}
 		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: name}, Value: value})
 	}
-	enc.EncodeToken(start)
+	if err := enc.EncodeToken(start); err != nil {
+		return err
+	}
 	if len(children) == 0 {
 		text, err := textOf(node.Get("text"))
 		if err != nil {
 			return plugin.Errorf(plugin.BadInput, "<%s>: an element's text is text, a number or true or false", tag)
 		}
-		enc.EncodeToken(xml.CharData(text))
+		if err := enc.EncodeToken(xml.CharData(text)); err != nil {
+			return err
+		}
 	}
 	for _, child := range children {
 		if err := element(enc, child); err != nil {

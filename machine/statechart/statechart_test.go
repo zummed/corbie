@@ -95,7 +95,9 @@ func (c *chart) give(events ...machine.Event) []string {
 // kept gives the names of the events the chart keeps.
 func (c *chart) kept() []string {
 	var st state
-	json.Unmarshal(c.state, &st)
+	if err := json.Unmarshal(c.state, &st); err != nil {
+		c.t.Fatal(err)
+	}
 	var names []string
 	for _, e := range st.Kept {
 		names = append(names, e.Name)
@@ -117,7 +119,9 @@ func (c *chart) jobInput(name string) any {
 
 func (c *chart) active() []string {
 	var st state
-	json.Unmarshal(c.state, &st)
+	if err := json.Unmarshal(c.state, &st); err != nil {
+		c.t.Fatal(err)
+	}
 	return st.Active
 }
 
@@ -336,7 +340,7 @@ states:
 
 	// Failed as soon as one fails; the others are cancelled as the state
 	// is left.
-	c = newChart(t, strings.Replace(`
+	c = newChart(t, `
 statechart: both
 initial: working
 states:
@@ -346,7 +350,7 @@ states:
 			right: ./work.js
 		on: { failed: broken }
 	broken: { end: done, output: "${event.from}" }
-`, "", "", 0))
+`)
 	c.give(start())
 	c.want(c.give(failed("left")), "cancel left", "cancel right", "end left")
 }
@@ -685,7 +689,9 @@ func TestTimeOfDay(t *testing.T) {
 func (c *chart) timer(name string) (time.Time, machine.Event) {
 	c.t.Helper()
 	var st state
-	json.Unmarshal(c.state, &st)
+	if err := json.Unmarshal(c.state, &st); err != nil {
+		c.t.Fatal(err)
+	}
 	at, ok := st.Timers[name]
 	if !ok {
 		c.t.Fatalf("the chart holds no timer %s", name)
@@ -777,7 +783,9 @@ states:
 `)
 	ticket := func() string {
 		var st state
-		json.Unmarshal(c.state, &st)
+		if err := json.Unmarshal(c.state, &st); err != nil {
+			t.Fatal(err)
+		}
 		return st.Tickets["open"]
 	}
 	c.want(c.give(start()), "ticket open")
@@ -1110,7 +1118,9 @@ states:
 		t.Fatalf("after two messages the chart is in %v, want listening", got)
 	}
 	var st state
-	json.Unmarshal(c.state, &st)
+	if err := json.Unmarshal(c.state, &st); err != nil {
+		t.Fatal(err)
+	}
 	if got := fmt.Sprint(st.Outputs["gathering"]); got != "[a b]" {
 		t.Fatalf("the gathering state's output is %s, want [a b]", got)
 	}
@@ -1131,7 +1141,9 @@ states:
 	if told := c.give(start()); !slices.Equal(c.active(), []string{"holding"}) || len(told) != 1 {
 		t.Fatalf("a state with an output and no rule for done is in %v and asked for %v", c.active(), told)
 	}
-	json.Unmarshal(c.state, &st)
+	if err := json.Unmarshal(c.state, &st); err != nil {
+		t.Fatal(err)
+	}
 	ticket := st.Tickets["holding"]
 	c.give(machine.Event{Name: "go", From: "holding", Answer: true, Data: ticket})
 	var ending *machine.Ending

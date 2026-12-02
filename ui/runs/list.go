@@ -608,7 +608,7 @@ func (h *handler) atAct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	fmt.Fprint(w, receipt(answer))
+	_, _ = fmt.Fprint(w, receipt(answer))
 }
 
 // Steps keeps the latest step read of each run, by the step of its head it

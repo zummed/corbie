@@ -324,7 +324,7 @@ func list(ctx context.Context, s store.Store, ctl, kind string) ([]Entry, error)
 // follows the rule for a secret's.
 func CheckValueName(name string) error {
 	if permission.CheckSecretName(name) != nil {
-		return fmt.Errorf("%q is not a name a value can have: a name holds no @, :, =, *, $, {, }, slash, backslash or blank, and does not start with - or .", name)
+		return fmt.Errorf("%q is not a name a value can have: a name holds no @, :, =, *, $, {, }, slash, backslash or blank, and does not start with - or .", name) //nolint:staticcheck // ST1005: the message ends with the character .
 	}
 	return nil
 }

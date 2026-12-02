@@ -1,5 +1,6 @@
 [tools]
 go = "1.27.1"
+golangci-lint = "2.15.0"
 
 [env]
 CGO_ENABLED = "0"
@@ -71,6 +72,10 @@ run = "go test -gcflags=all=-d=checkptr ./..."
 description = "Vet the module"
 run = "go vet ./..."
 
+[tasks.lint]
+description = "Lint the module with golangci-lint: errcheck, errorlint and staticcheck, as .golangci.yml sets"
+run = "golangci-lint run ./..."
+
 [tasks.check]
-description = "Vet and test"
-depends = ["vet", "test"]
+description = "Vet, lint and test"
+depends = ["vet", "lint", "test"]

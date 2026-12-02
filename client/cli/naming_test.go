@@ -22,8 +22,12 @@ states:
 func Test_client_cancel_by_key(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := filepath.Join(t.TempDir(), "house")
-	os.Mkdir(dir, 0o755)
-	os.WriteFile(filepath.Join(dir, "room.yaml"), []byte(room), 0o644)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "room.yaml"), []byte(room), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	m.ok("", "run", "submit", dir)
 	m.ok("", "run", "send", "/house/room#a", "said")
 	m.ok("", "run", "send", "/house/room#b", "said")
@@ -65,8 +69,12 @@ func shownAt(t *testing.T, m machine, at string) string {
 func Test_client_location_that_is_a_path_on_disk(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := filepath.Join(t.TempDir(), "tmp")
-	os.Mkdir(dir, 0o755)
-	os.WriteFile(filepath.Join(dir, "room.yaml"), []byte(strings.Replace(room, "keyed", "singleton", 1)), 0o644)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "room.yaml"), []byte(strings.Replace(room, "keyed", "singleton", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// /tmp is a directory on every computer the tests run on.
 	m.ok("", "run", "submit", dir, "--at", "/tmp")
 	// The singleton the submit started may not have been taken yet.
@@ -81,10 +89,18 @@ func Test_client_location_that_is_a_path_on_disk(t *testing.T) {
 func Test_client_submit_problems_in_json(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := filepath.Join(t.TempDir(), "bad")
-	os.Mkdir(dir, 0o755)
-	os.WriteFile(filepath.Join(dir, "a.yaml"), []byte("flow: a\nlifetime: singleton\nlimits: { runs: 2 }\nstages:\n  s: { job: { script: ./x.js } }\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "x.js"), []byte("return 1"), 0o644)
-	os.WriteFile(filepath.Join(dir, "base.yaml"), []byte("title: shared\n"), 0o644)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.yaml"), []byte("flow: a\nlifetime: singleton\nlimits: { runs: 2 }\nstages:\n  s: { job: { script: ./x.js } }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x.js"), []byte("return 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "base.yaml"), []byte("title: shared\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	status, out, said := m.run("", "run", "submit", dir, "--json")
 	if status != 1 || !strings.Contains(said, "1 of 1 files have problems") {
 		t.Fatalf("a submit with --json of a bad file ended %d: %s%s", status, out, said)
@@ -115,7 +131,9 @@ func Test_client_submit_problems_in_json(t *testing.T) {
 func Test_client_record_names_calls_clients_and_notes(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := filepath.Join(t.TempDir(), "t")
-	os.Mkdir(dir, 0o755)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for name, text := range map[string]string{
 		"w.yaml":     "flow: w\nstages:\n  a: { job: { script: ./five.js } }\noutput: ${stages.a.output}\n",
 		"five.js":    "return 5",
@@ -124,7 +142,9 @@ func Test_client_record_names_calls_clients_and_notes(t *testing.T) {
 		"poke.yaml":  "flow: poke\nallow: [send:picky]\nstages:\n  p: { job: { send: { to: { at: picky, key: k1 }, event: said } } }\n",
 		"echo.yaml":  "statechart: echo\nlifetime: singleton\ninitial: open\nstates:\n  open: { on: { ping: { go: open, send: { to: \"${event.from}\", event: pong } } } }\n",
 	} {
-		os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	m.ok("", "run", "submit", dir)
 

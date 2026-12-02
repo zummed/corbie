@@ -1118,7 +1118,10 @@ func Test_runs_a_run_is_named_by_its_title(t *testing.T) {
 	if _, _, err := kept.of(ctx, c, runs); err != nil || counted.reads.Load() != once {
 		t.Errorf("a head that moved on had its title read %d more times: %v", counted.reads.Load()-once, err)
 	}
-	if kept.of(ctx, c, nil); len(kept.read) != 0 {
+	if _, _, err := kept.of(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(kept.read) != 0 {
 		t.Errorf("the titles of runs no longer listed are kept: %v", kept.read)
 	}
 }

@@ -170,10 +170,10 @@ func Program(name string, commands []Command, args []string, in io.Reader, out, 
 		return t.do(ctx, cmd, rest, in, out, errOut)
 	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprint(out, t.groupHelp(""))
+		_, _ = fmt.Fprint(out, t.groupHelp(""))
 		return 0
 	}
-	fmt.Fprintf(errOut, "%s: %q is not a command.\n\n%s", t.name, strings.Join(args, " "), t.groupHelp(""))
+	_, _ = fmt.Fprintf(errOut, "%s: %q is not a command.\n\n%s", t.name, strings.Join(args, " "), t.groupHelp(""))
 	return 2
 }
 
@@ -184,7 +184,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	cmd, rest := t.find(args)
 	if cmd == nil {
 		if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
-			fmt.Fprint(out, overview())
+			_, _ = fmt.Fprint(out, overview())
 			return 0
 		}
 		// The first word of several commands, with nothing after it or with
@@ -194,18 +194,18 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 			group = args[:len(args)-1]
 		}
 		if text := t.groupHelp(strings.Join(group, " ")); text != "" {
-			fmt.Fprint(out, text)
+			_, _ = fmt.Fprint(out, text)
 			return 0
 		}
 		// A word that begins commands runs no program: what follows it is
 		// a mistake, answered with those commands.
 		if taken(args[0]) {
-			fmt.Fprintf(errOut, "corbie: %q is not a command.\n\n%s", strings.Join(group, " "), t.groupHelp(args[0]))
+			_, _ = fmt.Fprintf(errOut, "corbie: %q is not a command.\n\n%s", strings.Join(group, " "), t.groupHelp(args[0]))
 			return 2
 		}
 		// A flag is no program's name.
 		if strings.HasPrefix(args[0], "-") {
-			fmt.Fprintf(errOut, "corbie: %s is a flag, and no command follows it.\n\ncorbie --help lists the commands.\n", args[0])
+			_, _ = fmt.Fprintf(errOut, "corbie: %s is a flag, and no command follows it.\n\ncorbie --help lists the commands.\n", args[0])
 			return 2
 		}
 		// A word that begins no command runs the program of that name on
@@ -213,7 +213,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		if path, err := exec.LookPath("corbie-" + args[0]); err == nil {
 			return runProgram(ctx, path, args[1:], nil, in, out, errOut)
 		}
-		fmt.Fprintf(errOut, "corbie: %q is not a command, and no program corbie-%s is on PATH.\n\ncorbie --help lists the commands.\n", strings.Join(group, " "), args[0])
+		_, _ = fmt.Fprintf(errOut, "corbie: %q is not a command, and no program corbie-%s is on PATH.\n\ncorbie --help lists the commands.\n", strings.Join(group, " "), args[0])
 		return 2
 	}
 	return t.do(ctx, cmd, rest, in, out, errOut)
@@ -235,7 +235,7 @@ func runProgram(ctx context.Context, path string, args, env []string, in io.Read
 	case cmd.ProcessState != nil:
 		return 1
 	}
-	fmt.Fprintf(errOut, "corbie: %v\n", err)
+	_, _ = fmt.Fprintf(errOut, "corbie: %v\n", err)
 	return 1
 }
 
@@ -348,15 +348,15 @@ func (t table) do(ctx context.Context, cmd *Command, rest []string, in io.Reader
 	case err == nil:
 		return 0
 	case errors.Is(err, flag.ErrHelp):
-		fmt.Fprint(out, t.helpOf(cmd))
+		_, _ = fmt.Fprint(out, t.helpOf(cmd))
 		return 0
 	case errors.Is(err, errRunFailed), errors.Is(err, context.Canceled):
 		return 1
 	case errors.As(err, &u):
-		fmt.Fprintf(errOut, "%s: %s\n\nusage: %s\n", named, u.text, strings.TrimSpace(named+" "+cmd.Usage))
+		_, _ = fmt.Fprintf(errOut, "%s: %s\n\nusage: %s\n", named, u.text, strings.TrimSpace(named+" "+cmd.Usage))
 		return 2
 	}
-	fmt.Fprintf(errOut, "%s: %s\n", named, e.clean(err.Error()))
+	_, _ = fmt.Fprintf(errOut, "%s: %s\n", named, e.clean(err.Error()))
 	return 1
 }
 
@@ -456,7 +456,7 @@ func (e *Env) Parse(args []string) ([]string, error) {
 }
 
 // Say writes a line of what the command says along the way.
-func (e *Env) Say(format string, args ...any) { fmt.Fprintf(e.Err, format+"\n", args...) }
+func (e *Env) Say(format string, args ...any) { _, _ = fmt.Fprintf(e.Err, format+"\n", args...) }
 
 // Given says whether a flag was written on the command line. A flag that
 // would have no effect on what was asked for is refused as a mistake, so

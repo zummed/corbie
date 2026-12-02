@@ -18,7 +18,7 @@ func echo(t *testing.T) *httptest.Server {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		w.Header().Set("X-Seen", r.Header.Get("Authorization"))
-		io.WriteString(w, "you sent "+r.Header.Get("Authorization")+" and "+string(body)+" to "+r.URL.RawQuery)
+		_, _ = io.WriteString(w, "you sent "+r.Header.Get("Authorization")+" and "+string(body)+" to "+r.URL.RawQuery)
 	}))
 	t.Cleanup(s.Close)
 	return s

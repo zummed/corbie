@@ -32,7 +32,7 @@ func Test_run_memory_limit_enforced_from_outside(t *testing.T) {
 	r := w.runner("all")
 	r.Command = []string{os.Args[0], "job-that-holds-memory", file}
 	end := passing(r)
-	defer end()
+	defer func() { _ = end() }()
 	pid := numbered(t, file)
 	soon(t, "the job to be answered", func() bool { return w.results()["process"] != nil })
 	if got := w.results()["process"]; got.Status != machine.StatusError || !strings.Contains(got.Error.Error, "the job went past its memory limit of 16777216 bytes") {

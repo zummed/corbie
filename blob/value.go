@@ -180,7 +180,7 @@ func enclosing(text string, i int) (open, end int, ref Ref) {
 // Refs gives every reference in a value.
 func Refs(v any) []Ref {
 	var refs []Ref
-	Walk(v, func(_ string, ref Ref) (any, error) {
+	_, _ = Walk(v, func(_ string, ref Ref) (any, error) {
 		refs = append(refs, ref)
 		return nil, nil
 	})
@@ -207,7 +207,7 @@ func (r Ref) ShownAt(path string) map[string]any {
 func Find(v any, path string) (Ref, bool) {
 	var found Ref
 	var ok bool
-	Shown(v, func(at string, ref Ref) (any, error) {
+	_, _ = Shown(v, func(at string, ref Ref) (any, error) {
 		if at == path {
 			found, ok = ref, true
 		}
@@ -255,7 +255,7 @@ func named(ctx context.Context, s store.Store, def Ref, seen map[string]bool) ([
 	}
 	var v any
 	if err := json.Unmarshal(contents, &v); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrDefinition, err)
+		return nil, fmt.Errorf("%w: %w", ErrDefinition, err)
 	}
 	var all []Ref
 	for _, inner := range Refs(v) {

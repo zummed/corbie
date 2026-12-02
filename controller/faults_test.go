@@ -127,7 +127,9 @@ func Test_ctl_wake_set_again_survives_delete_of_used_one(t *testing.T) {
 	// Leave the state and enter it again before its time: the timer is
 	// cleared and set again for the very same moment.
 	w.tick(time.Hour)
-	w.client.Send(ctx, w.to(id), "again", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "again", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if head := w.head(id); head.Step != 2 || head.Timers != 1 {
 		t.Fatalf("after entering again the head is %+v", head)
@@ -181,8 +183,12 @@ func Test_ctl_wake_set_again_in_one_step_survives(t *testing.T) {
 		`, nil, nil)
 		w.settle()
 		w.tick(10 * time.Minute)
-		w.client.Send(ctx, w.to(id), "said", "a", 0)
-		w.client.Send(ctx, w.to(id), "said", "b", 0)
+		if _, err := w.client.Send(ctx, w.to(id), "said", "a", 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.client.Send(ctx, w.to(id), "said", "b", 0); err != nil {
+			t.Fatal(err)
+		}
 		w.settle()
 		if n := len(w.steps(id)); n != 2 {
 			t.Fatalf("the two events were taken in %d steps, want one after the start", n-1)
@@ -204,7 +210,9 @@ func Test_ctl_loser_of_step_carries_out_winners_entry(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(door, nil, map[string]any{"greeting": "x"})
 	w.settle()
-	w.client.Send(ctx, w.to(id), "open", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "open", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	var ticket string
 	for _, k := range w.latest(id).State.Tickets {

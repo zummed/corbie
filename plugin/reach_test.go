@@ -342,7 +342,9 @@ func core(job *plugin.Job, opt plugin.ProgramOptions) {
 	x509.ParsePKIXPublicKey(nil)
 }
 `
-	os.Remove(filepath.Join(bad, "bad.go"))
+	if err := os.Remove(filepath.Join(bad, "bad.go")); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(bad, "core.go"), []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +360,9 @@ func core(job *plugin.Job, opt plugin.ProgramOptions) {
 			t.Errorf("what a plugin may use of the public package was found: %s", finding)
 		}
 	}
-	os.Remove(filepath.Join(bad, "core.go"))
+	if err := os.Remove(filepath.Join(bad, "core.go")); err != nil {
+		t.Fatal(err)
+	}
 	// In the plugin for files, the disk is touched only where the Job was
 	// asked for the path.
 	source = `package fs

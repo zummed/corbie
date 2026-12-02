@@ -46,7 +46,7 @@ type page struct {
 func said(w http.ResponseWriter, status int, text string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
-	io.WriteString(w, text+"\n")
+	_, _ = io.WriteString(w, text+"\n")
 }
 
 // ServeHTTP answers one request.
@@ -207,7 +207,7 @@ func (s *Site) respond(w http.ResponseWriter, r *http.Request, id string, output
 	}
 	maps.Copy(w.Header(), headers)
 	w.WriteHeader(p.Status)
-	io.Copy(w, contents)
+	_, _ = io.Copy(w, contents)
 }
 
 // headerValues gives a header's values: a text, or each text of a list.

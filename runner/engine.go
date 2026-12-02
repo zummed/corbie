@@ -115,7 +115,9 @@ func (e *engine) run() (result *run.Result) {
 		if err != nil {
 			return e.failure(err)
 		}
-		e.vm.Set(name, module)
+		if err := e.vm.Set(name, module); err != nil {
+			return e.failure(err)
+		}
 	}
 	fn, err := e.vm.RunProgram(program)
 	if err != nil {
@@ -128,14 +130,16 @@ func (e *engine) run() (result *run.Result) {
 	if err != nil {
 		return e.failure(err)
 	}
-	info := e.vm.NewObject()
-	info.Set("request", e.b.Job.Request)
-	info.Set("name", e.b.Job.Name)
-	info.Set("attempt", e.b.Job.Attempt)
-	jobRun := e.vm.NewObject()
-	jobRun.Set("id", e.b.Job.Run)
-	jobRun.Set("machine", e.b.Job.Machine)
-	info.Set("run", jobRun)
+	info, jobRun := e.vm.NewObject(), e.vm.NewObject()
+	if err := errors.Join(
+		info.Set("request", e.b.Job.Request),
+		info.Set("name", e.b.Job.Name),
+		info.Set("attempt", e.b.Job.Attempt),
+		jobRun.Set("id", e.b.Job.Run),
+		jobRun.Set("machine", e.b.Job.Machine),
+		info.Set("run", jobRun)); err != nil {
+		return e.failure(err)
+	}
 	value, err := call(goja.Undefined(), input, info, e.vm.ToValue(e.emit), e.vm.ToValue(e.log), e.vm.ToValue(e.progress),
 		e.vm.ToValue(e.require(e.b.Job.Path)))
 	if err != nil {
@@ -311,7 +315,7 @@ func (e *engine) throw(err error) {
 		code, message = known.Code, known.Message
 	}
 	thrown, _ := e.vm.New(e.vm.Get("Error"), e.vm.ToValue(e.job.Mask(message)))
-	thrown.Set("code", code)
+	_ = thrown.Set("code", code)
 	panic(thrown)
 }
 
@@ -327,7 +331,10 @@ func (e *engine) module(name string) (goja.Value, error) {
 	obj := e.vm.NewObject()
 	e.modules[name] = obj
 	for _, call := range sortedCalls(m.Calls) {
-		obj.Set(call, e.wrap(name, call, m.Calls[call]))
+		if err := obj.Set(call, e.wrap(name, call, m.Calls[call])); err != nil {
+			delete(e.modules, name)
+			return nil, err
+		}
 	}
 	if m.Library != "" {
 		if err := e.load(name, m.Library, obj); err != nil {
@@ -770,8 +777,9 @@ func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 		return e.toJS(plugin.StoredBlob(v), text)
 	case *plugin.Blob:
 		obj := e.holding(v)
-		obj.Set("type", v.Type)
-		obj.Set("size", v.Size)
+		if err := errors.Join(obj.Set("type", v.Type), obj.Set("size", v.Size)); err != nil {
+			return nil, err
+		}
 		return obj, nil
 	case *plugin.Secret:
 		// Every way of turning a handle into text throws; it never gives a
@@ -781,20 +789,26 @@ func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 			panic(e.vm.NewTypeError("a secret cannot be turned into text, compared, measured or read: a handle goes only into a plugin's call"))
 		})
 		for _, name := range []string{"toString", "toJSON", "valueOf", "toLocaleString"} {
-			obj.DefineDataProperty(name, refuse, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+			if err := obj.DefineDataProperty(name, refuse, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE); err != nil {
+				return nil, err
+			}
 		}
-		obj.DefineDataPropertySymbol(goja.SymToPrimitive, refuse, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+		if err := obj.DefineDataPropertySymbol(goja.SymToPrimitive, refuse, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE); err != nil {
+			return nil, err
+		}
 		return obj, nil
 	case *plugin.Object:
 		obj := e.holding(v)
 		for _, name := range sortedCalls(v.Calls) {
-			obj.Set(name, e.wrap(cmp.Or(v.Name, "object"), name, v.Calls[name]))
+			if err := obj.Set(name, e.wrap(cmp.Or(v.Name, "object"), name, v.Calls[name])); err != nil {
+				return nil, err
+			}
 		}
 		closeIt := v.Close
 		if closeIt != nil {
-			e.job.OnEnd(func() { closeIt() })
+			e.job.OnEnd(func() { _ = closeIt() })
 		}
-		obj.Set("close", func(goja.FunctionCall) goja.Value {
+		err := obj.Set("close", func(goja.FunctionCall) goja.Value {
 			if closeIt != nil {
 				if err := closeIt(); err != nil {
 					e.throw(err)
@@ -802,10 +816,13 @@ func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 			}
 			return goja.Undefined()
 		})
-		if v.Calls["next"] != nil {
+		if err == nil && v.Calls["next"] != nil {
 			// Something that gives one thing after another is walked as
 			// the language walks anything: for (const item of it).
-			obj.SetSymbol(goja.SymIterator, func(goja.FunctionCall) goja.Value { return obj })
+			err = obj.SetSymbol(goja.SymIterator, func(goja.FunctionCall) goja.Value { return obj })
+		}
+		if err != nil {
+			return nil, err
 		}
 		return obj, nil
 	case []string:
@@ -846,7 +863,9 @@ func (e *engine) toJS(v any, text func(string) string) (goja.Value, error) {
 			}
 			// A key is defined, not assigned: assigned, __proto__ would
 			// replace the map's prototype and be lost.
-			obj.DefineDataProperty(k, value, goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
+			if err := obj.DefineDataProperty(k, value, goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE); err != nil {
+				return nil, err
+			}
 		}
 		return obj, nil
 	}

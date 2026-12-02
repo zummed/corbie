@@ -118,7 +118,9 @@ func TestTimerEndsTheWait(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(door, nil, map[string]any{"greeting": "hi"})
 	w.settle()
-	w.client.Send(ctx, w.to(id), "open", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(id), "open", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 
 	// A pass before the timer's time leaves it.

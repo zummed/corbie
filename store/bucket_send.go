@@ -104,7 +104,7 @@ func (b *bucket) once(ctx context.Context, r request, hash string) (a answer, ma
 		neverSent := errors.As(err, &op) && op.Op == "dial"
 		return answer{}, !neverSent, withoutAddress(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return answer{}, true, err

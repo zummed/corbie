@@ -110,7 +110,7 @@ func published(ctx context.Context, address string, into any) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s answered %s", address, resp.Status)
 	}
@@ -156,8 +156,12 @@ func (i *Issuer) readKeys(ctx context.Context) error {
 				keys[k.ID] = &rsa.PublicKey{N: n, E: int(e.Int64())}
 			}
 		case k.Kind == "EC" && k.Curve == "P-256":
-			if x, y := number(k.X), number(k.Y); x != nil && y != nil && elliptic.P256().IsOnCurve(x, y) {
-				keys[k.ID] = &ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}
+			if x, y := number(k.X), number(k.Y); x != nil && y != nil && x.BitLen() <= 256 && y.BitLen() <= 256 {
+				point := append([]byte{4}, x.FillBytes(make([]byte, 32))...)
+				point = append(point, y.FillBytes(make([]byte, 32))...)
+				if key, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), point); err == nil {
+					keys[k.ID] = key
+				}
 			}
 		}
 	}
@@ -188,7 +192,7 @@ func (i *Issuer) key(ctx context.Context, id string) crypto.PublicKey {
 		age = reread
 	}
 	if i.now().Sub(i.fetched) >= age {
-		i.readKeys(ctx)
+		_ = i.readKeys(ctx)
 	}
 	return i.keys[id]
 }

@@ -20,23 +20,33 @@ func Test_store_directory_list_when_read_only(t *testing.T) {
 		must[bool](t)(s.Write(ctx, "r/a", []byte("x"), OnlyIfNew))
 		if withLocks {
 			must[bool](t)(s.Write(ctx, "r/b", []byte("x"), Overwrite))
-			s.Delete(ctx, "r/b", Overwrite)
+			if _, err := s.Delete(ctx, "r/b", Overwrite); err != nil {
+				t.Fatal(err)
+			}
 		}
 		var dirs []string
-		filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 			if d.IsDir() {
 				dirs = append(dirs, path)
 			} else {
-				os.Chmod(path, 0o400)
+				if err := os.Chmod(path, 0o400); err != nil {
+					t.Error(err)
+				}
 			}
 			return nil
-		})
+		}); err != nil {
+			t.Fatal(err)
+		}
 		for _, d := range dirs {
-			os.Chmod(d, 0o500)
+			if err := os.Chmod(d, 0o500); err != nil {
+				t.Fatal(err)
+			}
 		}
 		t.Cleanup(func() {
 			for _, d := range dirs {
-				os.Chmod(d, 0o700)
+				if err := os.Chmod(d, 0o700); err != nil {
+					t.Error(err)
+				}
 			}
 		})
 		names, err := Names(s.List(ctx, "r"))

@@ -142,7 +142,7 @@ func (p *Parser) note(problem Problem) {
 func (p *Parser) parse(src []byte, place string) (draft *Draft, needsHook bool) {
 	n, err := readYAML(src, p.source)
 	switch {
-	case (err == errEmpty || err == errNoMapping) && p.treeFile(place):
+	case (errors.Is(err, errEmpty) || errors.Is(err, errNoMapping)) && p.treeFile(place):
 		p.noType = true
 		return nil, false
 	case err != nil:

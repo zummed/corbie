@@ -122,7 +122,7 @@ func Test_ctl_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
 		s.left.Store(1)
 		w.ctrl = controller.New(w.ctl, s)
 		w.ctrl.Now = w.clock
-		w.ctrl.Pass(ctx)
+		_, _ = w.ctrl.Pass(ctx)
 		if !s.stopped.Load() || hashAt(w, "/t/m") != "" {
 			t.Fatal("the controller did not stop after the tree's entry")
 		}

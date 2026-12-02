@@ -18,7 +18,7 @@ func freePort(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	return l.Addr().String()
 }
 
@@ -270,10 +270,14 @@ func TestTheStoreListensWhereItIsTold(t *testing.T) {
 	if c, err := net.Dial("tcp", elsewhere); err != nil {
 		t.Fatalf("nothing listens where --listen said: %v", err)
 	} else {
-		c.Close()
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if c, err := net.Dial("tcp", at); err == nil {
-		c.Close()
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
 		t.Fatalf("with --listen, something listens at %s as well", at)
 	}
 	if status, _, mistake := d.run("", "start", "controller", "--listen", elsewhere); status != 2 || !strings.Contains(mistake, "--listen is for the gateway or the store, not the controller") {

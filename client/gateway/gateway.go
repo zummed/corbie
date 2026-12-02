@@ -250,7 +250,7 @@ func (p part) text() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer contents.Close()
+	defer func() { _ = contents.Close() }()
 	data, err := io.ReadAll(contents)
 	return string(data), err
 }
@@ -302,12 +302,12 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 		}
 	} else {
 		if err := r.ParseMultipartForm(held); err != nil {
-			fail(w, http.StatusBadRequest, fmt.Errorf("%s: %v", shape, err))
+			fail(w, http.StatusBadRequest, fmt.Errorf("%s: %w", shape, err))
 			return
 		}
 		// What was not held in memory is in temporary files, and they go
 		// before the gateway answers: it keeps nothing.
-		defer r.MultipartForm.RemoveAll()
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
 		parts, err := partsOf(r.MultipartForm)
 		if err != nil {
 			fail(w, http.StatusBadRequest, err)
@@ -325,14 +325,14 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 				var text string
 				if text, err = p.text(); err == nil {
 					if err := json.Unmarshal([]byte(text), &s, json.RejectUnknownMembers(true)); err != nil {
-						fail(w, http.StatusBadRequest, fmt.Errorf("the part start cannot be read: %v", err))
+						fail(w, http.StatusBadRequest, fmt.Errorf("the part start cannot be read: %w", err))
 						return
 					}
 				}
 			case kind == "input" && rest != "":
 				var contents io.ReadCloser
 				if contents, err = p.open(); err == nil {
-					defer contents.Close()
+					defer func() { _ = contents.Close() }()
 					files[rest] = client.InputFile{Name: p.filename, Contents: contents}
 				}
 			default:
@@ -398,7 +398,7 @@ func waitLimit(query url.Values) (time.Duration, error) {
 	}
 	d, err := machine.ParseDuration(limit)
 	if err != nil {
-		return 0, fmt.Errorf("wait: %v", err)
+		return 0, fmt.Errorf("wait: %w", err)
 	}
 	return time.Duration(d), nil
 }
@@ -464,10 +464,10 @@ type submit struct {
 func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Client) {
 	const shape = "a submit is an upload form (multipart/form-data) whose parts are submit and file:<path>"
 	if err := r.ParseMultipartForm(held); err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("%s: %v", shape, err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("%s: %w", shape, err))
 		return
 	}
-	defer r.MultipartForm.RemoveAll()
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
 	parts, err := partsOf(r.MultipartForm)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -483,7 +483,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusInternalServerError, err)
 		return
 	} else if err := json.Unmarshal([]byte(text), &s, json.RejectUnknownMembers(true)); err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("the part submit cannot be read: %v", err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("the part submit cannot be read: %w", err))
 		return
 	}
 	if err := store.CheckPrefix(s.At); err != nil {
@@ -499,7 +499,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer os.RemoveAll(dir)
+	defer func(made string) { _ = os.RemoveAll(made) }(dir)
 	// What reading the files says names them from the directory, and not
 	// where the gateway keeps them, which is named as links lead to it.
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
@@ -515,7 +515,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	for name, p := range parts {
 		kind, file, _ := strings.Cut(name, ":")
 		switch {
@@ -577,13 +577,13 @@ func place(root *os.Root, file string, p part) error {
 	if err != nil {
 		return err
 	}
-	defer contents.Close()
+	defer func() { _ = contents.Close() }()
 	out, err := root.OpenFile(filepath.FromSlash(file), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, contents); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	return out.Close()
@@ -740,7 +740,7 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 		}
 		w.Header().Set("Content-Type", file.Type)
 		w.Header().Set("Content-Length", fmt.Sprint(file.Size))
-		io.Copy(w, contents)
+		_, _ = io.Copy(w, contents)
 	case what == "cancel" && r.Method == http.MethodPost:
 		var stop cancel
 		if read(w, r, &stop) {
@@ -787,7 +787,7 @@ func read(w http.ResponseWriter, r *http.Request, into any) bool {
 		err = json.Unmarshal(body, into, json.RejectUnknownMembers(true))
 	}
 	if err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("the request cannot be read: %v", err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("the request cannot be read: %w", err))
 		return false
 	}
 	return true
@@ -832,7 +832,7 @@ func reply(w http.ResponseWriter, v any, err error) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(append(data, '\n'))
+	_, _ = w.Write(append(data, '\n'))
 }
 
 func fail(w http.ResponseWriter, status int, err error) {
@@ -844,7 +844,7 @@ func fail(w http.ResponseWriter, status int, err error) {
 	data, _ := json.Marshal(said)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	w.Write(append(data, '\n'))
+	_, _ = w.Write(append(data, '\n'))
 }
 
 // failed tells the caller of a stream why it stopped, when the caller did
@@ -875,7 +875,7 @@ func (s *stream) send(name string, v any) {
 	if err != nil {
 		return
 	}
-	fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", name, data)
+	_, _ = fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", name, data)
 	if f, ok := s.w.(http.Flusher); ok {
 		f.Flush()
 	}

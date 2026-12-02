@@ -109,8 +109,12 @@ func TestTimeAndRandom(t *testing.T) {
 		t.Fatal("two expressions got the same random number")
 	}
 	// The step taken again sees the same.
-	b.Eval("Date.now()", scope)
-	b.Eval("new Date().getTime()", scope)
+	if _, err := b.Eval("Date.now()", scope); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Eval("new Date().getTime()", scope); err != nil {
+		t.Fatal(err)
+	}
 	s1, _ := b.Eval("Math.random()", scope)
 	s2, _ := b.Eval("Math.random()", scope)
 	if r1 != s1 || r2 != s2 {

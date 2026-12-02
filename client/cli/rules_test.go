@@ -83,12 +83,14 @@ func working(t *testing.T, ceiling string) (machine, string) {
 func stored(t *testing.T, dir string) []string {
 	t.Helper()
 	var names []string
-	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			names = append(names, path)
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	return names
 }
 
@@ -114,10 +116,18 @@ func Test_client_definition_path_outside_set_refused(t *testing.T) {
 	m.ok("", "init", "--store", storeDir, "--name", "box")
 	root := t.TempDir()
 	inside := filepath.Join(root, "inside")
-	os.MkdirAll(filepath.Join(inside, "sub"), 0o755)
-	os.WriteFile(filepath.Join(root, "outside.js"), []byte(`return "from outside the set"`), 0o644)
-	os.WriteFile(filepath.Join(root, "outside.yaml"), []byte("flow: outside\nstages: {}\n"), 0o644)
-	os.WriteFile(filepath.Join(inside, "in.js"), []byte(`return 1`), 0o644)
+	if err := os.MkdirAll(filepath.Join(inside, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "outside.js"), []byte(`return "from outside the set"`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "outside.yaml"), []byte("flow: outside\nstages: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(inside, "in.js"), []byte(`return 1`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	before := stored(t, storeDir)
 	for _, job := range []string{
 		`{ script: ../outside.js }`,
@@ -129,7 +139,9 @@ func Test_client_definition_path_outside_set_refused(t *testing.T) {
 		`{ script: ./sub/../in.js }`,
 	} {
 		file := filepath.Join(inside, "flow.yaml")
-		os.WriteFile(file, []byte("flow: reads\nstages:\n  it: { job: "+job+" }\n"), 0o644)
+		if err := os.WriteFile(file, []byte("flow: reads\nstages:\n  it: { job: "+job+" }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		for _, command := range [][]string{{"run", "submit"}, {"test"}} {
 			status, out, errOut := m.run("", append(command, file)...)
 			if status != 1 || out != "" || !strings.Contains(errOut, "stages.it") {
@@ -141,7 +153,9 @@ func Test_client_definition_path_outside_set_refused(t *testing.T) {
 		t.Fatalf("a refused definition left something in the store: %v", after)
 	}
 	// One inside the directory is read.
-	os.WriteFile(filepath.Join(inside, "flow.yaml"), []byte("flow: reads\nstages:\n  it: { job: { script: ./in.js } }\n"), 0o644)
+	if err := os.WriteFile(filepath.Join(inside, "flow.yaml"), []byte("flow: reads\nstages:\n  it: { job: { script: ./in.js } }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if out := m.ok("", "test", filepath.Join(inside, "flow.yaml")); !strings.Contains(out, "done") {
 		t.Fatalf("a definition naming a file beside it printed %s", out)
 	}
@@ -317,7 +331,9 @@ func Test_client_run_name_is_one_field_everywhere(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{"hello.yaml": hello, "greet.js": `emit("note", 1); return { text: "hello " + input.name }`})
 	token := filepath.Join(dir, "token")
-	os.WriteFile(token, []byte("the-token-of-sixteen\n"), 0o600)
+	if err := os.WriteFile(token, []byte("the-token-of-sixteen\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	_, saying := m.staying("start", "gateway", "--listen", "127.0.0.1:0", "--token-file", token)
 	address := regexp.MustCompile(`listening on (http://\S+)`)
 	until(t, "the gateway", func() bool { return address.MatchString(saying.String()) })
@@ -334,7 +350,7 @@ func Test_client_run_name_is_one_field_everywhere(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		data, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode != 200 {
 			t.Fatalf("%s %s was answered %d %s", method, path, resp.StatusCode, data)
@@ -346,13 +362,19 @@ func Test_client_run_name_is_one_field_everywhere(t *testing.T) {
 	m.ok("", "run", "show", one, "--wait")
 	var request bytes.Buffer
 	form := multipart.NewWriter(&request)
-	form.WriteField("start", `{"at": "`+location+`", "input": {"name": "y"}}`)
-	form.Close()
+	if err := form.WriteField("start", `{"at": "`+location+`", "input": {"name": "y"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
 	kind = form.FormDataContentType()
 	started := get("POST", "/runs", request.String())
 	kind = ""
 	var answer map[string]any
-	json.Unmarshal([]byte(started), &answer)
+	if err := json.Unmarshal([]byte(started), &answer); err != nil {
+		t.Fatal(err)
+	}
 	two, _ := answer["id"].(string)
 	if two == "" || answer["taken"] != true || len(answer) != 2 {
 		t.Fatalf("a start over HTTP was answered %s", started)
@@ -438,7 +460,9 @@ func Test_client_secret_value_never_on_command_line(t *testing.T) {
 	dir := files(t, map[string]string{"hello.yaml": hello, "greet.js": `return 1`})
 	definition := filepath.Join(dir, "hello.yaml")
 	before := stored(t, storeDir)
-	os.Unsetenv("CORBIE_TEST_TOKEN")
+	if err := os.Unsetenv("CORBIE_TEST_TOKEN"); err != nil {
+		t.Fatal(err)
+	}
 	refused := func(stdin, says string, args ...string) {
 		t.Helper()
 		status, out, errOut := m.run(stdin, args...)
@@ -743,7 +767,9 @@ func Test_client_store_address_not_in_errors(t *testing.T) {
 		t.Setenv("CORBIE_STORE", address)
 		status, out, errOut := m.run("", "run", "ls")
 		check("in the environment", status, out, errOut)
-		os.Unsetenv("CORBIE_STORE")
+		if err := os.Unsetenv("CORBIE_STORE"); err != nil {
+			t.Fatal(err)
+		}
 		viewer := machine{t, filepath.Join(t.TempDir(), "viewer")}
 		viewer.ok("", "client", "trust", card, address)
 		status, out, errOut = viewer.run("", "run", "ls")
@@ -1151,7 +1177,7 @@ func Test_client_model_server_finishes_calls_when_input_ends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	var out, errOut said
 	done := make(chan int, 1)
 	go func() {
@@ -1172,7 +1198,9 @@ func Test_client_model_server_finishes_calls_when_input_ends(t *testing.T) {
 	if strings.Contains(out.String(), "finished") {
 		t.Fatal("the first call was answered before the connection was closed: the test closed it too late")
 	}
-	toServer.Close()
+	if err := toServer.Close(); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case status := <-done:
 		if status != 0 {
@@ -1212,7 +1240,7 @@ func Test_client_model_server_answers_beside_a_call_that_stays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	var out, errOut said
 	done := make(chan int, 1)
 	go func() {
@@ -1239,7 +1267,9 @@ func Test_client_model_server_answers_beside_a_call_that_stays(t *testing.T) {
 	// The host stops the first call and closes the connection: the server
 	// stops, having answered only the second.
 	send(map[string]any{"jsonrpc": "2.0", "method": "notifications/cancelled", "params": map[string]any{"requestId": 1}})
-	toServer.Close()
+	if err := toServer.Close(); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case status := <-done:
 		if status != 0 {
@@ -1379,9 +1409,9 @@ func Test_client_model_told_which_commands_stay(t *testing.T) {
 func Test_client_test_sets_values_and_secrets_at_the_top(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "the token" {
-			io.WriteString(w, "matched")
+			_, _ = io.WriteString(w, "matched")
 		} else {
-			io.WriteString(w, "differs")
+			_, _ = io.WriteString(w, "differs")
 		}
 	}))
 	t.Cleanup(server.Close)
@@ -1411,9 +1441,9 @@ return input.at + " " + input.host + " " + r.body`,
 		t.Fatalf("a test given no value ended %d: %s", status, out)
 	}
 	for says, flags := range map[string][]string{
-		"--value takes NAME=VALUE":        {"--value", "HOST"},
-		`the value "HOST" is given twice`: {"--value", "HOST=a", "--value", "HOST=b"},
-		"--value: ":                       {"--value", "A B=c"},
+		"--value takes NAME=VALUE":                            {"--value", "HOST"},
+		`the value "HOST" is given twice`:                     {"--value", "HOST=a", "--value", "HOST=b"},
+		"--value: ":                                           {"--value", "A B=c"},
 		`--value: "/loc/NAME" is not a name a value can have`: {"--value", "/loc/NAME=x"},
 		"--value applies to one definition":                   {dir, "--value", "HOST=a"},
 	} {

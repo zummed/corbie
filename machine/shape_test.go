@@ -110,7 +110,9 @@ func TestShapeMayLeadBackToItself(t *testing.T) {
 		}
 	}
 	var shape map[string]any
-	json.Unmarshal([]byte(tree), &shape)
+	if err := json.Unmarshal([]byte(tree), &shape); err != nil {
+		t.Fatal(err)
+	}
 	schema, err := CompileShape(shape)
 	if err != nil {
 		t.Fatal(err)

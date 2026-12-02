@@ -182,9 +182,9 @@ func (m Model) check() error {
 	case len(m.Own) > 0 && !slices.Contains(held, "own"):
 		return fmt.Errorf("own: is for a service that is a program, which may have tools of its own; the service %q has none", name)
 	case m.ToolChanges && !slices.Contains(held, "tool_changes"):
-		return fmt.Errorf("the service %q has no way to be sent a change of tools in a message, and takes no tool_changes:", name)
+		return fmt.Errorf("the service %q has no way to be sent a change of tools in a message, and takes no tool_changes:", name) //nolint:staticcheck // ST1005: the message ends with a field
 	case m.ReplyTokens != 0 && !slices.Contains(held, "reply_tokens"):
-		return fmt.Errorf("the service %q is a program, which writes what it writes: it cannot be held to a size of reply, and takes no reply_tokens:", name)
+		return fmt.Errorf("the service %q is a program, which writes what it writes: it cannot be held to a size of reply, and takes no reply_tokens:", name) //nolint:staticcheck // ST1005: the message ends with a field
 	}
 	if service.Program != "" {
 		return nil

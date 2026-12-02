@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/controller/internal/delivery"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
@@ -124,19 +125,6 @@ type changes struct {
 	Before    string   `json:"before,omitzero"`
 	Missing   []string `json:"missing,omitzero"`
 	Untrusted []string `json:"untrusted,omitzero"`
-}
-
-// A located is what the controller keeps at a location: the file recorded
-// there, as a stored definition among the location's blobs, and its tree.
-type located struct {
-	Tree       string   `json:"tree"`
-	Client     string   `json:"client"`
-	Definition blob.Ref `json:"definition"`
-	Hash       string   `json:"hash"`
-	Lifetime   string   `json:"lifetime"`
-	// Runs is how many runs of a keyed or transient file may be running at
-	// once: no limit where it is none.
-	Runs int `json:"runs,omitzero"`
 }
 
 // What a submit did at a location.
@@ -806,7 +794,7 @@ func (p *pass) record(tree, client, location string, file run.SubmitFile, kept t
 			return err
 		}
 		at := store.LocationFile(p.ctl, location)
-		data, err := p.c.ID.Write(at, p.now, noEnd, located{Tree: tree, Client: client, Definition: def, Hash: file.Hash, Lifetime: kept.Lifetime, Runs: kept.Runs}, p.c.ID.Card)
+		data, err := p.c.ID.Write(at, p.now, noEnd, delivery.Location{Tree: tree, Client: client, Definition: def, Hash: file.Hash, Lifetime: kept.Lifetime, Runs: kept.Runs}, p.c.ID.Card)
 		if err != nil {
 			return err
 		}
@@ -1056,23 +1044,8 @@ func (o otherCase) Error() string {
 }
 
 // readLocated reads what is recorded at a location: nil where nothing is.
-func (p *pass) readLocated(location string) (*located, error) {
-	return readLocatedAt(p.ctx, p.store, p.c.ID, location)
-}
-
-// readLocatedAt reads the file recorded at a location with the controller's
-// key: nil where there is none.
-func readLocatedAt(ctx context.Context, s store.Store, id *identity.Identity, location string) (*located, error) {
-	at := store.LocationFile(id.Name, location)
-	data, mark, err := s.Read(ctx, at)
-	if err != nil || mark == store.None {
-		return nil, err
-	}
-	var file located
-	if _, err := identity.Read(data, at, id.Card, id, &file); err != nil {
-		return nil, fmt.Errorf("the file at %s: %w", location, err)
-	}
-	return &file, nil
+func (p *pass) readLocated(location string) (*delivery.Location, error) {
+	return delivery.ReadLocation(p.ctx, p.store, p.c.ID, location)
 }
 
 // located gives the start of a run at a location, from the file recorded
@@ -1138,7 +1111,7 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 		if err != nil {
 			return nil, err
 		}
-		if why := atLimit(s.Location, file.Runs, len(files)); why != "" && !slices.Contains(files, store.Key(p.ctl, s.Location, b.id)) {
+		if why := delivery.AtLimit(s.Location, file.Runs, len(files)); why != "" && !slices.Contains(files, store.Key(p.ctl, s.Location, b.id)) {
 			return no("%s", why)
 		}
 	}

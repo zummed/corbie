@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/controller/internal/delivery"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
@@ -34,7 +35,7 @@ func (p *pass) finish(id string, step *run.Step) error {
 			return err
 		}
 	}
-	if err := p.reserved(step); err != nil {
+	if err := delivery.Reserve(p.ctx, p.env(), step.Asks); err != nil {
 		return err
 	}
 	// What does not depend on anything else is written side by side. A step's
@@ -266,8 +267,11 @@ func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
 		if ask.Job != nil {
 			return p.sendJob(id, step, ask)
 		}
-		if ask.Location != "" {
-			return p.toAddress(id, step, ask)
+		if ask.Location != "" || ask.Client != "" {
+			if ask.Message == "" {
+				return nil // a send to a call's address that answers no call: written in the record, and nowhere else
+			}
+			return delivery.Carry(p.ctx, p.env(), originOf(id, st, step.Number, step.Time, ask.Message), ask)
 		}
 		if ask.To == "" || ask.Undelivered {
 			return nil // written in the record, and nowhere else
@@ -349,13 +353,7 @@ func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
 // to copied into the parent's record. A reference that names no blob is
 // handed up as it is, and opens nothing there as it opened nothing here.
 func (p *pass) handUp(v any, to string) (any, error) {
-	return blob.Walk(v, func(_ string, ref blob.Ref) (any, error) {
-		copied, err := blob.CopyWhole(p.ctx, p.store, ref, p.ctl, store.Blobs(p.ctl, to))
-		if err != nil {
-			return ref.Value(), p.blobError(err)
-		}
-		return copied.Value(), nil
-	})
+	return blob.CopyAll(p.ctx, p.store, v, p.ctl, store.Blobs(p.ctl, to))
 }
 
 // blobError tells a blob that cannot be used from a store that cannot be
@@ -365,6 +363,11 @@ func (p *pass) blobError(err error) error {
 		return nil
 	}
 	return err
+}
+
+// env is what delivery reads and writes with.
+func (p *pass) env() delivery.Env {
+	return delivery.Env{Store: p.store, ID: p.c.ID, Now: p.now, SideBySide: p.c.SideBySide}
 }
 
 // due notes a wake's time, for the pass to say when the next thing is due.
@@ -386,9 +389,8 @@ func (p *pass) send(name string, until time.Time, msg *run.Message, to identity.
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > MaxMessage {
-		return &machine.Error{Status: machine.StatusError,
-			Error: fmt.Sprintf("it is too large: it is %d bytes and a message may be %d; give large values as blobs", len(data), MaxMessage)}, nil
+	if why := delivery.TooLarge(len(data)); why != "" {
+		return &machine.Error{Status: machine.StatusError, Error: why}, nil
 	}
 	written, err := p.store.Write(p.ctx, name, data, store.OnlyIfNew)
 	if err != nil || written || to.Name != p.ctl {

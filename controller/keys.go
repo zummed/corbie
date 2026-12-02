@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/zummed/corbie/controller/internal/delivery"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
@@ -104,22 +106,6 @@ func keyOf(a *machine.Address) string {
 	return *a.Key
 }
 
-// addressText writes an address as a note shows it: /loc, /loc#key, the
-// run, or client:<name>.
-func addressText(a *machine.Address) string {
-	switch {
-	case a == nil:
-		return ""
-	case a.Client != "":
-		return "client:" + a.Client
-	case a.Run != "":
-		return fmt.Sprintf("the run %s at %s", a.Run, a.At)
-	case a.Key != nil:
-		return a.At + "#" + *a.Key
-	}
-	return a.At
-}
-
 // sendingTo is one sender's events to one key at one location.
 type sendingTo struct{ from, at, key string }
 
@@ -180,7 +166,7 @@ func (p *pass) behind(a *arrival, seen *ahead) bool {
 type target struct {
 	holder  string
 	unbegun bool // the holder's start is still waiting
-	file    *located
+	file    *delivery.Location
 	runs    int
 }
 
@@ -236,15 +222,6 @@ func nothingAt(at string) string { return fmt.Sprintf("nothing is recorded at %s
 // location that is not keyed.
 func notKeyed(at string) string { return machine.Addressable(at, machine.LifetimeTransient, true) }
 
-// atLimit says why a location starts no further run, where as many runs
-// count against its limits: { runs } as it allows.
-func atLimit(at string, limit, running int) string {
-	if limit > 0 && running >= limit {
-		return fmt.Sprintf("%s is at its limit of %d runs", at, limit)
-	}
-	return ""
-}
-
 // aim says where a send to { at } or { at, key } goes: to the run that has
 // the key, or to a run it starts, which the caller names; or why it is not
 // delivered. A send to a transient location's { at } always starts one.
@@ -261,48 +238,14 @@ func (t *target) aim(at string, keyed bool) (to string, starts bool, why string)
 	if !keyed && t.file.Lifetime != machine.LifetimeTransient {
 		return "", false, fmt.Sprintf("no run of the singleton at %s is running", at)
 	}
-	if why := atLimit(at, t.file.Runs, t.runs); why != "" {
+	if why := delivery.AtLimit(at, t.file.Runs, t.runs); why != "" {
 		return "", false, why
 	}
 	return "", true, ""
 }
 
-// addressed is one key at one location a step sends to.
+// addressed is one key at one location a step's call or send job goes to.
 type addressed struct{ at, key string }
-
-// readAddresses reads what each send of a step to { at } or { at, key }
-// needs, side by side and once for each. A step that does not fit in a
-// pass is never written, and one pass can read many.
-func (b *build) readAddresses(requests []machine.Request) error {
-	if b.targets == nil {
-		b.targets = map[addressed]*target{}
-	}
-	var places []addressed
-	for _, r := range requests {
-		if r.Send == nil || r.Send.At == nil || r.Send.At.Client != "" || r.Send.At.Run != "" {
-			continue
-		}
-		at := machine.Resolve(b.st.Tree, r.Send.At.At)
-		if store.CheckLocation(at) != nil || r.Send.At.Key != nil && machine.CheckKey(*r.Send.At.Key) != nil {
-			continue
-		}
-		place := addressed{at, keyOf(r.Send.At)}
-		if _, seen := b.targets[place]; !seen {
-			b.targets[place] = nil
-			places = append(places, place)
-		}
-	}
-	found := make([]*target, len(places))
-	err := b.p.each(len(places), func(i int) error {
-		var err error
-		found[i], err = b.p.aimAt(places[i].at, places[i].key, false)
-		return err
-	})
-	for i, place := range places {
-		b.targets[place] = found[i]
-	}
-	return err
-}
 
 // sendsTo says a request sends to a run by its address.
 func sendsTo(r machine.Request) bool { return r.Send != nil && r.Send.At != nil }
@@ -360,12 +303,17 @@ func ceilingOf(client *identity.Trust) permission.Layer {
 
 // sendTo takes a machine's request to send an event to a run by its
 // address. A send the run's own layers refuse ends the run as denied, and it
-// says so; what cannot be delivered is noted in the record and fails
-// nothing.
+// says so; one that cannot be delivered is noted in the record and fails
+// nothing. A send to the address of a call the run took answers the call.
 func (b *build) sendTo(s *machine.Send) (denied bool) {
-	ask := run.Ask{Kind: run.AskEvent, Event: &machine.Event{Name: s.Event, Data: s.Data}}
-	at, why := b.addressAt(s.At)
-	if why == "" && s.At.Job == "" {
+	event := &machine.Event{Name: s.Event, Data: s.Data}
+	if s.At.Job != "" {
+		at, why := b.addressAt(s.At)
+		b.aim(&run.Ask{Kind: run.AskEvent, Event: event}, s, at, why)
+		return false
+	}
+	to := b.resolved(s.At)
+	if at := to.At; to.Client == "" && store.CheckLocation(at) == nil {
 		if b.read.Unfilled != "" {
 			b.end(run.Failed, nil, b.p.failf("%s", b.read.Unfilled))
 			return true
@@ -383,8 +331,34 @@ func (b *build) sendTo(s *machine.Send) (denied bool) {
 		}
 		b.used(permission.Send + ":" + at)
 	}
-	b.aim(&ask, s, at, why)
+	a := delivery.Ask{Origin: originOf(b.id, b.st, b.step.Number, b.time, b.message("send")), To: to, Event: event}
+	ask, err := delivery.Decide(b.p.env(), b.facts, a)
+	if err != nil {
+		b.err = err
+		return true
+	}
+	if ask.Run != "" {
+		b.held(ask.Location, ask.Key, ask.Run)
+	}
+	b.ask(ask)
 	return false
+}
+
+// resolved gives an address with its location read from the run's tree. One
+// the run cannot read, in no tree, is left as it is written.
+func (b *build) resolved(addr *machine.Address) machine.Address {
+	to := *addr
+	if to.Client == "" && (strings.HasPrefix(to.At, "/") || b.st.Tree != "") {
+		to.At = machine.Resolve(b.st.Tree, to.At)
+	}
+	return to
+}
+
+// originOf is a step of a run that asks for a delivery under a message's
+// name.
+func originOf(id string, st *run.State, step int, at time.Time, name string) delivery.Origin {
+	return delivery.Origin{From: *runOf(id, st).Address(), Cause: run.Cause{Run: id, Step: step}, Time: at, Name: name,
+		Seed: st.Seed, Depth: st.Above.Depth}
 }
 
 // addressAt gives the location an address names, read from the run's tree,
@@ -430,11 +404,12 @@ func startBySend(location, key, id string, seed []byte, depth int) *run.Start {
 	return &run.Start{Location: location, Key: key, Run: id, Seed: seed, Above: &run.Above{Depth: depth}}
 }
 
-// aim asks for a send, its layers passed, to the run it goes to: the run
-// with the key or, with none at a keyed location, the run this send starts,
-// worked out once for each key in a step. why says it is not delivered,
-// which is noted in the record. A send job's ask names its message before,
-// since its result follows from it, delivered or not.
+// aim asks for a send job's event, its layers passed, to the run it goes to:
+// the run with the key or, with none at a keyed location, the run this send
+// starts, worked out once for each key in a step. why says it is not
+// delivered, which is noted in the record. A send job's ask names its
+// message before, since its result follows from it, delivered or not. A
+// send to the address of a call the run took answers the call.
 func (b *build) aim(ask *run.Ask, s *machine.Send, at, why string) {
 	addr := s.At
 	ask.Location, ask.Client = at, addr.Client
@@ -486,10 +461,7 @@ func (b *build) aim(ask *run.Ask, s *machine.Send, at, why string) {
 		// another.
 		to = store.RootRun(t.file.Client, b.time, ask.Message)
 		ask.Run = to
-		if keyed {
-			t.holder = to
-		}
-		b.counted(at)
+		b.startedAt(at, ask.Key, to)
 	}
 	ask.To = to
 	b.ask(*ask)
@@ -512,13 +484,30 @@ func (b *build) targetAt(at, key string) (*target, error) {
 	return t, nil
 }
 
-// counted counts a run the step starts at a location, for every key the
-// step reads there, so a later send or call in the step finds it.
-func (b *build) counted(at string) {
-	for place, other := range b.targets {
-		if place.at == at && other != nil {
-			other.runs++
+// startedAt notes a run a call or a send job of the step starts at a
+// location, so a later send or call in the step finds it.
+func (b *build) startedAt(at, key, id string) {
+	b.held(at, key, id)
+	b.facts.Started(at, key, id)
+}
+
+// held notes a run the step starts at a location for the step's calls and
+// send jobs: it has the key, and counts against limits: { runs }.
+func (b *build) held(at, key, id string) {
+	for place, t := range b.targets {
+		switch {
+		case place.at != at || t == nil:
+		case key != "" && place.key == key:
+			t.holder = id
+		default:
+			t.runs++
 		}
+	}
+	if place := (addressed{at, key}); key != "" && b.targets[place] == nil {
+		if b.targets == nil {
+			b.targets = map[addressed]*target{}
+		}
+		b.targets[place] = &target{holder: id}
 	}
 }
 
@@ -551,30 +540,10 @@ func (b *build) sent(a *arrival) {
 }
 
 // refuses says why the run, of the definition given, does not take an event
-// sent to it by its address: it is at another location, its type takes no
-// sent event, the event has a name of Corbie's or of its own, or its
-// receive: does not list the sender. It gives "" where it takes the event.
+// sent to it by its address, or "" where it takes it.
 func (b *build) refuses(msg *run.Message, def *machine.Definition) string {
-	name, call := msg.Event.Name, isCallEvent(msg)
-	switch {
-	case msg.To.At != b.st.Location && !(msg.To.At == "" && msg.Sender != nil && msg.Sender.Client == store.RunClient(b.id)):
-		// The tree's client names a run of its own by its ID alone.
-		return fmt.Sprintf("the run %s is not at %s", b.id, msg.To.At)
-	case !machine.Receives(def) && (call || !(msg.Start != nil && msg.Start.Run == b.id)):
-		// A send that starts a run of a flow or an agent is its start.
-		return fmt.Sprintf("the run %s is a %s, which takes no sent event", b.id, def.Type)
-	case machine.Reserved(name) && !call || machine.Owns(def, name):
-		return fmt.Sprintf("%q is the name of an event the run gives itself", name)
-	case !b.receives(def, msg.Sender, name):
-		return fmt.Sprintf("%s does not receive %s from %s", b.st.Location, name, addressText(msg.Sender))
-	}
-	return ""
-}
-
-// isCallEvent says a message is the event call that a call job sent: its
-// sender names the job. Only the controller writes the sender.
-func isCallEvent(msg *run.Message) bool {
-	return msg.Event != nil && msg.Event.Name == machine.Call && msg.Sender != nil && msg.Sender.Job != ""
+	r := delivery.Receiver{ID: b.id, Location: b.st.Location, Tree: b.st.Tree, Definition: def}
+	return r.Refuses(msg)
 }
 
 // receives says whether a definition's receive: lists a sender for an
@@ -596,29 +565,20 @@ func (b *build) undeliver(a *arrival, why string) {
 // cannot take it: it goes on to the run that has the key.
 func (b *build) move(a *arrival) { b.out.dropped = append(b.out.dropped, dropped{a: a, move: true}) }
 
-// notDelivered is the note that tells the sender of an event why it was not
-// delivered.
-func notDelivered(msg *run.Message, why string) string {
-	if isCallEvent(msg) {
-		return fmt.Sprintf("the call to %s was not delivered: %s", addressText(msg.To), why)
-	}
-	return fmt.Sprintf("the event %s sent to %s was not delivered: %s", msg.Event.Name, addressText(msg.To), why)
-}
-
 // told asks for what tells the sender of an event, which a step left out,
 // why it was not delivered.
 func (b *build) told(a *arrival, why string) {
-	if isCallEvent(a.msg) {
+	if delivery.IsCall(a.msg) {
 		// A call that is not delivered fails its job.
 		b.ask(run.Ask{Kind: run.AskAnswer, To: a.msg.From, Answer: a.msg.Sender.Job, Message: b.message("answer"),
-			Error: &machine.Error{Status: machine.StatusError, Error: notDelivered(a.msg, why)}, Final: true})
+			Error: &machine.Error{Status: machine.StatusError, Error: delivery.NotDelivered(a.msg, why)}, Final: true})
 		return
 	}
 	if client, message, ok := a.client(); ok {
 		b.ask(run.Ask{Kind: run.AskReceipt, Sender: client, Message: message, Receipt: &run.Receipt{Refused: why}})
 		return
 	}
-	b.ask(run.Ask{Kind: run.AskTell, To: a.msg.From, Message: noteName(a.name), Text: notDelivered(a.msg, why)})
+	b.ask(run.Ask{Kind: run.AskTell, To: a.msg.From, Message: noteName(a.name), Text: delivery.NotDelivered(a.msg, why)})
 }
 
 // noteName is the name of the note that a message was not delivered.
@@ -729,16 +689,6 @@ func (p *pass) free(id, at, key string) error {
 	return err
 }
 
-// toAddress carries out a send action to a run by its address. An event
-// that cannot be written is noted in the sender's record.
-func (p *pass) toAddress(id string, step *run.Step, ask *run.Ask) error {
-	msg, failure, err := p.addressed(id, step, ask)
-	if err != nil || failure == nil {
-		return err
-	}
-	return p.tell(id, id, ask.Message+".note", notDelivered(msg, failure.Error), asked(id, step))
-}
-
 // sendJob carries out a send job: its event, and then its result, done with
 // no output. An event that cannot be written fails the job.
 func (p *pass) sendJob(id string, step *run.Step, ask *run.Ask) error {
@@ -800,22 +750,6 @@ func (p *pass) addressed(id string, step *run.Step, ask *run.Ask) (*run.Message,
 	return msg, failure, err
 }
 
-// reserved writes the key's file for each run the step's sends and calls
-// start at a key, side by side, before any of their messages is written.
-func (p *pass) reserved(step *run.Step) error {
-	var asks []*run.Ask
-	for i := range step.Asks {
-		ask := &step.Asks[i]
-		if (ask.Kind == run.AskEvent || ask.Kind == run.AskCall) && ask.Key != "" && ask.Run != "" {
-			asks = append(asks, ask)
-		}
-	}
-	return p.each(len(asks), func(i int) error {
-		ask := asks[i]
-		return p.reserve(ask.Run, ask.Location, ask.Key, store.Message(p.ctl, p.ctl, ask.Message))
-	})
-}
-
 // tell writes a note into a run's record, as a step of the controller's own,
 // whether or not the run has ended. Its cause is the step the note is about.
 func (p *pass) tell(to, from, message, text string, cause *run.Cause) error {
@@ -850,14 +784,14 @@ func (p *pass) undeliver(a *arrival, why string) error {
 	if err != nil || !gone {
 		return err
 	}
-	if isCallEvent(a.msg) {
+	if delivery.IsCall(a.msg) {
 		// A call that is not delivered fails its job.
-		failure := &machine.Error{Status: machine.StatusError, Error: notDelivered(a.msg, why)}
+		failure := &machine.Error{Status: machine.StatusError, Error: delivery.NotDelivered(a.msg, why)}
 		msg := jobFailed(a.msg.From, a.msg.Run, a.msg.Sender.Job, a.msg.Cause, failure, true)
 		_, err := p.send(store.Message(p.ctl, p.ctl, noteName(a.name)), noEnd, msg, p.c.ID.Card)
 		return err
 	}
-	return p.tell(a.msg.From, a.msg.Run, noteName(a.name), notDelivered(a.msg, why), a.msg.Cause)
+	return p.tell(a.msg.From, a.msg.Run, noteName(a.name), delivery.NotDelivered(a.msg, why), a.msg.Cause)
 }
 
 // redirect moves on an event sent to { at } or { at, key } whose run cannot
@@ -936,7 +870,7 @@ func (p *pass) redirect(a *arrival) error {
 		return nil
 	}
 	base, tail := a.name[strings.LastIndexByte(a.name, '/')+1:], id[strings.LastIndexByte(id, '/')+1:]
-	return p.tell(msg.From, id, base+".moved."+tail, fmt.Sprintf("the event %s sent to %s went to the run %s, not %s", msg.Event.Name, addressText(msg.To), id, before), msg.Cause)
+	return p.tell(msg.From, id, base+".moved."+tail, fmt.Sprintf("the event %s sent to %s went to the run %s, not %s", msg.Event.Name, delivery.AddressText(msg.To), id, before), msg.Cause)
 }
 
 // startedBy gives the run a moved event to a key starts where no run has

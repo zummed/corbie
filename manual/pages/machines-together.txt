@@ -108,11 +108,13 @@ A statechart sends to a run by its address
       step 1  -> send knock to /house/room#1 · started <id>
       step 1  -> send leave to /house/room#1 · <id>
       step 1  -> send ring to /house/bell · undelivered: nothing is recorded at /house/bell
-      step 2  done
+      step 2  -> the event ring sent to /house/bell was not delivered: nothing is recorded at /house/bell
+      step 3  done
 
 `room.yaml` is keyed: it has a run for each key. The first send finds no run
 with the key `1`, so it starts one, with the event's data as its input. The
-second goes to that run, and nothing is recorded at `/house/bell`.
+second goes to that run. Nothing is recorded at `/house/bell`, so the third is
+not delivered, and the controller writes a note of why in the record.
 
 - `send:room` in `allow:` lets the statechart send to `/house/room`. A send it
   does not allow fails the statechart as `denied`.

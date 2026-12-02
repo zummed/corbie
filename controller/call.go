@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/controller/internal/delivery"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
@@ -127,10 +128,12 @@ func (b *build) call(job *run.Going) {
 			b.fail(job, "%s", why)
 			return
 		}
-		b.counted(at)
 	}
 	message := b.message("call")
 	job.Called = store.RootRun(file.Client, b.time, message)
+	if file.Runs > 0 {
+		b.startedAt(at, "", job.Called)
+	}
 	b.ask(run.Ask{Kind: run.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Run: job.Called, Message: message})
 }
 
@@ -138,7 +141,7 @@ func (b *build) call(job *run.Going) {
 // has the key, or to the run the call starts at a key: the event call, with
 // the input as its data, as a send there goes. The job waits for the answer
 // until its timeout. A call that goes to no run fails the job at once.
-func (b *build) callRun(job *run.Going, at string, file *located) {
+func (b *build) callRun(job *run.Going, at string, file *delivery.Location) {
 	keyed := job.Call.Key != nil
 	switch {
 	case !keyed && file.Lifetime == machine.LifetimeKeyed:
@@ -168,8 +171,7 @@ func (b *build) callRun(job *run.Going, at string, file *located) {
 	message := b.message("call")
 	if starts {
 		to = store.RootRun(t.file.Client, b.time, message)
-		t.holder = to
-		b.counted(at)
+		b.startedAt(at, key, to)
 	}
 	job.Answer = true
 	job.Due = b.sendTime().Add(time.Duration(timeout(job)))
@@ -307,7 +309,7 @@ func (p *pass) called(id string, step *run.Step, ask *run.Ask) error {
 // the client's input copied into that run's record. That run answers the
 // client: its first step writes the receipt, and its end the result beside
 // it. A call done again writes the same start.
-func (b *build) callIn(start *arrival, file *located, s *run.Start) error {
+func (b *build) callIn(start *arrival, file *delivery.Location, s *run.Start) error {
 	p := b.p
 	answered, err := p.answered(start)
 	if err != nil {
@@ -474,7 +476,7 @@ func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded
 		return machine.Recorded{}, err
 	}
 	if sender := b.run().Address(); !machine.ReceivesFrom(target, file.Tree, sender, machine.Call) {
-		return machine.Recorded{Refused: fmt.Sprintf("%s does not receive a call from %s", at, addressText(sender))}, nil
+		return machine.Recorded{Refused: fmt.Sprintf("%s does not receive a call from %s", at, delivery.AddressText(sender))}, nil
 	}
 	return machine.Recorded{Description: target.Description, Input: target.Input, Type: target.Type, Lifetime: file.Lifetime}, nil
 }

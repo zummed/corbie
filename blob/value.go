@@ -288,3 +288,19 @@ func CopyWhole(ctx context.Context, s store.Store, ref Ref, ctl, dir string) (Re
 	}
 	return Copy(ctx, s, ref, ctl, dir)
 }
+
+// CopyAll gives a value with every blob it refers to copied whole into a
+// directory of blobs. A reference to a blob that cannot be used is kept as
+// it is, and opens nothing there as it opened nothing where it was.
+func CopyAll(ctx context.Context, s store.Store, v any, ctl, dir string) (any, error) {
+	return Walk(v, func(_ string, ref Ref) (any, error) {
+		copied, err := CopyWhole(ctx, s, ref, ctl, dir)
+		if Unusable(err) {
+			return ref.Value(), nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return copied.Value(), nil
+	})
+}

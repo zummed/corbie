@@ -265,9 +265,10 @@ The controller carries out a set or a remove only where the client may set there
 Addresses and `receive:` are written as machine.md says.
 
 1. While the sender's step is worked out, the controller checks `send:` in every permission layer of the sender. A refusal is `denied` (see permission.md).
-2. It names the receiving run, and writes the message when it carries out the step.
-3. The receiving run takes the message only if its `receive:` lists the sender, by default every location and the client of its own tree. A run checks the definition it started with, and a run about to start checks its location's file.
-4. The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`, whatever a client wrote.
+2. It names the receiving run, or the run the send starts, from what the store held before the step. For a `send:` action it checks there the receiver's `receive:`, the location's `limits: { runs }` and the message's size.
+3. When it carries out the step, it writes the key's file of a run the send starts, then the blobs the event names into the receiving run's record, then the message.
+4. The receiving run takes the message only if its `receive:` lists the sender, by default every location and the client of its own tree. A run checks the definition it started with, and a run about to start checks its location's file.
+5. The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`, whatever a client wrote.
 
 The sender's record names the run the step named, or the run the send started, and the receiving run's record names the sender.
 
@@ -282,9 +283,10 @@ These sends are noted as undelivered in the sender's record and fail nothing:
 - The send would start a run, and its location has `limits: { runs }` running already.
 - The event is named `start`, `done`, `failed`, `call`, a timer's name or a ticket's name.
 - The address names a run by its ID that is not at the location the address gives, or a client.
+- The message would be larger than 256 KiB.
 - A run that had kept the event under `defer:` was cancelled.
 
-An undelivered message is deleted, and then a note goes to the sender's record, written after the sender's end if it has ended. A controller stopped between the two writes no note, and a note written twice, as by a carry-out done again, is in the record once.
+A note in the sender's record reads `the event <name> sent to <address> was not delivered: <reason>`, written after the sender's end if it has ended. A `send:` action that its step finds undelivered writes no message, and its note is written as the step is carried out; a send job's step gives the reason on its own line. An undelivered message is deleted, and then the note is written: a controller stopped between the two writes no note, and a note written twice, as by a carry-out done again, is in the record once.
 
 Events from one run to one run arrive once each, in the order sent, and nothing is promised between two senders.
 

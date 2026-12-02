@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/controller/internal/delivery"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/store"
 )
@@ -48,7 +49,7 @@ func ReadTree(ctx context.Context, s store.Store, ctl *identity.Identity, prefix
 // ReadRecorded reads the file recorded at a location, with the controller's
 // key. It gives nil where there is none.
 func ReadRecorded(ctx context.Context, s store.Store, ctl *identity.Identity, location string) (*Recorded, error) {
-	file, err := readLocatedAt(ctx, s, ctl, location)
+	file, err := delivery.ReadLocation(ctx, s, ctl, location)
 	if err != nil || file == nil {
 		return nil, err
 	}

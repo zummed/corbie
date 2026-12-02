@@ -1,0 +1,148 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/identity"
+	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
+	"github.com/zummed/corbie/store"
+)
+
+// Read reads what the store says of each address, side by side and once for
+// each. A client's address, and one that names no location or no key, is
+// not read: Decide refuses it before it looks.
+func Read(ctx context.Context, env Env, to []machine.Address) (*Facts, error) {
+	f := &Facts{Places: map[Place]*Target{}, Runs: map[string]*Receiver{}}
+	var places []Place
+	var runs []string
+	for _, a := range to {
+		switch {
+		case a.Client != "" || store.CheckLocation(a.At) != nil:
+		case a.Run != "":
+			if _, seen := f.Runs[a.Run]; !seen {
+				f.Runs[a.Run] = nil
+				runs = append(runs, a.Run)
+			}
+		case a.Key != nil && machine.CheckKey(*a.Key) != nil:
+		default:
+			place := Place{At: a.At}
+			if a.Key != nil {
+				place.Key = *a.Key
+			}
+			if _, seen := f.Places[place]; !seen {
+				f.Places[place] = nil
+				places = append(places, place)
+			}
+		}
+	}
+	r := &reader{ctx: ctx, env: env, defs: map[string]*machine.Definition{}}
+	targets, receivers := make([]*Target, len(places)), make([]*Receiver, len(runs))
+	err := store.Each(ctx, env.SideBySide, len(places)+len(runs), func(i int) error {
+		var err error
+		if i < len(places) {
+			targets[i], err = r.place(places[i])
+		} else {
+			receivers[i-len(places)], err = r.running(runs[i-len(places)])
+		}
+		return err
+	})
+	for i, place := range places {
+		f.Places[place] = targets[i]
+	}
+	for i, id := range runs {
+		f.Runs[id] = receivers[i]
+	}
+	return f, err
+}
+
+// A reader reads facts for one step, each definition once.
+type reader struct {
+	ctx  context.Context
+	env  Env
+	mu   sync.Mutex
+	defs map[string]*machine.Definition
+}
+
+// place reads what a send to { at } or { at, key } needs: the key's file
+// and the run it names, the location's file and its definition, and, where
+// no run has the key at a location with limits: { runs }, its key files. A
+// send takes the file's word: an event moves on from a run that has ended.
+func (r *reader) place(p Place) (*Target, error) {
+	s, ctl := r.env.Store, r.env.ID
+	t := &Target{}
+	file, _, err := run.ReadKey(r.ctx, s, ctl.Card, ctl, store.Key(ctl.Name, p.At, p.Key), p.Key)
+	if err != nil && !altered(err) {
+		return nil, err
+	}
+	if file != nil {
+		t.Holder = file.Run
+		if t.Running, err = r.running(file.Run); err != nil {
+			return nil, err
+		}
+	}
+	if t.File, err = ReadLocation(r.ctx, s, ctl, p.At); err != nil && !altered(err) {
+		return nil, err
+	}
+	if t.File == nil {
+		return t, nil
+	}
+	if t.Definition, err = r.definition(t.File.Definition); err != nil {
+		return nil, err
+	}
+	if t.File.Runs > 0 && t.Holder == "" {
+		names, err := store.Names(s.List(r.ctx, store.Keys(ctl.Name, p.At)))
+		if err != nil {
+			return nil, err
+		}
+		t.Runs = len(names)
+	}
+	return t, nil
+}
+
+// running reads a run as an event is checked against it: nil where it has
+// no step or is not running.
+func (r *reader) running(id string) (*Receiver, error) {
+	if store.CheckRun(id) != nil {
+		return nil, nil
+	}
+	ctl := r.env.ID
+	step, err := run.Current(r.ctx, r.env.Store, ctl.Card, ctl, id)
+	if err != nil && !altered(err) || step == nil || step.State.Status != run.Running {
+		return nil, err
+	}
+	st := &step.State
+	def, err := r.definition(st.Definition)
+	if err != nil {
+		return nil, err
+	}
+	return &Receiver{ID: id, Location: st.Location, Tree: st.Tree, Definition: def}, nil
+}
+
+// definition reads a stored definition once: nil where it cannot be read,
+// and the run that has it fails as it reads it.
+func (r *reader) definition(ref blob.Ref) (*machine.Definition, error) {
+	r.mu.Lock()
+	def, ok := r.defs[ref.At]
+	r.mu.Unlock()
+	if ok {
+		return def, nil
+	}
+	def, err := machine.Load(r.ctx, r.env.Store, ref)
+	if errors.Is(err, machine.ErrDefinition) {
+		def, err = nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	r.defs[ref.At] = def
+	r.mu.Unlock()
+	return def, nil
+}
+
+// altered says a file did not check: it is read as no file.
+func altered(err error) bool { return errors.Is(err, identity.ErrAltered) }

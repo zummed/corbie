@@ -63,9 +63,6 @@ const (
 	wakeBatch = 1000
 )
 
-// MaxMessage is the largest a message may be.
-const MaxMessage = 256 << 10
-
 // pass is one pass over the store. Nothing outlives it.
 type pass struct {
 	c   *Controller

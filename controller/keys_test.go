@@ -167,7 +167,8 @@ func (w *world) keyNotes(id string) []string {
 			switch {
 			case ask.Kind == run.AskNote:
 				notes = append(notes, ask.Text)
-			case ask.Kind == run.AskEvent && ask.Undelivered && ask.Name == "":
+			case ask.Kind == run.AskEvent && ask.Undelivered && ask.Name == "" && ask.Message == "":
+				// A send with a message has its note, which says why.
 				notes = append(notes, ask.Text)
 			}
 		}
@@ -2019,4 +2020,36 @@ func (w *world) keyedTo(name, at string) bool {
 	var msg run.Message
 	_, err = identity.Read(data, name, w.ctl.Card, w.ctl, &msg)
 	return err == nil && msg.Kind == run.KindSend && msg.To != nil && msg.To.At == at && msg.To.Key != nil
+}
+
+// A send action that is not delivered is noted in the sender's record one
+// way, whatever the reason: a note that names the event, the address and
+// why, beside the step's own line.
+func Test_controller_send_not_delivered_is_noted_one_way(t *testing.T) {
+	w := newWorld(t)
+	sender := w.rooms(map[string]string{"/t/picky": `
+		statechart: picky
+		receive: [client:b]
+		initial: a
+		states:
+		  a: { on: { rang: a } }
+	`})
+	w.tell(sender, "ring", map[string]any{"at": "none"})
+	w.tell(sender, "ring", map[string]any{"at": "picky"})
+	w.settle()
+	var notes []string
+	for _, step := range w.steps(sender) {
+		for _, ask := range step.Asks {
+			if ask.Kind == run.AskNote {
+				notes = append(notes, ask.Text)
+			}
+		}
+	}
+	want := []string{
+		"the event rang sent to /t/none was not delivered: nothing is recorded at /t/none",
+		"the event rang sent to /t/picky was not delivered: /t/picky does not receive rang from the run " + sender + " at /t/router",
+	}
+	if !slices.Equal(notes, want) {
+		t.Fatalf("the record notes %q", notes)
+	}
 }

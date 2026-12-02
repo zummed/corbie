@@ -205,24 +205,33 @@ func SentTo(ask *run.Ask) string {
 // Undelivered gives each send that was not delivered, from the record of
 // every run this client lists and of everything below each: a send the
 // step that sent it knew would not be delivered, and one the controller
-// noted afterwards.
+// noted afterwards. A send whose note is in the record is given once, by
+// its note, which is named for the send's message.
 func (c *Client) Undelivered(ctx context.Context) ([]Undelivered, error) {
 	runs, err := c.List(ctx, Filter{Finished: true})
 	if err != nil {
 		return nil, err
 	}
-	var found []Undelivered
+	// found is each in the order of the records, with the message it is
+	// about: the message a note is named for, or a step's send.
+	type found struct {
+		Undelivered
+		message string
+		note    bool
+	}
+	var all []found
 	add := func(e Entry) {
 		for _, event := range e.Events {
 			text, _ := event.Data.(string)
 			if event.Own && event.Name == run.KindNote && strings.Contains(text, " was not delivered: ") {
-				found = append(found, Undelivered{Text: text})
+				name := event.Source[strings.LastIndexByte(event.Source, '/')+1:]
+				all = append(all, found{Undelivered: Undelivered{Text: text}, message: strings.TrimSuffix(name, ".note"), note: true})
 			}
 		}
 		for _, ask := range e.Asks {
 			if ask.Kind == run.AskEvent && ask.Undelivered {
 				text := fmt.Sprintf("the event %s sent to %s was not delivered: %s", ask.Event.Name, SentTo(&ask), cmp.Or(ask.Text, "it is not running"))
-				found = append(found, Undelivered{Text: text, Location: ask.Location})
+				all = append(all, found{Undelivered: Undelivered{Text: text, Location: ask.Location}, message: ask.Message})
 			}
 		}
 	}
@@ -234,7 +243,25 @@ func (c *Client) Undelivered(ctx context.Context) ([]Undelivered, error) {
 			return nil, err
 		}
 	}
-	return found, nil
+	noted, located := map[string]bool{}, map[string]string{}
+	for _, f := range all {
+		if f.note {
+			noted[f.message] = true
+		} else if f.message != "" {
+			located[f.message] = f.Location
+		}
+	}
+	var sends []Undelivered
+	for _, f := range all {
+		switch {
+		case f.note:
+			f.Location = located[f.message]
+			sends = append(sends, f.Undelivered)
+		case !noted[f.message] || f.message == "":
+			sends = append(sends, f.Undelivered)
+		}
+	}
+	return sends, nil
 }
 
 // Problems gives what is wrong with each file of the tree that is no

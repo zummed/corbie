@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/controller/internal/delivery"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
@@ -73,7 +74,8 @@ type build struct {
 	sources []*arrival            // where each came from
 	index   int                   // how many messages the step has named
 	read    *stepOut              // what the step read of the definition
-	targets map[addressed]*target // what each key a step sends to has
+	facts   *delivery.Facts       // what each address the step's send actions name has
+	targets map[addressed]*target // what each key the step's calls and send jobs name has
 	// fromLocation says the run starts from its location's file, which its
 	// first step copies into its record.
 	fromLocation bool
@@ -922,9 +924,18 @@ func (b *build) apply(requests []machine.Request) error {
 		b.end(run.Failed, nil, b.p.failf("a machine made while running sends only to its parent and its children, calls nothing and runs no command"))
 		return nil
 	}
-	if err := b.readAddresses(requests); err != nil {
+	// What each send action of the step needs is read once, side by side.
+	var to []machine.Address
+	for _, r := range requests {
+		if sendsTo(r) && r.Send.At.Job == "" {
+			to = append(to, b.resolved(r.Send.At))
+		}
+	}
+	facts, err := delivery.Read(b.p.ctx, b.p.env(), to)
+	if err != nil {
 		return err
 	}
+	b.facts = facts
 	// A send to a child waits until the step's jobs have been taken: one
 	// made on entering a state, to that state's own child, is for the child
 	// the same step starts.
@@ -1384,14 +1395,14 @@ func (b *build) end(status string, output any, e *machine.Error) {
 	// failure.
 	if st.Above.Parent == "" && st.Above.Cause.Run != "" && st.Above.CallJob == "" && status == run.Failed && b.step.Number == 1 {
 		b.ask(run.Ask{Kind: run.AskTell, To: st.Above.Cause.Run, Message: b.message("tell"),
-			Text: fmt.Sprintf("the run %s, started by a send to %s, failed in its first step, which took the event: %s", b.id, addressText(&machine.Address{At: st.Location, Key: runOf(b.id, st).Key}), e.Error)})
+			Text: fmt.Sprintf("the run %s, started by a send to %s, failed in its first step, which took the event: %s", b.id, delivery.AddressText(&machine.Address{At: st.Location, Key: runOf(b.id, st).Key}), e.Error)})
 	}
 }
 
 // unkept notes, in the record of each run that sent one, the events a
 // cancelled run kept to take later: they are not delivered.
 func (b *build) unkept() {
-	at := addressText(&machine.Address{At: b.st.Location, Run: b.id})
+	at := delivery.AddressText(&machine.Address{At: b.st.Location, Run: b.id})
 	for _, event := range machine.Kept(b.st.Type, b.st.Inner) {
 		var sender string
 		switch {
@@ -1655,7 +1666,7 @@ func (b *build) taken(start *arrival, def *machine.Definition, call bool) (given
 		}
 	}
 	if call && !b.receives(def, start.msg.Sender, machine.Call) {
-		b.noCall(start, fmt.Sprintf("%s does not receive a call from %s", b.st.Location, addressText(start.msg.Sender)))
+		b.noCall(start, fmt.Sprintf("%s does not receive a call from %s", b.st.Location, delivery.AddressText(start.msg.Sender)))
 		return false, true
 	}
 	return given, false

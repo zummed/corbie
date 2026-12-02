@@ -133,18 +133,15 @@ func Test_runner_unreadable_channel_stops_job_and_fails_it(t *testing.T) {
 		w.job(w.ctl, name, `return "ran"`, nil)
 		r := w.runner("all")
 		r.Command = []string{os.Args[0], "job-that-says", file, said}
-		end := passing(r)
-		pid := numbered(t, file)
-		soon(t, "the job to be answered", func() bool { return w.results()[name] != nil })
+		// The pass ends once the job is answered.
+		pass(t, r)
 		got := w.results()[name]
-		if got.Status != machine.StatusError || !strings.Contains(got.Error.Error, "could not be read") {
+		if got == nil || got.Status != machine.StatusError || !strings.Contains(got.Error.Error, "could not be read") {
 			t.Errorf("%s on the channel: the job's result is %+v", name, got)
 		}
 		// The process had not ended by itself: the runner stopped it.
+		pid := numbered(t, file)
 		soon(t, "the job's process to be stopped", func() bool { return ended(pid) })
-		if err := end(); err != nil {
-			t.Fatal(err)
-		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,17 @@ func hangs(file string) {
 	_, _ = fmt.Fprintln(f, os.Getpid())
 	_ = f.Close()
 	time.Sleep(time.Hour)
+}
+
+// stepThatCounts is the argument that makes the test binary a step's
+// process that notes its start in a file, then takes the step.
+const stepThatCounts = "step-that-counts"
+
+func counts(file string) {
+	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	_, _ = fmt.Fprintln(f, os.Getpid())
+	_ = f.Close()
+	controller.StepMain()
 }
 
 // stepThatSaysTooMuch is the argument that makes the test binary a step's
@@ -208,6 +220,27 @@ func Test_controller_made_step_lost_twice_fails_its_machine(t *testing.T) {
 	}
 	if got := w.outcome(id); !strings.Contains(got, "failed after go: the step was taken 2 times") || !strings.Contains(got, "waiting: 0") {
 		t.Fatal(got)
+	}
+}
+
+const scripted = "flow: scripted\nstages:\n  a: { job: ./step.js }\n"
+
+// A step worked out more than once runs its process once: the first step
+// of a made machine whose job goes to a runner is worked out again for its
+// answer, and again for the runners.
+func Test_controller_made_step_runs_its_process_once(t *testing.T) {
+	w := newWorld(t)
+	id := w.startMade(scripted)
+	file := filepath.Join(t.TempDir(), "started")
+	w.ctrl.Command = []string{os.Args[0], stepThatCounts, file}
+	w.pass() // the machine above asks for the machine below
+	w.pass()
+	if got := started(file); got != 1 {
+		t.Fatalf("one step started %d processes", got)
+	}
+	steps := w.steps(w.child(id))
+	if len(steps) != 1 || len(steps[0].Asks) == 0 || !slices.ContainsFunc(steps[0].Asks, func(a run.Ask) bool { return a.Kind == run.AskScript }) {
+		t.Fatalf("the machine below took %+v", steps)
 	}
 }
 

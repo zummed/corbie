@@ -63,7 +63,10 @@ func (p *pass) advance(id string, waiting []*arrival) error {
 			continue
 		}
 		taken, err := p.take(id, latest, waiting)
-		if errors.Is(err, errLeft) {
+		if err == nil && taken.left {
+			if taken.more {
+				p.later()
+			}
 			return nil // what is waiting waits for a later pass
 		}
 		if err == nil && taken.claim != nil {

@@ -20,6 +20,8 @@ import (
 //     worked out is thrown away.
 //  3. take reads every need side by side, and works the step out again from
 //     the same latest step and arrivals, until nothing is missing.
+//  4. For a machine made while running, the answer to the step's input is a
+//     need of its own: take notes the step is tried, then runs its process.
 //
 // A fact is read once in a pass, so each attempt adds at least one, and a
 // step that still lacks one after maxAttempts is a fault in the controller.
@@ -37,9 +39,9 @@ type facts struct {
 	prefixes map[string]string          // why the run's client may not name a tree at a prefix; "" where it may
 
 	runnersRead bool
-	// made is the answer of the step's process, for a machine made while
-	// running: the process runs once for the step.
-	made *madeAnswer
+	// made are the answers of the process of a machine made while running,
+	// by the step's input: the process runs once for the step.
+	made map[string]*madeAnswer
 	// copied is the copy of a location's file a first step made in the
 	// run's record: it is made once for the step.
 	copied blob.Ref
@@ -59,16 +61,20 @@ type needs struct {
 	to       []machine.Address
 	heads    []string
 	prefixes []string
+	// made is the input of a step of a machine made while running, whose
+	// answer is the step's alone to read.
+	made *stepIn
 }
 
 // newFacts gives a step's facts before anything is read.
 func newFacts() *facts {
-	return &facts{defs: map[string]loaded{}, trust: map[string]*identity.Trust{}, heads: map[string]*run.Head{}, prefixes: map[string]string{}}
+	return &facts{defs: map[string]loaded{}, trust: map[string]*identity.Trust{}, heads: map[string]*run.Head{}, prefixes: map[string]string{},
+		made: map[string]*madeAnswer{}}
 }
 
 // none says nothing was missing.
 func (n *needs) none() bool {
-	return len(n.defs)+len(n.trust)+len(n.to)+len(n.heads)+len(n.prefixes) == 0 && !n.runners
+	return len(n.defs)+len(n.trust)+len(n.to)+len(n.heads)+len(n.prefixes) == 0 && !n.runners && n.made == nil
 }
 
 // fill reads what a step lacked into its facts, side by side, the trees
@@ -202,6 +208,24 @@ func (b *build) prefixRefused(at string) (string, bool) {
 		b.needs.prefixes = need(b.needs.prefixes, at)
 	}
 	return why, read
+}
+
+// made gives the answer of a machine made while running to a step's input.
+// Only an attempt that lacked nothing before it lists the input: in any
+// other, the input may not be the step's.
+func (b *build) made(in *stepIn) (*madeAnswer, bool, error) {
+	if !b.needs.none() {
+		return nil, false, nil
+	}
+	key, err := madeKey(in)
+	if err != nil {
+		return nil, false, err
+	}
+	answer, read := b.facts.made[key]
+	if !read {
+		b.needs.made = in
+	}
+	return answer, read, nil
 }
 
 // addressed says whether what each address has is read, and lists those

@@ -36,6 +36,9 @@ type taken struct {
 	// written, and start what started the run.
 	claim *delivery.Claim
 	start *arrival
+	// left says the step is left for a later pass, and more that the next
+	// pass is to begin at once.
+	left, more bool
 }
 
 // dropped is a message or a wake that led to no step. A client's message
@@ -92,7 +95,7 @@ type build struct {
 
 // take gives what is waiting for a run to its next step. It reads the run's
 // definition, works the step out, and while the step lacks facts, reads
-// them and works it out again.
+// them, or runs the step's process, and works it out again.
 func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, error) {
 	// Messages are taken before wakes, whatever order they were found in: a
 	// result that has arrived wins over its own due time.
@@ -118,6 +121,12 @@ func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, er
 		}
 		if n == maxAttempts {
 			return nil, fmt.Errorf("the step of the run %s still lacked facts after %d attempts: a fault in the controller", id, maxAttempts)
+		}
+		if lacks.made != nil {
+			if left, err := p.made(f, lacks.made); err != nil || left != nil {
+				return left, err
+			}
+			continue
 		}
 		if err := p.fill(f, lacks, client); err != nil {
 			return nil, err
@@ -821,19 +830,31 @@ func (b *build) consult() (ignored []int, stepped bool, err error) {
 	return b.follow(read)
 }
 
-// readStep gives what a step reads of a definition: in a process of its own
-// for a machine made while running, and here for any other. s and start are the start of a run's first step. It gives
-// nothing where the machine ended instead.
+// readStep gives what a step reads of a definition: what its process
+// answered for a machine made while running, and read here for any other.
+// s and start are the start of a run's first step. It gives nothing where
+// the machine ended instead, or the answer is not read.
 func (b *build) readStep(s *run.Start, start *arrival) (*stepOut, error) {
 	if !b.st.Above.Made {
 		return b.readDefinition(s), nil
 	}
-	if !b.needs.none() {
-		// The attempt is thrown away: the process runs in an attempt that
-		// lacks nothing before it, and later attempts take its answer.
+	in := &stepIn{Run: b.id, Definition: b.def, State: *b.st, Number: b.step.Number, Time: b.time, Events: b.events}
+	if s != nil {
+		in.First, in.Input = true, s.Input
+	}
+	made, read, err := b.made(in)
+	if err != nil || !read {
+		return nil, err
+	}
+	why := made.why
+	if why == nil {
+		why = b.wrong(made.out, made.size)
+	}
+	if why != nil {
+		b.breach(start, why)
 		return nil, nil
 	}
-	return b.apart(s, start)
+	return made.out, nil
 }
 
 // readDefinition is the part of a step that reads the definition: everything

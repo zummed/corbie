@@ -393,6 +393,10 @@ func TestMain(m *testing.M) {
 		hangs(os.Args[2])
 		return
 	}
+	if len(os.Args) > 2 && os.Args[1] == stepThatCounts {
+		counts(os.Args[2])
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == stepThatSaysTooMuch {
 		saysTooMuch()
 		return

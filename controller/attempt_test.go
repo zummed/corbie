@@ -285,3 +285,40 @@ func Test_controller_step_lists_the_tree_a_command_names(t *testing.T) {
 		t.Fatalf("the step asked for %+v", step.Asks)
 	}
 }
+
+const moves = `
+	statechart: moves
+	initial: a
+	states:
+	  a:
+	    on: { ring: b }
+	  b: {}
+`
+
+// A step of a machine made while running lists its input as a need, and
+// writes nothing and runs no process. Given the answer to that input, it
+// is the step taken here.
+func Test_controller_made_step_lists_its_input(t *testing.T) {
+	b := newBench(t, moves, nil)
+	b.latest.State.Above.Made = true
+	f := b.facts(moves, nil)
+	_, lacks := b.attempt(f)
+	in := lacks.made
+	if in == nil || in.Run != b.id || in.Number != 2 || len(in.Events) != 1 || in.Events[0].Name != "ring" {
+		t.Fatalf("the step lacks %+v", lacks)
+	}
+	key, err := madeKey(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.made[key] = &madeAnswer{out: in.take()}
+	step, lacks := b.attempt(f)
+	if !lacks.none() {
+		t.Fatalf("the step still lacks %+v", lacks)
+	}
+	b.latest.State.Above.Made = false
+	here, _ := b.attempt(b.facts(moves, nil))
+	if step.Events[0].Own || string(step.State.Inner) != string(here.State.Inner) {
+		t.Fatalf("the step is %+v, and taken here %+v", step, here)
+	}
+}

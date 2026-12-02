@@ -64,9 +64,6 @@ const (
 	nameLimit = 100
 )
 
-// errLeft is a step that is left for a later pass.
-var errLeft = errors.New("the step is left for a later pass")
-
 // stepIn is everything a step's process is given.
 type stepIn struct {
 	Run        string              `json:"run"`
@@ -230,31 +227,6 @@ func (p *pass) try(id string, step int) (take, lost bool, err error) {
 	return took, false, err
 }
 
-// apart takes the part of a step that reads the definition in a process of
-// its own, once for the step: a later attempt at it takes the same answer.
-// s and start are the start of a run's first step. A step that passes a
-// limit, or whose process ends without an answer, ends the machine, and it
-// gives nothing. A pass that has no place for it, or too little time, or
-// that finds another copy taking it, gives errLeft.
-func (b *build) apart(s *run.Start, start *arrival) (*stepOut, error) {
-	if b.facts.made == nil {
-		made, err := b.process(s)
-		if err != nil {
-			return nil, err
-		}
-		b.facts.made = made
-	}
-	out, why := b.facts.made.out, b.facts.made.why
-	if why == nil {
-		why = b.wrong(out, b.facts.made.size)
-	}
-	if why != nil {
-		b.breach(start, why)
-		return nil, nil
-	}
-	return out, nil
-}
-
 // A madeAnswer is what a step's process gave, and its size; or why the
 // step ends the machine.
 type madeAnswer struct {
@@ -263,9 +235,33 @@ type madeAnswer struct {
 	why  *machine.Error
 }
 
-// process runs the step in a process of its own.
-func (b *build) process(s *run.Start) (*madeAnswer, error) {
-	p := b.p
+// madeKey is what the answer to a step's input is found by: the input, as
+// JSON.
+func madeKey(in *stepIn) (string, error) {
+	key, err := json.Marshal(in, json.Deterministic(true))
+	return string(key), err
+}
+
+// made adds the answer to a step's input to the facts. It gives what the
+// step gives instead where the pass leaves it.
+func (p *pass) made(f *facts, in *stepIn) (*taken, error) {
+	key, err := madeKey(in)
+	if err != nil {
+		return nil, err
+	}
+	answer, left, err := p.process(in)
+	if err != nil || left != nil {
+		return left, err
+	}
+	f.made[key] = answer
+	return nil, nil
+}
+
+// process runs the step in a process of its own. It gives what the step
+// gives instead where the pass has no place for it, or too little time, or
+// finds another copy taking it. A step that passes a limit, or whose process
+// ends without an answer, ends the machine.
+func (p *pass) process(in *stepIn) (*madeAnswer, *taken, error) {
 	// It is taken only if its whole time limit fits in the time the host
 	// has left.
 	if deadline, ok := p.ctx.Deadline(); ok && time.Until(deadline) < p.c.StepTime+stepGrace {
@@ -273,42 +269,30 @@ func (b *build) process(s *run.Start) (*madeAnswer, error) {
 			// No call on this host is long enough for it. It fails now and
 			// says so: left alone, it would wait and say nothing.
 			return &madeAnswer{why: p.failf("the step may take %s, and this controller's host gives a call %s less the %s kept for carrying it out: give the host's calls more time",
-				p.c.StepTime, p.whole.Round(time.Second), stepGrace)}, nil
+				p.c.StepTime, p.whole.Round(time.Second), stepGrace)}, nil, nil
 		}
-		return nil, p.leave()
+		return nil, &taken{left: true, more: true}, nil
 	}
 	select {
 	case p.steps <- struct{}{}:
 		defer func() { <-p.steps }()
 	default:
-		return nil, p.leave()
+		return nil, &taken{left: true, more: true}, nil
 	}
-	take, lost, err := p.try(b.id, b.step.Number)
+	take, lost, err := p.try(in.Run, in.Number)
 	switch {
 	case err != nil:
-		return nil, err
+		return nil, nil, err
 	case lost:
-		return &madeAnswer{why: p.failf("the step was taken %d times and no answer came: the controller, or the host's call, ended while it ran", stepTries)}, nil
+		return &madeAnswer{why: p.failf("the step was taken %d times and no answer came: the controller, or the host's call, ended while it ran", stepTries)}, nil, nil
 	case !take:
-		return nil, errLeft
-	}
-	in := &stepIn{Run: b.id, Definition: b.def, State: *b.st, Number: b.step.Number, Time: b.time, Events: b.events}
-	if s != nil {
-		in.First, in.Input = true, s.Input
+		return nil, &taken{left: true}, nil
 	}
 	out, size, why, err := p.inProcess(in)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &madeAnswer{out: out, size: size, why: why}, nil
-}
-
-// leave leaves a step for the next pass.
-func (p *pass) leave() error {
-	p.mu.Lock()
-	p.more = true
-	p.mu.Unlock()
-	return errLeft
+	return &madeAnswer{out: out, size: size, why: why}, nil, nil
 }
 
 // wrong says what is wrong with an answer that no definition could give, and

@@ -172,28 +172,29 @@ func sendsTo(r machine.Request) bool { return r.Send != nil && r.Send.At != nil 
 // under, read from the tree's prefix, and then its tree client's ceiling,
 // which is written in full. The runner's ceiling takes no part: no runner
 // carries a send.
-func (b *build) refusedSend(at string, layers []permission.Layer) (*machine.Error, error) {
+func (b *build) refusedSend(at string, layers []permission.Layer) (*machine.Error, bool) {
 	return b.refused(permission.Send, at, layers)
 }
 
 // refused says why a job may not use a permission: a layer of the job, or
-// its tree client's ceiling, does not hold it.
-func (b *build) refused(kind, value string, layers []permission.Layer) (*machine.Error, error) {
+// its tree client's ceiling, does not hold it. known is false where the
+// client has not been read.
+func (b *build) refused(kind, value string, layers []permission.Layer) (*machine.Error, bool) {
 	if r := (&permission.Set{Layers: layers, Prefix: b.st.Tree}).Check(kind, value); r != nil {
-		return denied(r), nil
+		return denied(r), true
 	}
 	name := store.RunClient(b.id)
-	client, err := b.p.trusted(name)
-	if err != nil {
-		return nil, err
-	}
-	if client == nil {
-		return b.p.failf("the client %q is not known to the controller", name), nil
+	client, known := b.trusted(name)
+	switch {
+	case !known:
+		return nil, false
+	case client == nil:
+		return b.p.failf("the client %q is not known to the controller", name), true
 	}
 	if r := overCeiling(client, kind, value); r != nil {
-		return denied(r), nil
+		return denied(r), true
 	}
-	return nil, nil
+	return nil, true
 }
 
 // denied is a permission's refusal as the error of what was refused.
@@ -220,64 +221,62 @@ func ceilingOf(client *identity.Trust) permission.Layer {
 // address. A send the run's own layers refuse ends the run as denied, and it
 // says so; one that cannot be delivered is noted in the record and fails
 // nothing. A send to the address of a call the run took answers the call.
-func (b *build) sendTo(s *machine.Send) (denied bool) {
+// denied is true as well where what the send is checked against has not
+// been read.
+func (b *build) sendTo(s *machine.Send) (denied bool, err error) {
 	to, ok := b.locationOf(s.At)
 	if ok {
 		if b.read.Unfilled != "" {
 			b.end(run.Failed, nil, b.p.failf("%s", b.read.Unfilled))
-			return true
+			return true, nil
 		}
 		own := fmt.Sprintf("the definition of %q", b.def.Name)
 		layer := permission.Layer{Name: own, Allow: b.read.Allow, Deny: b.def.Deny, Fix: "add the line %s to the allow list of " + own}
-		refused, err := b.refusedSend(to.At, append([]permission.Layer{layer}, b.st.Above.Layers...))
-		if err != nil {
-			b.err = err
-			return true
-		}
-		if refused != nil {
+		refused, known := b.refusedSend(to.At, append([]permission.Layer{layer}, b.st.Above.Layers...))
+		switch {
+		case !known:
+			return true, nil
+		case refused != nil:
 			b.end(run.Failed, nil, refused)
-			return true
+			return true, nil
 		}
 		b.used(permission.Send + ":" + to.At)
 	}
-	ask, ok := b.deliver(delivery.Sending{Origin: b.origin("send"), To: to, Event: &machine.Event{Name: s.Event, Data: s.Data}})
-	if !ok {
-		return true
+	ask, ok, err := b.deliver(delivery.Sending{Origin: b.origin("send"), To: to, Event: &machine.Event{Name: s.Event, Data: s.Data}})
+	if err != nil || !ok {
+		return true, err
 	}
 	b.ask(b.answerCall(ask, to))
-	return false
+	return false, nil
 }
 
 // sendJob asks delivery for a send job's event. The job ends done, with no
 // output, once the event is written, and fails when it is not delivered. A
 // send to the address of a call the run took answers the call.
-func (b *build) sendJob(job *run.Going) {
+func (b *build) sendJob(job *run.Going) error {
 	s := job.Send
 	to, ok := b.locationOf(s.At)
 	if ok {
 		b.used(permission.Send + ":" + to.At)
 	}
 	r := delivery.Sending{Origin: b.origin("send"), To: to, Event: &machine.Event{Name: s.Event, Data: s.Data}, Job: &job.Job, Name: job.Full()}
-	if ask, ok := b.deliver(r); ok {
+	ask, ok, err := b.deliver(r)
+	if ok {
 		b.ask(b.answerCall(ask, to))
 	}
+	return err
 }
 
 // deliver asks delivery where a send or a call of the step goes. What its
 // address has is read with the step's other addresses, side by side; a job
-// started later, as after its hooks, has its address read here. It says
-// whether it could: the store may fail.
-func (b *build) deliver(a delivery.Sending) (run.Ask, bool) {
-	if err := b.facts.Read(b.p.ctx, b.p.env(), []machine.Address{a.To}); err != nil {
-		b.err = err
-		return run.Ask{}, false
+// started later, as after its hooks, has its address listed here. It says
+// whether it was read.
+func (b *build) deliver(a delivery.Sending) (run.Ask, bool, error) {
+	if !b.addressed([]machine.Address{a.To}) {
+		return run.Ask{}, false, nil
 	}
-	ask, err := delivery.Decide(b.p.c.ID, b.p.now, &b.facts, a)
-	if err != nil {
-		b.err = err
-		return run.Ask{}, false
-	}
-	return ask, true
+	ask, err := delivery.Decide(b.p.c.ID, b.p.now, &b.delivery, a)
+	return ask, err == nil, err
 }
 
 // origin is the step as it asks for a delivery, under the name of a new
@@ -324,11 +323,13 @@ func (b *build) sent(a *arrival) {
 		b.drop(a)
 		return
 	}
-	if err := b.load(false); err != nil {
-		if b.err == nil {
-			// The step fails the run for its definition, as any step does.
-			b.give(machine.Event{Name: a.msg.Event.Name, Data: a.msg.Event.Data, Sender: a.msg.Sender}, a)
-		}
+	known, err := b.load(false)
+	switch {
+	case !known:
+		return
+	case err != nil:
+		// The step fails the run for its definition, as any step does.
+		b.give(machine.Event{Name: a.msg.Event.Name, Data: a.msg.Event.Data, Sender: a.msg.Sender}, a)
 		return
 	}
 	b.took(a.msg.Sender)

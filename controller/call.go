@@ -56,40 +56,40 @@ func (a *arrival) callJob() bool {
 // started under and its tree client's ceiling. The job then names the
 // location in full. An address that names no location is not checked: it
 // is not delivered, and the job fails. An answer to a call needs no send:
-// entry.
-func (b *build) jobTo(job *run.Going, in string) (*machine.Error, error) {
+// entry. known is false where the client has not been read.
+func (b *build) jobTo(job *run.Going, in string) (failure *machine.Error, known bool) {
 	addr := job.Call
 	if job.IsSend() {
 		addr = job.Send.At
 	}
 	to, ok := b.locationOf(addr)
 	if !ok {
-		return nil, nil
+		return nil, true
 	}
-	refused, err := b.refusedSend(to.At, layersOf(b.st, &job.Job, in))
-	if refused != nil || err != nil {
-		return refused, err
+	refused, known := b.refusedSend(to.At, layersOf(b.st, &job.Job, in))
+	if refused != nil || !known {
+		return refused, known
 	}
 	if job.IsSend() {
 		job.Send = &machine.Send{At: &to, Event: job.Send.Event, Data: job.Send.Data}
 	} else {
 		job.Call = &to
 	}
-	return nil, nil
+	return nil, true
 }
 
 // call asks delivery for a call job: it starts a run of a transient
 // location, or gives the event call to the run that has a keyed location's
 // key or a singleton's, which answers the job before its timeout. A call
 // not delivered fails the job.
-func (b *build) call(job *run.Going) {
+func (b *build) call(job *run.Going) error {
 	to, ok := b.locationOf(job.Call)
 	if ok {
 		b.used(permission.Send + ":" + to.At)
 	}
-	ask, ok := b.deliver(delivery.Sending{Origin: b.origin("call"), To: to, Job: &job.Job, Name: job.Full()})
+	ask, ok, err := b.deliver(delivery.Sending{Origin: b.origin("call"), To: to, Job: &job.Job, Name: job.Full()})
 	if !ok {
-		return
+		return err
 	}
 	b.ask(ask)
 	switch {
@@ -102,6 +102,7 @@ func (b *build) call(job *run.Going) {
 		job.Wake = b.wakeFor(wakeAnswer, job.Full())
 		b.ask(run.Ask{Kind: run.AskWake, At: job.Due, What: job.Wake})
 	}
+	return nil
 }
 
 // took notes, in the run that takes a call, the caller it is to answer. The
@@ -240,10 +241,11 @@ func (b *build) callIn(start *arrival, file *delivery.Location, s *run.Start) er
 		return err
 	}
 	to := machine.Address{At: s.Location}
-	if ask, ok := b.deliver(delivery.Sending{Origin: o, To: to, Job: &machine.Job{Call: &to, Input: input, Timeout: s.Timeout}}); ok {
+	ask, ok, err := b.deliver(delivery.Sending{Origin: o, To: to, Job: &machine.Job{Call: &to, Input: input, Timeout: s.Timeout}})
+	if ok {
 		b.out.dropped = append(b.out.dropped, dropped{a: start, call: &clientCall{o, ask}})
 	}
-	return nil
+	return err
 }
 
 // A clientCall is a client's call as delivery answered it.
@@ -306,14 +308,14 @@ func (b *build) recorded(def *machine.Definition) error {
 	for i, at := range calls {
 		to[i] = machine.Address{At: at}
 	}
-	if err := b.facts.Read(b.p.ctx, b.p.env(), to); err != nil {
+	if err := b.delivery.Read(b.p.ctx, b.p.env(), to); err != nil {
 		return err
 	}
 	b.st.Recorded = map[string]machine.Recorded{}
 	for _, at := range calls {
-		r, err := b.recordedAt(def, at)
-		if err != nil {
-			return err
+		r, known := b.recordedAt(def, at)
+		if !known {
+			return nil
 		}
 		b.st.Recorded[at] = r
 	}
@@ -321,20 +323,21 @@ func (b *build) recorded(def *machine.Definition) error {
 }
 
 // recordedAt gives the machine recorded at one location, checked as a call
-// to it is: against every layer of the run, and by delivery.
-func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded, error) {
+// to it is: against every layer of the run, and by delivery. known is
+// false where the client has not been read.
+func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded, bool) {
 	own := fmt.Sprintf("the definition of %q", def.Name)
 	layer := permission.Layer{Name: own, Allow: []string{"send:" + at}, Deny: def.Deny, Fix: "add the line %s to the allow list of " + own}
-	refused, err := b.refusedSend(at, append([]permission.Layer{layer}, b.st.Above.Layers...))
-	if err != nil {
-		return machine.Recorded{}, err
+	refused, known := b.refusedSend(at, append([]permission.Layer{layer}, b.st.Above.Layers...))
+	switch {
+	case !known:
+		return machine.Recorded{}, false
+	case refused != nil:
+		return machine.Recorded{Refused: refused.Error}, true
 	}
-	if refused != nil {
-		return machine.Recorded{Refused: refused.Error}, nil
-	}
-	file, target, why := b.facts.Callable(at, *b.run().Address())
+	file, target, why := b.delivery.Callable(at, *b.run().Address())
 	if why != "" {
-		return machine.Recorded{Refused: why}, nil
+		return machine.Recorded{Refused: why}, true
 	}
-	return machine.Recorded{Description: target.Description, Input: target.Input, Type: target.Type, Lifetime: file.Lifetime}, nil
+	return machine.Recorded{Description: target.Description, Input: target.Input, Type: target.Type, Lifetime: file.Lifetime}, true
 }

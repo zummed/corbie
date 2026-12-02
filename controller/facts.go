@@ -1,0 +1,215 @@
+package controller
+
+import (
+	"errors"
+	"slices"
+	"sync"
+
+	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/controller/internal/delivery"
+	"github.com/zummed/corbie/identity"
+	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
+)
+
+// What a step reads
+//
+//  1. take reads a running run's definition, and works the step out from
+//     what it has read.
+//  2. A lookup that finds a fact not read lists it as a need, and the step
+//     worked out is thrown away.
+//  3. take reads every need side by side, and works the step out again from
+//     the same latest step and arrivals, until nothing is missing.
+//
+// A fact is read once in a pass, so each attempt adds at least one, and a
+// step that still lacks one after maxAttempts is a fault in the controller.
+
+// maxAttempts is how many times a step is worked out at most.
+const maxAttempts = 8
+
+// facts are what a step of one run has read of the store in this pass.
+type facts struct {
+	defs     map[string]loaded          // definitions, by the name of the blob
+	trust    map[string]*identity.Trust // what the controller holds of a party, by name; nil for nothing
+	runners  []identity.Trust           // the runners the controller trusts, once runnersRead
+	delivery delivery.Facts             // what each address the step sends to or calls has
+	heads    map[string]*run.Head       // the heads of runs, by ID; nil for none
+	prefixes map[string]string          // why the run's client may not name a tree at a prefix; "" where it may
+
+	runnersRead bool
+	// made is the answer of the step's process, for a machine made while
+	// running: the process runs once for the step.
+	made *madeAnswer
+	// copied is the copy of a location's file a first step made in the
+	// run's record: it is made once for the step.
+	copied blob.Ref
+}
+
+// A loaded definition is one read, or what is wrong with it.
+type loaded struct {
+	def *machine.Definition
+	err error
+}
+
+// needs are the facts an attempt at a step looked up and did not find.
+type needs struct {
+	defs     []blob.Ref
+	trust    []string
+	runners  bool
+	to       []machine.Address
+	heads    []string
+	prefixes []string
+}
+
+// newFacts gives a step's facts before anything is read.
+func newFacts() *facts {
+	return &facts{defs: map[string]loaded{}, trust: map[string]*identity.Trust{}, heads: map[string]*run.Head{}, prefixes: map[string]string{}}
+}
+
+// none says nothing was missing.
+func (n *needs) none() bool {
+	return len(n.defs)+len(n.trust)+len(n.to)+len(n.heads)+len(n.prefixes) == 0 && !n.runners
+}
+
+// fill reads what a step lacked into its facts, side by side, the trees
+// as the client of the run's tree names them. What the facts hold already
+// is not read again.
+func (p *pass) fill(f *facts, n *needs, client string) error {
+	var mu sync.Mutex
+	set := func(do func()) {
+		mu.Lock()
+		do()
+		mu.Unlock()
+	}
+	var reads []func() error
+	for _, ref := range n.defs {
+		if _, read := f.defs[ref.At]; !read {
+			reads = append(reads, func() error {
+				def, err := p.definitionAt(ref)
+				if err != nil && !errors.Is(err, machine.ErrDefinition) {
+					return err
+				}
+				set(func() { f.defs[ref.At] = loaded{def, err} })
+				return nil
+			})
+		}
+	}
+	for _, party := range n.trust {
+		if _, read := f.trust[party]; !read {
+			reads = append(reads, func() error {
+				t, err := p.trusted(party)
+				if err != nil {
+					return err
+				}
+				set(func() { f.trust[party] = t })
+				return nil
+			})
+		}
+	}
+	if n.runners && !f.runnersRead {
+		reads = append(reads, func() error {
+			runners, err := p.runners()
+			if err != nil {
+				return err
+			}
+			set(func() { f.runners, f.runnersRead = runners, true })
+			return nil
+		})
+	}
+	for _, id := range n.heads {
+		if _, read := f.heads[id]; !read {
+			reads = append(reads, func() error {
+				head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, id)
+				if err != nil && !isAltered(err) {
+					return err
+				}
+				set(func() { f.heads[id] = head })
+				return nil
+			})
+		}
+	}
+	for _, at := range n.prefixes {
+		if _, read := f.prefixes[at]; !read {
+			reads = append(reads, func() error {
+				why, err := p.refusePrefix(client, at)
+				if err != nil {
+					return err
+				}
+				set(func() { f.prefixes[at] = why })
+				return nil
+			})
+		}
+	}
+	if len(n.to) > 0 {
+		// Only this read writes what the addresses have.
+		reads = append(reads, func() error { return f.delivery.Read(p.ctx, p.env(), n.to) })
+	}
+	return p.each(len(reads), func(i int) error { return reads[i]() })
+}
+
+// need adds a name to a list of needs once.
+func need[T comparable](list []T, what T) []T {
+	if slices.Contains(list, what) {
+		return list
+	}
+	return append(list, what)
+}
+
+// definitionAt gives the definition stored at ref, and what is wrong with
+// one that cannot be used. known is false where it has not been read.
+func (b *build) definitionAt(ref blob.Ref) (def *machine.Definition, known bool, err error) {
+	d, read := b.facts.defs[ref.At]
+	if !read {
+		b.needs.defs = need(b.needs.defs, ref)
+		return nil, false, nil
+	}
+	return d.def, true, d.err
+}
+
+// trusted gives what the controller holds of a party: nil for nothing, or
+// a value that does not check.
+func (b *build) trusted(party string) (*identity.Trust, bool) {
+	t, read := b.facts.trust[party]
+	if !read {
+		b.needs.trust = need(b.needs.trust, party)
+	}
+	return t, read
+}
+
+// runners gives every runner the controller trusts.
+func (b *build) runners() ([]identity.Trust, bool) {
+	if !b.facts.runnersRead {
+		b.needs.runners = true
+	}
+	return b.facts.runners, b.facts.runnersRead
+}
+
+// head gives the head of a run: nil where there is none, or it does not
+// check.
+func (b *build) head(id string) (*run.Head, bool) {
+	head, read := b.facts.heads[id]
+	if !read {
+		b.needs.heads = need(b.needs.heads, id)
+	}
+	return head, read
+}
+
+// prefixRefused says why the run's client may not name a tree at a prefix,
+// as a submit at it would be refused; "" where it may.
+func (b *build) prefixRefused(at string) (string, bool) {
+	why, read := b.facts.prefixes[at]
+	if !read {
+		b.needs.prefixes = need(b.needs.prefixes, at)
+	}
+	return why, read
+}
+
+// addressed says whether what each address has is read, and lists those
+// not read together.
+func (b *build) addressed(to []machine.Address) bool {
+	if len(b.delivery.Missing(to)) == 0 {
+		return true
+	}
+	b.needs.to = b.delivery.Missing(append(b.needs.to, to...))
+	return false
+}

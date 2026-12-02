@@ -231,11 +231,40 @@ func (p *pass) try(id string, step int) (take, lost bool, err error) {
 }
 
 // apart takes the part of a step that reads the definition in a process of
-// its own. s and start are the start of a run's first step. A step that
-// passes a limit, or whose process ends without an answer, ends the machine,
-// and it gives nothing. A pass that has no place for it, or too little time,
-// or that finds another copy taking it, gives errLeft.
+// its own, once for the step: a later attempt at it takes the same answer.
+// s and start are the start of a run's first step. A step that passes a
+// limit, or whose process ends without an answer, ends the machine, and it
+// gives nothing. A pass that has no place for it, or too little time, or
+// that finds another copy taking it, gives errLeft.
 func (b *build) apart(s *run.Start, start *arrival) (*stepOut, error) {
+	if b.facts.made == nil {
+		made, err := b.process(s)
+		if err != nil {
+			return nil, err
+		}
+		b.facts.made = made
+	}
+	out, why := b.facts.made.out, b.facts.made.why
+	if why == nil {
+		why = b.wrong(out, b.facts.made.size)
+	}
+	if why != nil {
+		b.breach(start, why)
+		return nil, nil
+	}
+	return out, nil
+}
+
+// A madeAnswer is what a step's process gave, and its size; or why the
+// step ends the machine.
+type madeAnswer struct {
+	out  *stepOut
+	size int
+	why  *machine.Error
+}
+
+// process runs the step in a process of its own.
+func (b *build) process(s *run.Start) (*madeAnswer, error) {
 	p := b.p
 	// It is taken only if its whole time limit fits in the time the host
 	// has left.
@@ -243,9 +272,8 @@ func (b *build) apart(s *run.Start, start *arrival) (*stepOut, error) {
 		if p.c.StepTime+stepGrace > p.whole {
 			// No call on this host is long enough for it. It fails now and
 			// says so: left alone, it would wait and say nothing.
-			b.breach(start, p.failf("the step may take %s, and this controller's host gives a call %s less the %s kept for carrying it out: give the host's calls more time",
-				p.c.StepTime, p.whole.Round(time.Second), stepGrace))
-			return nil, nil
+			return &madeAnswer{why: p.failf("the step may take %s, and this controller's host gives a call %s less the %s kept for carrying it out: give the host's calls more time",
+				p.c.StepTime, p.whole.Round(time.Second), stepGrace)}, nil
 		}
 		return nil, p.leave()
 	}
@@ -260,8 +288,7 @@ func (b *build) apart(s *run.Start, start *arrival) (*stepOut, error) {
 	case err != nil:
 		return nil, err
 	case lost:
-		b.breach(start, p.failf("the step was taken %d times and no answer came: the controller, or the host's call, ended while it ran", stepTries))
-		return nil, nil
+		return &madeAnswer{why: p.failf("the step was taken %d times and no answer came: the controller, or the host's call, ended while it ran", stepTries)}, nil
 	case !take:
 		return nil, errLeft
 	}
@@ -273,14 +300,7 @@ func (b *build) apart(s *run.Start, start *arrival) (*stepOut, error) {
 	if err != nil {
 		return nil, err
 	}
-	if why == nil {
-		why = b.wrong(out, size)
-	}
-	if why != nil {
-		b.breach(start, why)
-		return nil, nil
-	}
-	return out, nil
+	return &madeAnswer{out: out, size: size, why: why}, nil
 }
 
 // leave leaves a step for the next pass.

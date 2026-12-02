@@ -70,70 +70,71 @@ func commandInput(job *machine.Job, name string) string {
 // commandFor checks a command before anything is asked for: its input, and
 // the permission it needs against the job's own lists, the lists the run
 // was started under and its tree client's ceiling. It gives the failure of
-// a command that cannot be done.
-func (b *build) commandFor(job *run.Going, in string) (*machine.Error, error) {
+// a command that cannot be done; known is false where what it checks has
+// not been read.
+func (b *build) commandFor(job *run.Going, in string) (failure *machine.Error, known bool) {
 	kind, value := permission.At, commandInput(&job.Job, "at")
 	client := store.RunClient(b.id)
 	switch job.Command {
 	case machine.CommandExport, machine.CommandSubmit:
 		if why := noPrefix(value); why != "" {
-			return b.p.failf("input.at: %s", why), nil
+			return b.p.failf("input.at: %s", why), true
 		}
 		if job.Command == machine.CommandSubmit {
 			input, _ := job.Input.(map[string]any)
 			if _, ok := blob.AsRef(input["tree"]); !ok {
-				return b.p.failf("input.tree: a submit takes the tree that trees.build gave"), nil
+				return b.p.failf("input.tree: a submit takes the tree that trees.build gave"), true
 			}
 		}
 	case machine.CommandLs:
 		kind = permission.Runs
 		if err := store.CheckLocation(value); err != nil && value != "/" {
-			return b.p.failf("input.at: %q is not a prefix: it is / and the names of directories, as /home", value), nil
+			return b.p.failf("input.at: %q is not a prefix: it is / and the names of directories, as /home", value), true
 		}
 		input, _ := job.Input.(map[string]any)
 		if limit, has := input["limit"]; has && limit != nil {
 			if n, ok := limit.(float64); !ok || n < 1 || n > MostRuns || n != math.Trunc(n) {
-				return b.p.failf("input.limit: a whole number from 1 to %d", MostRuns), nil
+				return b.p.failf("input.limit: a whole number from 1 to %d", MostRuns), true
 			}
 		}
 	case machine.CommandShow:
 		kind = permission.Runs
 		id := commandInput(&job.Job, "run")
 		if err := store.CheckRun(id); err != nil {
-			return b.p.failf("input.run: %v", err), nil
+			return b.p.failf("input.run: %v", err), true
 		}
-		head, _, err := run.ReadHead(b.p.ctx, b.p.store, b.p.c.ID.Card, id)
-		if err != nil && !isAltered(err) {
-			return nil, err
-		}
+		head, known := b.head(id)
 		switch {
+		case !known:
+			return nil, false
 		case head == nil:
-			return b.p.failf("%v", run.ErrNoRun), nil
+			return b.p.failf("%v", run.ErrNoRun), true
 		case !run.Reads(id, head, client, false):
-			return b.p.failf("%v", run.Others(id)), nil
+			return b.p.failf("%v", run.Others(id)), true
 		case head.Location == "":
-			return b.p.failf("the run %s is at no location", id), nil
+			return b.p.failf("the run %s is at no location", id), true
 		}
 		value = head.Location
 	default:
-		return b.p.failf("%q is no command: the commands are %s", job.Command, strings.Join(machine.Commands, ", ")), nil
+		return b.p.failf("%q is no command: the commands are %s", job.Command, strings.Join(machine.Commands, ", ")), true
 	}
 	// A refusal names the command, as a person who reads it wrote it.
-	refused, err := b.refused(kind, value, layersOf(b.st, &job.Job, in))
-	if err == nil && refused == nil && kind == permission.At {
+	refused, known := b.refused(kind, value, layersOf(b.st, &job.Job, in))
+	if known && refused == nil && kind == permission.At {
 		var why string
-		if why, err = b.p.refusePrefix(client, value); why != "" {
+		if why, known = b.prefixRefused(value); why != "" {
 			refused = &machine.Error{Status: machine.StatusDenied, Error: fmt.Sprintf("the job names the tree %s: %s", value, why)}
 		}
 	}
+	if !known {
+		return nil, false
+	}
 	if refused != nil {
 		refused.Error = "command " + job.Command + ": " + refused.Error
-	}
-	if err != nil || refused != nil {
-		return refused, err
+		return refused, true
 	}
 	job.Needs = kind + ":" + value
-	return nil, nil
+	return nil, true
 }
 
 // command asks for a command to be carried out. The job waits for its

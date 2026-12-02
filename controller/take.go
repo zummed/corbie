@@ -63,8 +63,8 @@ const (
 	wakeAgain   = "again."
 )
 
-// build is one step being worked out from the state before and what
-// arrived. It changes nothing in the store.
+// build is one attempt at a step, worked out from the state before, what
+// arrived and the facts read so far.
 type build struct {
 	p    *pass
 	id   string
@@ -78,18 +78,21 @@ type build struct {
 	sources []*arrival      // where each came from
 	index   int             // how many messages the step has named
 	read    *stepOut        // what the step read of the definition
-	facts   delivery.Facts  // the attempt's view of what each address the step sends to or calls has
+	// facts are what the step has read, and needs what it looked up and
+	// found not read.
+	facts *facts
+	needs needs
+	// delivery is the attempt's view of what each address the step sends
+	// to or calls has.
+	delivery delivery.Facts
 	// fromLocation says the run starts from its location's file, which its
 	// first step copies into its record.
 	fromLocation bool
-	// err is the store failing while the step was worked out: the step is
-	// not one that failed, and nothing is written for it.
-	err error
 }
 
-// take gives what is waiting for a run to its next step. A start is
-// taken by itself; a cancel or a passed timeout is acted on first and
-// nothing after it is given to the machine.
+// take gives what is waiting for a run to its next step. It reads the run's
+// definition, works the step out, and while the step lacks facts, reads
+// them and works it out again.
 func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, error) {
 	// Messages are taken before wakes, whatever order they were found in: a
 	// result that has arrived wins over its own due time.
@@ -102,11 +105,47 @@ func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, er
 		}
 		return 1
 	})
-	if latest == nil {
-		return p.begin(id, waiting)
+	f, client := newFacts(), store.RunClient(id)
+	if latest != nil && latest.State.Status == run.Running {
+		if err := p.fill(f, &needs{defs: []blob.Ref{latest.State.Definition}}, client); err != nil {
+			return nil, err
+		}
 	}
-	var read delivery.Facts // what the step's addresses have, read once for every attempt
-	b := &build{p: p, id: id, facts: read.Step()}
+	for n := 1; ; n++ {
+		t, lacks, err := p.attempt(id, latest, waiting, f)
+		if err != nil || lacks.none() {
+			return t, err
+		}
+		if n == maxAttempts {
+			return nil, fmt.Errorf("the step of the run %s still lacked facts after %d attempts: a fault in the controller", id, maxAttempts)
+		}
+		if err := p.fill(f, lacks, client); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// attempt works a run's next step out from the facts, and gives what it
+// lacked. A start is taken by itself; a cancel or a passed timeout is acted
+// on first and nothing after it is given to the machine.
+func (p *pass) attempt(id string, latest *run.Step, waiting []*arrival, f *facts) (*taken, *needs, error) {
+	b := &build{p: p, id: id, facts: f, delivery: f.delivery.Step()}
+	var t *taken
+	var err error
+	if latest == nil {
+		t, err = b.initial(waiting)
+	} else {
+		t, err = b.next(latest, waiting)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return t, &b.needs, nil
+}
+
+// next works out the step after the latest.
+func (b *build) next(latest *run.Step, waiting []*arrival) (*taken, error) {
+	p, id := b.p, b.id
 	st := latest.State
 	if err := clone(&latest.State, &st); err != nil {
 		return nil, err
@@ -187,9 +226,6 @@ func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, er
 
 // done closes the step: its receipts are asked for and the entry is whole.
 func (b *build) done() (*taken, error) {
-	if b.err != nil {
-		return nil, b.err
-	}
 	if len(b.out.used) == 0 {
 		return &b.out, nil
 	}
@@ -313,8 +349,7 @@ func (b *build) give(event machine.Event, a *arrival) {
 // kind and by who sent it, checked against the run's state.
 func (b *build) arrive(a *arrival) error {
 	if a.wake {
-		b.wake(a)
-		return nil
+		return b.wake(a)
 	}
 	if !a.good(b.p.now) {
 		b.refuse(a, "%s", tooLate(a))
@@ -329,11 +364,12 @@ func (b *build) arrive(a *arrival) error {
 	case run.KindAnswer:
 		b.answer(a)
 	case run.KindResult:
-		if job := b.jobOf(a, msg.Result.Job); job != nil {
-			b.result(a, job, msg.Result)
-		} else {
+		job := b.jobOf(a, msg.Result.Job)
+		if job == nil {
 			b.refuse(a, "a result comes from the runner its job was sent to")
+			return nil
 		}
+		return b.result(a, job, msg.Result)
 	case run.KindEmit:
 		b.emit(a)
 	case run.KindSend:
@@ -492,18 +528,17 @@ func (b *build) used(entries ...string) {
 
 // result takes the outcome of a job. Where an attempt failed and another
 // is due, the machine is not consulted: the step is the controller's own.
-func (b *build) result(a *arrival, job *run.Going, res *run.Result) {
+func (b *build) result(a *arrival, job *run.Going, res *run.Result) error {
 	b.used(res.Used...)
 	if res.Status == run.Done {
 		event := machine.Event{Name: machine.Done, From: job.Name, Data: res.Output}
 		if job.Restart == nil || !job.Restart.Always || job.Hook != "" || !b.mayRestart(job) {
-			b.settle(job, event, a)
-			return
+			return b.settle(job, event, a)
 		}
 		event.From = job.Full()
 		job.Anew = true
 		b.restart(job, event, a)
-		return
+		return nil
 	}
 	e := res.Error
 	if e == nil {
@@ -515,10 +550,10 @@ func (b *build) result(a *arrival, job *run.Going, res *run.Result) {
 	// Only an error or a timeout restarts a job.
 	again := (e.Status == machine.StatusError || e.Status == machine.StatusTimeout) && job.Restart != nil && !res.Final && b.mayRestart(job)
 	if !again {
-		b.settle(job, machine.Event{Name: machine.Failed, From: job.Name, Data: e.Value()}, a)
-		return
+		return b.settle(job, machine.Event{Name: machine.Failed, From: job.Name, Data: e.Value()}, a)
 	}
 	b.restart(job, machine.Event{Name: machine.Failed, From: job.Full(), Data: e.Value()}, a)
+	return nil
 }
 
 // mayRestart says whether a job's limit leaves it a restart.
@@ -560,31 +595,30 @@ func (b *build) restart(job *run.Going, event machine.Event, a *arrival) {
 // here, so what a step would have read is read for it. An expression of a
 // machine made while running is never evaluated in the controller, and such a
 // machine's hooks are those above it, which need none of this.
-func (b *build) renew(job *run.Going) {
-	if err := b.load(true); err != nil {
-		if b.err == nil {
-			b.breach(nil, b.p.failf("%v", err))
-		}
-		return
+func (b *build) renew(job *run.Going) error {
+	known, err := b.load(true)
+	switch {
+	case !known:
+		return nil
+	case err != nil:
+		b.breach(nil, b.p.failf("%v", err))
+		return nil
 	}
 	// A job restarts with the input it was first given, and its hooks run
 	// for that input.
 	if job.Changed {
 		job.Input = job.Given
 	}
-	if err := b.begin(&job.Job, job); err != nil {
-		b.err = err
-	}
+	return b.begin(&job.Job, job)
 }
 
 // settle gives the machine a job's final outcome, once the hooks after it
 // have run. The outcome of a hook's job is the controller's own to act on.
-func (b *build) settle(job *run.Going, event machine.Event, a *arrival) {
+func (b *build) settle(job *run.Going, event machine.Event, a *arrival) error {
 	b.unwakeJob(job)
 	if job.For != "" {
 		b.forget(job)
-		b.hookEnded(job, event, a)
-		return
+		return b.hookEnded(job, event, a)
 	}
 	if !job.Began.IsZero() && event.Name == machine.Done {
 		// The hooks after a job that ended done run before the machine is
@@ -597,12 +631,12 @@ func (b *build) settle(job *run.Going, event machine.Event, a *arrival) {
 			b.use(a)
 			b.record(machine.Event{Name: event.Name, From: job.Full(), Data: event.Data}, a, true)
 			job.Hooks, job.Runner, job.Child, job.Called = refs, "", "", ""
-			b.startHook(job, a)
-			return
+			return b.startHook(job, a)
 		}
 	}
 	b.forget(job)
 	b.give(event, a)
+	return nil
 }
 
 // forget takes a job out of what the run waits on.
@@ -687,13 +721,13 @@ func (b *build) emit(a *arrival) {
 
 // wake acts on a wake that has come due. One for something the run no
 // longer waits on is deleted and changes nothing.
-func (b *build) wake(a *arrival) {
+func (b *build) wake(a *arrival) error {
 	if name, ok := strings.CutPrefix(a.what, wakeTimer); ok {
 		name = name[:max(strings.LastIndexByte(name, '~'), 0)]
 		if t, set := b.st.Timers[name]; set && t.Wake == a.what && sameTime(t.At, a.at) {
 			delete(b.st.Timers, name)
 			b.give(machine.Event{Name: machine.Timer, From: name, Data: t.At.UTC().Format(time.RFC3339Nano)}, a)
-			return
+			return nil
 		}
 	}
 	for _, key := range sortedKeys(b.st.Jobs) {
@@ -709,22 +743,20 @@ func (b *build) wake(a *arrival) {
 			}
 			b.cancel(job)
 			job.Due, job.Wake = noEnd, ""
-			b.result(a, job, &run.Result{Job: full, Status: machine.StatusTimeout, Error: &machine.Error{
+			return b.result(a, job, &run.Result{Job: full, Status: machine.StatusTimeout, Error: &machine.Error{
 				Status: machine.StatusTimeout, Error: fmt.Sprintf("no %s came within the job's time (%s)", what, timeout(job))}})
-			return
 		case sameTime(job.Again, a.at):
 			b.use(a)
 			b.record(machine.Event{Name: "again", From: job.Full()}, a, true)
 			job.Again, job.Wake = noEnd, ""
 			if job.Anew {
-				b.renew(job)
-			} else {
-				b.launch(job)
+				return b.renew(job)
 			}
-			return
+			return b.launch(job)
 		}
 	}
 	b.drop(a)
+	return nil
 }
 
 // sameTime says whether a time in the state is the time in a wake's name,
@@ -774,10 +806,11 @@ func (b *build) machine() error {
 // the step itself fails, the run fails, and stepped is false. ignored
 // lists the events the machine had no rule for.
 func (b *build) consult() (ignored []int, stepped bool, err error) {
-	if err := b.load(false); err != nil {
-		if b.err != nil {
-			return nil, false, b.err
-		}
+	known, err := b.load(false)
+	switch {
+	case !known:
+		return nil, false, nil
+	case err != nil:
 		b.breach(nil, b.p.failf("%v", err))
 		return nil, false, nil
 	}
@@ -792,10 +825,15 @@ func (b *build) consult() (ignored []int, stepped bool, err error) {
 // for a machine made while running, and here for any other. s and start are the start of a run's first step. It gives
 // nothing where the machine ended instead.
 func (b *build) readStep(s *run.Start, start *arrival) (*stepOut, error) {
-	if b.st.Above.Made {
-		return b.apart(s, start)
+	if !b.st.Above.Made {
+		return b.readDefinition(s), nil
 	}
-	return b.readDefinition(s), nil
+	if !b.needs.none() {
+		// The attempt is thrown away: the process runs in an attempt that
+		// lacks nothing before it, and later attempts take its answer.
+		return nil, nil
+	}
+	return b.apart(s, start)
 }
 
 // readDefinition is the part of a step that reads the definition: everything
@@ -927,7 +965,7 @@ func (b *build) apply(requests []machine.Request) error {
 		return nil
 	}
 	// What each send action, send job and call job of the step needs is
-	// read once, side by side.
+	// listed together, to be read once, side by side.
 	var to []machine.Address
 	for _, r := range requests {
 		switch {
@@ -939,9 +977,7 @@ func (b *build) apply(requests []machine.Request) error {
 			to = append(to, b.resolved(r.Job.Call))
 		}
 	}
-	if err := b.facts.Read(b.p.ctx, b.p.env(), to); err != nil {
-		return err
-	}
+	b.addressed(to)
 	// A send to a child waits until the step's jobs have been taken: one
 	// made on entering a state, to that state's own child, is for the child
 	// the same step starts.
@@ -964,10 +1000,11 @@ func (b *build) apply(requests []machine.Request) error {
 				b.stop(job)
 			}
 		case sendsTo(r):
-			if b.sendTo(r.Send) {
+			denied, err := b.sendTo(r.Send)
+			if err != nil || denied {
 				// The run was denied the send: nothing after it is done.
 				down = nil
-				return nil
+				return err
 			}
 		case r.Send != nil && r.Send.To != machine.Parent:
 			down = append(down, r.Send)
@@ -1043,30 +1080,30 @@ func (b *build) begin(req *machine.Job, earlier *run.Going) error {
 	}
 	b.st.Jobs[job.Name] = job
 	home := &jobHome{def: b.def, beside: b.st.Definition, allow: b.read.Allow, unfilled: b.read.Unfilled, join: earlier == nil}
-	if failure := b.admit(job, home); failure != nil || b.err != nil {
-		if b.err == nil {
-			b.deny(job, failure)
-		}
+	failure, known := b.admit(job, home)
+	switch {
+	case !known:
+		return nil
+	case failure != nil:
+		b.deny(job, failure)
 		return nil
 	}
-	{
-		// The hooks before the job run first, one at a time. The job is held
-		// before anything of it exists: no message to a runner, and no child.
-		// A job marked for approval starts only after one of them.
-		refs, err := b.hooksFor(job, false)
-		switch {
-		case err != nil:
-			// A hook whose when: cannot be evaluated refuses the job.
-			b.deny(job, &machine.Error{Status: machine.StatusDenied, Error: err.Error()})
-		case len(refs) > 0:
-			job.Held, job.Hooks = true, refs
-			b.ask(run.Ask{Kind: run.AskHold, Name: job.Full(), Job: &job.Job})
-			b.startHook(job, nil)
-		case b.marked(job):
-			b.deny(job, &machine.Error{Status: machine.StatusDenied, Error: "the job needs approval and no hook runs before it: give a hook with before: a when: that holds for it"})
-		default:
-			b.launch(job)
-		}
+	// The hooks before the job run first, one at a time. The job is held
+	// before anything of it exists: no message to a runner, and no child.
+	// A job marked for approval starts only after one of them.
+	refs, err := b.hooksFor(job, false)
+	switch {
+	case err != nil:
+		// A hook whose when: cannot be evaluated refuses the job.
+		b.deny(job, &machine.Error{Status: machine.StatusDenied, Error: err.Error()})
+	case len(refs) > 0:
+		job.Held, job.Hooks = true, refs
+		b.ask(run.Ask{Kind: run.AskHold, Name: job.Full(), Job: &job.Job})
+		return b.startHook(job, nil)
+	case b.marked(job):
+		b.deny(job, &machine.Error{Status: machine.StatusDenied, Error: "the job needs approval and no hook runs before it: give a hook with before: a when: that holds for it"})
+	default:
+		return b.launch(job)
 	}
 	return nil
 }
@@ -1086,53 +1123,49 @@ type jobHome struct {
 // written for the whole of its definition, checks what it sends, calls or
 // does as a client against every layer, finds its script or its machine,
 // and counts it against the run's limit of jobs and the root's limit
-// of levels. It gives why the job does not start.
-func (b *build) admit(job *run.Going, home *jobHome) *machine.Error {
+// of levels. It gives why the job does not start; known is false where
+// what it checks against has not been read.
+func (b *build) admit(job *run.Going, home *jobHome) (failure *machine.Error, known bool) {
 	b.st.JobsStarted++
 	if home.join && !job.Alone && !job.IsMachine() {
 		// The lists written for the whole definition are for the scripts
 		// it runs. A machine it starts has its own. A scope that cannot be
 		// filled fails the job before anything is sent.
 		if home.unfilled != "" {
-			return b.p.failf("%s", home.unfilled)
+			return b.p.failf("%s", home.unfilled), true
 		}
 		job.Allow = append(slices.Clone(home.allow), job.Allow...)
 		job.Deny = append(slices.Clone(home.def.Deny), job.Deny...)
 	}
 	// A send, a call and a command are checked against every layer of
 	// the run and the job's own lists, while the step is worked out.
-	var failure *machine.Error
-	var err error
+	known = true
 	switch {
 	case job.IsSend() || job.IsCall():
-		failure, err = b.jobTo(job, home.def.Name)
+		failure, known = b.jobTo(job, home.def.Name)
 	case job.IsCommand():
-		failure, err = b.commandFor(job, home.def.Name)
+		failure, known = b.commandFor(job, home.def.Name)
 	default:
+		var err error
 		if job.Found, err = found(&job.Job, home.def, home.beside); err != nil {
-			failure, err = b.p.failf("%v", err), nil
+			failure = b.p.failf("%v", err)
 		}
 	}
-	if err != nil {
-		b.err = err
-		return nil
+	if !known || failure != nil {
+		return failure, known
 	}
-	if failure != nil {
-		return failure
-	}
-	if bad := b.load(false); bad != nil {
-		if b.err != nil {
-			return nil
-		}
-		return b.p.failf("%v", bad)
-	}
+	known, bad := b.load(false)
 	switch {
+	case !known:
+		return nil, false
+	case bad != nil:
+		return b.p.failf("%v", bad), true
 	case b.def.Jobs > 0 && b.st.JobsStarted > b.def.Jobs:
-		return b.p.failf("job limit reached: this run may start %d jobs", b.def.Jobs)
+		return b.p.failf("job limit reached: this run may start %d jobs", b.def.Jobs), true
 	case job.IsMachine() && b.st.Above.Depth+1 > b.st.Above.MaxDepth:
-		return b.p.failf("depth limit reached: a root may have %d levels of machines below it", b.st.Above.MaxDepth)
+		return b.p.failf("depth limit reached: a root may have %d levels of machines below it", b.st.Above.MaxDepth), true
 	}
-	return nil
+	return nil, true
 }
 
 // deny fails a job that does not start: nothing of it was sent.
@@ -1205,40 +1238,33 @@ func (b *build) fail(job *run.Going, format string, args ...any) {
 
 // launch sends a job on its way: a script to a runner, a machine as a
 // child of the controller's.
-func (b *build) launch(job *run.Going) {
+func (b *build) launch(job *run.Going) error {
 	full := job.Full()
 	job.Began = b.time
-	if job.IsCall() {
-		b.call(job)
-		return
-	}
-	if job.IsCommand() {
+	switch {
+	case job.IsCall():
+		return b.call(job)
+	case job.IsCommand():
 		b.command(job)
-		return
-	}
-	if job.IsSend() {
-		b.sendJob(job)
-		return
-	}
-	if job.IsMachine() {
+		return nil
+	case job.IsSend():
+		return b.sendJob(job)
+	case job.IsMachine():
 		job.Child = store.ChildRun(b.id, b.time, full)
 		b.ask(run.Ask{Kind: run.AskChild, Name: full, Job: &job.Job, Attempt: job.Attempt, Child: job.Child,
 			Message: b.message("start")})
-		return
+		return nil
 	}
-	runners, err := b.p.runners()
-	if err != nil {
-		// The trusted runners could not be read: the pass ends, and the job
-		// does not fail for a moment's trouble.
-		b.err = err
-		return
+	runners, known := b.runners()
+	if !known {
+		return nil
 	}
 	runner, card, err := b.pick(job, runners)
 	if err != nil {
 		// Which runner a job goes to is settled here, once; with no runner
 		// it fails before anything is sent.
 		b.fail(job, "%v", err)
-		return
+		return nil
 	}
 	job.Runner = runner
 	job.Due = b.sendTime().Add(time.Duration(timeout(job)) + dueGrace)
@@ -1247,6 +1273,7 @@ func (b *build) launch(job *run.Going) {
 	// The job, and then the wake for when its result is due.
 	b.ask(run.Ask{Kind: run.AskScript, Name: full, Job: &job.Job, Attempt: job.Attempt, Number: b.st.Scripts, Runner: runner, Card: card,
 		At: job.Due, What: job.Wake, Message: store.JobMessage(b.id, full)})
+	return nil
 }
 
 // sendTime is when a job the step asks for is sent: the step's time, or the
@@ -1435,11 +1462,11 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// begin takes the first step of a run that has none: a start, by
+// initial works out the first step of a run that has none: a start, by
 // itself. Any other message for the run waits for the step after.
-func (p *pass) begin(id string, waiting []*arrival) (*taken, error) {
-	var read delivery.Facts // what the step's addresses have, read once for every attempt
-	b := &build{p: p, id: id, st: &run.State{}, step: &run.Step{Number: 1}, facts: read.Step()}
+func (b *build) initial(waiting []*arrival) (*taken, error) {
+	p, id := b.p, b.id
+	b.st, b.step = &run.State{}, &run.Step{Number: 1}
 	var start *arrival
 	for _, a := range waiting {
 		if a.starts(id) && start == nil {
@@ -1644,18 +1671,22 @@ func (b *build) ownCopy(s *run.Start, start *arrival, call bool) (gone, refused 
 	if !b.fromLocation {
 		return false, false, nil
 	}
-	copied, err := blob.CopyWhole(p.ctx, p.store, s.Definition, p.ctl, store.Blobs(p.ctl, b.id))
-	switch {
-	case err == nil:
-		st.Definition = copied
-		return false, false, nil
-	case p.blobError(err) != nil:
-		return false, false, p.blobError(err)
-	case start.kind == identity.Client || call:
-		b.notStarted(start, fmt.Sprintf("the file at %s is no longer in the store", st.Location))
-		return false, true, nil
+	if b.facts.copied.At == "" {
+		copied, err := blob.CopyWhole(p.ctx, p.store, s.Definition, p.ctl, store.Blobs(p.ctl, b.id))
+		switch {
+		case err == nil:
+		case p.blobError(err) != nil:
+			return false, false, p.blobError(err)
+		case start.kind == identity.Client || call:
+			b.notStarted(start, fmt.Sprintf("the file at %s is no longer in the store", st.Location))
+			return false, true, nil
+		default:
+			return true, false, nil
+		}
+		b.facts.copied = copied
 	}
-	return true, false, nil
+	st.Definition = b.facts.copied
+	return false, false, nil
 }
 
 // above writes what the run takes from its definition for itself and for

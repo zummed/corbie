@@ -467,11 +467,7 @@ func (p *pass) runners() ([]identity.Trust, error) {
 	return runners, nil
 }
 
-// definition reads a run's stored definition, once in this pass.
-func (p *pass) definition(st *run.State) (*machine.Definition, error) {
-	return p.definitionAt(st.Definition)
-}
-
+// definitionAt reads a stored definition, once in this pass.
 func (p *pass) definitionAt(ref blob.Ref) (*machine.Definition, error) {
 	p.mu.Lock()
 	def, ok := p.defs[ref.At]

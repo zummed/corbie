@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/ui/page"
 	"github.com/zummed/corbie/ui/page/pagetest"
 )
@@ -67,8 +67,8 @@ func (l *poked) poke() {
 }
 
 // latest reads a run's latest step, as the Runs page's steps do.
-func latest(ctx context.Context, c *client.Client, run *client.Run) (*client.State, error) {
-	return c.Latest(ctx, run.ID, run.Step)
+func latest(ctx context.Context, c *client.Client, r *client.Run) (*client.State, error) {
+	return c.Latest(ctx, r.ID, r.Step)
 }
 
 // A house is a store in memory with a controller and a runner, to which a
@@ -111,7 +111,7 @@ func newHouse(t *testing.T, interval time.Duration) *house {
 		h.send(t, key, event)
 	}
 	h.waitFor(t, func(runs []*client.Run) bool {
-		return len(runs) == 4 && slices.ContainsFunc(runs, func(r *client.Run) bool { return r.Status == instance.Failed })
+		return len(runs) == 4 && slices.ContainsFunc(runs, func(r *client.Run) bool { return r.Status == run.Failed })
 	})
 	h.pages = New(Config{Controller: l.Controller.ID, Store: l.Controller.Store, List: h.list, Client: l.Client, Latest: latest,
 		Interval: interval, Shell: page.Shell{Offered: []string{"Runs", "Machines"}}})
@@ -201,8 +201,8 @@ func Test_machines_a_run_differs_from_the_definition_recorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := runs[slices.IndexFunc(runs, func(r *client.Run) bool { return r.Key == "1" })]
-	def := must(latest(ctx, h.l.Client, run)).Definition
+	shown := runs[slices.IndexFunc(runs, func(r *client.Run) bool { return r.Key == "1" })]
+	def := must(latest(ctx, h.l.Client, shown)).Definition
 	differs := func() []string {
 		t.Helper()
 		got, err := h.pages.Differs(ctx, "/house/room", def)

@@ -82,8 +82,8 @@ func draft(t *testing.T, src string, files map[string]string) *machine.Draft {
 	return d
 }
 
-// run starts a definition and waits for it to end.
-func run(t *testing.T, l *client.Local, src string, files map[string]string, input any) *client.Run {
+// runToEnd starts a definition and waits for it to end.
+func runToEnd(t *testing.T, l *client.Local, src string, files map[string]string, input any) *client.Run {
 	t.Helper()
 	id, err := l.Run(ctx, draft(t, src, files), client.Start{Input: input})
 	if err != nil {
@@ -131,7 +131,7 @@ const sum = `
 
 func TestScriptRuns(t *testing.T) {
 	l := local(t)
-	r := run(t, l, sum, map[string]string{
+	r := runToEnd(t, l, sum, map[string]string{
 		"add.js": `
 			const lib = require("./lib.js")
 			log("adding", input.a, "and", input.b)
@@ -146,7 +146,7 @@ func TestScriptRuns(t *testing.T) {
 
 func TestScriptThrows(t *testing.T) {
 	l := local(t)
-	r := run(t, l, sum, map[string]string{
+	r := runToEnd(t, l, sum, map[string]string{
 		"add.js": "const x = 1\nthrow new Error(\"told to fail\")\n",
 		"lib.js": ``,
 	}, map[string]any{"a": 1})
@@ -157,7 +157,7 @@ func TestScriptThrows(t *testing.T) {
 
 func TestMissingInput(t *testing.T) {
 	l := local(t)
-	r := run(t, l, sum, map[string]string{"add.js": "return 1", "lib.js": ""}, map[string]any{})
+	r := runToEnd(t, l, sum, map[string]string{"add.js": "return 1", "lib.js": ""}, map[string]any{})
 	if r.Status != "failed" || !strings.Contains(r.Error, "missing property 'a'") {
 		t.Fatalf("the run ended %s with %q", r.Status, r.Error)
 	}
@@ -198,7 +198,7 @@ func waitForFinished(t *testing.T, l *client.Local, name string) string {
 }
 
 // waitForTicket waits until a run below the one named waits on a ticket, and
-// gives that instance and the ticket's value, read from its record.
+// gives that run and the ticket's value, read from its record.
 func waitForTicket(t *testing.T, l *client.Local, root string) (string, string) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)

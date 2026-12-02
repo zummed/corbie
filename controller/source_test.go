@@ -9,8 +9,8 @@ import (
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -25,11 +25,11 @@ func withFiles(tree *client.Tree, files map[string]string) *client.Tree {
 
 // export sends an export of a tree as a client, and gives its receipt and
 // the files the receipt names.
-func (w *world) export(c *client.Client, id *identity.Identity, prefix, directory string) (*instance.Receipt, map[string]string) {
+func (w *world) export(c *client.Client, id *identity.Identity, prefix, directory string) (*run.Receipt, map[string]string) {
 	w.t.Helper()
 	w.exports++
 	name := "20261010T130000.000000Z-" + strings.Repeat("0", 5) + string(rune('0'+w.exports))
-	msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: prefix, Directory: directory, Export: true}}
+	msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: prefix, Directory: directory, Export: true}}
 	at := store.Message("ctl", id.Name, name)
 	data, err := id.Write(at, w.clock(), w.clock().Add(time.Minute), msg, w.ctl.Card)
 	if err != nil {
@@ -173,7 +173,7 @@ func Test_ctl_export_is_only_for_the_trees_client(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"all"}}, nil)
-	run := w.submitTree(w.client, withFiles(w.tree("/x", "/srv/x", map[string]string{"/x/m": waiting}, nil), map[string]string{"secret-notes": "ours"})).Tree.Locations[0].Run
+	id := w.submitTree(w.client, withFiles(w.tree("/x", "/srv/x", map[string]string{"/x/m": waiting}, nil), map[string]string{"secret-notes": "ours"})).Tree.Locations[0].Run
 	r, files := w.export(w.clientOf(c2), c2, "/x", "/srv/theirs")
 	if r.Taken || !strings.Contains(r.Refused, "the tree /x belongs to the client c1") || len(files) != 0 {
 		t.Fatalf("another client's export gave %+v with %v", r, files)
@@ -188,7 +188,7 @@ func Test_ctl_export_is_only_for_the_trees_client(t *testing.T) {
 	if r := w.submitTree(w.client, withFiles(w.tree("/x", "/srv/x", map[string]string{"/x/m": waiting}, nil), map[string]string{"secret-notes": "ours"})); !r.Taken || r.Tree.Before != "" {
 		t.Fatalf("the submit after the exports gave %+v", r.Tree)
 	}
-	if run != "" && w.at("/x/m")[run] == "" {
+	if id != "" && w.at("/x/m")[id] == "" {
 		t.Fatalf("the runs at /x/m are %v", w.at("/x/m"))
 	}
 }
@@ -198,12 +198,12 @@ func Test_ctl_export_is_only_for_the_trees_client(t *testing.T) {
 // be another client's, and an export would hand it over.
 func Test_ctl_submit_keeps_only_files_among_its_uploads(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(waiting, nil, nil)
+	id := w.submit(waiting, nil, nil)
 	w.settle()
-	elsewhere := w.latest(run).State.Definition
-	send := func(name string, source map[string]instance.SourceFile) *instance.Receipt {
+	elsewhere := w.latest(id).State.Definition
+	send := func(name string, source map[string]run.SourceFile) *run.Receipt {
 		t.Helper()
-		msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: "/o", Source: source}}
+		msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/o", Source: source}}
 		at := store.Message("ctl", "c1", name)
 		data, err := w.c1.Write(at, w.clock(), w.clock().Add(time.Minute), msg, w.ctl.Card)
 		if err != nil {
@@ -216,7 +216,7 @@ func Test_ctl_submit_keeps_only_files_among_its_uploads(t *testing.T) {
 		return w.receipt(name)
 	}
 	name := "20261010T120000.000000Z-000001"
-	if r := send(name, map[string]instance.SourceFile{"notes": {File: elsewhere, Hash: "h"}}); r == nil || r.Taken || !strings.Contains(r.Refused, "the file notes is not among the submit's uploads") {
+	if r := send(name, map[string]run.SourceFile{"notes": {File: elsewhere, Hash: "h"}}); r == nil || r.Taken || !strings.Contains(r.Refused, "the file notes is not among the submit's uploads") {
 		t.Fatalf("a file in a record gave %+v", r)
 	}
 	for i, bad := range []string{"../notes", "/notes", "a//b", ".", `a\b`, ".git/config", "sub/.git/config", "sub/.corbie/config", ".GIT/config", "sub/.Corbie/x",
@@ -226,7 +226,7 @@ func Test_ctl_submit_keeps_only_files_among_its_uploads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r := send(name, map[string]instance.SourceFile{bad: {File: ref, Hash: "h"}}); r == nil || r.Taken || !strings.Contains(r.Refused, "is not the path of a file in a tree") {
+		if r := send(name, map[string]run.SourceFile{bad: {File: ref, Hash: "h"}}); r == nil || r.Taken || !strings.Contains(r.Refused, "is not the path of a file in a tree") {
 			t.Fatalf("the path %q gave %+v", bad, r)
 		}
 	}

@@ -50,7 +50,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 **R-run-12** A job's process starts with nothing of the runner's: no files open and no environment.
 *Accept:* a runner is started with the variable `RUNNER_ONLY` set; a job permitted to start programs starts one that prints its variables, giving it none, and lists what it has open: `RUNNER_ONLY` is not printed, and nothing of the runner's is open, not its identity file, its config or its connections to the store.
 
-**R-run-15** The runner reads the script, the script's files and the input from the places in the instance's record that the job names.
+**R-run-15** The runner reads the script, the script's files and the input from the places in the run's record that the job names.
 *Accept:* a job names a script, lists one file and gives an input: the script that runs is the one stored in the record, `require` of the file gives the stored file, and `input` is the stored input.
 
 **R-run-16** Every job has a scratch directory of its own, made for it and removed when it ends, however it ends.
@@ -62,8 +62,8 @@ The detailed rules behind the [Runner overview](../runner.md).
 **R-run-19** Everything a job starts is stopped when the job ends, however it ends.
 *Accept:* a script starts a program that starts another, and neither would end for an hour. The script then returns, or throws, or runs out of time, or is cancelled: in each case both programs are gone moments after the job ends.
 
-**R-run-20** When the script returns, the runner writes any blobs in its output into the instance's record and then sends the output to the controller as the job's result, along with the permissions it used.
-*Accept:* a script returns `{ a: 1, f: <a file> }` having read one file and connected to one host: when the result is in the controller's inbox, the blob is already complete in the instance's record; the machine receives `done` with `a` as 1 and `f` as a reference; and the result lists that read and that connection and nothing else.
+**R-run-20** When the script returns, the runner writes any blobs in its output into the run's record and then sends the output to the controller as the job's result, along with the permissions it used.
+*Accept:* a script returns `{ a: 1, f: <a file> }` having read one file and connected to one host: when the result is in the controller's inbox, the blob is already complete in the run's record; the machine receives `done` with `a` as 1 and `f` as a reference; and the result lists that read and that connection and nothing else.
 
 **R-run-23** If the script throws, or a promise is rejected with no handler, the result's status is `error`; if the script is refused something it is `denied`, and if it runs out of time, `timeout`. A thrown error's text is its message and nothing more. The line and column where it was thrown are a line of the job's log, after the file's name when it was thrown in a file the script loads.
 *Accept:* `throw new Error("no")` gives the machine `failed` with the error `no`, and the job logs `thrown at line 1, column 7`. `throw new Error("a\n  b")` gives the error `a\n  b`. `throw "no"` gives the error `no`, and the job logs `thrown at line 1, column 1`. `async function f() { throw new Error("no") }` and then `f()` gives the error `no`, and `Promise.reject(new Error("no")).catch(() => 1)` fails nothing. A script that calls `sum([])` of `./lib/sum.js`, whose line 3 is `  return list.reduce((a, b) => a + b)`, gives the error `No initial value` and logs `thrown at lib/sum.js line 3, column 21`. A script allowed nothing reads a file: the result has the status denied and carries the refusal. A script that never returns, in a job with a one-second time limit: the result has the status timeout.
@@ -94,7 +94,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 
 **C-run-23** A job's result is written only after every emit of that job has been written. A result that overtakes its emits shows the machine a finished job before its values, and the values then arrive for a job nobody is waiting on. *Test:* `run_result_written_after_all_emits`
 
-**C-run-24** A result, and an emit told to the controller, stay good while the instance they are for exists. Finished work has to wait for a controller that is away, and must not lapse into a timeout. *Test:* `run_result_stays_good_while_controller_is_away`
+**C-run-24** A result, and an emit told to the controller, stay good while the run they are for exists. Finished work has to wait for a controller that is away, and must not lapse into a timeout. *Test:* `run_result_stays_good_while_controller_is_away`
 
 **C-run-28** A job's process ends when its runner goes away for any reason, also when the runner is killed outright. An orphaned job runs on holding the job's secrets, with nothing to stop it at its limit and nothing to answer for it. *Test:* `run_job_process_does_not_outlive_killed_runner`
 
@@ -108,7 +108,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 
 **C-run-30** A job whose cancel is already waiting is not started: the copy that would take it marks it and answers it as cancelled. Inbox order is the order of names, so a cancel can sort ahead of the job it is for, and a job started and then stopped has already begun what it does to the outside. *Test:* `run_job_with_cancel_waiting_is_not_started`
 
-**C-run-59** A cancel stops only a job of the instance it names, whatever job it names, and any other cancel goes and changes nothing. One instance's name for a job says nothing of another's, and a job that an owner's machine waits on would otherwise end for a message about another machine. *Test:* `run_cancel_stops_only_a_job_of_its_instance`
+**C-run-59** A cancel stops only a job of the run it names, whatever job it names, and any other cancel goes and changes nothing. One run's name for a job says nothing of another's, and a job that an owner's machine waits on would otherwise end for a message about another machine. *Test:* `run_cancel_stops_only_a_job_of_its_instance`
 
 **C-run-32** A cancel stops a script that is waiting inside a call. Calls wait for their answer, and a cancel that is only noticed between calls waits with them. *Test:* `run_cancel_stops_script_waiting_in_a_call`
 
@@ -129,7 +129,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 *Accept:* `require("http").get` is the same call as `http.get`, and the bare name of a library that comes with the binary gives that library. A job names `./lib/fetch.js` and lists `./lib/util.js` and `./top.js`: `require("./util.js")` in `fetch.js` gives what `lib/util.js` offers, and `require("../top.js")` in `util.js` gives `top.js`. A path to a file the job does not list, a path that starts with `/` and a bare name that is neither a plugin nor a bundled library each fail the call with an error that says what was asked for, and none reads the runner's disk.
 
 **R-run-46** A script cannot start a job.
-*Accept:* a script uses `machines` to define a machine and returns: no job and no instance has been made by it, and the definition runs only when a machine asks for it as a job.
+*Accept:* a script uses `machines` to define a machine and returns: no job and no run has been made by it, and the definition runs only when a machine asks for it as a job.
 
 **C-run-33** A batch of emits is written when it is full or a short time after its first emit, whichever comes first. Written one at a time, a model's reply is hundreds of writes; held until full, a single line of progress is not seen until the job ends. *Test:* `run_emits_batched_by_count_or_short_time`
 
@@ -200,13 +200,13 @@ Uses:
 - **Permission**: checks every call that reaches outside against each layer in the job and the runner's own ceiling, and notes what was used for the result (R-perm-50); the scratch directory needs an entry like any path (R-perm-12).
 - **Secret**: gets the values a job carries, hands scripts handles to them, and has what comes back to a script, and what a job's process prints, searched for them (C-sec-25).
 - **Plugin**: supplies the calls a script makes, the libraries a bare name loads and the reading of a document of YAML or JSON that `require` of a data file gives; a program is started through the one way out that the exec wrapper is put in front of; what a script leaves open is closed by its plugin when the job ends (C-plug-07).
-- **Blob**: reads the script, its files and the input, and writes blobs that leave a job into the instance's record; a blob stays on the runner until its reference leaves the job (C-blob-06).
-- **Instance**: an emit entry is signed by the runner, tied to its job and sealed to the controller and the clients the job names: the root's client and those `read:` lists (R-store-44, R-inst-32); an emit the machine wants is also told to the controller (R-inst-29).
+- **Blob**: reads the script, its files and the input, and writes blobs that leave a job into the run's record; a blob stays on the runner until its reference leaves the job (C-blob-06).
+- **Run**: an emit entry is signed by the runner, tied to its job and sealed to the controller and the clients the job names: the root's client and those `read:` lists (R-store-44, R-inst-32); an emit the machine wants is also told to the controller (R-inst-29).
 
 Used by:
 
 - **Controller**: sends jobs and cancels; receives results and the emits a machine wants.
-- **Instance**: emit entries and blobs in a record are written by the runner doing the job.
+- **Run**: emit entries and blobs in a record are written by the runner doing the job.
 - **Flow, Statechart, Agent**: every script job a machine asks for is carried out here.
 - **Model**: a turn's call to a model is made by a job, and its pieces are emits.
 - **Client**: a watcher reads the emits a job writes as they appear.

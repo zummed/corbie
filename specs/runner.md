@@ -18,11 +18,11 @@ A runner runs several jobs at once, up to a number its owner sets, and leaves th
 
 Each job runs in a process of its own, so it can be stopped at its time limit, held to a memory limit if it has one, and cannot bring the runner down. A script may run for five minutes unless its job says otherwise. The process starts with nothing of the runner's: no files, no environment. What it then reaches is what the job is permitted, and nothing else is kept from it.
 
-The job names its script, the script's files and its input, and the runner reads them from the instance's record.
+The job names its script, the script's files and its input, and the runner reads them from the run's record.
 
 Every job has a scratch directory of its own, made for it and removed when it ends. A runner that starts removes the scratch directories left by one that was killed before it could. A path a script writes without a leading `/`, or on Windows without a drive, is in that directory; on Windows one with a leading `/` and no drive is refused. Everything a job starts is stopped when the job ends, however it ends.
 
-When the script returns, the runner writes any blobs in the output into the instance's record and sends the output to the controller as the job's result, along with the permissions it used. If the script throws, the result's status is `error`; if it is refused something, `denied`; if it runs out of time, `timeout`. A promise rejected with no handler, as by an `async` function that throws, fails the job as a throw does. A thrown error's text is its `message`, as Node's `err.message` has it, and nothing more, so a machine reads the message as the script threw it. The runner writes where it was thrown as a line of the job's log, which `--watch` and the record print, and `run show` prints for a run the job failed: `thrown at line 3, column 9` in the script, and `thrown at lib.js line 11, column 22` in a file the script loads, named by its path in the job's `files:` without the leading `./`. A call inside a plugin's own library, or in code the script makes as it runs, is given as the line that made it. A script, or a file it loads, that cannot be read gives the line and column in its error, as it was written: `return (` gives `Unexpected end at line 1, column 9`. Everything a job writes for the controller is under a name that is that job's alone, so a write whose answer was lost is sent again. Only when the result is written does the runner delete the job from its inbox. It removes the mark once the job's due time has passed.
+When the script returns, the runner writes any blobs in the output into the run's record and sends the output to the controller as the job's result, along with the permissions it used. If the script throws, the result's status is `error`; if it is refused something, `denied`; if it runs out of time, `timeout`. A promise rejected with no handler, as by an `async` function that throws, fails the job as a throw does. A thrown error's text is its `message`, as Node's `err.message` has it, and nothing more, so a machine reads the message as the script threw it. The runner writes where it was thrown as a line of the job's log, which `--watch` and the record print, and `run show` prints for a run the job failed: `thrown at line 3, column 9` in the script, and `thrown at lib.js line 11, column 22` in a file the script loads, named by its path in the job's `files:` without the leading `./`. A call inside a plugin's own library, or in code the script makes as it runs, is given as the line that made it. A script, or a file it loads, that cannot be read gives the line and column in its error, as it was written: `return (` gives `Unexpected end at line 1, column 9`. Everything a job writes for the controller is under a name that is that job's alone, so a write whose answer was lost is sent again. Only when the result is written does the runner delete the job from its inbox. It removes the mark once the job's due time has passed.
 
 A result, and an emitted value the machine acts on, each go to the controller as a message of at most 256 KiB. One that is larger fails the job with an error that says to put the value in a blob. An emitted value the machine does not act on goes only into the record, with no limit.
 
@@ -31,21 +31,21 @@ A result, and an emitted value the machine acts on, each go to the controller as
 1. A script calls `machines.define`.
 2. The job's process fills out and checks the definition, under the job's time and memory limits.
 3. It sends each file and each stored definition to the runner as a blob the job makes.
-4. The runner writes each one into the instance's record, as it writes any blob.
+4. The runner writes each one into the run's record, as it writes any blob.
 
 The runner reads no definition, so what reading one costs falls on that job alone. A job's process can store anything as a definition, as a script can with `blobs.make`, so the check that counts is the controller's, when a job starts the machine (see Machines).
 
 ## A tree a script builds
 
 1. A script calls `trees.build` with the files a job with `command: export` gave, and its changes.
-2. The job's process reads each of those files from the instance's record, puts the changes over them, and fills out and checks every machine, under the job's time and memory limits.
-3. It sends each changed file, each stored definition and the tree written out to the runner as blobs the job makes, and the runner writes each one into the instance's record.
+2. The job's process reads each of those files from the run's record, puts the changes over them, and fills out and checks every machine, under the job's time and memory limits.
+3. It sends each changed file, each stored definition and the tree written out to the runner as blobs the job makes, and the runner writes each one into the run's record.
 
 The runner reads no definition and records no tree. The controller checks the tree when a job submits it, and takes nothing the job's process said on trust (see [Controller](controller.md)).
 
 ## Cancelling
 
-The controller cancels a job by leaving a cancel for it in the runner's inbox. The copy of the runner that is running the job looks for one every few seconds, stops the job and everything it started, and sends a result saying it was cancelled. A copy that is not running that job leaves the cancel where it is, and it goes when it is no longer good. A cancel stops only a job of the instance it names.
+The controller cancels a job by leaving a cancel for it in the runner's inbox. The copy of the runner that is running the job looks for one every few seconds, stops the job and everything it started, and sends a result saying it was cancelled. A copy that is not running that job leaves the cancel where it is, and it goes when it is no longer good. A cancel stops only a job of the run it names.
 
 ## What a script is
 

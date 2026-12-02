@@ -15,10 +15,10 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 
@@ -95,7 +95,7 @@ func (w *world) runner(ceiling ...string) *runner.Runner {
 
 // job leaves a job for the runner, as a controller would, and gives its
 // name in the inbox.
-func (w *world) job(as *identity.Identity, name, script string, change func(*instance.Job)) string {
+func (w *world) job(as *identity.Identity, name, script string, change func(*run.Job)) string {
 	w.t.Helper()
 	message, err := w.leave(as, name, script, change)
 	if err != nil {
@@ -104,12 +104,12 @@ func (w *world) job(as *identity.Identity, name, script string, change func(*ins
 	return message
 }
 
-func (w *world) leave(as *identity.Identity, name, script string, change func(*instance.Job)) (string, error) {
+func (w *world) leave(as *identity.Identity, name, script string, change func(*run.Job)) (string, error) {
 	ref, err := blob.Write(ctx, w.owner, store.Blob(w.ctl.Name, inst, blob.NewName()), "text/javascript", blob.NewKey(), strings.NewReader(script))
 	if err != nil {
 		return "", err
 	}
-	job := &instance.Job{Instance: inst, Name: name, Attempt: 1, Number: w.number(name), Request: inst + "/" + name, Script: ref,
+	job := &run.Job{Run: inst, Name: name, Attempt: 1, Number: w.number(name), Request: inst + "/" + name, Script: ref,
 		Layers: []permission.Layer{{Name: "the definition", Allow: []string{"all"}}}, Timeout: machine.Duration(10 * time.Second),
 		Due: time.Now().Add(time.Minute), Readers: []identity.Card{w.c1.Card}}
 	if change != nil {
@@ -117,7 +117,7 @@ func (w *world) leave(as *identity.Identity, name, script string, change func(*i
 	}
 	message := store.JobMessage(inst, name)
 	at := store.Message("r1", as.Name, message)
-	data, err := as.Write(at, time.Now(), job.Due, &instance.Message{Kind: instance.KindJob, Instance: inst, Job: job}, w.run.Card)
+	data, err := as.Write(at, time.Now(), job.Due, &run.Message{Kind: run.KindJob, Run: inst, Job: job}, w.run.Card)
 	if err != nil {
 		return "", err
 	}
@@ -126,17 +126,17 @@ func (w *world) leave(as *identity.Identity, name, script string, change func(*i
 }
 
 // results reads what the runner sent the controller: each job's result.
-func (w *world) results() map[string]*instance.Result {
+func (w *world) results() map[string]*run.Result {
 	w.t.Helper()
-	out := map[string]*instance.Result{}
+	out := map[string]*run.Result{}
 	names, _ := store.Names(w.owner.List(ctx, store.Inbox(w.ctl.Name)))
 	for _, name := range names {
 		data, _, _ := w.owner.Read(ctx, name)
-		var msg instance.Message
+		var msg run.Message
 		if _, err := identity.Read(data, name, w.run.Card, w.ctl, &msg); err != nil {
 			w.t.Fatalf("%s: %v", name, err)
 		}
-		if msg.Kind == instance.KindResult {
+		if msg.Kind == run.KindResult {
 			out[msg.Result.Job] = msg.Result
 		}
 	}
@@ -152,10 +152,10 @@ func pass(t *testing.T, r *runner.Runner) {
 
 func TestJobIsRunAndAnswered(t *testing.T) {
 	w := newWorld(t)
-	w.job(w.ctl, "work", `log("working"); emit("n", 1); return { sum: input.a + 2 }`, func(j *instance.Job) { j.Input = map[string]any{"a": 40.0} })
+	w.job(w.ctl, "work", `log("working"); emit("n", 1); return { sum: input.a + 2 }`, func(j *run.Job) { j.Input = map[string]any{"a": 40.0} })
 	pass(t, w.runner("all"))
 	got := w.results()["work"]
-	if got == nil || got.Status != instance.Done || got.Output.(map[string]any)["sum"] != 42.0 {
+	if got == nil || got.Status != run.Done || got.Output.(map[string]any)["sum"] != 42.0 {
 		t.Fatalf("the result is %+v", got)
 	}
 	// The job is gone from the inbox only once its result is written.
@@ -190,7 +190,7 @@ func TestJobStaysWhenItsResultIsNotWritten(t *testing.T) {
 	w := newWorld(t)
 	gate := filepath.Join(t.TempDir(), "gate")
 	quick := w.job(w.ctl, "quick", `return "ran"`, nil)
-	w.job(w.ctl, "slow", `while (!fs.exists(input.gate)) {} return "ran"`, func(j *instance.Job) { j.Input = map[string]any{"gate": gate} })
+	w.job(w.ctl, "slow", `while (!fs.exists(input.gate)) {} return "ran"`, func(j *run.Job) { j.Input = map[string]any{"gate": gate} })
 	r := w.runner("all")
 	// The first result to be written is the quick job's, and that write
 	// fails. The other job is let go on only then, so the pass looks at
@@ -224,9 +224,9 @@ func TestMemoryLimitCountsOnlyWhatIsHeld(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "churn", `const held = []; while (held.length < 36) held.push("x".repeat(1 << 20) + held.length)
 		let made = 0; for (const until = Date.now() + 1000; Date.now() < until; made++) ("y".repeat(1 << 20) + made).length
-		return held.length`, func(j *instance.Job) { j.Memory = 64 << 20 })
+		return held.length`, func(j *run.Job) { j.Memory = 64 << 20 })
 	pass(t, w.runner("all"))
-	if got := w.results()["churn"]; got == nil || got.Status != instance.Done || got.Output != 36.0 {
+	if got := w.results()["churn"]; got == nil || got.Status != run.Done || got.Output != 36.0 {
 		t.Fatalf("a script holding 36 MiB under a limit of 64 MiB: %+v, with the error %+v", got, got.Error)
 	}
 }
@@ -236,16 +236,30 @@ func TestMemoryLimitCountsOnlyWhatIsHeld(t *testing.T) {
 func TestInputIsNotSearchedForSecrets(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "reads", `fs.write("a.txt", { text: input.path }); return { given: input.path === "reports/a.txt", back: fs.read("a.txt") }`,
-		func(j *instance.Job) {
+		func(j *run.Job) {
 			j.Input, j.Secrets = map[string]any{"path": "reports/a.txt"}, map[string]string{"TOKEN": "reports"}
 		})
 	pass(t, w.runner("all"))
 	got := w.results()["reads"]
-	if got == nil || got.Status != instance.Done {
+	if got == nil || got.Status != run.Done {
 		t.Fatalf("the result is %+v", got)
 	}
 	if out := got.Output.(map[string]any); out["given"] != true || out["back"] != "[secret TOKEN]/a.txt" {
 		t.Fatalf("the script was given its input unchanged: %v; a file's text came back as %q", out["given"], out["back"])
+	}
+}
+
+func TestScriptReadsItsRunAsJobRun(t *testing.T) {
+	w := newWorld(t)
+	w.job(w.ctl, "work", `return { run: job.run, fields: Object.keys(job).sort().join(" ") }`, nil)
+	pass(t, w.runner("all"))
+	got := w.results()["work"]
+	if got == nil || got.Status != run.Done {
+		t.Fatalf("the result is %+v", got)
+	}
+	want := map[string]any{"run": "c1/20261010T120000.000Z-0123456789", "fields": "attempt name request run"}
+	if out := got.Output.(map[string]any); out["run"] != want["run"] || out["fields"] != want["fields"] {
+		t.Fatalf("the script read %v of its job, want %v", out, want)
 	}
 }
 
@@ -309,7 +323,7 @@ func Test_run_copy_at_its_limit_leaves_jobs_unmarked(t *testing.T) {
 
 func TestOverdueJobIsNotStarted(t *testing.T) {
 	w := newWorld(t)
-	w.job(w.ctl, "late", `emit("ran", 1); return 1`, func(j *instance.Job) { j.Due = time.Now().Add(-time.Second) })
+	w.job(w.ctl, "late", `emit("ran", 1); return 1`, func(j *run.Job) { j.Due = time.Now().Add(-time.Second) })
 	pass(t, w.runner("all"))
 	if got := w.results(); len(got) != 0 {
 		t.Fatalf("an overdue job was answered: %+v", got["late"])
@@ -329,7 +343,7 @@ func Test_id_refused_message_removed_from_inbox(t *testing.T) {
 	w.owner.Write(ctx, store.Message("r1", "ctl", "junk"), []byte("not a message at all"), store.Overwrite)
 	w.job(other, "foreign", `return 1`, nil)
 	start := store.Message("r1", "ctl", "a-start")
-	data, _ := w.ctl.Write(start, time.Now(), time.Now().Add(time.Minute), &instance.Message{Kind: instance.KindStart, Instance: inst}, w.run.Card)
+	data, _ := w.ctl.Write(start, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindStart, Run: inst}, w.run.Card)
 	w.owner.Write(ctx, start, data, store.Overwrite)
 	w.job(w.ctl, "good", `return "ran"`, nil) // what comes after is not held up
 	pass(t, w.runner("all"))
@@ -362,7 +376,7 @@ func Test_id_runner_ceiling_chosen_by_jobs_signer(t *testing.T) {
 	if got := w.results()["from-one"]; got == nil || got.Status != machine.StatusDenied || !strings.Contains(got.Error.Layer, "ceiling of the runner") {
 		t.Fatalf("the first controller's job: %+v", got)
 	}
-	if got := w2.results()["from-two"]; got == nil || got.Status != instance.Done {
+	if got := w2.results()["from-two"]; got == nil || got.Status != run.Done {
 		t.Fatalf("the second controller's job: %+v", got)
 	}
 }
@@ -371,7 +385,7 @@ func Test_run_job_with_cancel_waiting_is_not_started(t *testing.T) {
 	w := newWorld(t)
 	message := w.job(w.ctl, "unwanted", `emit("ran", 1); return 1`, nil)
 	at := store.Message("r1", "ctl", message+".cancel")
-	data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &instance.Message{Kind: instance.KindCancel, Instance: inst, Cancel: message}, w.run.Card)
+	data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindCancel, Run: inst, Cancel: message}, w.run.Card)
 	w.owner.Write(ctx, at, data, store.OnlyIfNew)
 	pass(t, w.runner("all"))
 	got := w.results()["unwanted"]
@@ -407,7 +421,7 @@ func init() {
 // channel that closes when the pass is over.
 func (w *world) stuck(limit time.Duration) (began string, over chan struct{}, message string) {
 	began = filepath.Join(w.t.TempDir(), "began")
-	message = w.job(w.ctl, "stuck", `try { waiting.until_stopped(input.began) } catch (e) {}; return "finished"`, func(j *instance.Job) {
+	message = w.job(w.ctl, "stuck", `try { waiting.until_stopped(input.began) } catch (e) {}; return "finished"`, func(j *run.Job) {
 		j.Timeout, j.Input = machine.Duration(limit), map[string]any{"began": began}
 	})
 	r := w.runner("all")
@@ -438,7 +452,7 @@ func Test_run_cancel_stops_script_waiting_in_a_call(t *testing.T) {
 		}
 	}
 	at := store.Message("r1", "ctl", message+".cancel")
-	data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &instance.Message{Kind: instance.KindCancel, Instance: inst, Cancel: message}, w.run.Card)
+	data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindCancel, Run: inst, Cancel: message}, w.run.Card)
 	w.owner.Write(ctx, at, data, store.OnlyIfNew)
 	<-over
 	if got := w.results()["stuck"]; got == nil || got.Status != machine.StatusCancelled {
@@ -492,7 +506,7 @@ func TestDeadProcessOutputIsSearchedForFormsMadeInTheJob(t *testing.T) {
 	w.job(w.ctl, "dies", "const t = secrets.get(\"TOKEN\")\n"+
 		"const signIn = secrets.encoded(secrets.text`someone:${t}`)\n"+
 		"dying.holding(secrets.text`as it is: ${t}; as a sign-in: ${signIn}; and that once more, for an address: ${secrets.encoded(signIn, { as: \"url\" })}.`)",
-		func(j *instance.Job) { j.Secrets = map[string]string{"TOKEN": value} })
+		func(j *run.Job) { j.Secrets = map[string]string{"TOKEN": value} })
 	pass(t, w.runner("all"))
 	got := w.results()["dies"]
 	if got == nil || got.Status != machine.StatusError || !strings.Contains(got.Error.Error, "ended without a result") {
@@ -512,7 +526,7 @@ func TestDeadProcessOutputIsSearchedForFormsMadeInTheJob(t *testing.T) {
 func Test_run_altered_script_is_not_run(t *testing.T) {
 	w := newWorld(t)
 	var at string
-	w.job(w.ctl, "spoilt", `return "ran"`, func(j *instance.Job) { at = j.Script.At })
+	w.job(w.ctl, "spoilt", `return "ran"`, func(j *run.Job) { at = j.Script.At })
 	raw, _, _ := w.owner.Read(ctx, at)
 	raw[len(raw)/2] ^= 1
 	w.owner.Write(ctx, at, raw, store.Overwrite)
@@ -524,7 +538,7 @@ func Test_run_altered_script_is_not_run(t *testing.T) {
 
 func TestMarkGoesOnceTheDueTimeHasPassed(t *testing.T) {
 	w := newWorld(t)
-	w.job(w.ctl, "quick", `return 1`, func(j *instance.Job) { j.Due = time.Now().Add(2 * time.Second) })
+	w.job(w.ctl, "quick", `return 1`, func(j *run.Job) { j.Due = time.Now().Add(2 * time.Second) })
 	r := w.runner("all")
 	pass(t, r)
 	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"))); len(marks) != 1 {
@@ -586,7 +600,7 @@ func Test_run_empty_bytes_view_at_end_of_buffer_is_safe(t *testing.T) {
 		return { length: view.length }`, nil)
 	pass(t, w.runner("all"))
 	got := w.results()["work"]
-	if got == nil || got.Status != instance.Done || got.Output.(map[string]any)["length"] != 0.0 {
+	if got == nil || got.Status != run.Done || got.Output.(map[string]any)["length"] != 0.0 {
 		t.Fatalf("the result is %+v", got)
 	}
 }
@@ -597,11 +611,11 @@ func Test_run_empty_bytes_view_at_end_of_buffer_is_safe(t *testing.T) {
 func Test_run_job_outside_its_prefixes_is_denied(t *testing.T) {
 	w := newWorld(t)
 	ran := filepath.Join(t.TempDir(), "ran")
-	w.job(w.ctl, "home", `fs.write(input.ran, "ran"); return 1`, func(j *instance.Job) {
+	w.job(w.ctl, "home", `fs.write(input.ran, "ran"); return 1`, func(j *run.Job) {
 		j.Location, j.Input = "/home/devices/boiler", map[string]any{"ran": ran}
 	})
-	w.job(w.ctl, "tools", `return 2`, func(j *instance.Job) { j.Location = "/netops/tools/ping" })
-	w.job(w.ctl, "beside", `return 3`, func(j *instance.Job) { j.Location = "/netops/toolsx" })
+	w.job(w.ctl, "tools", `return 2`, func(j *run.Job) { j.Location = "/netops/tools/ping" })
+	w.job(w.ctl, "beside", `return 3`, func(j *run.Job) { j.Location = "/netops/toolsx" })
 	r := w.runner("all")
 	r.Serves[0].Prefixes = []string{"/netops/tools"}
 	pass(t, r)
@@ -622,7 +636,7 @@ func Test_run_job_outside_its_prefixes_is_denied(t *testing.T) {
 	if _, err := os.Stat(ran); err == nil {
 		t.Error("the script of the job outside the prefixes ran")
 	}
-	if got := results["tools"]; got == nil || got.Status != instance.Done {
+	if got := results["tools"]; got == nil || got.Status != run.Done {
 		t.Fatalf("the job of a run under the prefix ended %+v", got)
 	}
 	if got := results["beside"]; got == nil || got.Status != machine.StatusDenied {
@@ -639,7 +653,7 @@ func Test_perm_used_lists_allowed_call_that_failed(t *testing.T) {
 	script := `try { fs.read(input.missing) } catch (e) {}
 try { exec.run("no-such-program-xyz") } catch (e) {}
 env.get("HOME"); return 1`
-	w.job(w.ctl, "tries", script, func(j *instance.Job) {
+	w.job(w.ctl, "tries", script, func(j *run.Job) {
 		j.Input = map[string]any{"missing": missing}
 		j.Layers[0].Allow = []string{"fs.read:" + missing, "exec:no-such-program-xyz"}
 	})

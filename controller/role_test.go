@@ -88,15 +88,15 @@ func Test_role_pass_bounded_side_by_side(t *testing.T) {
 	o := &open{Store: w.ctrl.Store}
 	w.ctrl = controller.New(w.ctl, o)
 	w.ctrl.Now = w.clock
-	// Forty instances are owed a step in one pass, and each step asks for
-	// forty jobs: the pass works on the instances side by side, and on each
+	// Forty runs are owed a step in one pass, and each step asks for
+	// forty jobs: the pass works on the runs side by side, and on each
 	// one's jobs side by side.
-	const instances, jobs = 40, 40
-	for range instances {
+	const runs, jobs = 40, 40
+	for range runs {
 		w.submit(wide(jobs), map[string]string{"work.js": "return 1"}, nil)
 	}
 	w.pass()
-	if sent := len(w.list(store.Inbox("r1"))); sent != instances*jobs {
+	if sent := len(w.list(store.Inbox("r1"))); sent != runs*jobs {
 		t.Fatalf("%d jobs were sent", sent)
 	}
 	if most := o.most.Load(); most > int64(w.ctrl.SideBySide) || most < 2 {

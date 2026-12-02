@@ -1,6 +1,6 @@
 # Controller
 
-The controller advances machines. It owns every instance's head and record, and it is the only party that takes a step. It has no listener and no interface of its own: it reads its inbox in the store, and everything it does is a write to the store.
+The controller advances machines. It owns every run's head and record, and it is the only party that takes a step. It has no listener and no interface of its own: it reads its inbox in the store, and everything it does is a write to the store.
 
 It brings nothing with it but its private key. Its list of trusted parties, its trees, and the secrets and values set at locations are in the store, like everything else.
 
@@ -10,19 +10,19 @@ Everything that makes a machine move arrives as a message in the controller's in
 
 A message comes from a client submitting a tree, starting a run, cancelling one, sending an event, calling a location, answering a ticket or setting, removing or listing its secrets and values; from a runner returning a job's result or passing on an emit the machine wants; or from the controller itself, which is how a child's start, a child's ending, events between a parent and a child, and sends and calls between runs travel. A wake is anything owed to time: a machine's timer, a machine's timeout, a job's result falling due, the next attempt at a job.
 
-The controller accepts a message only from a party it trusts, signed by that party and sealed to itself. A client may cancel only runs at its own trees' locations, and may answer any ticket it holds. It starts a run in another client's tree only with a call or a send: its start of a location in another client's tree is a call. A client's send or call is checked as a run's is (see Sending and calling). A result or an emit is accepted only for a job the instance is still waiting on, from the runner the job was sent to.
+The controller accepts a message only from a party it trusts, signed by that party and sealed to itself. A client may cancel only runs at its own trees' locations, and may answer any ticket it holds. It starts a run in another client's tree only with a call or a send: its start of a location in another client's tree is a call. A client's send or call is checked as a run's is (see Sending and calling). A result or an emit is accepted only for a job the run is still waiting on, from the runner the job was sent to.
 
 A sender's messages are named so that they sort in the order they were sent, and the controller takes them in that order.
 
-Messages may arrive more than once and nothing is harmed. Each kind is checked against the instance's state: a result the instance is not waiting for is dropped, a start for an instance that exists is dropped, an answer to a ticket already answered changes nothing.
+Messages may arrive more than once and nothing is harmed. Each kind is checked against the run's state: a result the run is not waiting for is dropped, a start for a run that exists is dropped, an answer to a ticket already answered changes nothing.
 
 ## Taking a step
 
-For each instance with something waiting, the controller does five things in this order.
+For each run with something waiting, the controller does five things in this order.
 
-1. **Find the latest step.** The head says roughly where the instance is; the controller reads step entries from there to the last one.
-2. **Write the next step.** It gives the machine the events from every message and due wake for the instance, in order, and writes the result as the next numbered step, only-if-new. The entry names the messages and wakes it used. If the number is taken, another copy got there first: read what it wrote and go back to 1.
-3. **Carry out what the entry asks for.** Send script jobs, start children, send events, write wakes, copy blobs to a parent, write receipts. Every one is written only-if-new under a name the entry gives. The entry says where each script and machine is, and how long the instance is kept, so this reads no definition.
+1. **Find the latest step.** The head says roughly where the run is; the controller reads step entries from there to the last one.
+2. **Write the next step.** It gives the machine the events from every message and due wake for the run, in order, and writes the result as the next numbered step, only-if-new. The entry names the messages and wakes it used. If the number is taken, another copy got there first: read what it wrote and go back to 1.
+3. **Carry out what the entry asks for.** Send script jobs, start children, send events, write wakes, copy blobs to a parent, write receipts. Every one is written only-if-new under a name the entry gives. The entry says where each script and machine is, and how long the run is kept, so this reads no definition.
 4. **Bring the head up to date,** only-if-unchanged and only forward.
 5. **Delete the messages and wakes the entry names.**
 
@@ -30,7 +30,7 @@ A controller stopped at any point leaves the same messages and wakes waiting. Th
 
 A step may ask for more than one pass can carry out, such as a thousand jobs on a host that gives a pass a few seconds. The controller notes in the record how far it has got, a batch at a time, and the next pass goes on from there.
 
-Some steps are the controller's own and the machine is not consulted: an attempt failed and another is due, a job is being held for a hook, a hook's job has ended, a result did not come in time, the run was cancelled or its timeout passed, a step of a machine made while running passed a limit. They are written in the record like any step, so the record shows them and nothing about an instance is remembered anywhere else.
+Some steps are the controller's own and the machine is not consulted: an attempt failed and another is due, a job is being held for a hook, a hook's job has ended, a result did not come in time, the run was cancelled or its timeout passed, a step of a machine made while running passed a limit. They are written in the record like any step, so the record shows them and nothing about a run is remembered anywhere else.
 
 When a machine's last step both sends events and ends the machine, the events are sent first, so a parent sees a child's last words before its result.
 
@@ -255,7 +255,7 @@ job:
 ```
 
 1. The controller starts a run of the `transient` location with the input, as a root of that location's tree client.
-2. The job's output is that run's result, and a client's call has the result written beside its receipt (see instance.md).
+2. The job's output is that run's result, and a client's call has the result written beside its receipt (see run.md).
 3. The job fails if `receive:` refuses the caller, the location is at its `limits: { runs }`, or the run fails.
 4. Cancelling the calling job, or ending the run that holds it, cancels the run.
 
@@ -311,7 +311,7 @@ A run's own start written again by a carry-out, after the run began, is deleted.
 
 An event sent to a key is the first event of its step. The events of a step after one that ends the machine are not acted on, and this one has to be. An event sent to a run by its ID is taken in such a step and not acted on, as an event with no rule is. It waits for the next pass while an earlier event from the same sender to the same key is on its way to another run, so no event is taken before one sent ahead of it. An event sent to a run by its ID waits the same way behind an earlier one from the same sender to that location.
 
-An instance remembers the last message taken from each of its 64 most recent senders, and one that does not sort after it is a copy from a carry-out done again.
+A run remembers the last message taken from each of its 64 most recent senders, and one that does not sort after it is a copy from a carry-out done again.
 
 `limits: { runs }` is checked while the step of a run that sends or calls is worked out, by listing the key files at the location and counting the runs the step starts there, and again when a message moves on to start a run. At a transient location it is checked again as the run starts, for a send, a call and a client's start alike. Starts from several runs at once may each find room, so the count can pass the cap by a few.
 
@@ -319,7 +319,7 @@ A send costs one read of the file, and one of the location's file when it starts
 
 ## Housekeeping
 
-The controller removes what is past keeping: finished instances after the time their definition gives, the older history of instances still running, receipts with the results of calls and their blobs beside them, and uploads for runs that never started and for submits never taken. It does this a little at a time as part of its passes, and a pass that is busy with machines does not put it first. What is due to go is brought up by a wake, as everything owed to time is: each instance has its own for its history and for its end, and the controller sets one for itself, once an hour, for receipts and uploads.
+The controller removes what is past keeping: finished runs after the time their definition gives, the older history of runs still running, receipts with the results of calls and their blobs beside them, and uploads for runs that never started and for submits never taken. It does this a little at a time as part of its passes, and a pass that is busy with machines does not put it first. What is due to go is brought up by a wake, as everything owed to time is: each run has its own for its history and for its end, and the controller sets one for itself, once an hour, for receipts and uploads.
 
 ## When things go wrong
 

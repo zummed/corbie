@@ -22,11 +22,11 @@ type Definition struct {
 	Type    string         `json:"type"`
 	Name    string         `json:"name"`
 	Input   map[string]any `json:"input,omitzero"`   // the shape of its input
-	Keep    Duration       `json:"keep,omitzero"`    // how long its instances are kept
-	Timeout string         `json:"timeout,omitzero"` // how long an instance may run: a length of time, or an expression
+	Keep    Duration       `json:"keep,omitzero"`    // how long its runs are kept
+	Timeout string         `json:"timeout,omitzero"` // how long a run may take: a length of time, or an expression
 	Title   string         `json:"title,omitzero"`   // what a run is called: text, or text with expressions
 	Depth   *int           `json:"depth,omitzero"`   // how many levels of machines may be below it; sixteen if not said
-	Jobs    int            `json:"jobs,omitzero"`    // how many jobs an instance may start
+	Jobs    int            `json:"jobs,omitzero"`    // how many jobs a run may start
 	Allow   []string       `json:"allow,omitzero"`
 	Deny    []string       `json:"deny,omitzero"`
 	// Approve lists the permissions that mark a job for approval: a job
@@ -569,7 +569,7 @@ func (c *Checker) Address(place string, s *AddressSpec, names ...string) {
 		}
 	}
 	if s.Run != "" && !HasExpr(s.Run) {
-		if err := store.CheckInstance(s.Run); err != nil {
+		if err := store.CheckRun(s.Run); err != nil {
 			c.Problem(place+".run", "%v", err)
 		}
 	}
@@ -899,12 +899,12 @@ type Draft struct {
 	written *node
 }
 
-// Store writes a draft into an instance's record, and gives the stored
+// Store writes a draft into a run's record, and gives the stored
 // definition's reference. What bounds how many requests are open at once is
 // a store from store.Bounded.
-func (d *Draft) Store(ctx context.Context, s store.Store, ctl, instance string) (blob.Ref, error) {
+func (d *Draft) Store(ctx context.Context, s store.Store, ctl, run string) (blob.Ref, error) {
 	return d.Write(ctx, func(typ string, contents []byte) (blob.Ref, error) {
-		return blob.Write(ctx, s, store.Blob(ctl, instance, blob.NewName()), typ, blob.NewKey(), bytes.NewReader(contents))
+		return blob.Write(ctx, s, store.Blob(ctl, run, blob.NewName()), typ, blob.NewKey(), bytes.NewReader(contents))
 	})
 }
 

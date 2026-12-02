@@ -10,9 +10,9 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -36,7 +36,7 @@ func talkFrom(receive string) string {
 
 // clientSend has a client send to an address written as /location,
 // /location#key, or a run's ID, and gives the receipt.
-func (w *world) clientSend(c *client.Client, to, event string, data any) *instance.Receipt {
+func (w *world) clientSend(c *client.Client, to, event string, data any) *run.Receipt {
 	w.t.Helper()
 	addr, err := c.Address(ctx, to)
 	if err != nil {
@@ -129,21 +129,21 @@ func Test_ctl_receive_mapping_is_by_event(t *testing.T) {
 	sender := w.rooms(map[string]string{"/t/room": talkFrom("{ said: [router], stop: [client:panel] }")})
 	w.say(sender, "say", 1, "one")
 	w.settle()
-	run := w.runsOf("talk")[0]
+	id := w.runsOf("talk")[0]
 	panel := w.other("panel", "send:/t/**")
 	if r := w.clientSend(panel, "/t/room#chat:1", "said", map[string]any{"text": "two"}); r.Taken || !strings.Contains(r.Refused, "does not receive said") {
 		t.Fatalf("panel's said got %+v", r)
 	}
-	if r := w.clientSend(panel, "/t/room#chat:1", "stop", nil); !r.Taken || r.Run != run {
+	if r := w.clientSend(panel, "/t/room#chat:1", "stop", nil); !r.Taken || r.Run != id {
 		t.Fatalf("panel's stop got %+v", r)
 	}
 	if r := w.clientSend(panel, "/t/room#chat:1", "other", nil); r.Taken {
 		t.Fatalf("panel's other was taken: %+v", r)
 	}
-	if r := w.clientSend(w.client, run, "other", nil); !r.Taken {
+	if r := w.clientSend(w.client, id, "other", nil); !r.Taken {
 		t.Fatalf("the owner's other was refused: %s", r.Refused)
 	}
-	if got := w.told(run); !slices.Equal(got, []string{"one"}) {
+	if got := w.told(id); !slices.Equal(got, []string{"one"}) {
 		t.Fatalf("the run was told %v", got)
 	}
 }
@@ -183,34 +183,34 @@ func Test_ctl_send_denied_by_a_layer_fails_the_chart(t *testing.T) {
 	quiet := strings.Replace(router, `allow: ["send:**"]`, `allow: ["net:example.com"]`, 1)
 	w := newWorld(t)
 	w.rooms(map[string]string{"/t/quiet": quiet})
-	run := w.startAt(w.client, "/t/quiet", client.Start{})
+	id := w.startAt(w.client, "/t/quiet", client.Start{})
 	w.settle()
-	w.say(run, "say", 1, "one")
+	w.say(id, "say", 1, "one")
 	w.settle()
-	st := w.latest(run).State
-	if st.Status != instance.Failed || st.Error.Status != machine.StatusDenied || st.Error.Refused != "send:/t/room" ||
+	st := w.latest(id).State
+	if st.Status != run.Failed || st.Error.Status != machine.StatusDenied || st.Error.Refused != "send:/t/room" ||
 		!strings.Contains(st.Error.Layer, `the definition of "router"`) || !strings.Contains(st.Error.Fix, "send:/t/room") {
 		t.Fatalf("the chart is %s: %+v", st.Status, st.Error)
 	}
 
 	w = newWorld(t)
 	w.rooms(nil)
-	run = w.startAt(w.client, "/t/router", client.Start{Allow: &permission.Layer{Allow: []string{"net:example.com"}}})
+	id = w.startAt(w.client, "/t/router", client.Start{Allow: &permission.Layer{Allow: []string{"net:example.com"}}})
 	w.settle()
-	w.say(run, "say", 1, "one")
+	w.say(id, "say", 1, "one")
 	w.settle()
-	if st := w.latest(run).State; st.Status != instance.Failed || !strings.Contains(st.Error.Layer, "the list the run was started with") {
+	if st := w.latest(id).State; st.Status != run.Failed || !strings.Contains(st.Error.Layer, "the list the run was started with") {
 		t.Fatalf("the chart is %s: %+v", st.Status, st.Error)
 	}
 
 	w = newWorld(t)
 	w.enrol(w.c1, permission.Layer{Allow: []string{"at:/**"}, Deny: []string{"send:/t/room"}}, nil)
 	w.rooms(nil)
-	run = w.startAt(w.client, "/t/router", client.Start{})
+	id = w.startAt(w.client, "/t/router", client.Start{})
 	w.settle()
-	w.say(run, "say", 1, "one")
+	w.say(id, "say", 1, "one")
 	w.settle()
-	if st := w.latest(run).State; st.Status != instance.Failed || !strings.Contains(st.Error.Layer, `the ceiling of the client "c1"`) ||
+	if st := w.latest(id).State; st.Status != run.Failed || !strings.Contains(st.Error.Layer, `the ceiling of the client "c1"`) ||
 		!strings.Contains(st.Error.Fix, "take the deny entry send:/t/room out of") {
 		t.Fatalf("the chart is %s: %+v", st.Status, st.Error)
 	}
@@ -222,15 +222,15 @@ func Test_ctl_send_denied_by_a_layer_fails_the_chart(t *testing.T) {
 	// ceiling to send under: its send fails it.
 	w = newWorld(t)
 	w.rooms(nil)
-	run = w.startAt(w.client, "/t/router", client.Start{})
+	id = w.startAt(w.client, "/t/router", client.Start{})
 	w.settle()
-	w.say(run, "say", 1, "one")
+	w.say(id, "say", 1, "one")
 	w.pass()
 	if _, err := w.ctrl.Store.Delete(ctx, store.Trust("ctl", "c1"), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
-	if st := w.latest(run).State; st.Status != instance.Failed || !strings.Contains(st.Error.Error, `the client "c1" is not known to the controller`) {
+	if st := w.latest(id).State; st.Status != run.Failed || !strings.Contains(st.Error.Error, `the client "c1" is not known to the controller`) {
 		t.Fatalf("the chart is %s: %+v", st.Status, st.Error)
 	}
 	if len(w.runsOf("talk")) != 0 {
@@ -289,7 +289,7 @@ func Test_ctl_client_send_receipt_names_the_run_and_whether_it_acted(t *testing.
 		t.Fatalf("the receipt of an event with no rule is %+v", r)
 	}
 	again := *w.receipt(message)
-	w.leave(w.c1, message, &instance.Message{Kind: instance.KindSend, To: &to, Event: &machine.Event{Name: "nothing"}})
+	w.leave(w.c1, message, &run.Message{Kind: run.KindSend, To: &to, Event: &machine.Event{Name: "nothing"}})
 	w.settle()
 	if r := w.receipt(message); r.Taken != again.Taken || r.Run != again.Run || len(w.steps(runs[0])) != 2 {
 		t.Fatalf("sent again, the receipt is %+v and the run took %d steps", r, len(w.steps(runs[0])))
@@ -341,17 +341,17 @@ func Test_ctl_event_from_is_the_senders_address(t *testing.T) {
 	}
 	w.clientSend(w.client, "/t/asker#k1", "go", nil)
 	asker := ""
-	for _, run := range w.runsOf("asker") {
-		asker = run
+	for _, id := range w.runsOf("asker") {
+		asker = id
 	}
 	if got := w.told(asker); len(got) != 1 || !strings.Contains(got[0], "key:k1") {
 		t.Fatalf("the reply to the keyed run was %v", got)
 	}
 	keyed := false
-	for run := range w.at("/t/bell") {
-		for _, step := range w.steps(run) {
+	for id := range w.at("/t/bell") {
+		for _, step := range w.steps(id) {
 			for _, ask := range step.Asks {
-				keyed = keyed || ask.Kind == instance.AskEvent && ask.To == asker && ask.Key == "k1"
+				keyed = keyed || ask.Kind == run.AskEvent && ask.To == asker && ask.Key == "k1"
 			}
 		}
 	}
@@ -363,8 +363,8 @@ func Test_ctl_event_from_is_the_senders_address(t *testing.T) {
 		t.Fatalf("the client's send was refused: %s", r.Refused)
 	}
 	var b string
-	for run := range w.at("/t/bell") {
-		b = run
+	for id := range w.at("/t/bell") {
+		b = id
 	}
 	notes := w.keyNotes(b)
 	if len(notes) != 1 || !strings.Contains(notes[0], "a client has no inbox") {
@@ -420,15 +420,15 @@ func Test_ctl_limit_runs_caps_a_transient_location(t *testing.T) {
 		  a: { on: { rang: b } }
 		  b: { end: done }
 	`})
-	start := func() *instance.Receipt {
-		run, err := w.client.Start(ctx, client.Start{At: "/t/bell"})
+	start := func() *run.Receipt {
+		id, err := w.client.Start(ctx, client.Start{At: "/t/bell"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		r, err := w.client.Receipt(ctx, strings.SplitN(run, "/", 2)[1])
+		r, err := w.client.Receipt(ctx, strings.SplitN(id, "/", 2)[1])
 		if err != nil || r == nil {
-			t.Fatalf("no receipt for %s: %v", run, err)
+			t.Fatalf("no receipt for %s: %v", id, err)
 		}
 		return r
 	}
@@ -477,7 +477,7 @@ func Test_ctl_limit_runs_transient_start_stopped_after_every_write(t *testing.T)
 		  a: { on: { rang: b } }
 		  b: { end: done }
 	`})
-		run, err := w.client.Start(ctx, client.Start{At: "/t/bell"})
+		id, err := w.client.Start(ctx, client.Start{At: "/t/bell"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -494,15 +494,15 @@ func Test_ctl_limit_runs_transient_start_stopped_after_every_write(t *testing.T)
 		w.ctrl = controller.New(w.ctl, inner)
 		w.ctrl.Now = w.clock
 		w.settle()
-		r, err := w.client.Receipt(ctx, strings.SplitN(run, "/", 2)[1])
+		r, err := w.client.Receipt(ctx, strings.SplitN(id, "/", 2)[1])
 		if err != nil || r == nil || !r.Taken {
 			t.Fatalf("stopped after %d writes, the start gave %+v %v", n, r, err)
 		}
-		if _, err := w.client.Send(ctx, w.to(run), "rang", nil, time.Hour); err != nil {
+		if _, err := w.client.Send(ctx, w.to(id), "rang", nil, time.Hour); err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		if head := w.head(run); head.Status != instance.Done {
+		if head := w.head(id); head.Status != run.Done {
 			t.Fatalf("stopped after %d writes, the run is %s", n, head.Status)
 		}
 		if left := w.list(store.Keys("ctl", "/t/bell")); len(left) != 0 {
@@ -562,9 +562,9 @@ func Test_ctl_send_to_client_is_undelivered(t *testing.T) {
 		states:
 		  a: { entry: { send: { to: "${input.to}", event: hello } }, on: { x: a } }
 	`})
-	run := w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"to": map[string]any{"client": "c1"}}})
+	id := w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"to": map[string]any{"client": "c1"}}})
 	w.settle()
-	if notes := w.keyNotes(run); len(notes) != 1 || !strings.Contains(notes[0], "a client has no inbox") {
+	if notes := w.keyNotes(id); len(notes) != 1 || !strings.Contains(notes[0], "a client has no inbox") {
 		t.Fatalf("the record says %v", notes)
 	}
 }
@@ -575,8 +575,8 @@ func Test_ctl_singleton_restart_passes_a_send_in_flight_to_the_new_run(t *testin
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/bell": bell})
 	var old string
-	for run := range w.at("/t/bell") {
-		old = run
+	for id := range w.at("/t/bell") {
+		old = id
 	}
 	w.tell(sender, "ring", map[string]any{"at": "bell"})
 	w.pass() // routed
@@ -588,13 +588,13 @@ func Test_ctl_singleton_restart_passes_a_send_in_flight_to_the_new_run(t *testin
 	w.submitTree(w.client, w.tree("/t", "/srv/t", map[string]string{"/t/router": router, "/t/room": talk, "/t/bell": changed}, nil))
 	w.afresh(inner)
 	w.settle()
-	if w.head(old).Status != instance.Cancelled {
+	if w.head(old).Status != run.Cancelled {
 		t.Fatalf("the old run is %s", w.head(old).Status)
 	}
 	var fresh string
-	for run, status := range w.at("/t/bell") {
-		if run != old && status == instance.Running {
-			fresh = run
+	for id, status := range w.at("/t/bell") {
+		if id != old && status == run.Running {
+			fresh = id
 		}
 	}
 	rang := false
@@ -614,7 +614,7 @@ func Test_ctl_client_cannot_write_its_sender(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	key := "k"
-	w.leave(w.c1, "20261010T120000.000000Z-forged", &instance.Message{Kind: instance.KindSend,
+	w.leave(w.c1, "20261010T120000.000000Z-forged", &run.Message{Kind: run.KindSend,
 		To: &machine.Address{At: "/t/room", Key: &key}, Sender: &machine.Address{At: "/t/router", Run: sender},
 		Event: &machine.Event{Name: "said", Data: map[string]any{"text": "forged"}}})
 	w.settle()
@@ -641,7 +641,7 @@ func Test_ctl_client_send_to_a_location_no_store_holds_is_refused(t *testing.T) 
 		w := newWorld(t)
 		w.rooms(nil)
 		message := fmt.Sprintf("20261010T120000.000000Z-bad%d", i)
-		w.leave(w.c1, message, &instance.Message{Kind: instance.KindSend,
+		w.leave(w.c1, message, &run.Message{Kind: run.KindSend,
 			To: &machine.Address{At: at}, Event: &machine.Event{Name: "said"}})
 		for range 3 {
 			w.pass()
@@ -691,8 +691,8 @@ func Test_ctl_client_send_stopped_after_every_write(t *testing.T) {
 		w.tick(2 * time.Hour)
 		w.settle()
 		told := map[string]int{}
-		for _, run := range w.runsOf("talk") {
-			for _, text := range w.told(run) {
+		for _, id := range w.runsOf("talk") {
+			for _, text := range w.told(id) {
 				told[text]++
 			}
 		}

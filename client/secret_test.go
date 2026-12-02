@@ -167,7 +167,7 @@ func TestStartedProgramDoesNotInheritTheJobsChannel(t *testing.T) {
 		t.Skip("needs /proc")
 	}
 	l := local(t, "all")
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: fds
 		stages:
 		  look:

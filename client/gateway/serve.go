@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 )
 
 // A Site answers every request as a page of one location: it starts a run
@@ -78,16 +78,16 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	run, err := s.Client.Wait(ctx, id, interval)
+	shown, err := s.Client.Wait(ctx, id, interval)
 	switch {
 	case ctx.Err() != nil:
 		w.WriteHeader(http.StatusGatewayTimeout)
-	case err != nil || run.Status != instance.Done:
+	case err != nil || shown.Status != run.Done:
 		// Why a run failed is in its record, and is not the caller's to
 		// read.
 		w.WriteHeader(http.StatusInternalServerError)
 	default:
-		s.respond(w, r, id, run.Output)
+		s.respond(w, r, id, shown.Output)
 	}
 }
 

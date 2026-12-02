@@ -12,10 +12,10 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	_ "github.com/zummed/corbie/machine/flow"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -70,19 +70,19 @@ const held = `
 // holder runs a machine as far as the job that makes the machine it starts.
 func (w *world) holder(r1 *identity.Identity) string {
 	w.t.Helper()
-	run := w.submit(held, map[string]string{"make.js": "return 1"}, nil)
+	id := w.submit(held, map[string]string{"make.js": "return 1"}, nil)
 	w.settle()
-	return run
+	return id
 }
 
 // made answers that job, as a runner, with a stored definition.
-func (w *world) made(r1 *identity.Identity, run, text string) {
+func (w *world) made(r1 *identity.Identity, id, text string) {
 	w.t.Helper()
-	ref, err := w.draft(text, map[string]string{"step.js": "return 1"}).Store(ctx, w.ctrl.Store, "ctl", run)
+	ref, err := w.draft(text, map[string]string{"step.js": "return 1"}).Store(ctx, w.ctrl.Store, "ctl", id)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.result(r1, run, "make", instance.Result{Status: instance.Done, Output: ref.Value()})
+	w.result(r1, id, "make", run.Result{Status: run.Done, Output: ref.Value()})
 }
 
 // startMade runs a machine as far as the start of the machine its job made
@@ -91,18 +91,18 @@ func (w *world) startMade(text string) string {
 	w.t.Helper()
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
-	run := w.holder(r1)
-	w.made(r1, run, text)
-	return run
+	id := w.holder(r1)
+	w.made(r1, id, text)
+	return id
 }
 
 // outcome says how the machine above and the machine below it ended, in how
 // many steps below, and what is left waiting.
-func (w *world) outcome(run string) string {
+func (w *world) outcome(id string) string {
 	w.t.Helper()
 	child := ""
-	if latest := w.latest(run); latest != nil {
-		for _, step := range w.steps(run) {
+	if latest := w.latest(id); latest != nil {
+		for _, step := range w.steps(id) {
 			for _, ask := range step.Asks {
 				if ask.Child != "" {
 					child = ask.Child
@@ -118,8 +118,8 @@ func (w *world) outcome(run string) string {
 		return "no step below"
 	}
 	left := append(w.list(store.Inbox("ctl")), w.wakes()...)
-	why, _, _ := strings.Cut(w.latest(run).State.Error.Error, "block")
-	return fmt.Sprintf("%s after %s; below, %d steps, %s: %v; waiting: %d", w.head(run).Status, why,
+	why, _, _ := strings.Cut(w.latest(id).State.Error.Error, "block")
+	return fmt.Sprintf("%s after %s; below, %d steps, %s: %v; waiting: %d", w.head(id).Status, why,
 		len(w.steps(child)), last.State.Status, last.Events[0].Own, len(left))
 }
 
@@ -132,7 +132,7 @@ func Test_ctl_made_step_past_a_limit_stopped_after_any_write(t *testing.T) {
 	want := ""
 	for n := int64(0); ; n++ {
 		w := newWorld(t)
-		run := w.startMade(past)
+		id := w.startMade(past)
 		s := &stopping{Store: w.ctrl.Store}
 		s.left.Store(n)
 		inner := w.ctrl.Store
@@ -148,7 +148,7 @@ func Test_ctl_made_step_past_a_limit_stopped_after_any_write(t *testing.T) {
 			w.settle()
 			w.tick(controller.StepTime + time.Minute)
 		}
-		got := w.outcome(run)
+		got := w.outcome(id)
 		if want == "" {
 			want = got
 			if !strings.Contains(want, "failed after go: ") || !strings.Contains(want, "without an answer") || !strings.Contains(want, "1 steps, failed: true; waiting: 0") {
@@ -172,7 +172,7 @@ func Test_ctl_made_step_past_a_limit_stopped_after_any_write(t *testing.T) {
 // with it, and a machine that does must not do so for ever.
 func Test_ctl_made_step_lost_twice_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
-	run := w.startMade(past)
+	id := w.startMade(past)
 	file := filepath.Join(t.TempDir(), "started")
 	w.ctrl.Command = []string{os.Args[0], stepThatHangs, file}
 	w.pass() // the machine above asks for the machine below
@@ -204,7 +204,7 @@ func Test_ctl_made_step_lost_twice_fails_its_machine(t *testing.T) {
 	if got := started(file); got != 2 {
 		t.Fatalf("the step was taken %d times", got)
 	}
-	if got := w.outcome(run); !strings.Contains(got, "failed after go: the step was taken 2 times") || !strings.Contains(got, "waiting: 0") {
+	if got := w.outcome(id); !strings.Contains(got, "failed after go: the step was taken 2 times") || !strings.Contains(got, "waiting: 0") {
 		t.Fatal(got)
 	}
 }
@@ -253,8 +253,8 @@ func Test_ctl_made_steps_at_once_are_bounded(t *testing.T) {
 	for range 7 {
 		runs = append(runs, w.holder(r1))
 	}
-	for _, run := range runs {
-		w.made(r1, run, past)
+	for _, id := range runs {
+		w.made(r1, id, past)
 		w.tick(time.Millisecond)
 	}
 	w.pass() // each machine above asks for the machine below
@@ -277,8 +277,8 @@ func Test_ctl_made_steps_at_once_are_bounded(t *testing.T) {
 		t.Fatalf("the passes started %d processes", got)
 	}
 	w.settle()
-	for _, run := range runs {
-		if got := w.outcome(run); !strings.Contains(got, "may take") {
+	for _, id := range runs {
+		if got := w.outcome(id); !strings.Contains(got, "may take") {
 			t.Fatal(got)
 		}
 	}
@@ -287,10 +287,10 @@ func Test_ctl_made_steps_at_once_are_bounded(t *testing.T) {
 // What a step's process says is read only up to what the channel carries.
 func Test_ctl_made_step_answer_is_bounded(t *testing.T) {
 	w := newWorld(t)
-	run := w.startMade(past)
+	id := w.startMade(past)
 	w.ctrl.Command = []string{os.Args[0], stepThatSaysTooMuch}
 	w.settle()
-	if got := w.outcome(run); !strings.Contains(got, "could not be read: a piece of 4294967295 bytes") {
+	if got := w.outcome(id); !strings.Contains(got, "could not be read: a piece of 4294967295 bytes") {
 		t.Fatal(got)
 	}
 }
@@ -299,12 +299,12 @@ func Test_ctl_made_step_answer_is_bounded(t *testing.T) {
 func Test_ctl_owner_step_spawns_no_process(t *testing.T) {
 	w := newWorld(t)
 	w.ctrl.Command = []string{"/nonexistent/no-step-process"}
-	run := w.submit(family, nil, nil)
+	id := w.submit(family, nil, nil)
 	for range 8 {
 		w.settle()
 		w.tick(500 * time.Millisecond)
 	}
-	if head := w.head(run); head == nil || head.Status != instance.Done {
+	if head := w.head(id); head == nil || head.Status != run.Done {
 		t.Fatalf("the run ended %+v", head)
 	}
 }
@@ -313,7 +313,7 @@ func Test_ctl_owner_step_spawns_no_process(t *testing.T) {
 // where its stored definition names one in a tool written call:.
 func Test_ctl_made_machine_reads_no_recorded_machine(t *testing.T) {
 	w := newWorld(t)
-	run := w.startMade(`
+	id := w.startMade(`
 		agent: made
 		model: { name: test-model, service: anthropic, address: "http://127.0.0.1:1", secret: K }
 		tools:
@@ -321,7 +321,7 @@ func Test_ctl_made_machine_reads_no_recorded_machine(t *testing.T) {
 	`)
 	w.settle()
 	child := ""
-	for _, step := range w.steps(run) {
+	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
 			if ask.Child != "" {
 				child = ask.Child
@@ -336,7 +336,7 @@ func Test_ctl_made_machine_reads_no_recorded_machine(t *testing.T) {
 			t.Fatalf("the made machine read %v", step.State.Recorded)
 		}
 	}
-	if last := w.latest(child); last == nil || last.State.Status != instance.Failed {
+	if last := w.latest(child); last == nil || last.State.Status != run.Failed {
 		t.Fatalf("the made machine is %+v", last)
 	}
 }

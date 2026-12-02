@@ -17,9 +17,9 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -71,9 +71,9 @@ func commandInput(job *machine.Job, name string) string {
 // the permission it needs against the job's own lists, the lists the run
 // was started under and its tree client's ceiling. It gives the failure of
 // a command that cannot be done.
-func (b *build) commandFor(job *instance.Going, in string) (*machine.Error, error) {
+func (b *build) commandFor(job *run.Going, in string) (*machine.Error, error) {
 	kind, value := permission.At, commandInput(&job.Job, "at")
-	client := store.InstanceClient(b.inst)
+	client := store.RunClient(b.inst)
 	switch job.Command {
 	case machine.CommandExport, machine.CommandSubmit:
 		if why := noPrefix(value); why != "" {
@@ -99,18 +99,18 @@ func (b *build) commandFor(job *instance.Going, in string) (*machine.Error, erro
 	case machine.CommandShow:
 		kind = permission.Runs
 		id := commandInput(&job.Job, "run")
-		if err := store.CheckInstance(id); err != nil {
+		if err := store.CheckRun(id); err != nil {
 			return b.p.failf("input.run: %v", err), nil
 		}
-		head, _, err := instance.ReadHead(b.p.ctx, b.p.store, b.p.c.ID.Card, id)
+		head, _, err := run.ReadHead(b.p.ctx, b.p.store, b.p.c.ID.Card, id)
 		if err != nil && !isAltered(err) {
 			return nil, err
 		}
 		switch {
 		case head == nil:
-			return b.p.failf("%v", instance.ErrNoRun), nil
-		case !instance.Reads(id, head, client, false):
-			return b.p.failf("%v", instance.Others(id)), nil
+			return b.p.failf("%v", run.ErrNoRun), nil
+		case !run.Reads(id, head, client, false):
+			return b.p.failf("%v", run.Others(id)), nil
 		case head.Location == "":
 			return b.p.failf("the run %s is at no location", id), nil
 		}
@@ -138,24 +138,24 @@ func (b *build) commandFor(job *instance.Going, in string) (*machine.Error, erro
 
 // command asks for a command to be carried out. The job waits for its
 // result until its timeout.
-func (b *build) command(job *instance.Going) {
+func (b *build) command(job *run.Going) {
 	b.used(job.Needs)
 	job.Answer = true
 	job.Due = b.sendTime().Add(time.Duration(timeout(job)))
 	job.Wake = b.wakeFor(wakeAnswer, job.Full())
 	b.index++
-	b.ask(instance.Ask{Kind: instance.AskCommand, Name: job.Full(), Job: &job.Job, At: job.Due, Message: store.JobSubmit(b.p.now, b.inst, b.step.Number, b.index)})
-	b.ask(instance.Ask{Kind: instance.AskWake, At: job.Due, What: job.Wake})
+	b.ask(run.Ask{Kind: run.AskCommand, Name: job.Full(), Job: &job.Job, At: job.Due, Message: store.JobSubmit(b.p.now, b.inst, b.step.Number, b.index)})
+	b.ask(run.Ask{Kind: run.AskWake, At: job.Due, What: job.Wake})
 }
 
 // carryCommand carries out a command: the message the client that owns the
-// instance's tree would send, written into the controller's own inbox, or,
+// run's tree would send, written into the controller's own inbox, or,
 // for ls and show, the job's result.
-func (p *pass) carryCommand(inst string, step *instance.Step, ask *instance.Ask) error {
-	var tree *instance.Submit
+func (p *pass) carryCommand(inst string, step *run.Step, ask *run.Ask) error {
+	var tree *run.Submit
 	switch ask.Job.Command {
 	case machine.CommandExport:
-		tree = &instance.Submit{Prefix: commandInput(ask.Job, "at"), Export: true}
+		tree = &run.Submit{Prefix: commandInput(ask.Job, "at"), Export: true}
 	case machine.CommandSubmit:
 		built, failure, err := p.built(inst, ask.Job)
 		if err != nil {
@@ -173,7 +173,7 @@ func (p *pass) carryCommand(inst string, step *instance.Step, ask *instance.Ask)
 		return p.commandResult(inst, ask.Name, ask.Message, output, failure)
 	}
 	tree.Job = ask.Name
-	msg := &instance.Message{Kind: instance.KindSubmit, From: inst, Cause: asked(inst, step), Submit: tree}
+	msg := &run.Message{Kind: run.KindSubmit, From: inst, Cause: asked(inst, step), Submit: tree}
 	// The message is good until the job's result is due, as a client's is
 	// good for a time: one taken later is refused.
 	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), ask.At, msg, p.c.ID.Card)
@@ -185,13 +185,13 @@ func (p *pass) carryCommand(inst string, step *instance.Step, ask *instance.Ask)
 }
 
 // built reads the tree a job's process built, which the job submits. Nothing
-// the process said is taken on trust: the blob is one of the instance's
+// the process said is taken on trust: the blob is one of the run's
 // record, the tree is the one the job names, and the submit is a client's
 // plain one, from no directory. The files it names are checked as a
 // client's uploads are, when the message is taken.
-func (p *pass) built(inst string, job *machine.Job) (*instance.Submit, *machine.Error, error) {
+func (p *pass) built(inst string, job *machine.Job) (*run.Submit, *machine.Error, error) {
 	at := commandInput(job, "at")
-	denied := func(format string, args ...any) (*instance.Submit, *machine.Error, error) {
+	denied := func(format string, args ...any) (*run.Submit, *machine.Error, error) {
 		return nil, &machine.Error{Status: machine.StatusDenied, Error: fmt.Sprintf(format, args...)}, nil
 	}
 	input, _ := job.Input.(map[string]any)
@@ -206,14 +206,14 @@ func (p *pass) built(inst string, job *machine.Job) (*instance.Submit, *machine.
 		}
 		return denied("input.tree cannot be read as a tree that trees.build gave")
 	}
-	var tree instance.Submit
+	var tree run.Submit
 	if err := json.Unmarshal(data, &tree); err != nil {
 		return denied("input.tree cannot be read as a tree that trees.build gave")
 	}
 	if tree.Prefix != at {
 		return denied("the tree was built for %s, and the job submits %s", tree.Prefix, at)
 	}
-	given := &instance.Submit{Prefix: at, Files: tree.Files, Problems: tree.Problems, Source: tree.Source, From: tree.From, File: tree.File}
+	given := &run.Submit{Prefix: at, Files: tree.Files, Problems: tree.Problems, Source: tree.Source, From: tree.From, File: tree.File}
 	entry, _, err := p.readTree(at)
 	if err != nil && !isAltered(err) {
 		return nil, nil, err
@@ -225,15 +225,15 @@ func (p *pass) built(inst string, job *machine.Job) (*instance.Submit, *machine.
 	return given, nil, nil
 }
 
-// read does ls or show for a job, as the client that owns the instance's
+// read does ls or show for a job, as the client that owns the run's
 // tree: the runs that client reads, shaped by the client's own code. A
-// run's record is given as a blob in the instance's record.
-func (p *pass) read(inst string, step *instance.Step, ask *instance.Ask) (any, *machine.Error, error) {
+// run's record is given as a blob in the run's record.
+func (p *pass) read(inst string, step *run.Step, ask *run.Ask) (any, *machine.Error, error) {
 	job := ask.Job
 	if ListRuns == nil || ShowRun == nil {
 		return nil, p.failf("this controller was built without the client's code that shows a run"), nil
 	}
-	as := store.InstanceClient(inst)
+	as := store.RunClient(inst)
 	input, _ := job.Input.(map[string]any)
 	if job.Command == machine.CommandLs {
 		limit := DefaultRuns
@@ -247,14 +247,14 @@ func (p *pass) read(inst string, step *instance.Step, ask *instance.Ask) (any, *
 		return map[string]any{"runs": runs}, nil, nil
 	}
 	record, _ := input["record"].(bool)
-	run, entries, refused, err := ShowRun(p.ctx, p.store, p.c.ID, as, commandInput(job, "run"), record, maxBuilt)
+	found, entries, refused, err := ShowRun(p.ctx, p.store, p.c.ID, as, commandInput(job, "run"), record, maxBuilt)
 	if err != nil {
 		return nil, nil, err
 	}
 	if refused != nil {
 		return nil, p.failf("%v", refused), nil
 	}
-	shown, err := plainValue(run)
+	shown, err := plainValue(found)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -296,8 +296,8 @@ func (p *pass) commandResult(inst, job, message string, output any, failure *mac
 	if err != nil {
 		return err
 	}
-	msg := &instance.Message{Kind: instance.KindResult, Instance: inst, From: inst,
-		Result: &instance.Result{Job: job, Status: instance.Done, Output: plain, Final: true}}
+	msg := &run.Message{Kind: run.KindResult, Run: inst, From: inst,
+		Result: &run.Result{Job: job, Status: run.Done, Output: plain, Final: true}}
 	large, err := p.send(store.Message(p.ctl, p.ctl, message+".result"), noEnd, msg, p.c.ID.Card)
 	if err != nil || large == nil {
 		return err
@@ -343,11 +343,11 @@ func (p *pass) beside(a *arrival, base string) string {
 
 // cause is what a submit gives as the cause of the runs it starts: the
 // client's message, or the step of the run whose job asked.
-func (a *arrival) cause(client, base string) *instance.Cause {
+func (a *arrival) cause(client, base string) *run.Cause {
 	if a.built() && a.msg.Cause != nil {
 		return a.msg.Cause
 	}
-	return &instance.Cause{Client: client, Message: base, Principal: a.msg.Principal}
+	return &run.Cause{Client: client, Message: base, Principal: a.msg.Principal}
 }
 
 // late says why a submit or an export comes too late, if it does: the
@@ -362,7 +362,7 @@ func (p *pass) late(a *arrival) (string, error) {
 	if !a.built() {
 		return "", nil
 	}
-	head, _, err := instance.ReadHead(p.ctx, p.store, p.c.ID.Card, a.job)
+	head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, a.job)
 	if err != nil && !isAltered(err) {
 		return "", err
 	}
@@ -372,7 +372,7 @@ func (p *pass) late(a *arrival) (string, error) {
 	if head != nil {
 		from = head.Step
 	}
-	latest, err := instance.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, a.job, from)
+	latest, err := run.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, a.job, from)
 	if err != nil {
 		return "", err
 	}
@@ -392,7 +392,7 @@ func (p *pass) late(a *arrival) (string, error) {
 // answerSubmit answers a submit or an export. A client is written its receipt.
 // A job whose step asked for the message is written its result first: what
 // the receipt gives as its output, or the refusal as its error.
-func (p *pass) answerSubmit(a *arrival, r *instance.Receipt) error {
+func (p *pass) answerSubmit(a *arrival, r *run.Receipt) error {
 	if a.built() {
 		base := a.name[strings.LastIndexByte(a.name, '/')+1:]
 		var output any

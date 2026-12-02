@@ -7,7 +7,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-01** A step is given the definition, the state the machine was left in and the events that have arrived since, and returns the new state and a list of requests; it does no work itself.
 *Accept:* a flow of one script stage and one child machine is started; the first step entry in its record holds the `start` event, the state after it and only the two requests, and the script's output and the child's first step appear in the record after it.
 
-**R-mach-03** Steps of one instance happen one at a time and in order.
+**R-mach-03** Steps of one run happen one at a time and in order.
 *Accept:* three results for one flow arrive together while two copies of the controller are running; the record's steps are numbered with no gap and no repeat, and each step's state follows from the step before it.
 
 **R-mach-04** Taking the same step twice gives the same answer.
@@ -33,7 +33,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-147** A definition of any type may give `title:`, text or text with expressions that read `input`, `values` and `run`. The controller fills it in when the run starts, from the filled input, as one line of at most 200 characters, each run of white space made one space and the rest cut, and keeps it in the run's record and never in its head. A title that cannot be filled in fails the run at its first step.
 *Accept:* a flow with `title: "${input.channel}: ${input.said}"` started with `{channel: "#testing", said: "give me\n\na release card"}` is shown to its client with the title `#testing: give me a release card`, a child written in place has its own title, and a run that a send starts has the title its own definition gives, from the send's data; a viewer is shown none, and no version of any head holds the title. A title of 301 characters is shown as its first 200. A title that reads `stages` is refused at `title`. Parity case 111: a title that reads a part of the input it is not given fails the run, naming `title`, and starts no job. *Test:* `TestTitleIsFilledInWhenTheRunStarts`, `TestWhatEveryRunKeepsTo`
 
-**R-mach-10** The controller fills in each missing name of an instance's input that has a `default` in the definition's `input:`, in the input and in each object that `properties` and `items` lead to, and checks the filled input against `input:`; an input that does not fit fails the instance at its first step, naming each place, and starts nothing. The filled input is the data of the `start` event.
+**R-mach-10** The controller fills in each missing name of a run's input that has a `default` in the definition's `input:`, in the input and in each object that `properties` and `items` lead to, and checks the filled input against `input:`; an input that does not fit fails the run at its first step, naming each place, and starts nothing. The filled input is the data of the `start` event.
 *Accept:* parity case 14. Parity case 105: a flow started with `{urls: [a], fetch: {timeout: 5}, pages: [{}, {size: 3}]}` gives its stage `depth: 2`, `fetch: {retries: 3, timeout: 5}` and `pages: [{size: 10}, {size: 3}]` from the defaults of its `input:`.
 
 **R-mach-137** A definition's `input:`, a tool's `args:` and an agent's `reply:` are each a shape: a JSON Schema of an object, 2020-12 unless its `$schema` names another dialect, written in full with `type: object` or in the short form, which the client fills out when the definition is submitted. The short form of `input:` takes a name it does not give, and a `blob` there is the blob itself.
@@ -49,9 +49,9 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 *Accept:* a definition with an unknown field, an expression that does not compile and a reference to a stage that does not exist is refused once, with three problems, each naming its place and its line. A definition whose child, named by the path `./kids/kid.yaml`, has an expression that does not compile is refused with one problem, which carries the file `kids/kid.yaml` and the line in it.
 
 **R-mach-17** The client checks a definition before sending it, and the controller checks it again with the same code and refuses what fails.
-*Accept:* a definition with a mistake is submitted; the command fails listing the problems, and nothing has been written to the store. A trusted client writes a start carrying a full-form definition with two mistakes straight into the controller's inbox; no instance is made, and the receipt lists the same two problems, in the same words, that the client's own check gives for that definition.
+*Accept:* a definition with a mistake is submitted; the command fails listing the problems, and nothing has been written to the store. A trusted client writes a start carrying a full-form definition with two mistakes straight into the controller's inbox; no run is made, and the receipt lists the same two problems, in the same words, that the client's own check gives for that definition.
 
-**R-mach-19** An instance never changes its definition; a machine changes how it works by changing a child's definition and starting the child again.
+**R-mach-19** A run never changes its definition; a machine changes how it works by changing a child's definition and starting the child again.
 *Accept:* the definition shown for a long-running chart is the same after its hundredth step as after its first, and no message a client can send alters it. A chart runs a child whose machine is given by an expression; a script hands back a newly made definition and the chart enters the state again; the new child runs the new definition and the chart's own definition is unchanged.
 
 **R-mach-132** Each mapping a definition may hold has one shape, which gives its fields, the kind of value each takes, what each is for, and, where the mapping is one of several sorts, which fields each sort holds; a definition is read by its shapes.
@@ -86,7 +86,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 *Accept:* a flow stage with `when: ${input.n > 1}` runs for `{"n": 2}` and is skipped for `{"n": 1}`. A stage with `when: input.n > 1`, and a statechart transition with `when: "x ${input.n}"`, are each refused when checked.
 
 **R-mach-29** An expression may run for one second.
-*Accept:* a stage's input holds an expression that loops for ever; the instance fails after about a second with an error that names the expression's place.
+*Accept:* a stage's input holds an expression that loops for ever; the run fails after about a second with an error that names the expression's place.
 
 **C-mach-171** An expression whose value holds `NaN`, `Infinity`, a BigInt, a Symbol, a function, an invalid `Date` or an object other than a plain object or a list fails, and the error names the expression's place and the value, as `NaN is not data`. JSON has no such value: let through, `NaN`, `Infinity` and an invalid `Date` become null, a function is dropped, a `Map` becomes a map with nothing in it, and the run goes on with a value nothing wrote. `undefined` in a list or a map is null, and the map keeps its key, as in a script's value. *Test:* `mach_expression_value_that_is_not_data_fails`
 
@@ -109,7 +109,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 ## Jobs
 
 **R-mach-33** A job is a script, a machine, or a send. A machine is named by its file (`machine:`) or by its location (`call:`), and a send delivers an event and returns nothing. A runner executes a script. A machine named by its file is started by the controller as a child run, and one named by its location as a run of its own whose result is the job's output.
-*Accept:* a flow with a script stage and a machine stage: the record shows one job sent to a runner and its result arriving as the first stage's `done`, and a new instance whose head names the flow as its parent, with nothing sent to a runner for the second stage itself.
+*Accept:* a flow with a script stage and a machine stage: the record shows one job sent to a runner and its result arriving as the first stage's `done`, and a new run whose head names the flow as its parent, with nothing sent to a runner for the second stage itself.
 
 **R-mach-35** A job of either kind has an input, the permissions it may use, a limit on time, and optionally a restart policy, written the same way for both; a script also has a limit on memory and tags that choose its runners.
 *Accept:* a script job written with all six is sent, carrying that input, those permissions and both limits, to a runner holding the tags; a machine job written with an input, a time limit and a restart policy behaves as parity cases 30, 98 and 62 show, and a machine job written with memory or tags is refused when checked.
@@ -271,7 +271,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-76** By default a root may have sixteen levels of machines below it, a hook that is a machine uses a level like any child, and a job that would go deeper fails.
 *Accept:* parity cases 79, 78 and 100.
 
-**R-mach-79** A definition may limit how many jobs its instance starts, and a job past the limit fails. The limit counts the jobs the instance itself starts, a hook's among them, not the tree below it.
+**R-mach-79** A definition may limit how many jobs its run starts, and a job past the limit fails. The limit counts the jobs the run itself starts, a hook's among them, not the tree below it.
 *Accept:* a flow limited to three jobs has four stages in a chain; the first three run and the fourth stage's job fails with `job limit reached`. Parity cases 80, 81, 82, 83, 99 and 101: every job they ask for starts and none fails for the limit.
 
 **R-mach-81** A job past the depth limit or the job limit is not restarted, and neither is a call or a send that was refused or not delivered, whatever the lifetime of the location it names.
@@ -282,16 +282,16 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-82** A machine waits for a person or an outside system by waiting on a ticket, which its step creates as a random value and hands to whoever should answer.
 *Accept:* the review chart enters `waiting`; its head gives the ticket's name and not its value, the value is in its record, two runs of the chart get different values, and run as a child with a send that reads `${tickets.verdict}`, it gives its parent the value its record holds.
 
-**R-mach-84** A client answers by naming the instance and the ticket and giving a value; the value arrives as the event's data, any client that holds the ticket may answer, and what the answer says about who gave it reaches the machine as given, unchecked.
+**R-mach-84** A client answers by naming the run and the ticket and giving a value; the value arrives as the event's data, any client that holds the ticket may answer, and what the answer says about who gave it reaches the machine as given, unchecked.
 *Accept:* parity case 21. A second client, enrolled with the controller but not the one that started the run, answers with the ticket `{ by: "anyone", ok: true }`: the answer is taken, the machine receives an event with exactly that data, and that client's receipt says it was taken.
 
 **R-mach-87** A ticket is answered once, and the receipt for an answer says whether it was the one taken.
-*Accept:* two answers are sent for one ticket; the machine receives one event, with the first one's value; the first sender's receipt says taken and the second's says the ticket was already answered. In parity case 21 the answer with a ticket the instance is not waiting on, and the answer sent after the chart has finished, each get a receipt saying so.
+*Accept:* two answers are sent for one ticket; the machine receives one event, with the first one's value; the first sender's receipt says taken and the second's says the ticket was already answered. In parity case 21 the answer with a ticket the run is not waiting on, and the answer sent after the chart has finished, each get a receipt saying so.
 
-**R-mach-89** A ticket belongs to the instance that made it, and a child's ticket is answered by naming the child.
+**R-mach-89** A ticket belongs to the run that made it, and a child's ticket is answered by naming the child.
 *Accept:* a chart under a flow: parity cases 51 and 95. A chart under a chart: parity case 40. A chart under an agent: parity case 103.
 
-**C-mach-20** A ticket cannot be worked out from anything outside the instance's record: not from the head, which names what is being waited on, and not from the names of the jobs, wakes or blobs the same step made, which whoever runs the store can list. The ticket is the whole right to answer. *Test:* `mach_ticket_not_derivable_from_public_names`
+**C-mach-20** A ticket cannot be worked out from anything outside the run's record: not from the head, which names what is being waited on, and not from the names of the jobs, wakes or blobs the same step made, which whoever runs the store can list. The ticket is the whole right to answer. *Test:* `mach_ticket_not_derivable_from_public_names`
 
 ## Hooks
 
@@ -349,8 +349,8 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-mach-128** A machine reacts to a failure as to any event; a failure it has no rule for fails the machine, and its own failure is the event its parent receives.
 *Accept:* parity cases 17 and 44.
 
-**R-mach-130** If a step itself fails, the instance fails, and everything below it is cancelled.
-*Accept:* a stage's input holds an expression that throws while a child runs; the instance ends `failed` with an error that names the expression's place and what it threw, and the child ends cancelled.
+**R-mach-130** If a step itself fails, the run fails, and everything below it is cancelled.
+*Accept:* a stage's input holds an expression that throws while a child runs; the run ends `failed` with an error that names the expression's place and what it threw, and the child ends cancelled.
 
 ## Machine types
 
@@ -362,7 +362,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 Uses:
 
 - **Controller.** Takes every step and carries out what it asks for. It gives a machine its definition, its state and its events, and takes back the new state and the requests. It makes attempts and gives the machine only the final outcome (R-ctl-53 to R-ctl-58), keeps timers and ends a machine at its timeout (R-ctl-69 to R-ctl-71), and carries out what this area states about children, tickets, limits and hooks.
-- **Instances.** A step is written as a step entry in the instance's record; the head says what the instance waits for; a client's message is answered by a receipt.
+- **Runs.** A step is written as a step entry in the run's record; the head says what the run waits for; a client's message is answered by a receipt.
 - **Runner.** A job that is a script is sent to a runner; what the script emits comes back as events, and its result as `done` or `failed`.
 - **Permissions.** A job names the permissions it may use, and a definition's `approve:` names those that mark a job for approval; which jobs that marks is R-perm-42 to R-perm-47; a refusal comes back as a denial with its three parts, and passes up unchanged (R-perm-37 to R-perm-41).
 - **Secrets.** A definition names the secrets a job uses; a machine holds only the names.

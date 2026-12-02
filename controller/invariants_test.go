@@ -81,7 +81,7 @@ func TestWhatEveryRunKeepsTo(t *testing.T) {
 		if !drawn {
 			t.Errorf("a name the layout does not draw was written: %s", op.Name)
 		}
-		// Only the head of a running instance, a trust entry, a key's
+		// Only the head of a running run, a trust entry, a key's
 		// file, and a tree, a file, a secret and a value at a location are
 		// ever rewritten.
 		rewritable := strings.HasPrefix(op.Name, "ctl/running/") || strings.HasPrefix(op.Name, "ctl/trust/") || strings.HasPrefix(op.Name, "ctl/keys/") ||
@@ -96,7 +96,7 @@ func TestWhatEveryRunKeepsTo(t *testing.T) {
 		isHead := strings.HasPrefix(op.Name, "ctl/running/") || strings.HasPrefix(op.Name, "ctl/finished/")
 		if isHead && op.Act != store.ActDelete {
 			heads[op.Name] = true
-			// The head holds nothing the instance was given or produced, no
+			// The head holds nothing the run was given or produced, no
 			// title and no ticket's value.
 			if strings.Contains(string(op.Value), marker) || strings.Contains(string(op.Value), ticket) {
 				t.Errorf("a version of the head %s holds a value of the run's", op.Name)
@@ -117,7 +117,7 @@ func TestWhatEveryRunKeepsTo(t *testing.T) {
 	if len(heads) < 4 {
 		t.Fatalf("only %d heads were written", len(heads))
 	}
-	// An instance is never without a head: its finished head was written
+	// A run is never without a head: its finished head was written
 	// before its running one was removed.
 	finished := map[string]bool{}
 	for _, op := range ops {

@@ -38,7 +38,7 @@ func Test_run_source_map_named_in_script_is_never_read(t *testing.T) {
 		"in a file":        {`require("./lib.js").fail()`, "thrown at lib.js line 1,"},
 		"in code it makes": {`try { ` + made + ` } catch (e) { throw new Error(e.stack) }`, "as written\n\tat anonymous (<eval>:3:"},
 	} {
-		r := run(t, l, `
+		r := runToEnd(t, l, `
 			flow: one
 			stages:
 			  it: { job: { script: ./it.js, files: [./lib.js], timeout: 5s } }
@@ -59,7 +59,7 @@ func Test_run_file_made_a_blob_is_read_in_place(t *testing.T) {
 	none := script(t, l, `return 1`, `timeout: 10s, allow: ["all"]`)
 	// A megabyte made a blob, read in part, and written out to another
 	// file: none of it goes to the store.
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: one
 		input: { lies: any }
 		stages:

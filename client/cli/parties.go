@@ -19,8 +19,8 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 	"golang.org/x/term"
@@ -702,7 +702,7 @@ func cmdInit(e *Env, args []string) error {
 			return err
 		}
 	}
-	ctl, run, cli, err := e.setUp(cfg, address, name, keys, limit)
+	ctl, runner, cli, err := e.setUp(cfg, address, name, keys, limit)
 	if err != nil {
 		return err
 	}
@@ -726,7 +726,7 @@ func cmdInit(e *Env, args []string) error {
 			return err
 		}
 	}
-	for _, id := range []*identity.Identity{ctl, run, cli} {
+	for _, id := range []*identity.Identity{ctl, runner, cli} {
 		done.Parties = append(done.Parties, party{string(id.Kind), id.Name, id.Fingerprint()})
 	}
 	return e.Print(done, func() string {
@@ -757,7 +757,7 @@ func cmdInit(e *Env, args []string) error {
 
 // setUp makes a controller, a runner and a client in a config, each
 // trusting the others, on the store at an address, and sets the store up.
-func (e *Env) setUp(cfg identity.Config, address, name, keys string, limit permission.Layer) (ctl, run, cli *identity.Identity, err error) {
+func (e *Env) setUp(cfg identity.Config, address, name, keys string, limit permission.Layer) (ctl, runner, cli *identity.Identity, err error) {
 	s, err := store.Open(address)
 	if err != nil {
 		return nil, nil, nil, err
@@ -803,7 +803,7 @@ func (e *Env) setUp(cfg identity.Config, address, name, keys string, limit permi
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	run, err = cfg.Make(e.ctx, identity.Runner, name+"-runner")
+	runner, err = cfg.Make(e.ctx, identity.Runner, name+"-runner")
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -818,7 +818,7 @@ func (e *Env) setUp(cfg identity.Config, address, name, keys string, limit permi
 	// submit a tree at any prefix.
 	clientCeiling := limit
 	clientCeiling.Allow = append(slices.Clone(limit.Allow), permission.At+":/**")
-	trusted := []identity.Trust{{Card: run.Card}, {Card: cli.Card, Ceiling: clientCeiling}}
+	trusted := []identity.Trust{{Card: runner.Card}, {Card: cli.Card, Ceiling: clientCeiling}}
 	for _, t := range trusted {
 		old, err := identity.ReadTrust(e.ctx, s, ctl.Card, t.Card.Name)
 		if err != nil {
@@ -842,7 +842,7 @@ func (e *Env) setUp(cfg identity.Config, address, name, keys string, limit permi
 	if err := cfg.SetTrust(identity.Client, identity.Trust{Card: ctl.Card, Store: address}); err != nil {
 		return nil, nil, nil, err
 	}
-	return ctl, run, cli, nil
+	return ctl, runner, cli, nil
 }
 
 // card is `corbie runner card`, `corbie client card` and `corbie
@@ -1638,7 +1638,7 @@ func (e *Env) setting(c *client.Client, send func() (string, error)) error {
 
 // sendSetting sends a client's set, remove or list and gives the receipt
 // of one that was taken. One refused is printed, and the command fails.
-func (e *Env) sendSetting(c *client.Client, send func() (string, error)) (*instance.Receipt, error) {
+func (e *Env) sendSetting(c *client.Client, send func() (string, error)) (*run.Receipt, error) {
 	message, err := send()
 	if err != nil {
 		return nil, err
@@ -1694,7 +1694,7 @@ func cmdControllerCancel(e *Env, args []string) error {
 	if len(rest) != 1 {
 		return Mistake("name one run by its ID")
 	}
-	if err := store.CheckInstance(rest[0]); err != nil {
+	if err := store.CheckRun(rest[0]); err != nil {
 		return Mistake("%v", err)
 	}
 	ctl, s, err := e.Controller()
@@ -1702,7 +1702,7 @@ func cmdControllerCancel(e *Env, args []string) error {
 		return err
 	}
 	// A run has a head from its first step until it is past keeping.
-	head, _, err := instance.ReadHead(e.ctx, s, ctl.Card, rest[0])
+	head, _, err := run.ReadHead(e.ctx, s, ctl.Card, rest[0])
 	if err != nil {
 		return err
 	}
@@ -1715,7 +1715,7 @@ func cmdControllerCancel(e *Env, args []string) error {
 	var sender store.Sender
 	now := time.Now()
 	name := store.Message(ctl.Name, ctl.Name, "owner-"+sender.Next(now))
-	data, err := ctl.Write(name, now, now.Add(24*time.Hour), &instance.Message{Kind: instance.KindCancel, Instance: rest[0]}, ctl.Card)
+	data, err := ctl.Write(name, now, now.Add(24*time.Hour), &run.Message{Kind: run.KindCancel, Run: rest[0]}, ctl.Card)
 	if err != nil {
 		return err
 	}
@@ -1753,7 +1753,7 @@ func cmdControllerTreeRemove(e *Env, args []string) error {
 	var sender store.Sender
 	now := time.Now()
 	name := store.Message(ctl.Name, ctl.Name, "owner-"+sender.Next(now))
-	msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: rest[0], Remove: true}}
+	msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: rest[0], Remove: true}}
 	data, err := ctl.Write(name, now, now.Add(24*time.Hour), msg, ctl.Card)
 	if err != nil {
 		return err

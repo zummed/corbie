@@ -10,8 +10,8 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -131,10 +131,10 @@ func (a *arranged) put(name string, value []byte, err error) {
 func (a *arranged) head(id, status string, step int, labels ...string) {
 	a.t.Helper()
 	at := store.RunningHead("controller", id)
-	if status != instance.Running {
+	if status != run.Running {
 		at = store.FinishedHead("controller", id)
 	}
-	head := &instance.Head{Name: id, Machine: "arranged", Type: "flow", Status: status, Step: step, Started: time.Now()}
+	head := &run.Head{Name: id, Machine: "arranged", Type: "flow", Status: status, Step: step, Started: time.Now()}
 	for _, label := range labels {
 		name, value, _ := strings.Cut(label, "=")
 		if head.Labels == nil {
@@ -148,12 +148,12 @@ func (a *arranged) head(id, status string, step int, labels ...string) {
 
 // step writes a step entry of a run as the controller would. A status that
 // is not running ends the run there.
-func (a *arranged) step(id string, number int, status string, asks ...instance.Ask) {
+func (a *arranged) step(id string, number int, status string, asks ...run.Ask) {
 	a.t.Helper()
 	at := store.Step("controller", id, number)
-	step := &instance.Step{Number: number, Time: time.Now(), Asks: asks,
-		State: instance.State{Machine: "arranged", Type: "flow", Status: status, Started: time.Now()}}
-	if status == instance.Done {
+	step := &run.Step{Number: number, Time: time.Now(), Asks: asks,
+		State: run.State{Machine: "arranged", Type: "flow", Status: status, Started: time.Now()}}
+	if status == run.Done {
 		step.State.Output = map[string]any{"from": id}
 	}
 	value, err := a.ctl.Write(at, time.Now(), time.Time{}, step, a.ctl.Card, a.ID.Card)
@@ -161,8 +161,8 @@ func (a *arranged) step(id string, number int, status string, asks ...instance.A
 }
 
 // job is what a step asks for when it sends a job to the runner.
-func (a *arranged) job(name string) instance.Ask {
-	return instance.Ask{Kind: instance.AskScript, Name: name, Number: a.number(name), Runner: "runner", Card: a.run.Card}
+func (a *arranged) job(name string) run.Ask {
+	return run.Ask{Kind: run.AskScript, Name: name, Number: a.number(name), Runner: "runner", Card: a.run.Card}
 }
 
 // number is the number a job of a name is given.
@@ -177,15 +177,15 @@ func (a *arranged) number(name string) int {
 }
 
 // child is what a step asks for when it starts a child.
-func child(name, id string) instance.Ask {
-	return instance.Ask{Kind: instance.AskChild, Name: name, Child: id}
+func child(name, id string) run.Ask {
+	return run.Ask{Kind: run.AskChild, Name: name, Child: id}
 }
 
 // emit writes one emit entry of a job as its runner would.
 func (a *arranged) emit(id, job string, number int, data any) {
 	a.t.Helper()
 	at := store.Emit("controller", id, a.number(job), number)
-	entry := &instance.Emit{Job: job, Number: number, Values: []instance.Emitted{{Name: "note", Data: data, At: time.Now()}}}
+	entry := &run.Emit{Job: job, Number: number, Values: []run.Emitted{{Name: "note", Data: data, At: time.Now()}}}
 	value, err := a.run.Write(at, time.Now(), time.Time{}, entry, a.ctl.Card, a.ID.Card)
 	a.put(at, value, err)
 }
@@ -197,7 +197,7 @@ func (a *arranged) follow(id string) (*client.Run, []string) {
 	within, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var told []string
-	run, err := a.Follow(within, id, time.Millisecond, func(e client.Entry) {
+	r, err := a.Follow(within, id, time.Millisecond, func(e client.Entry) {
 		tail := e.ID[strings.LastIndexByte(e.ID, '-')+1:]
 		if e.Step > 0 {
 			told = append(told, tail+" step "+strings.TrimLeft(pad8(e.Step), "0"))
@@ -208,7 +208,7 @@ func (a *arranged) follow(id string) (*client.Run, []string) {
 	if err != nil || within.Err() != nil {
 		a.t.Fatalf("following %s did not end by itself: %v (told %v)", id, err, told)
 	}
-	return run, told
+	return r, told
 }
 
 // plainOf gives a value as the data it is when printed as JSON.

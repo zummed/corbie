@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
@@ -42,7 +42,7 @@ func (p *pass) setting(a *arrival) error {
 		if err != nil || to == nil {
 			return err
 		}
-		written, err := p.write(at, p.now.Add(instance.ReceiptLife), decided, to.Card, p.c.ID.Card)
+		written, err := p.write(at, p.now.Add(run.ReceiptLife), decided, to.Card, p.c.ID.Card)
 		if err != nil {
 			return err
 		}
@@ -54,16 +54,16 @@ func (p *pass) setting(a *arrival) error {
 			}
 		}
 	}
-	if receipt.Taken && receipt.Answers == set.Hash() && (set.Act == instance.ActSet || set.Act == instance.ActRemove) {
+	if receipt.Taken && receipt.Answers == set.Hash() && (set.Act == run.ActSet || set.Act == run.ActRemove) {
 		// Nothing is set or removed without the check made now.
 		refused, err := p.maySet(a.sender, set.At)
 		if err != nil {
 			return err
 		}
-		if refused == "" && set.Act == instance.ActSet {
+		if refused == "" && set.Act == run.ActSet {
 			err = keep(p, set.Of, set.At, set.Name, set.Value)
 		}
-		if refused == "" && set.Act == instance.ActRemove {
+		if refused == "" && set.Act == run.ActRemove {
 			err = drop(p, set.Of, set.At, set.Name)
 		}
 		if err != nil {
@@ -76,7 +76,7 @@ func (p *pass) setting(a *arrival) error {
 
 // keep sets a secret or a value as the controller's owner does.
 func keep(p *pass, of, at, name, value string) error {
-	if of == instance.OfValue {
+	if of == run.OfValue {
 		return secret.SetValue(p.ctx, p.store, p.c.ID, at, name, value)
 	}
 	return secret.Set(p.ctx, p.store, p.c.ID, at, name, value)
@@ -89,7 +89,7 @@ func drop(p *pass, of, at, name string) error {
 	if err != nil || refused != "" {
 		return err
 	}
-	if of == instance.OfValue {
+	if of == run.OfValue {
 		return secret.RemoveValue(p.ctx, p.store, p.c.ID, at, name)
 	}
 	return secret.Remove(p.ctx, p.store, p.c.ID, at, name)
@@ -97,15 +97,15 @@ func drop(p *pass, of, at, name string) error {
 
 // ownReceipt reads the receipt of a set, remove or list: nil where there is
 // none.
-func (p *pass) ownReceipt(at string) (*instance.Receipt, error) {
+func (p *pass) ownReceipt(at string) (*run.Receipt, error) {
 	data, mark, err := p.store.Read(p.ctx, at)
 	if err != nil || mark == store.None {
 		return nil, err
 	}
-	var receipt instance.Receipt
+	var receipt run.Receipt
 	if _, err := identity.Read(data, at, p.c.ID.Card, p.c.ID, &receipt); err != nil {
 		if isAltered(err) {
-			return &instance.Receipt{}, nil // one that does not open is no answer to carry out
+			return &run.Receipt{}, nil // one that does not open is no answer to carry out
 		}
 		return nil, err
 	}
@@ -113,21 +113,21 @@ func (p *pass) ownReceipt(at string) (*instance.Receipt, error) {
 }
 
 // decide works out the answer to a set, remove or list.
-func (p *pass) decide(a *arrival) (*instance.Receipt, error) {
+func (p *pass) decide(a *arrival) (*run.Receipt, error) {
 	set := a.msg.Set
-	refuse := func(format string, args ...any) (*instance.Receipt, error) {
-		return &instance.Receipt{Refused: fmt.Sprintf(format, args...)}, nil
+	refuse := func(format string, args ...any) (*run.Receipt, error) {
+		return &run.Receipt{Refused: fmt.Sprintf(format, args...)}, nil
 	}
 	if !a.good(p.now) {
 		return refuse("%s", tooLate(a))
 	}
 	switch {
-	case set.Of != instance.OfSecret && set.Of != instance.OfValue:
-		return refuse("%q is neither %s nor %s", set.Of, instance.OfSecret, instance.OfValue)
-	case set.Act == instance.ActList:
+	case set.Of != run.OfSecret && set.Of != run.OfValue:
+		return refuse("%q is neither %s nor %s", set.Of, run.OfSecret, run.OfValue)
+	case set.Act == run.ActList:
 		return p.listed(a.sender, set.Of)
-	case set.Act != instance.ActSet && set.Act != instance.ActRemove:
-		return refuse("%q is not %s, %s or %s", set.Act, instance.ActSet, instance.ActRemove, instance.ActList)
+	case set.Act != run.ActSet && set.Act != run.ActRemove:
+		return refuse("%q is not %s, %s or %s", set.Act, run.ActSet, run.ActRemove, run.ActList)
 	}
 	// Where the client may not set, it learns nothing of what is set there.
 	if err := store.CheckLocation(set.At); err != nil {
@@ -135,13 +135,13 @@ func (p *pass) decide(a *arrival) (*instance.Receipt, error) {
 	}
 	refused, err := p.maySet(a.sender, set.At)
 	if err != nil || refused != "" {
-		return &instance.Receipt{Refused: refused}, err
+		return &run.Receipt{Refused: refused}, err
 	}
-	refused, err = secret.Refusal(p.ctx, p.store, p.c.ID, set.Of, set.At, set.Name, set.Act == instance.ActRemove)
+	refused, err = secret.Refusal(p.ctx, p.store, p.c.ID, set.Of, set.At, set.Name, set.Act == run.ActRemove)
 	if err != nil || refused != "" {
-		return &instance.Receipt{Refused: refused}, err
+		return &run.Receipt{Refused: refused}, err
 	}
-	return &instance.Receipt{Taken: true}, nil
+	return &run.Receipt{Taken: true}, nil
 }
 
 // maySet says why a client may not set a secret or a value at a location,
@@ -173,10 +173,10 @@ func (p *pass) maySet(sender, location string) (string, error) {
 
 // listed gives the secrets or the values set at the locations a client may
 // set them at; a secret's with no value.
-func (p *pass) listed(sender, of string) (*instance.Receipt, error) {
+func (p *pass) listed(sender, of string) (*run.Receipt, error) {
 	var entries []secret.Entry
 	var err error
-	if of == instance.OfValue {
+	if of == run.OfValue {
 		entries, err = secret.ListValues(p.ctx, p.store, p.c.ID)
 	} else {
 		entries, err = secret.List(p.ctx, p.store, p.ctl)
@@ -184,14 +184,14 @@ func (p *pass) listed(sender, of string) (*instance.Receipt, error) {
 	if err != nil {
 		return nil, err
 	}
-	receipt := &instance.Receipt{Taken: true}
+	receipt := &run.Receipt{Taken: true}
 	for _, e := range entries {
 		refused, err := p.maySet(sender, e.At)
 		if err != nil {
 			return nil, err
 		}
 		if refused == "" {
-			receipt.Listed = append(receipt.Listed, instance.Listed{Name: e.Name, At: e.At, Value: e.Value})
+			receipt.Listed = append(receipt.Listed, run.Listed{Name: e.Name, At: e.At, Value: e.Value})
 		}
 	}
 	return receipt, nil

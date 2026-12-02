@@ -17,7 +17,7 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/page"
 )
@@ -176,7 +176,7 @@ func (h *handler) listStream(w http.ResponseWriter, r *http.Request) {
 
 func idOf(r *http.Request) (string, error) {
 	id := r.PathValue("who") + "/" + r.PathValue("stamp")
-	return id, store.CheckInstance(id)
+	return id, store.CheckRun(id)
 }
 
 func (h *handler) runPage(w http.ResponseWriter, r *http.Request) {
@@ -564,7 +564,7 @@ func receipt(a page.Answer) string {
 	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &got) != nil {
 		return strings.TrimSpace(a.Said + "\n" + a.Out)
 	}
-	var taken instance.Receipt
+	var taken run.Receipt
 	switch {
 	case got.Taken == nil && got.Refused != "":
 		return "refused: " + got.Refused

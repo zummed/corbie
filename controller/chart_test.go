@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -33,15 +33,15 @@ const door = `
 // ticket and a timer, answered, ended.
 func TestRunThroughTheStore(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(door, nil, map[string]any{"greeting": "hello"})
+	id := w.submit(door, nil, map[string]any{"greeting": "hello"})
 
 	// Sent and not yet taken up: a message and the definition, no head.
-	if w.head(run) != nil {
+	if w.head(id) != nil {
 		t.Fatal("a run has a head before the controller has taken its start")
 	}
 	w.settle()
-	head := w.head(run)
-	if head == nil || head.Status != instance.Running || head.Step != 1 || head.Machine != "door" || head.Type != "statechart" {
+	head := w.head(id)
+	if head == nil || head.Status != run.Running || head.Step != 1 || head.Machine != "door" || head.Type != "statechart" {
 		t.Fatalf("after the start the head is %+v", head)
 	}
 	if got := w.list(store.Inbox("ctl")); len(got) != 0 {
@@ -49,7 +49,7 @@ func TestRunThroughTheStore(t *testing.T) {
 	}
 
 	// An event the chart has a rule for.
-	message, err := w.client.Send(ctx, w.to(run), "open", nil, 0)
+	message, err := w.client.Send(ctx, w.to(id), "open", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,14 +57,14 @@ func TestRunThroughTheStore(t *testing.T) {
 	if r := w.receipt(message); r == nil || !r.Taken || r.Acted == nil || !*r.Acted {
 		t.Fatalf("the receipt for open is %+v", r)
 	}
-	head = w.head(run)
+	head = w.head(id)
 	if head.Step != 2 || head.Timers != 1 || !reflect.DeepEqual(head.Tickets, []string{"code"}) {
 		t.Fatalf("waiting, the head is %+v", head)
 	}
-	step := w.latest(run)
+	step := w.latest(id)
 	var ticket string
 	for _, ask := range step.Asks {
-		if ask.Kind == instance.AskEvent && ask.Event.Name == "want_code" {
+		if ask.Kind == run.AskEvent && ask.Event.Name == "want_code" {
 			ticket, _ = ask.Event.Data.(map[string]any)["ticket"].(string)
 		}
 	}
@@ -76,16 +76,16 @@ func TestRunThroughTheStore(t *testing.T) {
 	}
 
 	// An event it has no rule for is dropped, and the receipt says so.
-	message, _ = w.client.Send(ctx, w.to(run), "open", nil, 0)
+	message, _ = w.client.Send(ctx, w.to(id), "open", nil, 0)
 	w.settle()
 	if r := w.receipt(message); r == nil || !r.Taken || r.Acted == nil || *r.Acted {
 		t.Fatalf("the receipt for an event with no rule is %+v", r)
 	}
 
 	// A wrong ticket is refused; the right one is taken, once.
-	wrong, _ := w.client.Reply(ctx, run, "not-the-ticket", 42, 0)
-	right, _ := w.client.Reply(ctx, run, ticket, 42, 0)
-	again, _ := w.client.Reply(ctx, run, ticket, 7, 0)
+	wrong, _ := w.client.Reply(ctx, id, "not-the-ticket", 42, 0)
+	right, _ := w.client.Reply(ctx, id, ticket, 42, 0)
+	again, _ := w.client.Reply(ctx, id, ticket, 7, 0)
 	w.settle()
 	if r := w.receipt(wrong); r == nil || r.Taken {
 		t.Fatalf("the receipt for a wrong ticket is %+v", r)
@@ -97,15 +97,15 @@ func TestRunThroughTheStore(t *testing.T) {
 		t.Fatalf("the receipt for a second answer is %+v", r)
 	}
 
-	head = w.head(run)
-	if head.Status != instance.Done || head.Timers != 0 || len(head.Tickets) != 0 || head.Ended.IsZero() {
+	head = w.head(id)
+	if head.Status != run.Done || head.Timers != 0 || len(head.Tickets) != 0 || head.Ended.IsZero() {
 		t.Fatalf("at the end the head is %+v", head)
 	}
 	if got := w.list(store.Running("ctl")); len(got) != 0 {
 		t.Fatalf("an ended run is still among the running: %v", got)
 	}
 	want := map[string]any{"opened": true, "by": "code", "said": "hello"}
-	if got := w.latest(run).State.Output; !reflect.DeepEqual(got, want) {
+	if got := w.latest(id).State.Output; !reflect.DeepEqual(got, want) {
 		t.Fatalf("the output is %v, want %v", got, want)
 	}
 	// Nothing is left waiting.
@@ -116,34 +116,34 @@ func TestRunThroughTheStore(t *testing.T) {
 
 func TestTimerEndsTheWait(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(door, nil, map[string]any{"greeting": "hi"})
+	id := w.submit(door, nil, map[string]any{"greeting": "hi"})
 	w.settle()
-	w.client.Send(ctx, w.to(run), "open", nil, 0)
+	w.client.Send(ctx, w.to(id), "open", nil, 0)
 	w.settle()
 
 	// A pass before the timer's time leaves it.
 	w.tick(5 * time.Second)
 	w.settle()
-	if head := w.head(run); head.Status != instance.Running || head.Step != 2 {
+	if head := w.head(id); head.Status != run.Running || head.Step != 2 {
 		t.Fatalf("before its time the timer moved the chart: %+v", head)
 	}
 	w.tick(6 * time.Second)
 	w.settle()
-	head := w.head(run)
-	if head.Status != instance.Failed || head.Failure != "error" {
+	head := w.head(id)
+	if head.Status != run.Failed || head.Failure != "error" {
 		t.Fatalf("after the timer the head is %+v", head)
 	}
-	last := w.latest(run)
+	last := w.latest(id)
 	if last.State.Output != "late" || last.State.Error == nil {
 		t.Fatalf("a failed final state gave %v, %v", last.State.Output, last.State.Error)
 	}
 	// An answer after the end is refused.
-	message, _ := w.client.Reply(ctx, run, "whatever", 1, 0)
+	message, _ := w.client.Reply(ctx, id, "whatever", 1, 0)
 	w.settle()
 	if r := w.receipt(message); r == nil || r.Taken {
 		t.Fatalf("an answer to an ended run got %+v", r)
 	}
-	if n := len(w.steps(run)); n != 3 {
+	if n := len(w.steps(id)); n != 3 {
 		t.Fatalf("the run has %d steps, want 3", n)
 	}
 }

@@ -8,8 +8,8 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -22,7 +22,7 @@ func TestWaitForAReceiptEndsWhenTheMessageIsNoLongerGood(t *testing.T) {
 	a := arrange(t)
 	var ahead atomic.Int64
 	a.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
-	run := a.named("0000000001")
+	id := a.named("0000000001")
 	// How long a message in the controller's inbox says it is good for.
 	goodFor := func(message string) time.Duration {
 		t.Helper()
@@ -38,11 +38,11 @@ func TestWaitForAReceiptEndsWhenTheMessageIsNoLongerGood(t *testing.T) {
 		return value.Until.Sub(value.Sent)
 	}
 	for what, send := range map[string]func(life time.Duration) (string, error){
-		"a cancel": func(life time.Duration) (string, error) { return a.Cancel(ctx, run, life) },
+		"a cancel": func(life time.Duration) (string, error) { return a.Cancel(ctx, id, life) },
 		"an event": func(life time.Duration) (string, error) {
-			return a.Send(ctx, machine.Address{At: "/x", Run: run}, "go", nil, life)
+			return a.Send(ctx, machine.Address{At: "/x", Run: id}, "go", nil, life)
 		},
-		"an answer": func(life time.Duration) (string, error) { return a.Reply(ctx, run, "the-key", true, life) },
+		"an answer": func(life time.Duration) (string, error) { return a.Reply(ctx, id, "the-key", true, life) },
 	} {
 		for _, life := range []time.Duration{0, 10 * time.Second} {
 			ahead.Store(0)
@@ -52,7 +52,7 @@ func TestWaitForAReceiptEndsWhenTheMessageIsNoLongerGood(t *testing.T) {
 			}
 			want := life
 			if life == 0 {
-				want = instance.MessageLife
+				want = run.MessageLife
 			}
 			if got := goodFor(message); got != want {
 				t.Errorf("%s sent with a life of %v is good for %v", what, life, got)

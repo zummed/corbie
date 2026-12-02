@@ -14,7 +14,7 @@ import (
 // before a later one's.
 func TestIncludeGivesAFilesFields(t *testing.T) {
 	stage := func(n int) string { return fmt.Sprintf("{ job: { script: ./add.js, input: { n: %d } } }", n) }
-	r := run(t, local(t), `
+	r := runToEnd(t, local(t), `
 		flow: sums
 		stages:
 		  include: [./first.yaml, ./second.yaml]
@@ -261,7 +261,7 @@ func Test_mach_includes_are_limited(t *testing.T) {
 
 // A machine a script makes may include the files it gives.
 func TestIncludeInAMachineMadeWhileRunning(t *testing.T) {
-	r := run(t, local(t), "flow: maker\nstages:\n  make: { job: ./make.js }\n  run: { job: { machine: \"${stages.make.output}\" } }\noutput: ${stages.run.output}\n", map[string]string{"make.js": `
+	r := runToEnd(t, local(t), "flow: maker\nstages:\n  make: { job: ./make.js }\n  run: { job: { machine: \"${stages.make.output}\" } }\noutput: ${stages.run.output}\n", map[string]string{"make.js": `
 		return machines.define("flow: made\nstages: { include: ./kit/s.yaml }\noutput: ${stages.one.output}\n",
 			{ files: { "./kit/s.yaml": "one: { job: ./run.js }\n", "./kit/run.js": "return 7" } })
 	`}, nil)
@@ -522,7 +522,7 @@ func Test_mach_included_text_holds_expressions(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "title: in ${input.topic +}") {
 		t.Errorf("a mistake in an included text gave: %v", err)
 	}
-	r := run(t, local(t), "flow: f\ntitle: { include: ./t.md }\nstages: { one: { job: { script: ./a.js, input: \"${'${'}x}\" } } }\noutput: ${stages.one.output}\n",
+	r := runToEnd(t, local(t), "flow: f\ntitle: { include: ./t.md }\nstages: { one: { job: { script: ./a.js, input: \"${'${'}x}\" } } }\noutput: ${stages.one.output}\n",
 		map[string]string{"t.md": "On ${input.topic}", "a.js": "return input"}, map[string]any{"topic": "bees"})
 	check(t, r.Status, r.Output, "done", `"${x}"`)
 	if r.Title != "On bees" {

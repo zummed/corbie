@@ -15,9 +15,9 @@ import (
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -31,67 +31,67 @@ const kept = `
 	  stopped: { end: done }
 `
 
-// An instance is kept for as long as its definition says after it ends,
+// A run is kept for as long as its definition says after it ends,
 // and then its record goes, and then its head.
-func TestFinishedInstanceGoesWhenItsKeepHasPassed(t *testing.T) {
+func TestFinishedRunGoesWhenItsKeepHasPassed(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(kept, nil, nil)
+	id := w.submit(kept, nil, nil)
 	w.settle()
-	w.client.Send(ctx, w.to(run), "stop", nil, 0)
+	w.client.Send(ctx, w.to(id), "stop", nil, 0)
 	w.settle()
-	if head := w.head(run); head == nil || head.Status != instance.Done || head.Keep.String() != "24h0m0s" {
+	if head := w.head(id); head == nil || head.Status != run.Done || head.Keep.String() != "24h0m0s" {
 		t.Fatalf("the run ended with the head %+v", head)
 	}
 	w.tick(23 * time.Hour)
 	w.settle()
-	if w.head(run) == nil || len(w.list(store.Record("ctl", run))) == 0 {
+	if w.head(id) == nil || len(w.list(store.Record("ctl", id))) == 0 {
 		t.Fatal("the run was removed before its keep had passed")
 	}
 	w.tick(2 * time.Hour)
 	w.settle()
-	if w.head(run) != nil {
+	if w.head(id) != nil {
 		t.Fatal("the head is still there after the keep")
 	}
 	for _, name := range w.list("ctl") {
-		if strings.Contains(name, run) && !strings.HasSuffix(name, "/trim") {
+		if strings.Contains(name, id) && !strings.HasSuffix(name, "/trim") {
 			t.Fatalf("something of the run is still in the store: %s", name)
 		}
 	}
 }
 
-// While an instance runs, its step entries older than its keep are
+// While a run runs, its step entries older than its keep are
 // removed, its latest step excepted.
-func TestOlderHistoryOfARunningInstanceIsTrimmed(t *testing.T) {
+func TestOlderHistoryOfARunningRunIsTrimmed(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(kept, nil, nil)
+	id := w.submit(kept, nil, nil)
 	w.settle()
 	for range 30 {
 		w.tick(2 * time.Hour)
-		w.client.Send(ctx, w.to(run), "tick", nil, 0)
+		w.client.Send(ctx, w.to(id), "tick", nil, 0)
 		w.settle()
 	}
-	steps := w.list(store.Steps("ctl", run))
+	steps := w.list(store.Steps("ctl", id))
 	if len(steps) >= 31 || len(steps) < 2 {
 		t.Fatalf("after sixty hours with a keep of a day, %d steps remain", len(steps))
 	}
 	// It carries on correctly from what is left.
-	w.client.Send(ctx, w.to(run), "stop", nil, 0)
+	w.client.Send(ctx, w.to(id), "stop", nil, 0)
 	w.settle()
-	if head := w.head(run); head.Status != instance.Done || head.Step != 32 {
+	if head := w.head(id); head.Status != run.Done || head.Step != 32 {
 		t.Fatalf("after trimming the run ended as %+v", head)
 	}
-	if def, err := w.client.Definition(ctx, run); err != nil || def.Name != "kept" {
+	if def, err := w.client.Definition(ctx, id); err != nil || def.Name != "kept" {
 		t.Fatalf("the definition after trimming: %v", err)
 	}
 }
 
 func TestReceiptsAndUploadsNeverStartedGo(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(kept, nil, nil)
+	id := w.submit(kept, nil, nil)
 	w.settle()
-	message, _ := w.client.Send(ctx, w.to(run), "tick", nil, 0)
+	message, _ := w.client.Send(ctx, w.to(id), "tick", nil, 0)
 	// A message under a name that carries no time gets a receipt too.
-	w.leave(w.c1, "a-name-of-the-clients-own", &instance.Message{Kind: instance.KindEvent, Instance: run, Event: &machine.Event{Name: "tick"}})
+	w.leave(w.c1, "a-name-of-the-clients-own", &run.Message{Kind: run.KindEvent, Run: id, Event: &machine.Event{Name: "tick"}})
 	w.settle()
 	if w.receipt("a-name-of-the-clients-own") == nil {
 		t.Fatal("a message under a name with no time got no receipt")
@@ -121,7 +121,7 @@ func TestReceiptsAndUploadsNeverStartedGo(t *testing.T) {
 		t.Fatalf("an upload for a submit never sent is still there: %v", got)
 	}
 	// The uploads of the run that did start are untouched.
-	if def, err := w.client.Definition(ctx, run); err != nil || def == nil {
+	if def, err := w.client.Definition(ctx, id); err != nil || def == nil {
 		t.Fatalf("the started run's definition: %v", err)
 	}
 }
@@ -188,9 +188,9 @@ func Test_ctl_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
 	// run that never started.
 	at, _ := w.place(w.client, kept, nil)
 	for range 50 {
-		run := w.startAt(w.client, at, client.Start{})
+		id := w.startAt(w.client, at, client.Start{})
 		w.settle()
-		w.client.Send(ctx, w.to(run), "stop", nil, 0)
+		w.client.Send(ctx, w.to(id), "stop", nil, 0)
 		w.settle()
 		w.tick(time.Second)
 	}
@@ -244,7 +244,7 @@ func Test_ctl_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
 	if stepAt < 0 || removedAt < stepAt {
 		t.Fatalf("the waiting start's step was written at %d and the first removal made at %d", stepAt, removedAt)
 	}
-	if head := w.head(late); head == nil || head.Status != instance.Running {
+	if head := w.head(late); head == nil || head.Status != run.Running {
 		t.Fatalf("the run that is not past keeping is %+v", head)
 	}
 
@@ -253,12 +253,12 @@ func Test_ctl_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
 	// the finished head is there for as long as any entry of the record is.
 	for k := int64(0); ; k++ {
 		w := newWorld(t)
-		run := w.submit(family, nil, nil)
+		id := w.submit(family, nil, nil)
 		for range 8 {
 			w.settle()
 			w.tick(500 * time.Millisecond)
 		}
-		if head := w.head(run); head == nil || head.Status != instance.Done {
+		if head := w.head(id); head == nil || head.Status != run.Done {
 			t.Fatalf("the family ended as %+v", head)
 		}
 		all := append(w.list(store.Finished("ctl")), w.list(store.Records("ctl"))...)
@@ -275,9 +275,9 @@ func Test_ctl_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
 			break
 		}
 		for _, at := range w.list(store.Records("ctl")) {
-			inst := store.InstanceOf("ctl", at)
+			inst := store.RunOf("ctl", at)
 			if data, _, _ := w.owner.Read(ctx, store.FinishedHead("ctl", inst)); data == nil {
-				t.Fatalf("stopped after %d writes, %s is in the store and its instance has no head", k, at)
+				t.Fatalf("stopped after %d writes, %s is in the store and its run has no head", k, at)
 			}
 		}
 		w.afresh(inner)
@@ -293,7 +293,7 @@ func Test_ctl_housekeeping_gets_through_all_across_fresh_starts(t *testing.T) {
 	}
 }
 
-// goesFirst says whether everything of one instance was deleted before
+// goesFirst says whether everything of one run was deleted before
 // anything of another's record was.
 func goesFirst(ops []store.Op, first, then string) error {
 	lastOfFirst, firstOfThen := -1, -1
@@ -317,12 +317,12 @@ func goesFirst(ops []store.Op, first, then string) error {
 	return nil
 }
 
-// below gives the instance a parent's job was started as.
+// below gives the run a parent's job was started as.
 func (w *world) below(parent string) string {
 	w.t.Helper()
 	for _, under := range []string{store.Running("ctl"), store.Finished("ctl")} {
 		for _, at := range w.list(under) {
-			inst := store.InstanceOf("ctl", at)
+			inst := store.RunOf("ctl", at)
 			if head := w.head(inst); head != nil && head.Parent == parent {
 				return inst
 			}
@@ -373,7 +373,7 @@ func Test_inst_removal_takes_children_first(t *testing.T) {
 	w.client.Send(ctx, w.to(top), "end", nil, 0)
 	w.settle()
 	for _, inst := range []string{top, middle, bottom} {
-		if head := w.head(inst); head.Status != instance.Done {
+		if head := w.head(inst); head.Status != run.Done {
 			t.Fatalf("%s ended as %+v", inst, head)
 		}
 	}
@@ -411,7 +411,7 @@ func Test_inst_removal_takes_children_first(t *testing.T) {
 	w.tick(4 * time.Minute)
 	w.settle() // and now the two below
 	for _, inst := range []string{top, middle, bottom} {
-		if head := w.head(inst); head.Status != instance.Cancelled {
+		if head := w.head(inst); head.Status != run.Cancelled {
 			t.Fatalf("%s ended as %+v", inst, head)
 		}
 	}
@@ -471,7 +471,7 @@ func Test_inst_removal_takes_children_first(t *testing.T) {
 		}
 		w.client.Send(ctx, w.to(top), "end", nil, 0)
 		w.settle()
-		if a, b := w.head(top), w.head(kid); a.Status != instance.Done || !a.Ended.Equal(b.Ended) {
+		if a, b := w.head(top), w.head(kid); a.Status != run.Done || !a.Ended.Equal(b.Ended) {
 			t.Fatalf("the two ended as %+v and %+v", a, b)
 		}
 		w.tick(25 * time.Hour)
@@ -485,12 +485,12 @@ func Test_inst_removal_takes_children_first(t *testing.T) {
 
 // blob puts a blob into a run's record, as a party that may, under a name
 // that says it was made at a time of the test's choosing.
-func (w *world) blob(run string, made time.Time, contents string) blob.Ref {
+func (w *world) blob(id string, made time.Time, contents string) blob.Ref {
 	w.t.Helper()
 	random := make([]byte, 10)
 	rand.Read(random)
 	name := store.Stamp(made) + "-" + hex.EncodeToString(random)
-	ref, err := blob.Write(ctx, w.owner, store.Blob("ctl", run, name), "text/plain", blob.NewKey(), strings.NewReader(contents))
+	ref, err := blob.Write(ctx, w.owner, store.Blob("ctl", id, name), "text/plain", blob.NewKey(), strings.NewReader(contents))
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -509,19 +509,19 @@ func Test_inst_trim_spares_blob_of_a_recent_entry(t *testing.T) {
 	w := newWorld(t)
 	started := w.clock()
 	// The run's input holds a file for as long as it runs.
-	run, _ := w.client.NewRun()
-	held := w.blob(run, started, "held by the current state")
+	id, _ := w.client.NewRun()
+	held := w.blob(id, started, "held by the current state")
 	at, _ := w.place(w.client, kept, nil)
-	w.startAt(w.client, at, client.Start{Run: run, Input: map[string]any{"file": held.Value()}})
+	w.startAt(w.client, at, client.Start{Run: id, Input: map[string]any{"file": held.Value()}})
 	w.settle()
 	// Two files no state refers to: one made as the run began, and one made
 	// twenty hours before the trim, which a step or an emit of those twenty
 	// hours may refer to.
-	old := w.blob(run, started, "made long ago")
-	recent := w.blob(run, started.Add(52*time.Hour), "made lately")
+	old := w.blob(id, started, "made long ago")
+	recent := w.blob(id, started.Add(52*time.Hour), "made lately")
 	for range 36 {
 		w.tick(2 * time.Hour)
-		w.client.Send(ctx, w.to(run), "tick", nil, 0)
+		w.client.Send(ctx, w.to(id), "tick", nil, 0)
 		w.settle()
 	}
 	// Three days on, with a keep of a day, the history was last trimmed at
@@ -614,7 +614,7 @@ func Test_inst_trim_keeps_blob_a_grandchild_uses(t *testing.T) {
 	// goes.
 	w.client.Send(ctx, w.to(top), "end", nil, 0)
 	w.settle()
-	if head := w.head(bottom); head.Status != instance.Done || w.head(top).Status != instance.Running {
+	if head := w.head(bottom); head.Status != run.Done || w.head(top).Status != run.Running {
 		t.Fatalf("the bottom ended as %+v", head)
 	}
 	w.tick(49 * time.Hour)
@@ -630,9 +630,9 @@ func TestHousekeepingIsDoneALittleAtATime(t *testing.T) {
 	w := newWorld(t)
 	const runs = 70
 	for range runs {
-		run := w.submit(kept, nil, nil)
+		id := w.submit(kept, nil, nil)
 		w.settle()
-		w.client.Send(ctx, w.to(run), "stop", nil, 0)
+		w.client.Send(ctx, w.to(id), "stop", nil, 0)
 		w.settle()
 	}
 	w.tick(26 * time.Hour)
@@ -648,7 +648,7 @@ func TestHousekeepingIsDoneALittleAtATime(t *testing.T) {
 	}
 }
 
-// While an instance runs, each of a job's emit entries goes when it is
+// While a run runs, each of a job's emit entries goes when it is
 // older than the keep and stays until then: whether the job is still going
 // or has ended, and whatever the age of the entries beside it.
 func TestEmitEntriesAreTrimmedEachByItsOwnAge(t *testing.T) {
@@ -656,7 +656,7 @@ func TestEmitEntriesAreTrimmedEachByItsOwnAge(t *testing.T) {
 		w := newWorld(t)
 		r1 := w.party("r1", identity.Runner)
 		w.enrol(r1, permission.Layer{Allow: []string{"all"}}, nil)
-		run := w.submit(`
+		id := w.submit(`
 			statechart: emits
 			keep: 1d
 			initial: working
@@ -678,8 +678,8 @@ func TestEmitEntriesAreTrimmedEachByItsOwnAge(t *testing.T) {
 		// The job writes an entry as it starts, one thirty hours on and one
 		// eighty-two hours on.
 		for number, hours := range map[int]int{1: 0, 2: 30, 3: 82} {
-			at := store.Emit("ctl", run, msg.Job.Number, number)
-			entry := &instance.Emit{Job: job, Number: number, Values: []instance.Emitted{{Name: "log", Data: number}}}
+			at := store.Emit("ctl", id, msg.Job.Number, number)
+			entry := &run.Emit{Job: job, Number: number, Values: []run.Emitted{{Name: "log", Data: number}}}
 			data, err := r1.Write(at, started.Add(time.Duration(hours)*time.Hour), time.Time{}, entry, w.ctl.Card, w.c1.Card)
 			if err != nil {
 				t.Fatal(err)
@@ -690,16 +690,16 @@ func TestEmitEntriesAreTrimmedEachByItsOwnAge(t *testing.T) {
 		}
 		w.tick(100 * time.Hour)
 		if ended {
-			w.result(r1, run, job, instance.Result{Status: instance.Done, Output: 1})
+			w.result(r1, id, job, run.Result{Status: run.Done, Output: 1})
 		}
 		w.settle()
-		if head := w.head(run); head.Status != instance.Running || (head.Jobs == 0) != ended {
+		if head := w.head(id); head.Status != run.Running || (head.Jobs == 0) != ended {
 			t.Fatalf("job ended %v: the run is %s with %d jobs going", ended, head.Status, head.Jobs)
 		}
 		// At a hundred hours the entries are a hundred, seventy and eighteen
 		// hours old, and the keep is a day.
-		got := w.list(store.Emits("ctl", run))
-		if len(got) != 1 || got[0] != store.Emit("ctl", run, msg.Job.Number, 3) {
+		got := w.list(store.Emits("ctl", id))
+		if len(got) != 1 || got[0] != store.Emit("ctl", id, msg.Job.Number, 3) {
 			t.Fatalf("job ended %v: with a keep of a day, at a hundred hours these emit entries are left: %v", ended, got)
 		}
 	}
@@ -722,25 +722,25 @@ func (s noBlobs) ReadPart(ctx context.Context, name string, from, length int64) 
 	return s.Store.ReadPart(ctx, name, from, length)
 }
 
-// How long an instance is kept is in its record: a pass that cannot read
+// How long a run is kept is in its record: a pass that cannot read
 // its definition writes a head that says what the definition says.
 func Test_ctl_keep_is_in_the_record(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(kept, nil, nil)
+	id := w.submit(kept, nil, nil)
 	// The first pass is stopped once the location's file is copied into
 	// the record and the step is written: its head is not.
 	good := w.ctrl.Store
 	stop := &stopping{Store: good}
 	stop.left.Store(2)
 	w.afresh(stop)
-	if _, err := w.ctrl.Pass(ctx); err == nil || len(w.steps(run)) != 1 || w.head(run) != nil {
-		t.Fatalf("the pass that was stopped: %v, with %d steps and the head %+v", err, len(w.steps(run)), w.head(run))
+	if _, err := w.ctrl.Pass(ctx); err == nil || len(w.steps(id)) != 1 || w.head(id) != nil {
+		t.Fatalf("the pass that was stopped: %v, with %d steps and the head %+v", err, len(w.steps(id)), w.head(id))
 	}
 	w.afresh(noBlobs{good})
 	if _, err := w.ctrl.Pass(ctx); err != nil {
 		t.Fatalf("with the definition out of reach the pass ended with %v", err)
 	}
-	if head := w.head(run); head == nil || head.Keep.String() != "24h0m0s" {
+	if head := w.head(id); head == nil || head.Keep.String() != "24h0m0s" {
 		t.Fatalf("the head is %+v", head)
 	}
 }
@@ -750,7 +750,7 @@ func Test_ctl_keep_is_in_the_record(t *testing.T) {
 // many wakes still to come, and none due, says when the soonest is.
 func TestDueTimerDoesNotWaitBehindHousekeeping(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(`
+	id := w.submit(`
 		statechart: timed
 		initial: waiting
 		states:
@@ -761,12 +761,12 @@ func TestDueTimerDoesNotWaitBehindHousekeeping(t *testing.T) {
 	`, nil, nil)
 	w.settle()
 	// More wakes for housekeeping than a pass reads at once, all due half an
-	// hour before the timer: for instances that have gone already, so each
+	// hour before the timer: for runs that have gone already, so each
 	// is quick to act on.
 	soonest := w.clock().Add(30 * time.Minute)
 	const owed = 1100
 	for range owed {
-		name := store.Wake("ctl", soonest, store.NewInstance("c1", w.clock()), "remove")
+		name := store.Wake("ctl", soonest, store.NewRun("c1", w.clock()), "remove")
 		if _, err := w.owner.Write(ctx, name, []byte("\n"), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
@@ -776,13 +776,13 @@ func TestDueTimerDoesNotWaitBehindHousekeeping(t *testing.T) {
 	}
 	w.tick(2 * time.Hour)
 	next := w.pass()
-	if head := w.head(run); head.Status != instance.Done {
+	if head := w.head(id); head.Status != run.Done {
 		t.Fatalf("one pass after its timer came due, behind %d wakes for housekeeping, the run is %s", owed, head.Status)
 	}
 	// The housekeeping is still done a little at a time.
 	left := func() (n int) {
 		for _, name := range w.list(store.Wakes("ctl")) {
-			if strings.HasSuffix(name, "/remove") && !strings.Contains(name, run) {
+			if strings.HasSuffix(name, "/remove") && !strings.Contains(name, id) {
 				n++
 			}
 		}
@@ -801,10 +801,10 @@ func TestDueTimerDoesNotWaitBehindHousekeeping(t *testing.T) {
 // name carries: one under a name a year old, written now, is kept a day.
 func Test_ctl_receipt_is_aged_from_its_own_write(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(kept, nil, nil)
+	id := w.submit(kept, nil, nil)
 	w.settle()
 	old := "20251010T120000.000Z-0123456789"
-	w.leave(w.c1, old, &instance.Message{Kind: instance.KindEvent, Instance: run, Event: &machine.Event{Name: "tick"}})
+	w.leave(w.c1, old, &run.Message{Kind: run.KindEvent, Run: id, Event: &machine.Event{Name: "tick"}})
 	w.settle()
 	if w.receipt(old) == nil {
 		t.Fatal("the message under an old name got no receipt")
@@ -828,7 +828,7 @@ func Test_ctl_receipts_past_keeping_behind_running_calls_go(t *testing.T) {
 	w := newWorld(t)
 	w.submit(kept, nil, nil)
 	w.settle()
-	receipt := func(message string, until time.Time, r *instance.Receipt) {
+	receipt := func(message string, until time.Time, r *run.Receipt) {
 		at := store.Receipt("ctl", "c1", message)
 		data, err := w.ctl.Write(at, w.clock(), until, r, w.c1.Card)
 		if err != nil {
@@ -839,10 +839,10 @@ func Test_ctl_receipts_past_keeping_behind_running_calls_go(t *testing.T) {
 		}
 	}
 	for i := range 1001 {
-		receipt(fmt.Sprintf("a-call-%04d", i), time.Time{}, &instance.Receipt{Taken: true, Run: "c1/20261010T120000.000Z-0123456789"})
+		receipt(fmt.Sprintf("a-call-%04d", i), time.Time{}, &run.Receipt{Taken: true, Run: "c1/20261010T120000.000Z-0123456789"})
 	}
 	for i := range 1001 {
-		receipt(fmt.Sprintf("b-refused-%04d", i), w.clock().Add(instance.ReceiptLife), &instance.Receipt{Refused: "no"})
+		receipt(fmt.Sprintf("b-refused-%04d", i), w.clock().Add(run.ReceiptLife), &run.Receipt{Refused: "no"})
 	}
 	w.tick(26 * time.Hour)
 	w.settle()

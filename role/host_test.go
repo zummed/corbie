@@ -297,7 +297,7 @@ func Test_role_copy_frozen_at_every_write_and_thawed_harms_nothing(t *testing.T)
 		if left := w.list(store.Running("ctl")); len(left) != 0 {
 			return true, fmt.Sprintf("thawed at write %d, the copy left a head among the running for a run that has ended: %v", k, left)
 		}
-		// Nothing of any instance has changed, and what it wrote anew is
+		// Nothing of any run has changed, and what it wrote anew is
 		// dropped by the passes that follow, once its time is past.
 		w.h.tick(12 * time.Minute)
 		w.work(2, w.play)

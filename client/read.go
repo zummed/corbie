@@ -10,8 +10,8 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -56,9 +56,9 @@ type Run struct {
 	// Location is where the run's machine lives, Key is the run's key at a
 	// keyed location, and Cause what started it: a step of another run, or
 	// a client's message.
-	Location string         `json:"location,omitzero"`
-	Key      string         `json:"key,omitzero"`
-	Cause    instance.Cause `json:"cause,omitzero"`
+	Location string    `json:"location,omitzero"`
+	Key      string    `json:"key,omitzero"`
+	Cause    run.Cause `json:"cause,omitzero"`
 	// Called is, for a start of a location in a tree another client owns,
 	// the run the call started there. The client is shown only its status
 	// and its output or error, from the call's result.
@@ -72,11 +72,11 @@ type Run struct {
 }
 
 // Ended says whether the run has ended.
-func (r *Run) HasEnded() bool { return r.Status != instance.Waiting && r.Status != instance.Running }
+func (r *Run) HasEnded() bool { return r.Status != run.Waiting && r.Status != run.Running }
 
 // ErrNoRun is a run that does not exist: it was never started, or it is
 // past keeping and gone.
-var ErrNoRun = instance.ErrNoRun
+var ErrNoRun = run.ErrNoRun
 
 // ErrNeverTaken is a run whose start stopped being good before a controller
 // took it up.
@@ -88,24 +88,24 @@ var ErrNoRecord = errors.New("the run has no record to read")
 
 // ErrOthers is a run in a tree of another client, whose file's read: does
 // not list this client: to this client it is no run.
-var ErrOthers = instance.ErrOthers
+var ErrOthers = run.ErrOthers
 
 // others says a run is in a tree of another client, naming the client.
-func others(id string) error { return instance.Others(id) }
+func others(id string) error { return run.Others(id) }
 
 // ErrCalled is a run this client started as a call into a tree of another
 // client: only the call's result is shown.
 var ErrCalled = errors.New("the run is a call into a tree of another client, and only the call's result is shown")
 
-func runOf(head *instance.Head) *Run {
+func runOf(head *run.Head) *Run {
 	return &Run{ID: head.Name, Machine: head.Machine, Type: head.Type, Status: head.Status, Failure: head.Failure,
 		Step: head.Step, Started: head.Started, Ended: head.Ended, Parent: head.Parent, Jobs: head.Jobs,
 		Location: head.Location, Key: head.Key, Cause: head.Cause, Timers: head.Timers, Tickets: head.Tickets, Labels: head.Labels, readers: head.Readers}
 }
 
 // mine says whether a run is in one of the client's trees.
-func (c *Client) mine(run string) bool {
-	return c.reads(run, nil)
+func (c *Client) mine(id string) bool {
+	return c.reads(id, nil)
 }
 
 // name is the name of the client whose runs this Client reads.
@@ -118,8 +118,8 @@ func (c *Client) name() string {
 
 // reads says whether the client may read what is inside a run: one of its
 // own, or one whose head lists it among the clients its file's read: names.
-func (c *Client) reads(run string, head *instance.Head) bool {
-	return c.ID != nil && instance.Reads(run, head, c.name(), c.as == "")
+func (c *Client) reads(id string, head *run.Head) bool {
+	return c.ID != nil && run.Reads(id, head, c.name(), c.as == "")
 }
 
 // readable gives no error for a run the client may read what is inside of,
@@ -128,7 +128,7 @@ func (c *Client) readable(ctx context.Context, id string) error {
 	if c.mine(id) {
 		return nil
 	}
-	head, _, err := instance.ReadHead(ctx, c.Store, c.Controller, id)
+	head, _, err := run.ReadHead(ctx, c.Store, c.Controller, id)
 	if err != nil || c.reads(id, head) {
 		return err
 	}
@@ -143,26 +143,26 @@ func (c *Client) Reads(ctx context.Context, id string) bool {
 	if c.ID == nil || c.remote != nil || c.readable(ctx, id) != nil {
 		return false
 	}
-	_, err := instance.Current(ctx, c.Store, c.Controller, c.ID, id)
+	_, err := run.Current(ctx, c.Store, c.Controller, c.ID, id)
 	return !errors.Is(err, identity.ErrNotForUs)
 }
 
 // ReadsRun says the same of a run as a listing gave it, and reads nothing.
-func (c *Client) ReadsRun(run *Run) bool {
-	return c.reads(run.ID, &instance.Head{Readers: run.readers})
+func (c *Client) ReadsRun(r *Run) bool {
+	return c.reads(r.ID, &run.Head{Readers: r.readers})
 }
 
 // Show gives one run: where it stands and, once it has ended, how. It is
 // shown from its record: the head may be a moment behind, or not there yet.
 func (c *Client) Show(ctx context.Context, id string) (*Run, error) {
 	if c.remote != nil {
-		var run Run
-		return &run, c.remote.get(ctx, "/runs/"+id, &run)
+		var got Run
+		return &got, c.remote.get(ctx, "/runs/"+id, &got)
 	}
-	if err := store.CheckInstance(id); err != nil {
+	if err := store.CheckRun(id); err != nil {
 		return nil, err
 	}
-	head, _, err := instance.ReadHead(ctx, c.Store, c.Controller, id)
+	head, _, err := run.ReadHead(ctx, c.Store, c.Controller, id)
 	if err != nil {
 		return nil, err
 	}
@@ -172,14 +172,14 @@ func (c *Client) Show(ctx context.Context, id string) (*Run, error) {
 		}
 		return runOf(head), nil
 	}
-	run, from := &Run{ID: id}, 1
+	got, from := &Run{ID: id}, 1
 	if head != nil {
-		run, from = runOf(head), head.Step
+		got, from = runOf(head), head.Step
 	}
-	latest, err := instance.Latest(ctx, c.Store, c.Controller, c.ID, id, from)
+	latest, err := run.Latest(ctx, c.Store, c.Controller, c.ID, id, from)
 	switch {
 	case head != nil && errors.Is(err, identity.ErrNotForUs):
-		return run, nil // sealed to a key this client no longer has
+		return got, nil // sealed to a key this client no longer has
 	case err != nil:
 		return nil, err
 	case latest == nil && head == nil:
@@ -191,63 +191,63 @@ func (c *Client) Show(ctx context.Context, id string) (*Run, error) {
 		// that says so: a start taken between the look at the record and
 		// the look at the receipt has its step by now, and one that has
 		// none is past keeping and gone.
-		if latest, err = instance.Latest(ctx, c.Store, c.Controller, c.ID, id, from); err != nil {
+		if latest, err = run.Latest(ctx, c.Store, c.Controller, c.ID, id, from); err != nil {
 			return nil, err
 		}
 		if latest == nil {
 			return nil, ErrNoRun
 		}
 	case latest == nil:
-		return run, nil
+		return got, nil
 	}
 	st := &latest.State
-	run.Machine, run.Type, run.Started, run.Parent, run.Labels = st.Machine, st.Type, st.Started, st.Above.Parent, st.Labels
-	run.Location, run.Key, run.Cause, run.Title = st.Location, st.Key, st.Above.Cause, st.Title
+	got.Machine, got.Type, got.Started, got.Parent, got.Labels = st.Machine, st.Type, st.Started, st.Above.Parent, st.Labels
+	got.Location, got.Key, got.Cause, got.Title = st.Location, st.Key, st.Above.Cause, st.Title
 	// A blob in the output is shown as its type, its size and the path to
 	// ask for it by: its key is left out here, where the one shape is made.
-	run.Status, run.Step, run.Output, run.Used, run.Ended = st.Status, latest.Number, blob.Show(st.Output), st.Used, st.Ended
+	got.Status, got.Step, got.Output, got.Used, got.Ended = st.Status, latest.Number, blob.Show(st.Output), st.Used, st.Ended
 	// A blob in the input is shown with a path that begins input/.
 	input, err := shown("input", &st.Input)
 	if err != nil {
 		return nil, err
 	}
-	run.Input = *input
-	run.Jobs, run.Timers, run.Tickets = 0, len(st.Timers), nil
+	got.Input = *input
+	got.Jobs, got.Timers, got.Tickets = 0, len(st.Timers), nil
 	for _, r := range st.Jobs {
 		if r.Runner != "" {
-			run.Jobs++
+			got.Jobs++
 		}
 	}
 	for _, ticket := range st.Tickets {
-		if !slices.Contains(run.Tickets, ticket.Name) {
-			run.Tickets = append(run.Tickets, ticket.Name)
+		if !slices.Contains(got.Tickets, ticket.Name) {
+			got.Tickets = append(got.Tickets, ticket.Name)
 		}
 	}
-	slices.Sort(run.Tickets)
-	if run.Status == instance.Running {
+	slices.Sort(got.Tickets)
+	if got.Status == run.Running {
 		entry, err := stepEntry(id, latest)
 		if err != nil {
 			return nil, err
 		}
-		run.State = entry.Shown
+		got.State = entry.Shown
 	}
 	if st.Error != nil {
-		run.Error, run.Refused, run.Layer, run.Fix = st.Error.Error, st.Error.Refused, st.Error.Layer, st.Error.Fix
-		if st.Status == instance.Failed {
-			run.Failure = st.Error.Status
-			if run.Thrown, err = c.thrown(ctx, id, latest); err != nil {
+		got.Error, got.Refused, got.Layer, got.Fix = st.Error.Error, st.Error.Refused, st.Error.Layer, st.Error.Fix
+		if st.Status == run.Failed {
+			got.Failure = st.Error.Status
+			if got.Thrown, err = c.thrown(ctx, id, latest); err != nil {
 				return nil, err
 			}
 		}
 	}
-	return run, nil
+	return got, nil
 }
 
 // thrown gives where the script of the job whose failure ended a run, or
 // of the hook that failed the job, threw its error, as its last log line
 // gives it, or "" where it logged none. Where the job is a machine or a call, it is where the run the job
 // started gives it, when this client may read that run.
-func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (string, error) {
+func (c *Client) thrown(ctx context.Context, id string, latest *run.Step) (string, error) {
 	if latest.State.Error == nil || latest.State.Error.Job == "" {
 		return "", nil
 	}
@@ -256,7 +256,7 @@ func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (
 	// error names the job without its attempt, and the last attempt
 	// failed the run.
 	job := latest.State.Error.Job
-	sent, number, started, err := c.sentAs(ctx, id, func(ask *instance.Ask) bool {
+	sent, number, started, err := c.sentAs(ctx, id, func(ask *run.Ask) bool {
 		return ask.Job != nil && (ask.Job.Name == job || ask.Job.Hook != "" && ask.Job.Name == job+"."+ask.Job.Hook)
 	}, latest.Number)
 	if err != nil {
@@ -271,7 +271,7 @@ func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (
 			}
 			return "", err
 		}
-		below, err := instance.Latest(ctx, c.Store, c.Controller, c.ID, started, 1)
+		below, err := run.Latest(ctx, c.Store, c.Controller, c.ID, started, 1)
 		if err != nil || below == nil {
 			if errors.Is(err, identity.ErrNotForUs) {
 				err = nil
@@ -302,7 +302,7 @@ func (c *Client) thrown(ctx context.Context, id string, latest *instance.Step) (
 	}
 	logged := emit.Values[len(emit.Values)-1]
 	text, _ := logged.Data.(string)
-	if place, ok := strings.CutPrefix(text, "thrown at "); ok && logged.Name == instance.EmitLog {
+	if place, ok := strings.CutPrefix(text, "thrown at "); ok && logged.Name == run.EmitLog {
 		return place, nil
 	}
 	return "", nil
@@ -317,14 +317,14 @@ func (c *Client) unstarted(ctx context.Context, id string) (*Run, error) {
 		return nil, err
 	}
 	if receipt != nil && !receipt.Taken {
-		run := &Run{ID: id, Status: instance.Failed, Failure: machine.StatusError, Error: receipt.Refused}
+		r := &Run{ID: id, Status: run.Failed, Failure: machine.StatusError, Error: receipt.Refused}
 		if d := receipt.Denied; d != nil {
-			run.Failure, run.Refused, run.Layer, run.Fix = d.Status, d.Refused, d.Layer, d.Fix
+			r.Failure, r.Refused, r.Layer, r.Fix = d.Status, d.Refused, d.Layer, d.Fix
 		}
 		if len(receipt.Problems) > 0 {
-			run.Error += ":\n" + receipt.Problems.Error()
+			r.Error += ":\n" + receipt.Problems.Error()
 		}
-		return run, nil
+		return r, nil
 	}
 	if receipt != nil && receipt.Run != "" && receipt.Run != id {
 		return c.call(ctx, id, receipt.Run)
@@ -345,11 +345,11 @@ func (c *Client) unstarted(ctx context.Context, id string) (*Run, error) {
 	// start is good for is reckoned from the time in the run's name. A name
 	// dated further ahead than clocks may differ is no start of this
 	// client's.
-	named, _ := store.InstanceTime(id)
+	named, _ := store.RunTime(id)
 	if age := c.Now().Sub(named); age > Taking(0) || age < -identity.ClockAllowance {
 		return nil, ErrNeverTaken
 	}
-	return &Run{ID: id, Status: instance.Waiting}, nil
+	return &Run{ID: id, Status: run.Waiting}, nil
 }
 
 // Wait stays until a run has ended and gives it. It looks again when the
@@ -360,12 +360,12 @@ func (c *Client) Wait(ctx context.Context, id string, interval time.Duration) (*
 	notice, stop := c.notice(c.ctl())
 	defer stop()
 	for {
-		run, err := c.Show(ctx, id)
+		r, err := c.Show(ctx, id)
 		switch {
 		case ctx.Err() != nil:
 			return c.Show(context.WithoutCancel(ctx), id)
-		case err == nil && run.HasEnded():
-			return run, nil
+		case err == nil && r.HasEnded():
+			return r, nil
 		case err != nil && !errors.Is(err, store.ErrUnreachable):
 			return nil, err
 		}
@@ -397,9 +397,9 @@ func (c *Client) taken(ctx context.Context, id string, until time.Time, interval
 	notice, stop := c.notice(c.ctl())
 	defer stop()
 	for {
-		run, err := c.Show(ctx, id)
+		r, err := c.Show(ctx, id)
 		switch {
-		case err == nil && run.Status != instance.Waiting:
+		case err == nil && r.Status != run.Waiting:
 			return nil
 		case (err == nil || errors.Is(err, ErrNoRun)) && !until.IsZero() && c.Now().After(until):
 			return ErrNeverTaken
@@ -428,28 +428,28 @@ func pause(ctx context.Context, interval time.Duration, notice <-chan struct{}) 
 
 // current gives the latest step of a run this client may read. A run with
 // no step is no run, a call, or has no record to read yet.
-func (c *Client) current(ctx context.Context, id string) (*instance.Step, error) {
+func (c *Client) current(ctx context.Context, id string) (*run.Step, error) {
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
-	if err := store.CheckInstance(id); err != nil {
+	if err := store.CheckRun(id); err != nil {
 		return nil, err
 	}
 	if err := c.readable(ctx, id); err != nil {
 		return nil, err
 	}
-	latest, err := instance.Current(ctx, c.Store, c.Controller, c.ID, id)
+	latest, err := run.Current(ctx, c.Store, c.Controller, c.ID, id)
 	if err != nil || latest != nil {
 		return latest, err
 	}
-	run, err := c.Show(ctx, id)
+	r, err := c.Show(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if run.Called != "" {
+	if r.Called != "" {
 		return nil, ErrCalled
 	}
-	return nil, fmt.Errorf("%w: it is %s", ErrNoRecord, run.Status)
+	return nil, fmt.Errorf("%w: it is %s", ErrNoRecord, r.Status)
 }
 
 // Tickets gives the tickets a run is waiting on, each name with its value.
@@ -475,30 +475,30 @@ func (c *Client) Tickets(ctx context.Context, id string) (map[string]string, err
 // call shows a start that was a call into another client's tree: running
 // until its result is beside its receipt, and then as the result says.
 func (c *Client) call(ctx context.Context, id, called string) (*Run, error) {
-	run := &Run{ID: id, Status: instance.Running, Called: called}
+	r := &Run{ID: id, Status: run.Running, Called: called}
 	result, err := c.result(ctx, id)
 	if err != nil || result == nil {
-		return run, err
+		return r, err
 	}
-	run.Status, run.Output = result.Status, blob.Show(result.Output)
+	r.Status, r.Output = result.Status, blob.Show(result.Output)
 	if e := result.Error; e != nil {
-		run.Error, run.Refused, run.Layer, run.Fix = e.Error, e.Refused, e.Layer, e.Fix
-		if result.Status == instance.Failed {
-			run.Failure = e.Status
+		r.Error, r.Refused, r.Layer, r.Fix = e.Error, e.Refused, e.Layer, e.Fix
+		if result.Status == run.Failed {
+			r.Failure = e.Status
 		}
 	}
-	return run, nil
+	return r, nil
 }
 
 // result reads what became of a run this client called, beside the call's
 // receipt: nil while the run is running.
-func (c *Client) result(ctx context.Context, id string) (*instance.CallResult, error) {
+func (c *Client) result(ctx context.Context, id string) (*run.CallResult, error) {
 	at := store.Result(c.ctl(), c.name(), StartMessage(id))
 	data, mark, err := c.Store.Read(ctx, at)
 	if err != nil || mark == store.None {
 		return nil, err
 	}
-	var result instance.CallResult
+	var result run.CallResult
 	if _, err := identity.Read(data, at, c.Controller, c.ID, &result); err != nil {
 		return nil, fmt.Errorf("the result of the call %s: %w", id, err)
 	}

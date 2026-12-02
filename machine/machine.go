@@ -201,7 +201,7 @@ func (a *Address) Check() error {
 	case a.Job != "" && a.Run == "":
 		return errors.New("an address that names a job names its run")
 	case a.Run != "":
-		if err := store.CheckInstance(a.Run); err != nil {
+		if err := store.CheckRun(a.Run); err != nil {
 			return err
 		}
 	}

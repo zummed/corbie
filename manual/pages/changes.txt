@@ -33,6 +33,10 @@ answers an open with `entries` is refused: write `tools` in its place. In a
 carried conversation, an open list is `{ toolkit, tools, stored, blob }` and a
 task is `{ toolkit, tool, args, state }`.
 
+A script reads its run's ID as `job.run`: rename `job.instance`. A message
+in the store names its run as `run`, so a store made by an older Corbie is
+made again.
+
 After 0.47.0
 ------------
 

@@ -9,8 +9,8 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 )
 
 // A State is what a client that reads a run is given of the run after one
@@ -25,7 +25,7 @@ type State struct {
 	// Error is why a failed run failed, in words.
 	Error string
 	// Events are the events the step took, as its entry shows them.
-	Events []instance.Arrived
+	Events []run.Arrived
 	// Shown is a flow's stages, a statechart's active states or an agent's
 	// turn, with every blob as it is shown.
 	Shown machine.Shown
@@ -86,7 +86,7 @@ type Timer struct {
 func (s *State) In() []string {
 	names := slices.Clone(s.Shown.States)
 	for _, name := range slices.Sorted(maps.Keys(s.Shown.Stages)) {
-		if s.Shown.Stages[name] == instance.Running {
+		if s.Shown.Stages[name] == run.Running {
 			names = append(names, name)
 		}
 	}
@@ -101,7 +101,7 @@ func (c *Client) Latest(ctx context.Context, id string, from int) (*State, error
 	if c.remote != nil || c.ID == nil {
 		return nil, nil
 	}
-	step, err := instance.Latest(ctx, c.Store, c.Controller, c.ID, id, from)
+	step, err := run.Latest(ctx, c.Store, c.Controller, c.ID, id, from)
 	return stateOf(step, err)
 }
 
@@ -112,13 +112,13 @@ func (c *Client) StateAt(ctx context.Context, id string, number int) (*State, er
 	if c.remote != nil || c.ID == nil {
 		return nil, nil
 	}
-	step, err := instance.ReadStep(ctx, c.Store, c.Controller, c.ID, id, number)
+	step, err := run.ReadStep(ctx, c.Store, c.Controller, c.ID, id, number)
 	return stateOf(step, err)
 }
 
 // stateOf gives a step as a State, with every blob in what it shows as it
 // is shown.
-func stateOf(step *instance.Step, err error) (*State, error) {
+func stateOf(step *run.Step, err error) (*State, error) {
 	if errors.Is(err, identity.ErrNotForUs) {
 		return nil, nil
 	}

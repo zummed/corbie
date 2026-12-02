@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -23,22 +23,22 @@ import (
 func Test_inst_watch_finds_child_from_earlier_step(t *testing.T) {
 	a := arrange(t)
 	root, kid := a.named("root"), a.named("kid")
-	a.step(root, 1, instance.Running, child("kid", kid))
-	a.step(root, 2, instance.Running)
-	a.step(root, 3, instance.Running)
-	a.step(kid, 1, instance.Running)
+	a.step(root, 1, run.Running, child("kid", kid))
+	a.step(root, 2, run.Running)
+	a.step(root, 3, run.Running)
+	a.step(kid, 1, run.Running)
 	// The run ends only once the follow has listed the child's steps: by
 	// then the child is being followed from the parent's first step.
 	a.hooked.before = func(act, name string) error {
 		if act == "list" && name == store.Steps("controller", kid) {
-			a.step(kid, 2, instance.Done)
-			a.step(root, 4, instance.Done)
+			a.step(kid, 2, run.Done)
+			a.step(root, 4, run.Done)
 		}
 		return nil
 	}
-	run, told := a.follow(root)
-	if run.Status != instance.Done || !slices.Contains(told, "kid step 1") || !slices.Contains(told, "kid step 2") {
-		t.Fatalf("the follow ended %s and was told %v", run.Status, told)
+	r, told := a.follow(root)
+	if r.Status != run.Done || !slices.Contains(told, "kid step 1") || !slices.Contains(told, "kid step 2") {
+		t.Fatalf("the follow ended %s and was told %v", r.Status, told)
 	}
 }
 
@@ -49,35 +49,35 @@ func TestFollowOfAnEndedRunReachesEveryLevel(t *testing.T) {
 	names := []string{a.named("one"), a.named("two"), a.named("three"), a.named("four")}
 	for i, name := range names {
 		if i+1 < len(names) {
-			a.step(name, 1, instance.Running, child("below", names[i+1]))
-			a.step(name, 2, instance.Done)
+			a.step(name, 1, run.Running, child("below", names[i+1]))
+			a.step(name, 2, run.Done)
 		} else {
-			a.step(name, 1, instance.Done)
+			a.step(name, 1, run.Done)
 		}
 	}
-	run, told := a.follow(names[0])
+	r, told := a.follow(names[0])
 	want := []string{"one step 1", "one step 2", "two step 1", "two step 2", "three step 1", "three step 2", "four step 1"}
 	slices.Sort(told)
 	slices.Sort(want)
-	if run.Status != instance.Done || !slices.Equal(told, want) {
-		t.Fatalf("the follow ended %s and was told %v, want %v", run.Status, told, want)
+	if r.Status != run.Done || !slices.Equal(told, want) {
+		t.Fatalf("the follow ended %s and was told %v, want %v", r.Status, told, want)
 	}
 }
 
 // One look that finds several entries gives them in the order they were
-// written, whichever instance and whichever job each came from: a job's
+// written, whichever run and whichever job each came from: a job's
 // emit before the step that took its result, and a child's last step before
 // the step of its parent that followed it.
 func TestFollowGivesTheEntriesOfOneLookInTheOrderTheyWereWritten(t *testing.T) {
 	a := arrange(t)
 	root, kid := a.named("root"), a.named("kid")
-	a.step(root, 1, instance.Running, a.job("work"), child("kid", kid))
+	a.step(root, 1, run.Running, a.job("work"), child("kid", kid))
 	a.emit(root, "work", 1, 1)
-	a.step(kid, 1, instance.Running)
+	a.step(kid, 1, run.Running)
 	a.emit(root, "work", 2, 2)
-	a.step(kid, 2, instance.Done)
-	a.step(root, 2, instance.Running)
-	a.step(root, 3, instance.Done)
+	a.step(kid, 2, run.Done)
+	a.step(root, 2, run.Running)
+	a.step(root, 3, run.Done)
 	_, told := a.follow(root)
 	want := []string{"root step 1", "root emit 1", "kid step 1", "root emit 2", "kid step 2", "root step 2", "root step 3"}
 	if !slices.Equal(told, want) {
@@ -91,12 +91,12 @@ func TestFollowGivesTheEntriesOfOneLookInTheOrderTheyWereWritten(t *testing.T) {
 func Test_inst_watch_ends_despite_unreadable_child(t *testing.T) {
 	a := arrange(t)
 	root, never, slow, sealed := a.named("root"), a.named("never"), a.named("slow"), a.named("sealed")
-	a.step(root, 1, instance.Running, child("never", never), child("slow", slow), child("sealed", sealed))
-	a.step(root, 2, instance.Cancelled)
-	a.step(slow, 1, instance.Running)
+	a.step(root, 1, run.Running, child("never", never), child("slow", slow), child("sealed", sealed))
+	a.step(root, 2, run.Cancelled)
+	a.step(slow, 1, run.Running)
 	// One child's record is sealed to the controller alone.
 	at := store.Step("controller", sealed, 1)
-	value, err := a.ctl.Write(at, time.Now(), time.Time{}, &instance.Step{Number: 1}, a.ctl.Card)
+	value, err := a.ctl.Write(at, time.Now(), time.Time{}, &run.Step{Number: 1}, a.ctl.Card)
 	a.put(at, value, err)
 	// The readable child ends only at the fourth look at it, well after the
 	// parent has been seen to have ended.
@@ -104,7 +104,7 @@ func Test_inst_watch_ends_despite_unreadable_child(t *testing.T) {
 	a.hooked.before = func(act, name string) error {
 		if act == "read" && name == store.Step("controller", slow, 2) {
 			if looks++; looks == 4 {
-				a.step(slow, 2, instance.Cancelled)
+				a.step(slow, 2, run.Cancelled)
 			}
 		}
 		// The sealed child is asked for its first step again, never for one
@@ -114,12 +114,12 @@ func Test_inst_watch_ends_despite_unreadable_child(t *testing.T) {
 		}
 		return nil
 	}
-	run, told := a.follow(root)
+	r, told := a.follow(root)
 	if past != 0 {
 		t.Fatalf("a step before the first of a record that cannot be read was read %d times", past)
 	}
-	if run.Status != instance.Cancelled {
-		t.Fatalf("the follow ended with the run %s", run.Status)
+	if r.Status != run.Cancelled {
+		t.Fatalf("the follow ended with the run %s", r.Status)
 	}
 	if !slices.Contains(told, "slow step 2") {
 		t.Fatalf("a child that was still running was let go when its parent ended: told %v", told)
@@ -156,27 +156,27 @@ func unreachable(a *arranged) (failed func() int) {
 func Test_inst_watch_store_unreachable_reports_nothing(t *testing.T) {
 	a := arrange(t)
 	root, kid := a.named("root"), a.named("kid")
-	a.step(root, 1, instance.Running, child("kid", kid), a.job("work"))
+	a.step(root, 1, run.Running, child("kid", kid), a.job("work"))
 	a.emit(root, "work", 1, "from the job")
-	a.step(root, 2, instance.Done)
-	a.step(kid, 1, instance.Done)
-	a.head(root, instance.Done, 2)
-	a.head(kid, instance.Done, 1)
+	a.step(root, 2, run.Done)
+	a.step(kid, 1, run.Done)
+	a.head(root, run.Done, 2)
+	a.head(kid, run.Done, 1)
 
 	// Following a record, and waiting for a run.
 	failed := unreachable(a)
-	run, told := a.follow(root)
+	r, told := a.follow(root)
 	want := []string{"root step 1", "root step 2", `root emit "from the job"`, "kid step 1"}
 	slices.Sort(told)
 	slices.Sort(want)
-	if run.Status != instance.Done || !slices.Equal(told, want) || failed() < 5 {
-		t.Fatalf("with the store out of reach %d times, the follow ended %s and was told %v, want %v", failed(), run.Status, told, want)
+	if r.Status != run.Done || !slices.Equal(told, want) || failed() < 5 {
+		t.Fatalf("with the store out of reach %d times, the follow ended %s and was told %v, want %v", failed(), r.Status, told, want)
 	}
 	unreachable(a)
 	within, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if run, err := a.Wait(within, root, time.Millisecond); err != nil || run.Status != instance.Done {
-		t.Fatalf("with the store out of reach, a wait gave %+v, %v", run, err)
+	if r, err := a.Wait(within, root, time.Millisecond); err != nil || r.Status != run.Done {
+		t.Fatalf("with the store out of reach, a wait gave %+v, %v", r, err)
 	}
 
 	// Watching a listing: the runs are given once, and while the store is
@@ -225,7 +225,7 @@ func Test_inst_watch_store_unreachable_reports_nothing(t *testing.T) {
 	a.hooked.mu.Unlock()
 	// A run that changes afterwards is the next thing given.
 	other := a.named("other")
-	a.head(other, instance.Running, 1)
+	a.head(other, run.Running, 1)
 	until("the run that appeared afterwards", func() bool { return given() == 4 })
 	mu.Lock()
 	if !updates[2].Listed || updates[3].Run == nil || updates[3].Run.ID != other || !updates[3].New {
@@ -238,8 +238,8 @@ func Test_inst_watch_store_unreachable_reports_nothing(t *testing.T) {
 	b := arrange(t)
 	b.hooked.silent = true
 	one, two := b.named("one"), b.named("two")
-	b.head(one, instance.Running, 1)
-	b.head(two, instance.Running, 1)
+	b.head(one, run.Running, 1)
+	b.head(two, run.Running, 1)
 	var ends []client.Update
 	turned := false
 	go b.Watch(watching, client.Filter{}, time.Millisecond, func(u client.Update) {
@@ -253,7 +253,7 @@ func Test_inst_watch_store_unreachable_reports_nothing(t *testing.T) {
 		// turned away.
 		ends = nil
 		for _, id := range []string{one, two} {
-			b.head(id, instance.Done, 2)
+			b.head(id, run.Done, 2)
 			b.owner.Delete(ctx, store.RunningHead("controller", id), store.Overwrite)
 		}
 		b.hooked.mu.Lock()
@@ -275,7 +275,7 @@ func Test_inst_watch_store_unreachable_reports_nothing(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(ends) != 2 || ends[0].Run.ID != one || ends[1].Run.ID != two || ends[0].New || ends[1].New ||
-		ends[0].Run.Status != instance.Done || ends[1].Run.Status != instance.Done {
+		ends[0].Run.Status != run.Done || ends[1].Run.Status != run.Done {
 		t.Fatalf("with the store out of reach partway through a look, the watcher was given %+v", ends)
 	}
 }
@@ -285,17 +285,17 @@ func Test_inst_watch_store_unreachable_reports_nothing(t *testing.T) {
 func Test_store_listed_name_gone_on_read_is_skipped(t *testing.T) {
 	a := arrange(t)
 	gone, stays := a.named("gone"), a.named("stays")
-	a.head(gone, instance.Running, 1)
-	a.head(stays, instance.Running, 1)
+	a.head(gone, run.Running, 1)
+	a.head(stays, run.Running, 1)
 	// A long-running run whose older steps are trimmed: the first step there
 	// is the fifth.
 	long := a.named("long")
 	for number := 5; number <= 7; number++ {
-		a.step(long, number, instance.Running, a.job(fmt.Sprintf("work.%d", number)))
+		a.step(long, number, run.Running, a.job(fmt.Sprintf("work.%d", number)))
 		a.emit(long, fmt.Sprintf("work.%d", number), 1, number)
 	}
-	a.step(long, 8, instance.Done)
-	a.head(long, instance.Done, 8)
+	a.step(long, 8, run.Done)
+	a.head(long, run.Done, 8)
 	// Each is removed by another copy between the listing and the read.
 	remove := map[string]bool{
 		store.RunningHead("controller", gone):                 true,
@@ -314,12 +314,12 @@ func Test_store_listed_name_gone_on_read_is_skipped(t *testing.T) {
 	if err != nil || len(runs) != 1 || runs[0].ID != stays {
 		t.Fatalf("with a head gone between the listing and the read, the listing gave %+v, %v", runs, err)
 	}
-	run, told := a.follow(long)
+	r, told := a.follow(long)
 	want := []string{"long step 6", "long step 7", "long step 8", "long emit 7"}
 	slices.Sort(told)
 	slices.Sort(want)
-	if run.Status != instance.Done || !slices.Equal(told, want) {
-		t.Fatalf("with a step and an emit gone between the listing and the read, the follow ended %s and was told %v, want %v", run.Status, told, want)
+	if r.Status != run.Done || !slices.Equal(told, want) {
+		t.Fatalf("with a step and an emit gone between the listing and the read, the follow ended %s and was told %v, want %v", r.Status, told, want)
 	}
 }
 
@@ -353,15 +353,15 @@ func (o *overlapping) Read(ctx context.Context, name string) ([]byte, store.Mark
 func TestListedValuesAreReadSideBySide(t *testing.T) {
 	a := arrange(t)
 	for i := range 3 * store.SideBySide {
-		a.head(a.named(fmt.Sprint("run", i)), instance.Running, 1)
+		a.head(a.named(fmt.Sprint("run", i)), run.Running, 1)
 	}
 	long := a.named("long")
 	for number := 1; number < 3*store.SideBySide; number++ {
-		a.step(long, number, instance.Running, a.job(fmt.Sprintf("work.%d", number)))
+		a.step(long, number, run.Running, a.job(fmt.Sprintf("work.%d", number)))
 		a.emit(long, fmt.Sprintf("work.%d", number), 1, number)
 	}
-	a.step(long, 3*store.SideBySide, instance.Done)
-	a.head(long, instance.Done, 3*store.SideBySide)
+	a.step(long, 3*store.SideBySide, run.Done)
+	a.head(long, run.Done, 3*store.SideBySide)
 	for _, look := range []func(c *client.Client) (int, error){
 		func(c *client.Client) (int, error) {
 			runs, err := c.List(ctx, client.Filter{})
@@ -389,17 +389,17 @@ func TestListedValuesAreReadSideBySide(t *testing.T) {
 func TestWatchGivesARunOnceMoreWhenItEnds(t *testing.T) {
 	a := arrange(t)
 	id := a.named("ends")
-	a.head(id, instance.Running, 1)
+	a.head(id, run.Running, 1)
 	var mu sync.Mutex
 	var updates []client.Update
 	watching, stop := context.WithCancel(ctx)
 	defer stop()
-	go a.Watch(watching, client.Filter{Status: instance.Running}, time.Millisecond, func(u client.Update) {
+	go a.Watch(watching, client.Filter{Status: run.Running}, time.Millisecond, func(u client.Update) {
 		mu.Lock()
 		defer mu.Unlock()
 		if updates = append(updates, u); len(updates) == 2 {
 			// It has been listed: now it ends.
-			a.head(id, instance.Done, 2)
+			a.head(id, run.Done, 2)
 			a.owner.Delete(ctx, store.RunningHead("controller", id), store.Overwrite)
 		}
 	})
@@ -417,7 +417,7 @@ func TestWatchGivesARunOnceMoreWhenItEnds(t *testing.T) {
 	time.Sleep(20 * time.Millisecond) // long enough for a second telling, were there one
 	mu.Lock()
 	defer mu.Unlock()
-	if len(updates) != 3 || updates[2].Run == nil || updates[2].Run.ID != id || updates[2].Run.Status != instance.Done || updates[2].New {
+	if len(updates) != 3 || updates[2].Run == nil || updates[2].Run.ID != id || updates[2].Run.Status != run.Done || updates[2].New {
 		t.Fatalf("the watcher was given %+v", updates)
 	}
 }
@@ -431,7 +431,7 @@ func Test_inst_watch_reports_run_ended_between_looks(t *testing.T) {
 	a := arrange(t)
 	a.hooked.silent = true
 	before, flash, other := a.named("before"), a.named("flash"), a.named("other")
-	a.head(before, instance.Done, 2, "role=out")
+	a.head(before, run.Done, 2, "role=out")
 	reads := map[string]int{}
 	a.hooked.before = func(act, name string) error {
 		if act == "read" {
@@ -450,8 +450,8 @@ func Test_inst_watch_reports_run_ended_between_looks(t *testing.T) {
 			// Between this look and the next, two runs start and end.
 			for _, id := range []string{flash, other} {
 				role := map[string]string{flash: "role=out", other: "role=in"}[id]
-				a.head(id, instance.Running, 1, role)
-				a.head(id, instance.Done, 2, role)
+				a.head(id, run.Running, 1, role)
+				a.head(id, run.Done, 2, role)
 				a.owner.Delete(ctx, store.RunningHead("controller", id), store.Overwrite)
 			}
 		}
@@ -472,7 +472,7 @@ func Test_inst_watch_reports_run_ended_between_looks(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(updates) != 2 || !updates[0].Listed || updates[1].Run == nil || updates[1].Run.ID != flash ||
-		updates[1].Run.Status != instance.Done || !updates[1].New {
+		updates[1].Run.Status != run.Done || !updates[1].New {
 		t.Fatalf("the watcher was given %+v", updates)
 	}
 	a.hooked.mu.Lock()
@@ -492,9 +492,9 @@ func TestFollowListsStepsOnceThenReadsByNumber(t *testing.T) {
 	a.hooked.silent = true
 	id := a.named("steady")
 	for number := 1; number <= 3; number++ {
-		a.step(id, number, instance.Running)
+		a.step(id, number, run.Running)
 	}
-	a.head(id, instance.Running, 3)
+	a.head(id, run.Running, 3)
 	// The run ends at the fifth look for its fourth step. What is read
 	// after that is the run being shown as it ended, and is not counted.
 	reads, lists, ended := map[string]int{}, 0, false
@@ -505,22 +505,22 @@ func TestFollowListsStepsOnceThenReadsByNumber(t *testing.T) {
 			lists++
 		case act == "read" && strings.HasPrefix(name, store.Steps("controller", id)):
 			if reads[name]++; name == store.Step("controller", id, 4) && reads[name] == 5 {
-				a.step(id, 4, instance.Done)
-				a.head(id, instance.Done, 4)
+				a.step(id, 4, run.Done)
+				a.head(id, run.Done, 4)
 				ended = true
 			}
 		}
 		return nil
 	}
-	run, told := a.follow(id)
+	r, told := a.follow(id)
 	want := map[string]int{
 		store.Step("controller", id, 1): 1,
 		store.Step("controller", id, 2): 1,
 		store.Step("controller", id, 3): 1,
 		store.Step("controller", id, 4): 5,
 	}
-	if run.Status != instance.Done || len(told) != 4 || lists != 1 || !maps.Equal(reads, want) {
-		t.Fatalf("the follow ended %s, told %v; the steps were listed %d times and read %v, want once and %v", run.Status, told, lists, reads, want)
+	if r.Status != run.Done || len(told) != 4 || lists != 1 || !maps.Equal(reads, want) {
+		t.Fatalf("the follow ended %s, told %v; the steps were listed %d times and read %v, want once and %v", r.Status, told, lists, reads, want)
 	}
 }
 
@@ -530,18 +530,18 @@ func TestFollowGoesOnPastStepsTrimmedWhileItWasBehind(t *testing.T) {
 	a := arrange(t)
 	a.hooked.silent = true
 	id := a.named("behind")
-	a.step(id, 1, instance.Running)
-	a.head(id, instance.Running, 1)
+	a.step(id, 1, run.Running)
+	a.head(id, run.Running, 1)
 	behind := true
 	a.hooked.before = func(act, name string) error {
 		// While the follower was held up after the first step, the run took
 		// three more, and the second and third were trimmed.
 		if act == "read" && name == store.Step("controller", id, 2) && behind {
 			behind = false
-			a.step(id, 2, instance.Running)
-			a.step(id, 3, instance.Running)
-			a.step(id, 4, instance.Done)
-			a.head(id, instance.Done, 4)
+			a.step(id, 2, run.Running)
+			a.step(id, 3, run.Running)
+			a.step(id, 4, run.Done)
+			a.head(id, run.Done, 4)
 			for _, number := range []int{2, 3} {
 				if _, err := a.owner.Delete(ctx, store.Step("controller", id, number), store.Overwrite); err != nil {
 					t.Error(err)
@@ -550,9 +550,9 @@ func TestFollowGoesOnPastStepsTrimmedWhileItWasBehind(t *testing.T) {
 		}
 		return nil
 	}
-	run, told := a.follow(id)
-	if want := []string{"behind step 1", "behind step 4"}; run.Status != instance.Done || !slices.Equal(told, want) {
-		t.Fatalf("the follow ended %s, told %v, want %v", run.Status, told, want)
+	r, told := a.follow(id)
+	if want := []string{"behind step 1", "behind step 4"}; r.Status != run.Done || !slices.Equal(told, want) {
+		t.Fatalf("the follow ended %s, told %v, want %v", r.Status, told, want)
 	}
 }
 
@@ -565,10 +565,10 @@ func Test_inst_watch_reads_only_heads_that_changed(t *testing.T) {
 	a := arrange(t)
 	a.hooked.silent = true
 	still, moves, other, ended := a.named("still"), a.named("moves"), a.named("other"), a.named("ended")
-	a.head(still, instance.Running, 1, "role=out")
-	a.head(moves, instance.Running, 1, "role=out")
-	a.head(other, instance.Running, 1, "role=in")
-	a.head(ended, instance.Done, 2, "role=out")
+	a.head(still, run.Running, 1, "role=out")
+	a.head(moves, run.Running, 1, "role=out")
+	a.head(other, run.Running, 1, "role=in")
+	a.head(ended, run.Done, 2, "role=out")
 	reads, looks := map[string]int{}, 0
 	a.hooked.before = func(act, name string) error {
 		switch {
@@ -606,7 +606,7 @@ func Test_inst_watch_reads_only_heads_that_changed(t *testing.T) {
 		updates = append(updates, u)
 	})
 	after(5)
-	a.head(moves, instance.Running, 2, "role=out")
+	a.head(moves, run.Running, 2, "role=out")
 	after(5)
 	stop()
 	mu.Lock()
@@ -632,9 +632,9 @@ func Test_inst_watch_reads_only_heads_that_changed(t *testing.T) {
 func TestRunWithAReceiptAndNoHeadIsShownFromItsRecord(t *testing.T) {
 	a := arrange(t)
 	id := a.named("0000000001")
-	a.step(id, 1, instance.Running, a.job("work"))
-	if run, err := a.Show(ctx, id); err != nil || run.Status != instance.Running || run.Step != 1 || run.Machine != "arranged" {
-		t.Fatalf("with a first step and no head, the run is shown as %+v, %v", run, err)
+	a.step(id, 1, run.Running, a.job("work"))
+	if r, err := a.Show(ctx, id); err != nil || r.Status != run.Running || r.Step != 1 || r.Machine != "arranged" {
+		t.Fatalf("with a first step and no head, the run is shown as %+v, %v", r, err)
 	}
 }
 
@@ -647,25 +647,25 @@ func TestRunTakenBetweenTwoLooksIsShownFromItsRecord(t *testing.T) {
 	id := a.named("0000000001")
 	at := store.Receipt("controller", "client", strings.TrimPrefix(id, "client/"))
 	taken := func() {
-		value, err := a.ctl.Write(at, time.Now(), time.Time{}, &instance.Receipt{Taken: true}, a.ID.Card)
+		value, err := a.ctl.Write(at, time.Now(), time.Time{}, &run.Receipt{Taken: true}, a.ID.Card)
 		a.put(at, value, err)
 	}
 	a.hooked.before = func(act, name string) error {
 		if act == "read" && name == at {
-			a.step(id, 1, instance.Running, a.job("work"))
+			a.step(id, 1, run.Running, a.job("work"))
 			taken()
 		}
 		return nil
 	}
-	if run, err := a.Show(ctx, id); err != nil || run.Status != instance.Running || run.Step != 1 {
-		t.Fatalf("a start taken while it was being shown is shown as %+v, %v", run, err)
+	if r, err := a.Show(ctx, id); err != nil || r.Status != run.Running || r.Step != 1 {
+		t.Fatalf("a start taken while it was being shown is shown as %+v, %v", r, err)
 	}
 	gone := a.named("0000000002")
 	at = store.Receipt("controller", "client", strings.TrimPrefix(gone, "client/"))
 	a.hooked.before = nil
 	taken()
-	if run, err := a.Show(ctx, gone); !errors.Is(err, client.ErrNoRun) {
-		t.Fatalf("a start that was taken and has no record is shown as %+v, %v", run, err)
+	if r, err := a.Show(ctx, gone); !errors.Is(err, client.ErrNoRun) {
+		t.Fatalf("a start that was taken and has no record is shown as %+v, %v", r, err)
 	}
 }
 
@@ -697,7 +697,7 @@ func TestBlobShownInAnEntryIsFetchedByItsPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Every blob shown: the instance its entry came from, and its path.
+	// Every blob shown: the run its entry came from, and its path.
 	shown := map[[2]string]bool{}
 	var gather func(id string, v any)
 	gather = func(id string, v any) {
@@ -716,11 +716,11 @@ func TestBlobShownInAnEntryIsFetchedByItsPath(t *testing.T) {
 			}
 		}
 	}
-	run, err := l.Follow(ctx, id, 20*time.Millisecond, func(e client.Entry) { gather(e.ID, plainOf(t, e)) })
-	if err != nil || run.Status != instance.Done {
-		t.Fatalf("the run ended %+v, %v", run, err)
+	r, err := l.Follow(ctx, id, 20*time.Millisecond, func(e client.Entry) { gather(e.ID, plainOf(t, e)) })
+	if err != nil || r.Status != run.Done {
+		t.Fatalf("the run ended %+v, %v", r, err)
 	}
-	gather(id, plainOf(t, run.Output))
+	gather(id, plainOf(t, r.Output))
 	def, err := l.Definition(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -769,8 +769,8 @@ func TestBlobShownInAnEntryIsFetchedByItsPath(t *testing.T) {
 func TestWatchReturnsAFailureOfALaterLook(t *testing.T) {
 	a := arrange(t)
 	root := a.named("root")
-	a.step(root, 1, instance.Done)
-	a.head(root, instance.Done, 1)
+	a.step(root, 1, run.Done)
+	a.head(root, run.Done, 1)
 
 	broken := errors.New("the disk gave an error")
 	listed := make(chan struct{}, 1)

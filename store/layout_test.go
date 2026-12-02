@@ -34,9 +34,9 @@ func Test_store_wake_names_sort_by_time(t *testing.T) {
 	}
 	slices.Sort(names)
 	for i, name := range names {
-		at, instance, what, ok := ParseWake("ctl", name)
-		if !ok || !at.Equal(times[i].Truncate(time.Millisecond)) || instance != "c1/i" || what != "timer.x" {
-			t.Fatalf("wake %d is %s: %v %s %s", i, name, at, instance, what)
+		at, run, what, ok := ParseWake("ctl", name)
+		if !ok || !at.Equal(times[i].Truncate(time.Millisecond)) || run != "c1/i" || what != "timer.x" {
+			t.Fatalf("wake %d is %s: %v %s %s", i, name, at, run, what)
 		}
 	}
 }
@@ -59,8 +59,8 @@ func Test_store_message_names_sort_in_order_sent(t *testing.T) {
 
 func Test_store_no_name_is_a_path_above_another(t *testing.T) {
 	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
-	i := NewInstance("c1", now)
-	child := ChildInstance(i, now, "fetch.0")
+	i := NewRun("c1", now)
+	child := ChildRun(i, now, "fetch.0")
 	names := []string{
 		VersionName, Message("ctl", "c1", "m1"), Receipt("ctl", "c1", "m1"),
 		RunningHead("ctl", i), FinishedHead("ctl", i), RunningHead("ctl", child),
@@ -88,16 +88,16 @@ func Test_store_no_name_is_a_path_above_another(t *testing.T) {
 			}
 		}
 	}
-	if CheckInstance(i) != nil || CheckInstance(child) != nil || CheckInstance("c1/../x") == nil || CheckInstance("x") == nil {
-		t.Fatal("instance names are not checked")
+	if CheckRun(i) != nil || CheckRun(child) != nil || CheckRun("c1/../x") == nil || CheckRun("x") == nil {
+		t.Fatal("run names are not checked")
 	}
-	if InstanceClient(child) != "c1" || InstanceOf("ctl", Step("ctl", child, 4)) != child || InstanceOf("ctl", RunningHead("ctl", i)) != i {
-		t.Fatal("an instance's name does not say where it is")
+	if RunClient(child) != "c1" || RunOf("ctl", Step("ctl", child, 4)) != child || RunOf("ctl", RunningHead("ctl", i)) != i {
+		t.Fatal("a run's name does not say where it is")
 	}
-	if at, err := InstanceTime(child); err != nil || !at.Equal(now) {
-		t.Fatalf("an instance's name does not carry its time: %v %v", at, err)
+	if at, err := RunTime(child); err != nil || !at.Equal(now) {
+		t.Fatalf("a run's name does not carry its time: %v %v", at, err)
 	}
-	if ChildInstance(i, now, "fetch.0") != child || ChildInstance(i, now, "fetch.1") == child {
+	if ChildRun(i, now, "fetch.0") != child || ChildRun(i, now, "fetch.1") == child {
 		t.Fatal("a child's name does not follow from what asked for it")
 	}
 }

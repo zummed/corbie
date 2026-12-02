@@ -216,7 +216,7 @@ Every job's result lists the permissions it used, and a run's list holds `send:`
 
 ## A job allowed nothing
 
-A job with no permissions still has its input and its result, plain computation, making and reading blobs in its own instance's record, what it emits, and defining machines. Its own process reads a machine it defines, under the job's time and memory limits, so what that costs falls on that job alone (see Runner). The limits every definition has also apply (see Machines):
+A job with no permissions still has its input and its result, plain computation, making and reading blobs in its own run's record, what it emits, and defining machines. Its own process reads a machine it defines, under the job's time and memory limits, so what that costs falls on that job alone (see Runner). The limits every definition has also apply (see Machines):
 
 - No file leads back to itself.
 - A machine as it is stored is at most 4 MiB.

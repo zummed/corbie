@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 )
 
 // A Line is one line of an entry of a record, in words: what the command
@@ -33,27 +33,27 @@ func (entry Entry) Lines() []Line {
 	var out []Line
 	notes := true // whether the entry holds nothing but notes
 	for _, event := range entry.Events {
-		if event.Own && event.Name == instance.KindNote {
+		if event.Own && event.Name == run.KindNote {
 			continue // given once, as the note below
 		}
 		notes = false
 		out = append(out, Line{Way: "in", Text: received(event)})
 	}
 	for _, ask := range entry.Asks {
-		notes = notes && ask.Kind == instance.AskNote
+		notes = notes && ask.Kind == run.AskNote
 		if text := asked(&ask); text != "" {
 			out = append(out, Line{Way: "out", Text: text})
 		}
 	}
 	// A note that comes after the run has ended does not end it again.
-	if entry.Status != instance.Running && !notes {
+	if entry.Status != run.Running && !notes {
 		out = append(out, Line{Way: "end", Text: entry.Status})
 	}
 	return out
 }
 
 // received gives an event a step received, in words.
-func received(event instance.Arrived) string {
+func received(event run.Arrived) string {
 	line := event.Name
 	switch from := event.Sender; {
 	case from != nil && from.Client != "":
@@ -82,31 +82,31 @@ func received(event instance.Arrived) string {
 
 // asked gives what a step asked for, in words: nothing, for an ask a
 // reader of the record is not told of.
-func asked(ask *instance.Ask) string {
+func asked(ask *run.Ask) string {
 	switch ask.Kind {
-	case instance.AskScript:
+	case run.AskScript:
 		return fmt.Sprintf("job %s: a script, on %s", ask.Name, ask.Runner)
-	case instance.AskChild:
+	case run.AskChild:
 		return fmt.Sprintf("job %s: a machine, %s", ask.Name, ask.Child)
-	case instance.AskCall:
-		to, run := ask.Location, ask.Run
+	case run.AskCall:
+		to, id := ask.Location, ask.Run
 		if ask.Key != "" {
 			to += "#" + ask.Key
 		}
-		if run == "" {
-			run = ask.To
+		if id == "" {
+			id = ask.To
 		}
-		return fmt.Sprintf("job %s: a call to %s, %s", ask.Name, to, run)
-	case instance.AskCommand:
+		return fmt.Sprintf("job %s: a call to %s, %s", ask.Name, to, id)
+	case run.AskCommand:
 		return fmt.Sprintf("job %s: a command, %s", ask.Name, ask.Job.Command)
-	case instance.AskAnswer:
+	case run.AskAnswer:
 		if ask.Error != nil {
 			return fmt.Sprintf("fail the job %s of %s: %s", ask.Answer, ask.To, ask.Error.Error)
 		}
 		return fmt.Sprintf("answer the job %s of %s", ask.Answer, ask.To)
-	case instance.AskCancel:
+	case run.AskCancel:
 		return "cancel " + ask.Name
-	case instance.AskEvent:
+	case run.AskEvent:
 		line := fmt.Sprintf("send %s to %s", ask.Event.Name, SentTo(ask))
 		switch {
 		case ask.Undelivered && ask.Text != "":
@@ -119,14 +119,14 @@ func asked(ask *instance.Ask) string {
 			line += " · " + ask.To
 		}
 		return line
-	case instance.AskFail:
+	case run.AskFail:
 		if ask.Error.Refused != "" {
 			return fmt.Sprintf("%s fails, denied: %s", ask.Name, ask.Error.Refused)
 		}
 		return fmt.Sprintf("%s fails: %s", ask.Name, ask.Error.Error)
-	case instance.AskHold:
+	case run.AskHold:
 		return fmt.Sprintf("hold %s for its hooks", ask.Name)
-	case instance.AskNote:
+	case run.AskNote:
 		return ask.Text
 	}
 	return ""

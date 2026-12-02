@@ -8,34 +8,34 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 *Accept:* stop the controller straight after a parent's step that starts a child: the child's start is in the controller's inbox in the store, and a controller started afresh takes it.
 
 **R-ctl-07** A client may cancel only runs at its own trees' locations, sends an event to a run by its address as a run does (R-ctl-122, R-ctl-123), and may answer any ticket it holds; the controller's owner can cancel any run with the controller's own key.
-*Accept:* client B sends a cancel for a run in client A's tree, and an event to it with no `send:` in its ceiling: the run goes on, the machine receives nothing, and B's receipts say each was refused and why. B answers a ticket of that run, naming the instance and the ticket: the machine receives the answer, and B's receipt says it was taken. A run whose client has been removed, and a root with no timeout, are each cancelled with the `corbie controller` command that cancels a run: each, and everything below it, ends cancelled.
+*Accept:* client B sends a cancel for a run in client A's tree, and an event to it with no `send:` in its ceiling: the run goes on, the machine receives nothing, and B's receipts say each was refused and why. B answers a ticket of that run, naming the run and the ticket: the machine receives the answer, and B's receipt says it was taken. A run whose client has been removed, and a root with no timeout, are each cancelled with the `corbie controller` command that cancels a run: each, and everything below it, ends cancelled.
 
-**R-ctl-11** A result or an emit is accepted only for a job the instance is still waiting on, from the runner the job was sent to.
-*Accept:* a result and an emit arrive for a job whose instance has moved on without it: both are dropped, and no step entry is written. A trusted runner that was not sent the job writes a well-formed result for it: dropped, and the instance still waits for the job.
+**R-ctl-11** A result or an emit is accepted only for a job the run is still waiting on, from the runner the job was sent to.
+*Accept:* a result and an emit arrive for a job whose run has moved on without it: both are dropped, and no step entry is written. A trusted runner that was not sent the job writes a well-formed result for it: dropped, and the run still waits for the job.
 
 **R-ctl-13** The controller takes one sender's messages in the order they were sent.
 *Accept:* a client sends the events `a`, `b`, `c` to a waiting statechart before any pass: the step entry holds them in the order `a`, `b`, `c`.
 
-**R-ctl-14** A message that arrives more than once harms nothing, because each kind is checked against the instance's state: a result the instance is not waiting for is dropped, a start for an instance that exists is dropped, and an answer to a ticket already answered changes nothing.
-*Accept:* the same result is left twice: the machine receives one `done`, and the second is gone from the inbox with no step written for it. The same start is delivered twice: there is one instance with one first step, and the receipt reads the same after the second delivery as after the first. Two different answers are sent for one ticket: the machine receives the first only, and the second's receipt says it was not the one taken.
+**R-ctl-14** A message that arrives more than once harms nothing, because each kind is checked against the run's state: a result the run is not waiting for is dropped, a start for a run that exists is dropped, and an answer to a ticket already answered changes nothing.
+*Accept:* the same result is left twice: the machine receives one `done`, and the second is gone from the inbox with no step written for it. The same start is delivered twice: there is one run with one first step, and the receipt reads the same after the second delivery as after the first. Two different answers are sent for one ticket: the machine receives the first only, and the second's receipt says it was not the one taken.
 
-**R-ctl-19** A message for an instance that has ended is refused and changes nothing, but for a note of the controller's, which is written in its record after its end. An event sent to `{ at }` or `{ at, key }` goes on to the run that has the key, and its sender's record is told that run; one sent to the run by its ID is noted as undelivered.
-*Accept:* parity case 41: an answer to a ticket, sent after the run was cancelled, is refused as for an instance that has finished. `Test_ctl_event_for_a_run_that_ended_starts_anew_or_is_noted`, `Test_ctl_direct_send_waits_behind_a_moved_send`, `Test_ctl_undelivered_note_reaches_an_ended_sender` and `Test_ctl_ended_run_with_a_note_takes_what_comes_later`.
+**R-ctl-19** A message for a run that has ended is refused and changes nothing, but for a note of the controller's, which is written in its record after its end. An event sent to `{ at }` or `{ at, key }` goes on to the run that has the key, and its sender's record is told that run; one sent to the run by its ID is noted as undelivered.
+*Accept:* parity case 41: an answer to a ticket, sent after the run was cancelled, is refused as for a run that has finished. `Test_ctl_event_for_a_run_that_ended_starts_anew_or_is_noted`, `Test_ctl_direct_send_waits_behind_a_moved_send`, `Test_ctl_undelivered_note_reaches_an_ended_sender` and `Test_ctl_ended_run_with_a_note_takes_what_comes_later`.
 
-**C-ctl-01** A message the controller sends itself stays good for as long as the instance it is for is kept. A controller can be away for longer than a few minutes, and a child's ending that has stopped being good by then leaves its parent waiting for something that will never come. *Test:* `ctl_message_to_self_outlives_absent_controller`
+**C-ctl-01** A message the controller sends itself stays good for as long as the run it is for is kept. A controller can be away for longer than a few minutes, and a child's ending that has stopped being good by then leaves its parent waiting for something that will never come. *Test:* `ctl_message_to_self_outlives_absent_controller`
 
-**C-ctl-02** A start is given to a step by itself, and any other message for that instance waits for the step after. Inbox order is the order of names, so a message can sort ahead of the start it depends on. *Test:* `ctl_start_taken_alone_before_other_messages`
+**C-ctl-02** A start is given to a step by itself, and any other message for that run waits for the step after. Inbox order is the order of names, so a message can sort ahead of the start it depends on. *Test:* `ctl_start_taken_alone_before_other_messages`
 
-**C-ctl-03** Within the events of one step, a cancel or a passed timeout is acted on first, and no event after it is given to the machine. An instance that is to end must not first start work on the strength of an event that happened to sort ahead. *Test:* `ctl_cancel_or_timeout_beats_events_in_one_step`
+**C-ctl-03** Within the events of one step, a cancel or a passed timeout is acted on first, and no event after it is given to the machine. A run that is to end must not first start work on the strength of an event that happened to sort ahead. *Test:* `ctl_cancel_or_timeout_beats_events_in_one_step`
 
 **C-ctl-06** The receipt for a refused message is written before the message is deleted. Stopped between the two the other way round, the controller leaves a client with no answer and nothing waiting that would ever produce one. *Test:* `ctl_refusal_receipt_written_before_message_deleted`
 
 ## Taking a step
 
-**R-ctl-20** The controller finds an instance's latest step by reading step entries from the number its head gives to the last one there.
-*Accept:* an instance's head says step 3 while step entries 4 and 5 exist: the next step written is 6.
+**R-ctl-20** The controller finds a run's latest step by reading step entries from the number its head gives to the last one there.
+*Accept:* a run's head says step 3 while step entries 4 and 5 exist: the next step written is 6.
 
-**R-ctl-21** A step is given the events from every message and every due wake waiting for the instance, in order, and its result is written as the next numbered step entry, only-if-new, naming the messages and wakes it used.
+**R-ctl-21** A step is given the events from every message and every due wake waiting for the run, in order, and its result is written as the next numbered step entry, only-if-new, naming the messages and wakes it used.
 *Accept:* three results from one runner are waiting for one flow when a pass begins: the record gains exactly one more step entry, numbered one above the last, holding three events in the order the results were sent and naming the three results. A step set off by a timer names that wake.
 
 **R-ctl-25** After the step is written the controller carries out what the entry asks for, each thing written only-if-new under a name the entry gives: it sends script jobs, starts children, sends events, writes wakes, copies blobs to a parent and writes receipts.
@@ -51,18 +51,18 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 *Accept:* for a run with a script job, a child, a timer and a second attempt, stop the controller after each single write to the store in turn and let a fresh controller carry on: every such run ends as a run never stopped does, each machine given the same events and asking for the same things, each script job is sent once and run once, and nothing is left in the inbox or among the wakes.
 
 **R-ctl-32** Some steps are the controller's own and the machine is not consulted: an attempt failed and another is due, a job is being held for a hook, a hook's job has ended, a result did not come in time, the run was cancelled or its timeout passed, a step of a machine made while running passed a limit. They are written in the record like any step.
-*Accept:* a job with `restart: { limit: 1 }` fails its first: the record gains a step entry that shows attempt one's failure and asks for the wake for attempt two, with the machine's state unchanged. A step asks for a job marked for approval: a step entry shows the job held and the hook's job started for it, and when the hook says yes, a further entry shows the job started. A job goes to a runner that never answers: when its due time passes the record gains an entry that shows the job timed out. A cancel and a passed timeout are each written as the instance's last step.
+*Accept:* a job with `restart: { limit: 1 }` fails its first: the record gains a step entry that shows attempt one's failure and asks for the wake for attempt two, with the machine's state unchanged. A step asks for a job marked for approval: a step entry shows the job held and the hook's job started for it, and when the hook says yes, a further entry shows the job started. A job goes to a runner that never answers: when its due time passes the record gains an entry that shows the job timed out. A cancel and a passed timeout are each written as the run's last step.
 
 **R-ctl-36** When a machine's last step both sends events and ends the machine, the events are sent before the ending, so a parent sees a child's last words before its result.
 *Accept:* parity case 93: the parent receives the child's event before the child's result, in every run.
 
-**C-ctl-09** For a message whose instance has no head, the controller looks for a first step entry before it treats the instance as one that does not exist. A controller stopped after writing the first step and before writing the head leaves exactly that, and the start must then finish the step, not be refused or begin another. *Test:* `ctl_first_step_without_head_is_finished`
+**C-ctl-09** For a message whose run has no head, the controller looks for a first step entry before it treats the run as one that does not exist. A controller stopped after writing the first step and before writing the head leaves exactly that, and the start must then finish the step, not be refused or begin another. *Test:* `ctl_first_step_without_head_is_finished`
 
 **C-ctl-11** Before it writes another step, the controller finishes the latest one: while any message or wake the latest entry names is still there, that entry's carry-out, head and deleting come first, and those messages are never given to a step again. Given to a step again they would make the machine act twice on one event, and a new step written over an unfinished one leaves jobs that were asked for and never sent. *Test:* `ctl_unfinished_step_finished_before_next_is_written`
 
 **C-ctl-16** A copy that finds the step's number taken throws away its own result and acts only on the entry that was written. Two copies can see different messages waiting, so their results can differ, and carrying out the loser's sends jobs no entry asks for. *Test:* `ctl_loser_of_step_carries_out_winners_entry`
 
-**C-ctl-49** A copy that read a message before another copy took its step, carried it out and deleted the message carries nothing out again; and copies begin at different places among the instances that have something waiting. A host that calls once for every message runs many copies over one inbox, and each repeating what another has finished costs a run several times its requests. *Test:* `ctl_copy_that_read_too_early_finishes_nothing`
+**C-ctl-49** A copy that read a message before another copy took its step, carried it out and deleted the message carries nothing out again; and copies begin at different places among the runs that have something waiting. A host that calls once for every message runs many copies over one inbox, and each repeating what another has finished costs a run several times its requests. *Test:* `ctl_copy_that_read_too_early_finishes_nothing`
 
 **C-ctl-17** Whether a message is past its time is asked only when it is about to be given to a step. A message the latest entry already names is deleted by that step's last action, however old it is. A controller stopped between writing a step and carrying it out, and away for longer than the message is good for, would otherwise drop the one thing that leads it back to the unfinished step. *Test:* `ctl_message_past_its_time_named_by_step_still_finishes_it`
 
@@ -74,7 +74,7 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-ctl-26** The names of a last step's events sort ahead of the name of its ending, and the events are written first. The parent takes its messages in the order of their names, also when it finds the events and the ending waiting together. *Test:* `ctl_stopped_between_last_events_and_ending_parent_sees_events_first`
 
-**C-ctl-28** A wake that comes due for something the instance no longer waits on is deleted and changes nothing: a job whose result has come, a timer whose state was left, an attempt that was overtaken. *Test:* `ctl_wake_for_something_no_longer_waited_on_does_nothing`
+**C-ctl-28** A wake that comes due for something the run no longer waits on is deleted and changes nothing: a job whose result has come, a timer whose state was left, an attempt that was overtaken. *Test:* `ctl_wake_for_something_no_longer_waited_on_does_nothing`
 
 **C-ctl-29** Deleting a wake a step used removes that wake only: a wake of the same name that the same step set again stays. A timer started afresh, or the next attempt, carries the name of the one that has just come due, and clearing by name alone removes the new with the old. *Test:* `ctl_wake_set_again_survives_delete_of_used_one`
 
@@ -117,14 +117,14 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 **R-ctl-55** A restart waits for its delay and is never made at once. A delay given as two lengths of time doubles from the first to the second, and starts again once an attempt has stayed up for twice the second.
 *Accept:* after attempt one fails, no job for attempt two exists until a wake for it comes due; then it is sent. `1s to 5s` waits 1s, 2s, 4s, 5s and 5s, and 1s again after an attempt that stayed up 10s. A delay a step's process wrote as nothing or less waits the default. *Test:* `Test_mach_a_delay_doubles_and_starts_again`, `Test_mach_a_wait_takes_nothing_on_trust`
 
-**R-ctl-56** The record shows each attempt, under the job's name with the attempt's number added, and each attempt at a job that is a machine is a new instance of the child.
+**R-ctl-56** The record shows each attempt, under the job's name with the attempt's number added, and each attempt at a job that is a machine is a new run of the child.
 *Accept:* after a job that took two attempts, the record holds the emits of both under names that differ only by the attempt's number, and a step entry shows the first failure. Parity case 62 for a child.
 
 **R-ctl-58** Values an attempt emitted stand, and every value of the next attempt is delivered.
 *Accept:* attempt one emits two values of a name the machine acts on and then throws: the machine has received both, they remain in the record, and nothing withdraws them when attempt two starts. Attempt two emits the same two values and a third: the machine receives all three, so it has five. *Test:* `Test_ctl_a_restart_delivers_all_it_emits`
 
 **R-ctl-68** A script job is cancelled by a message to the runner it was sent to.
-*Accept:* an instance with a job running is cancelled: a cancel for that job is in the inbox of the runner the job went to, and in no other's.
+*Accept:* a run with a job running is cancelled: a cancel for that job is in the inbox of the runner the job went to, and in no other's.
 
 **R-ctl-69** A timer a machine asks for is delivered to it as a `timer` event in the first pass at or after its time; one the machine has cancelled is not delivered.
 *Accept:* parity case 19: the eight-second timer never arrives. A state with a one-second and a two-second timer, each leaving for a different state, under `corbie test`: the one-second timer arrives alone about a second after the start and the other is never delivered; parity case 22's two timers arrive in one step only when the controller first looks after both are due, and the chart then does as R-chart-64 says.
@@ -138,7 +138,7 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-ctl-37** A cancel sent to a runner stays good until its job's due time. A job can wait in an inbox for a free place longer than a few minutes, and a cancel that has stopped being good by the time the job is taken leaves it to run in full for a machine that has ended. *Test:* `ctl_cancel_good_until_jobs_due_time`
 
-**C-ctl-38** A cancel for a child whose start has not yet been taken is not dropped as being for no instance. A parent can end in the pass after it asked for a child, and a cancel dropped then lets the child start afterwards and run under nothing. *Test:* `ctl_cancel_reaches_child_not_yet_started`
+**C-ctl-38** A cancel for a child whose start has not yet been taken is not dropped as being for no run. A parent can end in the pass after it asked for a child, and a cancel dropped then lets the child start afterwards and run under nothing. *Test:* `ctl_cancel_reaches_child_not_yet_started`
 
 ## A machine made while running
 
@@ -150,7 +150,7 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-ctl-50** That a machine was made while running is noted by the controller in the child's start, from what the job that starts it gave, and passes to everything below it. A definition cannot say so or deny it, and a repeated pass reads the same answer from the record. *Test:* `ctl_made_step_of_a_definition_stored_as_a_blob`
 
-**C-ctl-51** Carrying out a step reads no definition: the step says where each job's script or machine is, and the state says how long the instance is kept and which hooks run for its jobs. A definition may have gone by the time a carry-out is repeated, and a step already written must still finish. *Test:* `ctl_made_step_past_a_limit_stopped_after_any_write` and `ctl_keep_is_in_the_record`
+**C-ctl-51** Carrying out a step reads no definition: the step says where each job's script or machine is, and the state says how long the run is kept and which hooks run for its jobs. A definition may have gone by the time a carry-out is repeated, and a step already written must still finish. *Test:* `ctl_made_step_past_a_limit_stopped_after_any_write` and `ctl_keep_is_in_the_record`
 
 **C-ctl-52** A step past a limit, or whose process ends without an answer, ends the machine in a step of the controller's own, and a controller stopped at any point takes the step again at most once before the machine has ended. A step that was simply repeated would end the controller's passes for ever. *Test:* `ctl_made_step_past_a_limit_stopped_after_any_write` and `ctl_made_step_past_a_limit_is_an_ordinary_failure`
 
@@ -365,20 +365,20 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 ## Housekeeping
 
-**R-ctl-98** The controller removes what is past keeping (finished instances, the older history of instances still running, receipts with the results of calls and their blobs, and uploads for runs that never started and for submits never taken) a little at a time as part of its passes, and a pass that has machines to advance does that first.
-*Accept:* with ten thousand finished instances past keeping and messages waiting, every waiting message is handled in the pass before anything is removed, each pass ends within its time having removed some, and after enough passes all are gone. What is removed and when is as the Instances rules say (R-inst-33 to R-inst-41, R-inst-62, R-blob-29).
+**R-ctl-98** The controller removes what is past keeping (finished runs, the older history of runs still running, receipts with the results of calls and their blobs, and uploads for runs that never started and for submits never taken) a little at a time as part of its passes, and a pass that has machines to advance does that first.
+*Accept:* with ten thousand finished runs past keeping and messages waiting, every waiting message is handled in the pass before anything is removed, each pass ends within its time having removed some, and after enough passes all are gone. What is removed and when is as the Runs rules say (R-inst-33 to R-inst-41, R-inst-62, R-blob-29).
 
 **C-ctl-44** How far housekeeping has got is not kept in memory: a controller started afresh for each pass still gets through all of it. On a serverless host every pass is a fresh start, and housekeeping that begins again from the first name each time never reaches the last. *Test:* `ctl_housekeeping_gets_through_all_across_fresh_starts`
 
-**C-ctl-45** A message or a wake left for an instance that has been removed is deleted. Nothing else will ever take it, and every pass would list it. *Test:* `ctl_message_for_removed_instance_dropped`
+**C-ctl-45** A message or a wake left for a run that has been removed is deleted. Nothing else will ever take it, and every pass would list it. *Test:* `ctl_message_for_removed_instance_dropped`
 
 ## When things go wrong
 
 **R-ctl-100** If the store cannot be reached nothing fails: the pass ends, and what was waiting is still waiting for the next one.
-*Accept:* the store refuses every request partway through a step and then answers again: no instance is marked failed, no start is refused, no sender is treated as a stranger, no receipt says refused, and the run ends as it would have.
+*Accept:* the store refuses every request partway through a step and then answers again: no run is marked failed, no start is refused, no sender is treated as a stranger, no receipt says refused, and the run ends as it would have.
 
 **R-ctl-101** A message too large to send, or a result too large to deliver, fails the job it belongs to with a reason, and nothing is left waiting for something that will never come.
-*Accept:* a job whose input, written inline, is larger than a message may be: the machine receives `failed` with an error saying the job could not be sent because it is too large, and no runner's inbox gains anything. A child ends with an inline output too large to pass to its parent: the parent receives `failed` for that job with an error saying the result is too large. After either, the instance's head no longer counts that job, and no wake for it changes anything later.
+*Accept:* a job whose input, written inline, is larger than a message may be: the machine receives `failed` with an error saying the job could not be sent because it is too large, and no runner's inbox gains anything. A child ends with an inline output too large to pass to its parent: the parent receives `failed` for that job with an error saying the result is too large. After either, the run's head no longer counts that job, and no wake for it changes anything later.
 
 **C-ctl-47** A step that could not finish because the store was out of reach, or because its pass was ending, is not a step that failed: nothing is written for it, and it is taken again in the next pass. The two look alike from where the step is called and must be told apart there. *Test:* `ctl_step_that_cannot_reach_store_is_not_a_failed_step`
 
@@ -391,7 +391,7 @@ Uses:
 - **Store**: reads and writes everything in its own area with the three ways of writing, lists its inbox and its wakes in order, and writes jobs and cancels into runners' inboxes.
 - **Role**: is run as passes, and is told how long a pass may take; starts the process of a step of a machine made while running.
 - **Identity**: asks whether a sender is trusted, reads a client's ceiling and a runner's tags and prefixes, opens messages sealed to it, signs heads, and seals jobs, cancels, receipts and the results of calls; a message it does not accept is deleted without a receipt (R-id-47).
-- **Instance**: writes heads, step entries, receipts and the results of calls in the form that area gives, moves a head from running to finished, and removes what is past keeping by that area's rules.
+- **Run**: writes heads, step entries, receipts and the results of calls in the form that area gives, moves a head from running to finished, and removes what is past keeping by that area's rules.
 - **Machine**: gives a type's step the definition, the state before and the events, and takes back the new state and the requests; checks a definition with the same code as the client (R-mach-17); starts children, counts depth and jobs, makes tickets and takes their answers, and runs the hooks before and after a job, as the Machines rules state (R-mach-65 to R-mach-115); gives a run its location and values, and what it read of the machines recorded at the locations its type names (R-ctl-152), and carries out sends and calls to addresses (R-mach-153 to R-mach-160).
 - **Blob**: copies what a child hands up into the parent's record, once and for every type (R-blob-23); copies a submit's uploads to their locations, a location's file into each run's record and a called run's output beside the call's result (R-blob-19), and a singleton's handed-over value into the run started in its place (R-ctl-133); reads the small blobs a step needs.
 - **Permission**: puts each layer that applies into a job by name, and reads the permissions a job declares against the `approve:` lists (R-perm-42); checks `send:` against a sender's layers and the receiver's `receive:` for a send or a call, and `at:` against the client's ceiling at a submit.

@@ -107,6 +107,6 @@ The detailed rules behind the [Models overview](../model.md). Requirements are `
 - **Secrets** hold the key: a secret set at the run's location or above, bound to the service's connection and masked where it comes back (R-sec-45).
 - **Permissions** apply every layer to a turn's connection and key as to any job's.
 - **Runner** writes the pieces of a reply to the record a few at a time, as it does all emits (C-run-33).
-- **Instances** hold those pieces as emit entries, where a watcher reads them.
+- **Runs** hold those pieces as emit entries, where a watcher reads them.
 - **Blobs** supply the images and documents a conversation holds.
 - **Manual** holds the `llm` page, and the pages a service's extension carries.

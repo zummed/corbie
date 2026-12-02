@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/page"
 )
@@ -324,7 +324,7 @@ func listOf(runs []*client.Run, stepOf func(*client.Run) *client.State, facts ma
 		switch {
 		case facts[r.ID].Lifetime == machine.LifetimeSingleton:
 			v.Singletons.Lines = append(v.Singletons.Lines, line)
-		case r.Status == instance.Waiting || r.Jobs > 0 || len(r.Tickets) > 0 || len(running(under[r.ID])) > 0:
+		case r.Status == run.Waiting || r.Jobs > 0 || len(r.Tickets) > 0 || len(running(under[r.ID])) > 0:
 			v.Busy.Lines = append(v.Busy.Lines, line)
 		default:
 			v.Idle.Lines = append(v.Idle.Lines, line)
@@ -354,7 +354,7 @@ func placesOf(runs []*client.Run, facts map[string]fixed, n narrowing, mine stri
 		}
 		f := at[r.Location]
 		if f == nil {
-			f = &found{client: store.InstanceClient(r.ID)}
+			f = &found{client: store.RunClient(r.ID)}
 			at[r.Location] = f
 		}
 		known := facts[r.ID]
@@ -627,17 +627,17 @@ type stepRead struct {
 // Latest gives the latest step of a run in a tree of the client, read
 // again only where the run's head has moved on since it was read; none for
 // another client's run, or one sealed to a key the client no longer has.
-func (s *Steps) Latest(ctx context.Context, c *client.Client, run *client.Run) (*client.State, error) {
-	if c == nil || c.ID == nil || !c.ReadsRun(run) {
+func (s *Steps) Latest(ctx context.Context, c *client.Client, r *client.Run) (*client.State, error) {
+	if c == nil || c.ID == nil || !c.ReadsRun(r) {
 		return nil, nil
 	}
 	s.mu.Lock()
-	got, ok := s.read[run.ID]
+	got, ok := s.read[r.ID]
 	s.mu.Unlock()
-	if ok && got.at == run.Step {
+	if ok && got.at == r.Step {
 		return got.step, nil
 	}
-	step, err := c.Latest(ctx, run.ID, run.Step)
+	step, err := c.Latest(ctx, r.ID, r.Step)
 	if err != nil {
 		return nil, err
 	}
@@ -647,7 +647,7 @@ func (s *Steps) Latest(ctx context.Context, c *client.Client, run *client.Run) (
 	if s.read == nil || len(s.read) > 5000 {
 		s.read = map[string]stepRead{}
 	}
-	s.read[run.ID] = stepRead{at: run.Step, step: step}
+	s.read[r.ID] = stepRead{at: r.Step, step: step}
 	return step, nil
 }
 
@@ -677,24 +677,24 @@ func (t *titles) of(ctx context.Context, c *client.Client, runs []*client.Run) (
 	facts := map[string]fixed{}
 	var errs []error
 	var out []*client.Run
-	for _, run := range runs {
-		if c == nil || c.ID == nil || !c.ReadsRun(run) {
-			out = append(out, run)
+	for _, r := range runs {
+		if c == nil || c.ID == nil || !c.ReadsRun(r) {
+			out = append(out, r)
 			continue
 		}
-		got, ok := t.read[run.ID]
-		if !ok || (!got.kept && got.at != run.Step) {
-			f, found, err := fixedOf(ctx, c, run)
+		got, ok := t.read[r.ID]
+		if !ok || (!got.kept && got.at != r.Step) {
+			f, found, err := fixedOf(ctx, c, r)
 			if err != nil {
 				errs = append(errs, err)
-				out = append(out, run)
+				out = append(out, r)
 				continue
 			}
-			got = titleRead{at: run.Step, fixed: f, kept: found}
+			got = titleRead{at: r.Step, fixed: f, kept: found}
 		}
-		kept[run.ID] = got
-		facts[run.ID] = got.fixed
-		titled := *run
+		kept[r.ID] = got
+		facts[r.ID] = got.fixed
+		titled := *r
 		titled.Title = got.fixed.Title
 		out = append(out, &titled)
 	}
@@ -706,10 +706,10 @@ func (t *titles) of(ctx context.Context, c *client.Client, runs []*client.Run) (
 // from its latest step where that one is not there. A run with no step yet
 // has not been given its title; one sealed to a key the client no longer
 // has shows none.
-func fixedOf(ctx context.Context, c *client.Client, run *client.Run) (f fixed, found bool, err error) {
-	st, err := c.StateAt(ctx, run.ID, run.Step)
+func fixedOf(ctx context.Context, c *client.Client, r *client.Run) (f fixed, found bool, err error) {
+	st, err := c.StateAt(ctx, r.ID, r.Step)
 	if err == nil && st == nil {
-		st, err = c.Latest(ctx, run.ID, 1)
+		st, err = c.Latest(ctx, r.ID, 1)
 	}
 	if err != nil || st == nil {
 		return f, false, err

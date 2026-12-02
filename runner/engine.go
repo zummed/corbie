@@ -20,11 +20,11 @@ import (
 	"github.com/dop251/goja/parser"
 
 	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
 	"github.com/zummed/corbie/plugin/yaml"
+	"github.com/zummed/corbie/run"
 )
 
 // engine runs one script. A script is JavaScript and is the body of a
@@ -94,7 +94,7 @@ func (e *engine) stopped() *machine.Error {
 }
 
 // run runs the script and gives how it ended.
-func (e *engine) run() (result *instance.Result) {
+func (e *engine) run() (result *run.Result) {
 	defer func() {
 		if r := recover(); r != nil {
 			result = failed(&machine.Error{Status: machine.StatusError, Error: e.job.Mask(fmt.Sprintf("the script's engine failed: %v", r))})
@@ -132,7 +132,7 @@ func (e *engine) run() (result *instance.Result) {
 	info.Set("request", e.b.Job.Request)
 	info.Set("name", e.b.Job.Name)
 	info.Set("attempt", e.b.Job.Attempt)
-	info.Set("instance", e.b.Job.Instance)
+	info.Set("run", e.b.Job.Run)
 	value, err := call(goja.Undefined(), input, info, e.vm.ToValue(e.emit), e.vm.ToValue(e.log), e.vm.ToValue(e.progress),
 		e.vm.ToValue(e.require(e.b.Job.Path)))
 	if err != nil {
@@ -145,7 +145,7 @@ func (e *engine) run() (result *instance.Result) {
 	if err != nil {
 		return e.failure(err)
 	}
-	return &instance.Result{Status: instance.Done, Output: output}
+	return &run.Result{Status: run.Done, Output: output}
 }
 
 // oneFunction says whether a parsed script is one function and nothing
@@ -236,7 +236,7 @@ func (e *engine) thrownAt(stack string) string {
 }
 
 // failure turns what stopped a script into the job's result.
-func (e *engine) failure(err error) *instance.Result {
+func (e *engine) failure(err error) *run.Result {
 	if why := e.stopped(); why != nil {
 		return failed(why)
 	}
@@ -258,7 +258,7 @@ func (e *engine) failure(err error) *instance.Result {
 // uncaught turns a value the script threw, or rejected a promise with, and
 // did not catch into the job's failure. text is the value and then the
 // stack where it was thrown; an Error's own stack stands in for it.
-func (e *engine) uncaught(value goja.Value, text string) *instance.Result {
+func (e *engine) uncaught(value goja.Value, text string) *run.Result {
 	obj, isObject := value.(*goja.Object)
 	if isObject {
 		if stack := obj.Get("stack"); stack != nil && !goja.IsUndefined(stack) {
@@ -278,7 +278,7 @@ func (e *engine) uncaught(value goja.Value, text string) *instance.Result {
 	// Where it was thrown is a line of the job's log, for a person: the
 	// error is what a machine reads, and is the message alone.
 	if place := e.thrownAt(strings.TrimPrefix(text, value.String())); place != "" {
-		if err := e.ch.Emit(instance.EmitLog, place); err != nil {
+		if err := e.ch.Emit(run.EmitLog, place); err != nil {
 			return failed(&machine.Error{Status: machine.StatusError, Error: err.Error()})
 		}
 	}
@@ -510,7 +510,7 @@ func (e *engine) log(call goja.FunctionCall) goja.Value {
 	for _, arg := range call.Arguments {
 		parts = append(parts, e.logged(arg))
 	}
-	if err := e.ch.Emit(instance.EmitLog, e.job.Mask(strings.Join(parts, " "))); err != nil {
+	if err := e.ch.Emit(run.EmitLog, e.job.Mask(strings.Join(parts, " "))); err != nil {
 		e.throw(err)
 	}
 	return goja.Undefined()
@@ -550,7 +550,7 @@ func (e *engine) progress(call goja.FunctionCall) goja.Value {
 			e.throw(plugin.Errorf(plugin.BadInput, "progress takes a number done and an optional number total"))
 		}
 	}
-	if err := e.ch.Emit(instance.EmitProgress, data); err != nil {
+	if err := e.ch.Emit(run.EmitProgress, data); err != nil {
 		e.throw(err)
 	}
 	return goja.Undefined()

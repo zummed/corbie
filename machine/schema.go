@@ -173,7 +173,7 @@ func valueType(name string) string {
 	return name
 }
 
-// Input gives what an instance of a definition is started with: the input
+// Input gives what a run of a definition is started with: the input
 // it was given, with each default its shape gives filled in, checked
 // against the shape. A definition with no input: takes any input as it is.
 func Input(def *Definition, given any) (any, error) {

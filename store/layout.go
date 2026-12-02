@@ -15,9 +15,9 @@ import (
 
 // This file is the whole layout: every name Corbie writes is made here.
 //
-// An instance's name is "<client>/<id>": the client that owns its root's
+// A run's name is "<client>/<id>": the client that owns its root's
 // tree, then an id that begins with the time it was named. So anything that names
-// an instance says where its head and its record are and how old it is.
+// a run says where its head and its record are and how old it is.
 
 const (
 	// stamp is the one form a time has in a name: fixed width, UTC, so that
@@ -34,16 +34,16 @@ func Message(party, sender, message string) string { return party + "/inbox/" + 
 func Receipts(ctl, sender string) string           { return ctl + "/receipts/" + sender }
 func Running(ctl string) string                    { return ctl + "/running" }
 func Finished(ctl string) string                   { return ctl + "/finished" }
-func RunningHead(ctl, instance string) string      { return ctl + "/running/" + instance }
-func FinishedHead(ctl, instance string) string     { return ctl + "/finished/" + instance }
+func RunningHead(ctl, run string) string           { return ctl + "/running/" + run }
+func FinishedHead(ctl, run string) string          { return ctl + "/finished/" + run }
 func Records(ctl string) string                    { return ctl + "/records" }
-func Record(ctl, instance string) string           { return ctl + "/records/" + instance }
-func Steps(ctl, instance string) string            { return ctl + "/records/" + instance + "/steps" }
-func Emits(ctl, instance string) string            { return ctl + "/records/" + instance + "/emits" }
-func Carried(ctl, instance string) string          { return ctl + "/records/" + instance + "/carried" }
-func Tried(ctl, instance string) string            { return ctl + "/records/" + instance + "/tried" }
-func Blobs(ctl, instance string) string            { return ctl + "/records/" + instance + "/blobs" }
-func Blob(ctl, instance, name string) string       { return ctl + "/records/" + instance + "/blobs/" + name }
+func Record(ctl, run string) string                { return ctl + "/records/" + run }
+func Steps(ctl, run string) string                 { return ctl + "/records/" + run + "/steps" }
+func Emits(ctl, run string) string                 { return ctl + "/records/" + run + "/emits" }
+func Carried(ctl, run string) string               { return ctl + "/records/" + run + "/carried" }
+func Tried(ctl, run string) string                 { return ctl + "/records/" + run + "/tried" }
+func Blobs(ctl, run string) string                 { return ctl + "/records/" + run + "/blobs" }
+func Blob(ctl, run, name string) string            { return ctl + "/records/" + run + "/blobs/" + name }
 func Wakes(ctl string) string                      { return ctl + "/wakes" }
 func TrustList(ctl string) string                  { return ctl + "/trust" }
 func Trust(ctl, party string) string               { return ctl + "/trust/" + party }
@@ -245,20 +245,20 @@ func TakenOf(name string) (job string, due time.Time, ok bool) {
 
 // Step is the name of a step entry. Numbers are written so that names sort
 // in number order.
-func Step(ctl, instance string, number int) string {
-	return fmt.Sprintf("%s/records/%s/steps/%08d", ctl, instance, number)
+func Step(ctl, run string, number int) string {
+	return fmt.Sprintf("%s/records/%s/steps/%08d", ctl, run, number)
 }
 
 // Emit is the name of an emit entry of a job: under the job's number in
-// the instance, never its name, since every client lists every record.
-func Emit(ctl, instance string, job, number int) string {
-	return fmt.Sprintf("%s/records/%s/emits/%08d/%08d", ctl, instance, job, number)
+// the run, never its name, since every client lists every record.
+func Emit(ctl, run string, job, number int) string {
+	return fmt.Sprintf("%s/records/%s/emits/%08d/%08d", ctl, run, job, number)
 }
 
 // EmitOf reads the job's number and the entry's number out of the name of
-// an emit entry of an instance.
-func EmitOf(ctl, instance, name string) (job, number int, ok bool) {
-	rest, ok := strings.CutPrefix(name, Emits(ctl, instance)+"/")
+// an emit entry of a run.
+func EmitOf(ctl, run, name string) (job, number int, ok bool) {
+	rest, ok := strings.CutPrefix(name, Emits(ctl, run)+"/")
 	parts := strings.Split(rest, "/")
 	if !ok || len(parts) != 2 {
 		return 0, 0, false
@@ -276,16 +276,16 @@ func Number(name string) int {
 }
 
 // Wake is the name of a wake: wakes list soonest first.
-func Wake(ctl string, at time.Time, instance, what string) string {
-	return ctl + "/wakes/" + Stamp(at) + "/" + instance + "/" + what
+func Wake(ctl string, at time.Time, run, what string) string {
+	return ctl + "/wakes/" + Stamp(at) + "/" + run + "/" + what
 }
 
 // House is the name the controller's own wake is under, where an
-// instance's name would be: the wake for its hourly housekeeping.
+// run's name would be: the wake for its hourly housekeeping.
 func House(ctl string) string { return ctl + "/house" }
 
 // ParseWake reads a wake's name.
-func ParseWake(ctl, name string) (at time.Time, instance, what string, ok bool) {
+func ParseWake(ctl, name string) (at time.Time, run, what string, ok bool) {
 	parts := strings.Split(strings.TrimPrefix(name, ctl+"/wakes/"), "/")
 	if len(parts) != 4 {
 		return at, "", "", false
@@ -294,57 +294,57 @@ func ParseWake(ctl, name string) (at time.Time, instance, what string, ok bool) 
 	return at, parts[1] + "/" + parts[2], parts[3], err == nil
 }
 
-// NewInstance makes the name of a new root instance for a client.
-func NewInstance(client string, now time.Time) string {
+// NewRun makes the name of a new root run for a client.
+func NewRun(client string, now time.Time) string {
 	random := make([]byte, 5)
 	rand.Read(random)
 	return client + "/" + Stamp(now) + "-" + hex.EncodeToString(random)
 }
 
-// ChildInstance makes the name of an instance below another. It follows
+// ChildRun makes the name of a run below another. It follows
 // from what asked for it, so that asking twice names one child.
-func ChildInstance(parent string, at time.Time, job string) string {
+func ChildRun(parent string, at time.Time, job string) string {
 	sum := sha256.Sum256([]byte(parent + "\x00" + job))
-	return InstanceClient(parent) + "/" + Stamp(at) + "-" + hex.EncodeToString(sum[:5])
+	return RunClient(parent) + "/" + Stamp(at) + "-" + hex.EncodeToString(sum[:5])
 }
 
-// RootInstance makes the name of a root instance that the controller starts
+// RootRun makes the name of a root run that the controller starts
 // for a client, as a submit starts a singleton. It follows from what asked
-// for it, so that asking twice names one instance.
-func RootInstance(client string, at time.Time, from string) string {
+// for it, so that asking twice names one run.
+func RootRun(client string, at time.Time, from string) string {
 	sum := sha256.Sum256([]byte(client + "\x00" + from))
 	return client + "/" + Stamp(at) + "-" + hex.EncodeToString(sum[:5])
 }
 
-// CheckInstance says whether name has the form of an instance's name.
-func CheckInstance(name string) error {
+// CheckRun says whether name has the form of a run's name.
+func CheckRun(name string) error {
 	client, id, ok := strings.Cut(name, "/")
 	if !ok || CheckPart(client) != nil || CheckPart(id) != nil {
 		return fmt.Errorf("%q is not the name of a run", name)
 	}
-	if _, err := InstanceTime(name); err != nil {
+	if _, err := RunTime(name); err != nil {
 		return fmt.Errorf("%q is not the name of a run", name)
 	}
 	return nil
 }
 
-// InstanceClient is the client that owns the tree of the instance's root.
-func InstanceClient(instance string) string {
-	client, _, _ := strings.Cut(instance, "/")
+// RunClient is the client that owns the tree of the run's root.
+func RunClient(run string) string {
+	client, _, _ := strings.Cut(run, "/")
 	return client
 }
 
-// InstanceTime is the time the instance was named.
-func InstanceTime(instance string) (time.Time, error) {
-	_, id, _ := strings.Cut(instance, "/")
+// RunTime is the time the run was named.
+func RunTime(run string) (time.Time, error) {
+	_, id, _ := strings.Cut(run, "/")
 	if len(id) < len(stamp) {
-		return time.Time{}, fmt.Errorf("%q carries no time", instance)
+		return time.Time{}, fmt.Errorf("%q carries no time", run)
 	}
 	return time.Parse(stamp, id[:len(stamp)])
 }
 
-// InstanceOf reads the instance out of a head's or a record entry's name.
-func InstanceOf(ctl, name string) string {
+// RunOf reads the run out of a head's or a record entry's name.
+func RunOf(ctl, name string) string {
 	for _, under := range []string{Running(ctl), Finished(ctl), Records(ctl)} {
 		if rest, ok := strings.CutPrefix(name, under+"/"); ok {
 			parts := strings.SplitN(rest, "/", 3)
@@ -356,16 +356,16 @@ func InstanceOf(ctl, name string) string {
 	return ""
 }
 
-// flat writes an instance's name as one part of a name.
-func flat(instance string) string { return strings.Replace(instance, "/", ".", 1) }
+// flat writes a run's name as one part of a name.
+func flat(run string) string { return strings.Replace(run, "/", ".", 1) }
 
 // JobMessage is the name a job has in its runner's inbox and among its
-// marks: fixed by its instance and its name.
-func JobMessage(instance, job string) string { return flat(instance) + "." + job }
+// marks: fixed by its run and its name.
+func JobMessage(run, job string) string { return flat(run) + "." + job }
 
 // LinkMessage is the name of a message the controller sends itself for one
-// instance on behalf of another: fixed by the step that asked for it, and
-// sorting in the order that instance's steps asked.
+// run on behalf of another: fixed by the step that asked for it, and
+// sorting in the order that run's steps asked.
 func LinkMessage(from string, step, index int, what string) string {
 	return fmt.Sprintf("%s.%08d.%04d.%s", flat(from), step, index, what)
 }
@@ -382,8 +382,8 @@ type Sender struct {
 // the time the step was taken, as a client's message is named, so that the
 // submits of one tree sort in the order they were made, and then the step
 // that asked.
-func JobSubmit(at time.Time, instance string, step, index int) string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d", instance, step, index)))
+func JobSubmit(at time.Time, run string, step, index int) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d", run, step, index)))
 	return at.UTC().Truncate(time.Microsecond).Format(stampMicro) + "-job" + hex.EncodeToString(sum[:8])
 }
 

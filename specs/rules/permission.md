@@ -186,8 +186,8 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 
 ## A job allowed nothing
 
-**R-perm-53** A job with no permissions still has its input and its result, plain computation, making and reading blobs in its own instance's record, what it emits, and defining machines.
-*Accept:* a job no layer allows anything reads `input`, calls `emit`, `log` and `progress`, makes a hash, packs and unpacks bytes, reads a page and a document as trees, makes a blob, reads it back, reads a blob given in its input, defines a machine, and returns the blob's reference and the machine. It ends done with that output, the emits are in the record, and the blob is in its instance's record.
+**R-perm-53** A job with no permissions still has its input and its result, plain computation, making and reading blobs in its own run's record, what it emits, and defining machines.
+*Accept:* a job no layer allows anything reads `input`, calls `emit`, `log` and `progress`, makes a hash, packs and unpacks bytes, reads a page and a document as trees, makes a blob, reads it back, reads a blob given in its input, defines a machine, and returns the blob's reference and the machine. It ends done with that output, the emits are in the record, and the blob is in its run's record.
 
 **R-perm-56** A job with no permissions has nothing else.
 *Accept:* five jobs no layer allows anything each try one thing: read a file, connect, start a program, read a variable, send a secret. Each ends denied.
@@ -209,6 +209,6 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 - **Plugins** reach outside only through the ways out, and each way out is where a check is made and a use is noted (R-plug-02); what a script leaves open is closed at the job's end (C-plug-07).
 - **Secrets** supply the values that may fill a scope, and use the `secret` kind and its rule for a secret's name: its destination, which values a job is sent (R-sec-14), that being allowed a secret is not being sent it, and the check that every secret in a handle may go where it is going.
 - **Client** carries a start's narrowing list, and shows a run's `denied` with its refusal and the permissions a finished run used. It shows a client a run whose head lists it as it shows one of its own.
-- **Instances** seal a record's entries to the controller, the tree's client and the clients `read:` lists (R-inst-32).
+- **Runs** seal a record's entries to the controller, the tree's client and the clients `read:` lists (R-inst-32).
 - **Store** gives what a part of a location may be (`CheckLocationPart`), so a pattern matches no location the store refuses.
 - **Manual** carries the statements of what is not defended, and each plugin's page says which kinds its calls need.

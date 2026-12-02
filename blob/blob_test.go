@@ -209,14 +209,14 @@ func Test_blob_reference_search_passes_over_lookalikes(t *testing.T) {
 	}
 }
 
-func definition(t *testing.T, s store.Store, instance string, inner ...Ref) Ref {
+func definition(t *testing.T, s store.Store, run string, inner ...Ref) Ref {
 	t.Helper()
 	var named []any
 	for _, r := range inner {
 		named = append(named, r.Local().Value())
 	}
 	contents, _ := json.Marshal(map[string]any{"flow": "x", "scripts": named})
-	ref, err := Write(ctx, s, store.Blob("ctl", instance, NewName()), Definition, NewKey(), bytes.NewReader(contents))
+	ref, err := Write(ctx, s, store.Blob("ctl", run, NewName()), Definition, NewKey(), bytes.NewReader(contents))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,10 +224,10 @@ func definition(t *testing.T, s store.Store, instance string, inner ...Ref) Ref 
 }
 
 // copyAll gives a value with every blob in it copied whole into an
-// instance's record, as a value is handed up.
-func copyAll(s store.Store, v any, instance string) (any, error) {
+// run's record, as a value is handed up.
+func copyAll(s store.Store, v any, run string) (any, error) {
 	return Walk(v, func(_ string, ref Ref) (any, error) {
-		copied, err := CopyWhole(ctx, s, ref, "ctl", store.Blobs("ctl", instance))
+		copied, err := CopyWhole(ctx, s, ref, "ctl", store.Blobs("ctl", run))
 		return copied.Value(), err
 	})
 }
@@ -254,7 +254,7 @@ func Test_blob_copy_up_takes_blobs_referred_to_inside_blobs(t *testing.T) {
 		s.Delete(ctx, name, store.Overwrite)
 	}
 	for _, ref := range Refs(up) {
-		if ref.Instance() != parent {
+		if ref.Run() != parent {
 			t.Fatalf("a reference still points into the child: %s", ref.At)
 		}
 		if _, err := ReadAll(ctx, s, ref, StepLimit); err != nil {
@@ -267,7 +267,7 @@ func Test_blob_copy_up_takes_blobs_referred_to_inside_blobs(t *testing.T) {
 		t.Fatalf("the copied definition names %d blobs: %v", len(named), err)
 	}
 	for _, ref := range named {
-		if got, err := ReadAll(ctx, s, ref, StepLimit); err != nil || ref.Instance() != parent {
+		if got, err := ReadAll(ctx, s, ref, StepLimit); err != nil || ref.Run() != parent {
 			t.Fatalf("what the definition names did not come with it: %v %s", err, got)
 		}
 	}
@@ -317,7 +317,7 @@ func TestBlobsAreCopiedBetweenAreas(t *testing.T) {
 		}
 		copies = append(copies, def)
 	}
-	if def.Instance() != "" || copies[1].Instance() != run {
+	if def.Run() != "" || copies[1].Run() != run {
 		t.Error("a copy tells the wrong record it lives in")
 	}
 	// Done twice, it is done once.

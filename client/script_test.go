@@ -22,7 +22,7 @@ import (
 // script runs one script as a job and gives the run.
 func script(t *testing.T, l *client.Local, source string, extra string) *client.Run {
 	t.Helper()
-	return run(t, l, `
+	return runToEnd(t, l, `
 		flow: one
 		stages:
 		  it: { job: { script: ./it.js, files: [./lib.js], `+extra+` } }
@@ -127,11 +127,11 @@ func Test_run_error_position_matches_script_as_written(t *testing.T) {
 	wantError(t, script(t, l, "let a = 1\nlet a = 2", "timeout: 5s"), "error", "the script cannot be read: Identifier 'a' has already been declared at line 2, column 5")
 	loads := "flow: one\nstages:\n  it: { job: { script: ./it.js, files: [./top.js] } }\n"
 	files := map[string]string{"it.js": `require("./top.js")`, "top.js": `exports.one = 1; throw new Error("first line")`}
-	wantThrown(t, l, run(t, l, loads, files, nil), "first line", "thrown at top.js line 1, column 24")
+	wantThrown(t, l, runToEnd(t, l, loads, files, nil), "first line", "thrown at top.js line 1, column 24")
 	files["top.js"] = "exports.a = 1 +* 2"
-	wantError(t, run(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected token * at line 1, column 16`)
+	wantError(t, runToEnd(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected token * at line 1, column 16`)
 	files["top.js"] = "exports.a = (\n"
-	wantError(t, run(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected end at line 1, column 14`)
+	wantError(t, runToEnd(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected end at line 1, column 14`)
 }
 
 // A run failed by a hook whose script threw, before or after a job, shows
@@ -140,14 +140,14 @@ func TestShowGivesWhereAHooksScriptThrew(t *testing.T) {
 	l := local(t, "all")
 	for when, failure := range map[string]string{"before": "denied", "after": "error"} {
 		def := "flow: hooked\nhooks: { b: { " + when + ": ./b.js } }\nstages:\n  s: { job: ./s.js }\n"
-		r := run(t, l, def, map[string]string{"s.js": "return 1", "b.js": "const a = 1\n  throw new Error(\"late\")"}, nil)
+		r := runToEnd(t, l, def, map[string]string{"s.js": "return 1", "b.js": "const a = 1\n  throw new Error(\"late\")"}, nil)
 		if r.Status != "failed" || r.Failure != failure || r.Error != "s: the hook b failed: late" || r.Thrown != "line 2, column 9" {
 			t.Errorf("with a hook %s the job, the run ended %s (%s) with %q, thrown at %q", when, r.Status, r.Failure, r.Error, r.Thrown)
 		}
 	}
 	// A hook that says no threw nothing.
 	def := "flow: hooked\nhooks: { b: { before: ./b.js } }\nstages:\n  s: { job: ./s.js }\n"
-	r := run(t, l, def, map[string]string{"s.js": "throw new Error('never')", "b.js": "return { ok: false, note: 'no' }"}, nil)
+	r := runToEnd(t, l, def, map[string]string{"s.js": "throw new Error('never')", "b.js": "return { ok: false, note: 'no' }"}, nil)
 	if r.Failure != "denied" || r.Thrown != "" {
 		t.Errorf("a hook that said no: the run ended %s (%s) with %q, thrown at %q", r.Status, r.Failure, r.Error, r.Thrown)
 	}
@@ -158,7 +158,7 @@ func TestShowGivesWhereAHooksScriptThrew(t *testing.T) {
 func TestShowGivesWhereTheLastAttemptThrew(t *testing.T) {
 	l := local(t, "all")
 	src := "if (job.attempt == 1) throw new Error(\"first\")\n\nthrow new Error(\"last\")"
-	r := run(t, l, "flow: again\nstages:\n  rd: { job: { script: ./rd.js, restart: { limit: 1, delay: 10ms } } }\n",
+	r := runToEnd(t, l, "flow: again\nstages:\n  rd: { job: { script: ./rd.js, restart: { limit: 1, delay: 10ms } } }\n",
 		map[string]string{"rd.js": src}, nil)
 	if r.Status != "failed" || r.Error != "rd: last" || r.Thrown != "line 3, column 7" {
 		t.Errorf("the restarted job ended %s with %q, thrown at %q", r.Status, r.Error, r.Thrown)
@@ -171,7 +171,7 @@ states:
     on: { again: a }
 `
 	src = "if (job.request.endsWith(\"#2\")) throw new Error(\"second\")\nemit(\"again\")\nthrow new Error(\"x\")"
-	r = run(t, l, chart, map[string]string{"a.js": src}, nil)
+	r = runToEnd(t, l, chart, map[string]string{"a.js": src}, nil)
 	if r.Status != "failed" || r.Error != "a: second" || r.Thrown != "line 1, column 39" {
 		t.Errorf("the job asked for again ended %s with %q, thrown at %q", r.Status, r.Error, r.Thrown)
 	}
@@ -206,7 +206,7 @@ func TestShowFollowsAThrownErrorToTheRunThatThrew(t *testing.T) {
 	}
 	// Of two items that fail, the place is that of the item the error names.
 	items := "flow: items\nstages:\n  t: { each: [0, 1], job: { script: ./t.js, input: \"${item}\" } }\n"
-	r := run(t, l, items, map[string]string{"t.js": "if (input == 0) throw new Error(\"zero\")\nthrow new Error(\"one\")"}, nil)
+	r := runToEnd(t, l, items, map[string]string{"t.js": "if (input == 0) throw new Error(\"zero\")\nthrow new Error(\"one\")"}, nil)
 	if want := map[string]string{"t item 0: zero": "line 1, column 23", "t item 1: one": "line 2, column 7"}; want[r.Error] != r.Thrown || r.Thrown == "" {
 		t.Errorf("the flow of two items failed with %q, thrown at %q", r.Error, r.Thrown)
 	}
@@ -259,7 +259,7 @@ func TestAnErrorInALoadedFileNamesIt(t *testing.T) {
 		"const a = 1\nreturn agents.conversation(null)":             {"Cannot read property 'turns' of undefined", "thrown at line 2, column 27"},
 	} {
 		files["it.js"] = source
-		wantThrown(t, l, run(t, l, def, files, nil), want[0], want[1])
+		wantThrown(t, l, runToEnd(t, l, def, files, nil), want[0], want[1])
 	}
 }
 
@@ -283,7 +283,7 @@ func TestRequireOfAFileThatFailsFailsAgain(t *testing.T) {
 		"it.js":   `const r = []; for (let i = 0; i < 2; i++) { try { r.push(require("./half.js")) } catch (e) { r.push(e.message) } }; return r`,
 		"half.js": `exports.n = 1; throw new Error("half")`,
 	}
-	r := run(t, l, def, files, nil)
+	r := runToEnd(t, l, def, files, nil)
 	check(t, r.Status, r.Output, "done", `["half", "half"]`)
 }
 
@@ -302,11 +302,11 @@ func TestRequireReadsFromTheRequiringFile(t *testing.T) {
 		"lib/util.js":  `exports.two = require("../top.js").one * 2`,
 		"top.js":       `exports.one = 1`,
 	}
-	if r := run(t, l, def, files, nil); r.Output != 2.0 {
+	if r := runToEnd(t, l, def, files, nil); r.Output != 2.0 {
 		t.Fatalf("the run ended %s with %v: %s", r.Status, r.Output, r.Error)
 	}
 	files["lib/fetch.js"] = `return require("./lib/util.js").two`
-	wantError(t, run(t, l, def, files, nil), "error", `the file "./lib/lib/util.js" is not among the files the job lists`)
+	wantError(t, runToEnd(t, l, def, files, nil), "error", `the file "./lib/lib/util.js" is not among the files the job lists`)
 }
 
 func Test_run_plugin_cannot_take_a_scripts_own_name(t *testing.T) {
@@ -382,11 +382,11 @@ func Test_run_emitted_value_too_large_fails_the_job(t *testing.T) {
 		output: ${stages.it.emitted}
 	`
 	// The flow reads what the job emits, so each value is sent to the controller.
-	r := run(t, l, flow, map[string]string{"it.js": `emit("e", "x".repeat(400000)); return "ok"`}, nil)
+	r := runToEnd(t, l, flow, map[string]string{"it.js": `emit("e", "x".repeat(400000)); return "ok"`}, nil)
 	wantError(t, r, "error", `the emitted value "e" is`)
 	wantError(t, r, "error", "too large to send; put large values in a blob")
 	// In a blob it goes.
-	r = run(t, l, flow, map[string]string{"it.js": `emit("e", blobs.make("x".repeat(400000))); return "ok"`}, nil)
+	r = runToEnd(t, l, flow, map[string]string{"it.js": `emit("e", blobs.make("x".repeat(400000))); return "ok"`}, nil)
 	if r.Status != "done" {
 		t.Fatalf("a large emitted value in a blob: %s %s", r.Status, r.Error)
 	}
@@ -612,10 +612,10 @@ func TestRequireOfADataFileGivesItsData(t *testing.T) {
 		"bridge/groups.json": `{"groups": ["net", "house"]}`,
 		"bridge/bad.yml":     "a: [\n",
 	}
-	r := run(t, l, def, files, nil)
+	r := runToEnd(t, l, def, files, nil)
 	check(t, r.Status, r.Output, "done", `{"first": {"name": "alice", "since": "2026-01-02"}, "groups": ["net", "house"], "same": true}`)
 	files["bridge/who.js"] = `return require("./bad.yml")`
-	wantError(t, run(t, l, def, files, nil), "error", `the file "./bridge/bad.yml" cannot be read: the document cannot be read: line`)
+	wantError(t, runToEnd(t, l, def, files, nil), "error", `the file "./bridge/bad.yml" cannot be read: the document cannot be read: line`)
 }
 
 // require of one of the job's text files that is not JavaScript, YAML or
@@ -634,7 +634,7 @@ func TestRequireOfAnotherFileGivesItsText(t *testing.T) {
 		"prompts/system.md": "# House\n\nAnswer for ${input.room}.\n",
 		"notes":             "plain\n",
 	}
-	r := run(t, l, def, files, nil)
+	r := runToEnd(t, l, def, files, nil)
 	check(t, r.Status, r.Output, "done", `{"system": "# House\n\nAnswer for ${input.room}.\n", "notes": "plain\n", "same": true, "lib": 1}`)
 }
 
@@ -664,7 +664,7 @@ func TestDataReadKeepsTheOrderOfItsKeys(t *testing.T) {
 		"data.yaml": "z: 1\na: { y: 2 }\nm: 3\n",
 		"data.json": `{"m": {"z": 1, "a": 2}}`,
 	}
-	r := run(t, l, def, files, nil)
+	r := runToEnd(t, l, def, files, nil)
 	if r.Status != "done" {
 		t.Fatalf("%s: %s", r.Status, r.Error)
 	}
@@ -677,7 +677,7 @@ func TestDataReadKeepsTheOrderOfItsKeys(t *testing.T) {
 // inherits.
 func TestAMapKeyProtoIsAKey(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: proto
 		stages:
 		  it: { job: { script: ./it.js, input: "${input}" } }
@@ -693,7 +693,7 @@ func TestAMapKeyProtoIsAKey(t *testing.T) {
 		"parsed": ["__proto__", "name"], "parsed_admin": true, "again": true}`)
 }
 
-// An object is data when it is a plain object, as a class's instance is, a
+// An object is data when it is a plain object, as a class's run is, a
 // list, a Date or bytes, a DataView among them.
 func TestObjectsThatAreData(t *testing.T) {
 	l := local(t)

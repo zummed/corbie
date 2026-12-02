@@ -545,3 +545,78 @@ func Test_controller_carry_fails_a_job_not_delivered(t *testing.T) {
 		t.Fatalf("the result is %+v", done.Result)
 	}
 }
+
+// submitted is the origin of a singleton's start: a submit's message, which
+// asks for it under the name of its start.
+func submitted(seed string) delivery.Origin {
+	return delivery.Origin{Cause: run.Cause{Principal: "client:c2"}, Name: "s1/one.start", Seed: []byte(seed)}
+}
+
+// Start writes the key's file of a singleton's run, then the message that
+// starts it, a root of its location. Done again, it writes nothing more. Its
+// seed comes from the submit, and is the same each time it is written.
+func Test_controller_singleton_start_writes_the_key_file_then_the_start(t *testing.T) {
+	var seeds [][]byte
+	for _, seed := range []string{"submit", "submit", "other"} {
+		env, written := noting(t)
+		*written = nil
+		for range 2 {
+			if err := delivery.Start(ctx, env, submitted(seed), delivery.Singleton{Run: "c2/s1", Location: "/t/one"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		at, name := store.Key("ctl", "/t/one", ""), store.Message("ctl", "ctl", "s1/one.start")
+		if !slices.Equal(*written, []string{at, name}) {
+			t.Fatalf("the writes were %v", *written)
+		}
+		file, _, err := run.ReadKey(ctx, env.Store, env.ID.Card, env.ID, at, "")
+		if err != nil || file == nil || file.Run != "c2/s1" || file.Start != name {
+			t.Fatalf("the key's file is %+v: %v", file, err)
+		}
+		msg := opened(t, env, name)
+		if s := msg.Start; msg.Kind != run.KindStart || msg.Run != "c2/s1" || s.Location != "/t/one" || s.Above != nil || len(s.Seed) != 32 ||
+			len(s.Replaces) != 0 || msg.Cause.Principal != "client:c2" {
+			t.Fatalf("the start is %+v, %+v", msg, msg.Start)
+		}
+		seeds = append(seeds, msg.Start.Seed)
+	}
+	if !slices.Equal(seeds[0], seeds[1]) || slices.Equal(seeds[0], seeds[2]) {
+		t.Fatalf("the seeds are %x", seeds)
+	}
+}
+
+// A restart replaces the run that has the key, and waits for it: for a run
+// still waiting to begin, for the runs that run waits for as well. Any other
+// start leaves the key to that run.
+func Test_controller_singleton_restart_replaces_the_run_that_has_the_key(t *testing.T) {
+	holder, waiting := "c2/20261010T100000.000Z-00000000aa", "c2/20261010T100000.000Z-00000000bb"
+	at := store.Key("ctl", "/t/one", "")
+	for _, c := range []struct {
+		holder  string
+		restart bool
+		file    string
+		waits   []string
+	}{
+		{holder, true, "c2/s1", []string{holder}},
+		{waiting, true, "c2/s1", []string{waiting, holder}},
+		{holder, false, holder, []string{holder}},
+		{waiting, false, waiting, []string{waiting, holder}},
+	} {
+		env := newEnv(t)
+		running(t, env, holder, run.State{Status: run.Running, Location: "/t/one"})
+		start := store.Message("ctl", "ctl", "s0/one.start")
+		put(t, env, start, run.Message{Kind: run.KindStart, Run: waiting, Start: &run.Start{Location: "/t/one", Replaces: []string{holder}}})
+		put(t, env, at, run.KeyFile{Run: c.holder, Start: start})
+		err := delivery.Start(ctx, env, submitted("submit"), delivery.Singleton{Run: "c2/s1", Location: "/t/one", Restart: c.restart})
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, _, err := run.ReadKey(ctx, env.Store, env.ID.Card, env.ID, at, "")
+		if err != nil || file == nil || file.Run != c.file {
+			t.Errorf("restart %v of the key %s leaves it to %+v: %v", c.restart, c.holder, file, err)
+		}
+		if got := opened(t, env, store.Message("ctl", "ctl", "s1/one.start")).Start.Replaces; !slices.Equal(got, c.waits) {
+			t.Errorf("restart %v of the key %s waits for %v", c.restart, c.holder, got)
+		}
+	}
+}

@@ -337,7 +337,7 @@ A send to the address of a call the run has answered, or never took, is noted as
 
 A key's file is at its location (see store.md), named by the SHA-256 of the key. It holds the key, the run and the message that starts the run, signed by the controller and sealed to it.
 
-A singleton's run is named the same way, by the file of the empty key, which the submit writes as it starts the run. A send to a singleton's `{ at }` never starts a run: with no running singleton it is noted as undelivered.
+A singleton's run is named the same way, by the file of the empty key, which the submit writes before the message that starts the run. A submit that starts a singleton again replaces the file; any other start leaves a file whose run has the key. A send to a singleton's `{ at }` never starts a run: with no running singleton it is noted as undelivered.
 
 A send to a transient location's `{ at }` is a send to a key no other send names, and always starts a new run, named from the sender's message. The run's first step takes the start and the event, as a keyed run's does; a flow or an agent takes the start alone.
 

@@ -11,6 +11,9 @@
 //     at a time in the order asked; or it tells the sender why it was not
 //     delivered: a send action by a note, a send job or a call job by its
 //     failure.
+//
+// Start writes a singleton's start for a submit: the key's file, then the
+// message.
 package delivery
 
 import (

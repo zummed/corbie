@@ -8,6 +8,7 @@ Six parts of the controller each worked out which run a message to an address go
 | `Decide` | answers an ask from those facts, and writes nothing |
 | `Reserve` | writes the key's file of each run a step's answers start |
 | `Carry` | writes the blobs, then the message, or tells the sender why it was not delivered |
+| `Start` | writes a singleton's key's file, then its start, for a submit |
 | `Take`, `Free` | a run's claim of its key's file, and the file's deletion (to come) |
 
 - An ask is an `Origin`, an address, and an event or the call job that asks. The origin is the sender, its step or message, the time, name and seed a new run takes, and the sender's depth.
@@ -23,6 +24,7 @@ Six parts of the controller each worked out which run a message to an address go
 
 ## Consequences
 
-- A run's `send:` action, send job and call job are its callers. A client's sends and starts, an event moved to the run that has the key, and a singleton's start move onto the package one at a time, and keep their own code until then.
+- A run's `send:` action, send job and call job, and a submit's start of a singleton, are its callers. A client's sends and starts, and an event moved to the run that has the key, move onto the package one at a time, and keep their own code until then.
+- A singleton's start is seeded from the SHA-256 of the submit's message, which only its sender and the controller read: the blobs it names have random keys. A restart replaces the run that has the key; any other start leaves it the key.
 - A run's send or call has its `receive:` checked twice while the receiving run keeps its own check for the other callers.
 - `Decide` measures a message before its blobs are copied, so a message whose blob references grow as they are copied can pass the limit by a few bytes.

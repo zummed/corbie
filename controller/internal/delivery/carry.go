@@ -27,7 +27,7 @@ func Reserve(ctx context.Context, env Env, asks []run.Ask) error {
 	}
 	return store.Each(ctx, env.SideBySide, len(starts), func(i int) error {
 		ask := starts[i]
-		return c.reserve(ask.Run, ask.Location, ask.Key, store.Message(c.ctl, c.ctl, ask.Message))
+		return c.reserve(ask.Run, ask.Location, ask.Key, store.Message(c.ctl, c.ctl, ask.Message), false)
 	})
 }
 
@@ -133,9 +133,9 @@ func (c *carrier) write(name string, msg *run.Message) (string, error) {
 // before the message is written, so a later send to the key finds that run.
 // A run that has begun has taken its key already, or has ended and freed
 // it, and is left as it is. A file naming another run that has the key is
-// kept: the run loses as it starts, and its start moves on. A file whose
-// run has ended, or never began, is replaced.
-func (c *carrier) reserve(id, location, key, start string) error {
+// kept, but where it is replaced: the run loses as it starts, and its start
+// moves on. A file whose run has ended, or never began, is replaced.
+func (c *carrier) reserve(id, location, key, start string, replace bool) error {
 	step, err := c.current(id)
 	if err != nil || step != nil {
 		return err
@@ -150,10 +150,10 @@ func (c *carrier) reserve(id, location, key, start string) error {
 		if mark != store.None {
 			how = store.OnlyIfUnchanged(mark)
 		}
-		if file != nil {
-			if file.Run == id {
-				return nil
-			}
+		if file != nil && file.Run == id {
+			return nil
+		}
+		if file != nil && !replace {
 			if live, err := c.live(file); err != nil || live {
 				return err
 			}

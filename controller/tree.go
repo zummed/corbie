@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -34,7 +33,7 @@ import (
 //     that reads is copied to its location, then the entry of the location
 //     is written, then the blobs it no longer names go.
 //  3. The runs to be cancelled are sent a cancel, and each singleton to be
-//     started is sent its start and then its key's file is written.
+//     started has its key's file written and then is sent its start.
 //  4. The locations whose files have gone are removed.
 //  5. The receipt is written, then the uploads go, then the message.
 //
@@ -684,11 +683,17 @@ func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 		cancelled = append(cancelled, runs...)
 	}
 	slices.Sort(cancelled)
+	// A singleton's start is named from the submit, and seeded from what its
+	// message says, which only its sender and the controller read.
+	o := delivery.Origin{Cause: *a.cause(entry.Client, base), Seed: []byte(entry.Message)}
 	for _, done := range d.Done {
-		if done.Run != "" {
-			if err := p.startSingleton(a.cause(entry.Client, base), base, done, running[done.Location]); err != nil {
-				return err
-			}
+		if done.Run == "" {
+			continue
+		}
+		o.Name = store.JobMessage(done.Run, base+".start")
+		s := delivery.Singleton{Run: done.Run, Location: done.Location, Restart: done.What == didRestart, Cancelled: running[done.Location]}
+		if err := delivery.Start(p.ctx, p.env(), o, s); err != nil {
+			return err
 		}
 	}
 	for _, location := range d.Remove {
@@ -905,79 +910,6 @@ func (p *pass) runningAt(client, location, other string) (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-// startSingleton starts a location's singleton: its start, which waits for
-// the runs it replaces to end, and then its key's file, which names it. The
-// runs it replaces are those running at the location, which the submit has
-// cancelled; with none, those replaced gives. A start still waiting is
-// never the one replaced: it waits itself, and is left once the key's file
-// names this one.
-func (p *pass) startSingleton(cause *run.Cause, base string, done run.Recorded, running []string) error {
-	at := store.Key(p.ctl, done.Location, "")
-	name := store.Message(p.ctl, p.ctl, store.JobMessage(done.Run, base+".start"))
-	for {
-		file, mark, err := run.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, at, "")
-		if err != nil && !isAltered(err) {
-			return err
-		}
-		if file != nil && file.Run == done.Run {
-			return nil
-		}
-		replaces := running
-		if len(replaces) == 0 && file != nil {
-			if replaces, err = p.replaced(file); err != nil {
-				return err
-			}
-		}
-		// The start is written only-if-new: one written before stands, with
-		// its seed.
-		seed := make([]byte, 32)
-		rand.Read(seed)
-		msg := &run.Message{Kind: run.KindStart, Run: done.Run, Cause: cause,
-			Start: &run.Start{Location: done.Location, Replaces: replaces, Seed: seed}}
-		if _, err := p.send(name, noEnd, msg, p.c.ID.Card); err != nil {
-			return err
-		}
-		how := store.OnlyIfNew
-		if mark != store.None {
-			how = store.OnlyIfUnchanged(mark)
-		}
-		data, err := p.c.ID.Write(at, p.now, noEnd, run.KeyFile{Run: done.Run, Start: name}, p.c.ID.Card)
-		if err != nil {
-			return err
-		}
-		if written, err := p.store.Write(p.ctx, at, data, how); err != nil || written {
-			return err
-		}
-		// The file changed under the write: read it again.
-	}
-}
-
-// replaced gives the runs a singleton's start replaces when none is running
-// at its location: the run its key's file names, if that run has the key.
-// While that run's start is still waiting, the runs that start replaces
-// come after it.
-func (p *pass) replaced(file *run.KeyFile) ([]string, error) {
-	has, begun, err := p.live(file)
-	if err != nil || !has {
-		return nil, err
-	}
-	if begun {
-		return []string{file.Run}, nil
-	}
-	data, mark, err := p.store.Read(p.ctx, file.Start)
-	if err != nil || mark == store.None {
-		return nil, err
-	}
-	var msg run.Message
-	if _, err := identity.Read(data, file.Start, p.c.ID.Card, p.c.ID, &msg); err != nil {
-		if isAltered(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return append([]string{file.Run}, msg.Start.Replaces...), nil
 }
 
 // removeLocation removes what is recorded at a location whose file has

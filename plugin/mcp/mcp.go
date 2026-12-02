@@ -541,7 +541,7 @@ func (s *server) toolkit(job *plugin.Job, first any, _ plugin.Options) (any, err
 			}
 			for _, sk := range skills {
 				if _, tool := s.schemas[sk.name]; tool {
-					return nil, plugin.Errorf(plugin.Failed, "the server %s has a tool and a skill that are both named %q, and a toolkit's tools have one name each", s.name, sk.name)
+					return nil, plugin.Errorf(plugin.Failed, "the server %s has a tool and a skill that are both named %q, and the items of a toolkit's list have one name each", s.name, sk.name)
 				}
 				tools = append(tools, map[string]any{"kind": "toolkit", "name": sk.name, "description": sk.description})
 			}

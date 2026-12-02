@@ -21,7 +21,7 @@ func (t *ToolSpec) Named() bool { return t.Machine != "" || t.Call != "" }
 func (p *Parser) OnlyNamed(tf *Fields, place string, fields ...string) {
 	for _, field := range fields {
 		if tf.Has(field) {
-			p.Problem(place+"."+field, "%s: belongs to a tool with machine: or call:; a tool with job: writes its input, approve and meta in the job", field)
+			p.Problem(place+"."+field, "%s: belongs to a tool or toolkit with machine: or call:; a tool with job: writes its input, approve and meta in the job", field)
 		}
 		// Each is read as its own kind, so that the reader's account of a
 		// tool's fields holds.

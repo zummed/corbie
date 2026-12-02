@@ -29,10 +29,10 @@ A **machine** whose **tools** a model picks, turn by turn, until it answers with
 A **machine** that puts named questions with fixed answers to a model, and gives the probability of each answer.
 
 **Toolkit**:
-A **machine** that holds **tools** and the `instructions:` a model is given with them. It answers a request to open it, which gives the instructions and the list of tools, or to call one tool.
+A **machine** that holds **tools** and the `instructions:` given with them, which a model opens. It answers a request to open it, which gives the instructions and its list of tools and toolkits, or to call one tool.
 
 **Tool**:
-An item of an **agent**'s `tools:` or a **toolkit**'s list: a **job** written in place with a **description** and the shape of its arguments, a **machine**, or a **toolkit**.
+Something a model calls: a **job** written in place with a **description** and the shape of its arguments, or a **machine**. An **agent**'s `tools:` and a **toolkit**'s list hold tools and toolkits.
 
 **Description**:
 The `description:` of a **machine** or a **tool**: what it is for.

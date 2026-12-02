@@ -214,8 +214,8 @@ func Test_agent_conversation_opens_only_what_open_would(t *testing.T) {
 }
 
 // A list too large to show is a blob: the open gives its handle, the model
-// searches it with the blob tools, and opens a tool by its name. The tool
-// is offered from the next turn.
+// searches it with the blob tools, and calls open with a tool's name. The
+// tool is offered from the next turn.
 func TestAgentListTooLargeToShowIsABlob(t *testing.T) {
 	files := maps.Clone(toolkits)
 	files["toolkits/net.yaml"] = "toolkit: net\ndescription: The firewall and the switch.\ninput: { asker: any }\njob: ./many.js\n"
@@ -245,8 +245,8 @@ func TestAgentListTooLargeToShowIsABlob(t *testing.T) {
 	if shown := strings.ReplaceAll(lastShown(m.Calls[2]), `\`, ""); !strings.Contains(shown, `"name":"t42"`) {
 		t.Errorf("the search gave: %.400s", shown)
 	}
-	if shown := lastShown(m.Calls[3]); !strings.Contains(shown, "Opened net_t42") {
-		t.Errorf("the open of a tool gave: %s", shown)
+	if shown := lastShown(m.Calls[3]); !strings.Contains(shown, "net_t42 is offered from your next turn") {
+		t.Errorf("the call of open with t42 gave: %s", shown)
 	}
 	if got := offeredNames(m.Calls[3].Tools); got != "add "+blobToolNames+" net_t42 open" {
 		t.Errorf("after the open of a tool, the turn was offered: %s", got)
@@ -289,16 +289,16 @@ func TestAgentToolkitToolNamesAreTheirOwn(t *testing.T) {
 		}
 	}
 	const payments = "payments: { machine: ./toolkits/payments.yaml }"
-	refused(payments, "payments: { machine: ./toolkits/payments.yaml, description: Pay }", "tools.payments.description: a tool with machine: or call: has no description")
-	refused(payments, "payments: { machine: ./toolkits/payments.yaml, call: kits/pay }", "tools.payments: a tool names its machine by its file with machine:, or by its location with call:, and not both")
+	refused(payments, "payments: { machine: ./toolkits/payments.yaml, description: Pay }", "tools.payments.description: a tool or toolkit with machine: or call: has no description")
+	refused(payments, "payments: { machine: ./toolkits/payments.yaml, call: kits/pay }", "tools.payments: a tool or toolkit names its machine by its file with machine:, or by its location with call:, and not both")
 	refused(payments, "payments: { machine: ./toolkits/payments.yaml, input: { to: me } }", `tools.payments.input.to: the machine ./toolkits/payments.yaml takes no input named "to"`)
 	refused(`input: { asker: "${input.question}" }`, `input: { request: { do: call } }`, `tools.net.input.request: the machine ./toolkits/net.yaml takes no input named "request"`)
 	refused(`job: { script: ./add.js, input: { n: "${args.n}" } }`, `job: { script: ./add.js, input: { n: "${args.n}" } }
-		    open: true`, "tools.add.open: open: belongs to a tool with machine: or call:")
+		    open: true`, "tools.add.open: open: belongs to a tool or toolkit with machine: or call:")
 	if _, err := machineParse(strings.Replace(helper("http://127.0.0.1:1", ""), payments, "sum: { machine: ./sum.yaml, open: true }", 1),
 		map[string]string{"add.js": "", "toolkits/net.yaml": toolkits["toolkits/net.yaml"], "toolkits/show.js": "",
 			"sum.yaml": "flow: sum\ndescription: Sums.\nstages: { one: { job: ./add.js } }\n"}); err == nil ||
-		!strings.Contains(err.Error(), "tools.sum.open: the machine ./sum.yaml is no toolkit: open: is for a tool that names a toolkit") {
+		!strings.Contains(err.Error(), "tools.sum.open: the machine ./sum.yaml is no toolkit: open: is for a toolkit") {
 		t.Errorf("open: true on a tool that names a flow: %v", err)
 	}
 	// The stored definition holds the toolkit's description, and that it is one.
@@ -986,7 +986,7 @@ func TestAgentToolChangesAreSentAsMessages(t *testing.T) {
 
 // A list too large to offer, whose names fit in what the model is shown, is
 // shown as its names. The agent keeps the list as a blob, and of it only
-// the tools the model opened. A tool is opened by its name: a
+// the tools the model named in open. The model calls open with a name: a
 // tool is offered from the next turn, and a toolkit is opened as any is.
 func TestAgentLongListIsShownAsItsNames(t *testing.T) {
 	files := maps.Clone(toolkits)
@@ -1025,7 +1025,7 @@ func TestAgentLongListIsShownAsItsNames(t *testing.T) {
 	if shown := lastShown(m.Calls[3]); !strings.Contains(shown, "Review well.") {
 		t.Errorf("the open of a toolkit in a long list gave: %s", shown)
 	}
-	if shown := lastShown(m.Calls[4]); !strings.Contains(shown, `there is no tool named \"none\" in the list \"net\"`) {
+	if shown := lastShown(m.Calls[4]); !strings.Contains(shown, `there is nothing named \"none\" in the list \"net\"`) {
 		t.Errorf("the open of a name the list does not hold gave: %s", shown)
 	}
 	if shown := lastShown(m.Calls[5]); !strings.Contains(shown, ":t42") {

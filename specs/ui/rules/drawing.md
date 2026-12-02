@@ -14,9 +14,9 @@ The rules behind [the Drawing overview](../drawing.md). Area code: `drawing`.
 
 ## An agent
 
-**R-drawing-06** An agent is drawn as its model, a holder of its tools, each a card, and `reply`, one below another, with two arrows; a tool that names a toolkit has the toolkit's icon and, on a run, the mark of the jobs asked for through it; Corbie's own tools are not drawn. *Test:* `drawing_agent_is_a_loop_of_model_and_tools` and `runs_agent_marks_a_toolkits_jobs_as_its_tool`
+**R-drawing-06** An agent is drawn as its model, a holder of its tools and toolkits, each a card, and `reply`, one below another, with two arrows; a toolkit has the toolkit's icon and, on a run, the mark of the jobs asked for through it; Corbie's own tools are not drawn. *Test:* `drawing_agent_is_a_loop_of_model_and_tools` and `runs_agent_marks_a_toolkits_jobs_as_its_tool`
 
-**R-drawing-10** An agent's tool with `when:` is drawn with a dashed border and its condition in its tooltip, and a card whose job has `approve: true` says so, in a machine of any type. *Test:* `drawing_conditions_approvals_and_calls_are_marked`
+**R-drawing-10** An agent's tool or toolkit with `when:` is drawn with a dashed border and its condition in its tooltip, and a card whose job has `approve: true` says so, in a machine of any type. *Test:* `drawing_conditions_approvals_and_calls_are_marked`
 
 ## A toolkit
 

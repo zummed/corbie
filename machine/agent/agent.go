@@ -293,23 +293,23 @@ func (agentType) Shape() *machine.Shape {
 		{Name: "args", Kind: machine.KindTypes, Description: "the shape of its arguments: each name with the type of its value, or a JSON Schema with type: object"},
 		{Name: "job", Kind: machine.KindJob, Description: "the job that is started when the model picks it; its input: reads input and args"},
 		{Name: "machine", Kind: machine.KindWord, Path: true,
-			Description: "the file of a machine, in place of description, args and job: the description is that machine's. A toolkit is a toolkit the model opens; any other machine is one tool, whose arguments are its input"},
+			Description: "the file of a machine, in place of description, args and job: the description is that machine's. The model opens a toolkit; any other machine is one tool, whose arguments are its input"},
 		{Name: "call", Kind: machine.KindWord,
 			Description: "the location of a machine, in place of machine:. One in the same tree is written from its prefix and read with the tree; one written in full from / is read when the run starts"},
 		{Name: "input", Kind: machine.KindValue,
-			Description: "of a tool with machine: or call:, the names of the machine's input the tool fixes, which the model is not given; it reads the agent's input"},
-		{Name: "approve", Kind: machine.KindFlag, Description: "of a tool with machine: or call:, every job the tool starts needs approval, so each starts only after a hook before it"},
-		{Name: "meta", Kind: machine.KindValue, Description: "of a tool with machine: or call:, data of any kind, which hooks read as job.meta and nothing else reads"},
-		{Name: "open", Kind: machine.KindFlag, Description: "of a tool that names a toolkit: the toolkit is opened before the first turn"},
+			Description: "with machine: or call:, the names of the machine's input it fixes, which the model is not given; it reads the agent's input"},
+		{Name: "approve", Kind: machine.KindFlag, Description: "with machine: or call:, every job it starts needs approval, so each starts only after a hook before it"},
+		{Name: "meta", Kind: machine.KindValue, Description: "with machine: or call:, data of any kind, which hooks read as job.meta and nothing else reads"},
+		{Name: "open", Kind: machine.KindFlag, Description: "of a toolkit: it is opened before the first turn"},
 		{Name: "when", Kind: machine.KindWord,
-			Description: "a condition, one expression of the agent's input, checked when the run starts: the tool is offered only if it holds"},
+			Description: "a condition, one expression of the agent's input, checked when the run starts: it is offered only if the condition holds"},
 	}}
 	return &machine.Shape{Name: "agent", What: "an agent", Fields: []machine.Field{
 		{Name: "model", Kind: machine.KindFields, Of: model, Description: "the model its turns are sent to"},
 		{Name: "system", Kind: machine.KindText, Description: "the system text"},
 		{Name: "prompt", Kind: machine.KindValue, Description: "what the agent is asked; an expression of its input"},
 		{Name: "tools", Kind: machine.KindNamed, Of: tool,
-			Description: "the agent's tools: each a job written in place, or a machine named by its file or its location"},
+			Description: "the agent's tools and toolkits: each a job written in place, or a machine named by its file or its location"},
 		{Name: "reply", Kind: machine.KindTypes, Description: "the shape of its reply where it is data: each name with the type of its value, or a JSON Schema with type: object"},
 		{Name: "conversation", Kind: machine.KindValue,
 			Description: "a conversation to carry on from: the conversation of an earlier agent's result, given whole"},
@@ -341,7 +341,7 @@ func fillTool(p *machine.Parser, a *Agent, shape *machine.Shape, place, name str
 func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
 	for _, field := range []string{"description", "args", "job"} {
 		if tf.Has(field) {
-			p.Problem(place+"."+field, "a tool with machine: or call: has no %s: the description and arguments come from the machine it names", field)
+			p.Problem(place+"."+field, "a tool or toolkit with machine: or call: has no %s: the description and arguments come from the machine it names", field)
 		}
 	}
 	tf.Text("description")
@@ -382,7 +382,7 @@ func (t *Tool) read(m machine.Recorded) []wrong {
 	t.Description, t.Agent, t.Toolkit = m.Description, m.Type == "agent", m.Type == "toolkit"
 	out = append(out, m.Named(at, the, t.Call != "")...)
 	if t.Open && !t.Toolkit {
-		out = append(out, wrong{At: ".open", Text: fmt.Sprintf("%s is no toolkit: open: is for a tool that names a toolkit", the)})
+		out = append(out, wrong{At: ".open", Text: fmt.Sprintf("%s is no toolkit: open: is for a toolkit", the)})
 	}
 	fixed, _ := t.Job.Input.(map[string]any)
 	if t.Toolkit {
@@ -462,10 +462,10 @@ func (agentType) Fill(p *machine.Parser, f *machine.Fields) any {
 		fillTool(p, a, f.Of("tools"), "tools."+name, name, tools[name])
 	}
 	// The tool that opens a toolkit is Corbie's, and the agent itself
-	// answers it: it starts the job of the tool that names the toolkit.
+	// answers it: it starts the job of the toolkit.
 	for _, name := range []string{openTool, toolkitsList, resumeTool} {
 		if _, taken := a.Tools[name]; taken {
-			p.Problem(place(name), "the tool %q has a name Corbie's own tools for toolkits have: open, with the list toolkits, and resume", name)
+			p.Problem(place(name), "%q is a name Corbie's own tools for toolkits have: open, with the list toolkits, and resume", name)
 		}
 	}
 	// The blob tools every agent has are ordinary scripts. They need no
@@ -473,7 +473,7 @@ func (agentType) Fill(p *machine.Parser, f *machine.Fields) any {
 	// nothing from the definition's lists.
 	for name, tool := range blobTools {
 		if _, own := a.Tools[name]; own {
-			p.Problem(place(name), "the tool %q has the name of one of the tools every agent has for blobs", name)
+			p.Problem(place(name), "%q is the name of one of the tools every agent has for blobs", name)
 			continue
 		}
 		p.Builtin("corbie:"+name+".js", tool.source)
@@ -545,7 +545,7 @@ func checkTool(c *machine.Checker, name string, tool *Tool) {
 		c.Cond(place+".when", tool.When, "input")
 	}
 	if name == turnJob || name == previewJob {
-		c.Problem(place, "the tool %q has the name of a job the agent itself makes", name)
+		c.Problem(place, "%q is the name of a job the agent itself makes", name)
 	}
 	c.Tool(place, &tool.ToolSpec)
 }

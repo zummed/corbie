@@ -442,17 +442,17 @@ func (s *stepper) large(list []any) bool {
 // howToSearch tells the model what to do with a list whose names are a
 // blob, and howToChoose with one whose names it is shown.
 func howToSearch(list string) string {
-	return fmt.Sprintf("search this blob with the blob tools, then call open with { list: %q, name: <a tool's name> }", list)
+	return fmt.Sprintf("search this blob with the blob tools, then call open with { list: %q, name: <a name> }", list)
 }
 
 func howToChoose(list string) string {
-	return fmt.Sprintf("call open with { list: %q, name: <a tool's name> }: a tool is offered from your next turn", list)
+	return fmt.Sprintf("call open with { list: %q, name: <a name> }: a tool is offered from your next turn, and a toolkit is opened", list)
 }
 
 // stored takes what a job stored of a list. The agent's own toolkits are
 // one blob, which the model searches. A toolkit's list is its tools as a
 // blob the agent keeps, and their names: shown to the model, or a blob it
-// searches. The model opens a tool by its name. A list that could not be
+// searches. The model calls open with a name. A list that could not be
 // stored is shown as a short one is.
 func (s *stepper) stored(p *preview, event machine.Event, found map[string]any) {
 	var c *call
@@ -939,14 +939,14 @@ func (s *stepper) read(c *call, output any) error {
 	k := s.st.Opened[f.List]
 	e := asKitTool(output)
 	if e == nil || k == nil {
-		c.Error = fmt.Sprintf("there is no tool named %q in the list %q", f.Name, f.List)
+		c.Error = fmt.Sprintf("there is nothing named %q in the list %q", f.Name, f.List)
 		return nil
 	}
 	shown := shownAs(f.List, e.Name)
 	if e.Kind == toolkit.KindTool {
 		if c.Error = s.taken(e.Name, shown); c.Error == "" {
 			k.Tools = append(k.Tools, e)
-			c.Result = "Opened " + shown + ": it is offered from your next turn."
+			c.Result = shown + " is offered from your next turn."
 		}
 		return nil
 	}
@@ -989,7 +989,7 @@ func (s *stepper) take(o *opening, answer any) (string, error) {
 	for _, item := range items {
 		e := asKitTool(item)
 		if e == nil {
-			return refused(fmt.Errorf("the toolkit gave no answer to an open: a tool is { kind, name, description, args }"))
+			return refused(fmt.Errorf("the toolkit gave no answer to an open: an item of tools is { kind, name, description, args }"))
 		}
 		shown := shownAs(o.List, e.Name)
 		if e.Kind == toolkit.KindTool {
@@ -1189,8 +1189,8 @@ func (s *stepper) replied(data any) error {
 			}
 			return one.Tool
 		}
-		// A hook reads the call as job.tool: the agent's tool that names the
-		// toolkit, the tool's own name, the arguments and what the model said.
+		// A hook reads the call as job.tool: the toolkit's name in tools:,
+		// the tool's own name, the arguments and what the model said.
 		through := func(o *kit, shown map[string]any) map[string]any {
 			shown["toolkit"], shown["said"] = o.Toolkit, text
 			if len(o.Path) > 0 {
@@ -1202,7 +1202,7 @@ func (s *stepper) replied(data any) error {
 			// A tool of a list that is stored is read from it, by a job.
 			k := s.st.Opened[list]
 			if slices.ContainsFunc(k.Tools, func(e *kitTool) bool { return e.Name == name }) {
-				one.Done, one.Result = true, "Opened "+shownAs(list, name)+": it is offered from your next turn."
+				one.Done, one.Result = true, shownAs(list, name)+" is offered from your next turn."
 				continue
 			}
 			one.Job, one.Find = named(), &finding{List: list, Name: name, Said: text}

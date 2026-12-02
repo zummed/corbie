@@ -525,11 +525,11 @@ func opened(given map[string]any) (any, error) {
 		description, _ := tool["description"].(string)
 		switch {
 		case kind != KindTool && kind != KindToolkit:
-			return nil, fmt.Errorf("tools[%d].kind: a tool's kind is %s or %s", i, KindTool, KindToolkit)
+			return nil, fmt.Errorf("tools[%d].kind: an item's kind is %s or %s", i, KindTool, KindToolkit)
 		case name == "":
-			return nil, fmt.Errorf("tools[%d].name: a tool has a name", i)
+			return nil, fmt.Errorf("tools[%d].name: an item has a name", i)
 		case seen[name]:
-			return nil, fmt.Errorf("tools[%d].name: two tools are named %q", i, name)
+			return nil, fmt.Errorf("tools[%d].name: two items are named %q", i, name)
 		}
 		seen[name] = true
 		kept := map[string]any{"kind": kind, "name": name, "description": description}

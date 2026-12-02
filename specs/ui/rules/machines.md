@@ -14,7 +14,7 @@ The rules behind [the Machines overview](../machines.md). Area code: `machines`.
 
 ## A machine
 
-**R-machines-13** A machine shows its `description:`, its location, a link to the Runs page narrowed to it, its lifetime and what starts its runs, `limits: { runs: }`, its `update:` and what a changed file does to its runs, who its `receive:` lets send to it and call it, the `send:` entries of its `allow:`, or `all`, and for an agent the location each tool written `call:` calls, with the tools that call it, given once where `allow:` also names it, and the permissions its `approve:` lists. *Test:* `machines_a_machine_shows_its_location`
+**R-machines-13** A machine shows its `description:`, its location, a link to the Runs page narrowed to it, its lifetime and what starts its runs, `limits: { runs: }`, its `update:` and what a changed file does to its runs, who its `receive:` lets send to it and call it, the `send:` entries of its `allow:`, or `all`, and for an agent the location each tool or toolkit written `call:` calls, with the tools and toolkits that call it, given once where `allow:` also names it, and the permissions its `approve:` lists. *Test:* `machines_a_machine_shows_its_location`
 
 **R-machines-05** Choosing a machine shows its drawing, unfolded as the address says. *Test:* `machines_drawing_unfolds_as_the_address_says`
 

@@ -573,7 +573,7 @@ func (p *Parser) Named(tf *Fields, place string) (job *JobSpec, file, at string,
 	}
 	switch {
 	case byFile && at != "":
-		p.Problem(place, "a tool names its machine by its file with machine:, or by its location with call:, and not both")
+		p.Problem(place, "a tool or toolkit names its machine by its file with machine:, or by its location with call:, and not both")
 		return job, "", "", nil
 	case byFile:
 		file = p.Machine(place+".machine", file)

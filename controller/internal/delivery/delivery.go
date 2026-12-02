@@ -13,16 +13,21 @@
 //     failure, and a client by its receipt.
 //
 // Start writes a singleton's start for a submit: the key's file, then the
-// message.
+// message. Move moves on an event that the run its message names cannot
+// take. Take takes a run's key's file at its first step, and Free deletes
+// it as the run ends.
 package delivery
 
 import (
+	"cmp"
 	"crypto/hmac"
 	"crypto/sha256"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 
+	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/run"
@@ -84,8 +89,9 @@ type Target struct {
 	// Holder is the run the key's file names, or none.
 	Holder string
 	// Running is the holder as an event is checked against it, where it is
-	// running.
+	// running, and Waiting says it has no step and its start is waiting.
 	Running *Receiver
+	Waiting bool
 	// File is the location's file, or nil with none, and Definition the
 	// definition it names, or nil where that cannot be read.
 	File       *Location
@@ -198,15 +204,26 @@ func decide(env Env, f *Facts, a Ask, ask *run.Ask) (string, error) {
 			receiver = &Receiver{ID: id, Location: to.At, Tree: t.File.Tree, Definition: t.Definition}
 		}
 	}
-	msg := message(a.Origin, ask, ask.Event.Data)
 	if receiver != nil {
-		if why := receiver.Refuses(msg); why != "" {
+		if why := receiver.refuses(message(a.Origin, ask, ask.Event.Data)); why != "" {
 			return why, nil
 		}
 	}
-	data, err := env.ID.Write(store.Message(env.ID.Name, env.ID.Name, ask.Message), env.Now, time.Time{}, msg, env.ID.Card)
+	// It is measured as Carry writes it, with its blobs copied.
+	written, err := blob.Walk(ask.Event.Data, func(_ string, ref blob.Ref) (any, error) {
+		ref.At = blobsOf(env.ID.Name, ask) + "/" + path.Base(ref.At)
+		return ref.Value(), nil
+	})
+	if err != nil {
+		return "", err
+	}
+	data, err := env.ID.Write(store.Message(env.ID.Name, env.ID.Name, ask.Message), env.Now, time.Time{}, message(a.Origin, ask, written), env.ID.Card)
 	return TooLarge(len(data)), err
 }
+
+// blobsOf is where the blobs an answer's event names are copied: the
+// receiving run's record.
+func blobsOf(ctl string, ask *run.Ask) string { return store.Blobs(ctl, cmp.Or(ask.To, ask.Run)) }
 
 // addressed says why an ask is not delivered whatever run it would go to:
 // the address is a client's or no location, or the event or the key is not
@@ -253,15 +270,15 @@ func (t *Target) aim(at string, keyed bool) (to string, starts bool, why string)
 	if !keyed && t.File.Lifetime != machine.LifetimeTransient {
 		return "", false, fmt.Sprintf("no run of the singleton at %s is running", at)
 	}
-	if why := AtLimit(at, t.File.Runs, t.Runs); why != "" {
+	if why := atLimit(at, t.File.Runs, t.Runs); why != "" {
 		return "", false, why
 	}
 	return "", true, ""
 }
 
-// AtLimit says why a location starts no further run, where as many runs
+// atLimit says why a location starts no further run, where as many runs
 // count against its limits: { runs } as it allows.
-func AtLimit(at string, limit, running int) string {
+func atLimit(at string, limit, running int) string {
 	if limit > 0 && running >= limit {
 		return fmt.Sprintf("%s is at its limit of %d runs", at, limit)
 	}
@@ -330,12 +347,12 @@ type Receiver struct {
 	Definition *machine.Definition
 }
 
-// Refuses says why the receiver does not take an event sent to it by its
+// refuses says why the receiver does not take an event sent to it by its
 // address, or "": it is at another location, its type takes no sent event,
 // the event has a name of Corbie's or of its own, or its receive: does not
 // list the sender. The tree's own client names a run of its own by its ID
 // alone, and is always listed.
-func (r *Receiver) Refuses(msg *run.Message) string {
+func (r *Receiver) refuses(msg *run.Message) string {
 	own := msg.Sender != nil && msg.Sender.Client != "" && msg.Sender.Client == store.RunClient(r.ID)
 	if msg.Kind == run.KindStart {
 		// A call that starts a run of a transient location.

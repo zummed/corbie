@@ -133,14 +133,29 @@ func (w *world) told(id string) []string {
 	return texts
 }
 
-// entry reads the file of a key at a location.
-func (w *world) entry(location, key string) *run.KeyFile {
+// keyFile is a key's file as the controller writes it.
+type keyFile struct {
+	Key   string `json:"key"`
+	Run   string `json:"run"`
+	Start string `json:"start"`
+}
+
+// entry reads the file of a key at a location: nil where there is none.
+func (w *world) entry(location, key string) *keyFile {
 	w.t.Helper()
-	entry, _, err := run.ReadKey(ctx, w.owner, w.ctl.Card, w.ctl, store.Key("ctl", location, key), key)
-	if err != nil {
-		w.t.Fatal(err)
+	at := store.Key("ctl", location, key)
+	data, mark, err := w.owner.Read(ctx, at)
+	if err != nil || mark == store.None {
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		return nil
 	}
-	return entry
+	var entry keyFile
+	if _, err := identity.Read(data, at, w.ctl.Card, w.ctl, &entry); err != nil || entry.Key != key {
+		w.t.Fatalf("the file of the key %s at %s is %+v: %v", key, location, entry, err)
+	}
+	return &entry
 }
 
 // writeEntry signs a key's file, as a controller stopped at the right moment
@@ -148,7 +163,7 @@ func (w *world) entry(location, key string) *run.KeyFile {
 func (w *world) writeEntry(location, key, id, start string) {
 	w.t.Helper()
 	at := store.Key("ctl", location, key)
-	data, err := w.ctl.Write(at, w.now, time.Time{}, run.KeyFile{Key: key, Run: id, Start: start}, w.ctl.Card)
+	data, err := w.ctl.Write(at, w.now, time.Time{}, keyFile{Key: key, Run: id, Start: start}, w.ctl.Card)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -1478,7 +1493,7 @@ func Test_store_key_file_is_signed_and_sealed(t *testing.T) {
 	if strings.Contains(string(data), "chat:1") || strings.Contains(string(data), id) {
 		t.Fatalf("the file is written in the clear: %s", data)
 	}
-	var entry run.KeyFile
+	var entry keyFile
 	if _, err := identity.Read(data, at, w.ctl.Card, w.c1, &entry); err == nil {
 		t.Fatal("the client reads the file")
 	}

@@ -648,12 +648,12 @@ func (p *pass) setUnder(prefix string) (names []string, refused string, err erro
 // holds says whether a location's singleton has a run: its key's file names
 // one that is running, or whose start is waiting.
 func (p *pass) holds(location string) (bool, error) {
-	file, _, err := run.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, store.Key(p.ctl, location, ""), "")
-	if err != nil && !isAltered(err) || file == nil {
+	var facts delivery.Facts
+	if err := facts.Read(p.ctx, p.env(), []machine.Address{{At: location}}); err != nil {
 		return false, err
 	}
-	has, _, err := p.live(file)
-	return has, err
+	t := facts.Places[delivery.Place{At: location}]
+	return t != nil && (t.Running != nil || t.Waiting), nil
 }
 
 // carryTree does what a submit's entry says it does.
@@ -980,6 +980,19 @@ func (p *pass) readLocated(location string) (*delivery.Location, error) {
 	return delivery.ReadLocation(p.ctx, p.store, p.c.ID, location)
 }
 
+// notStarted leaves out what would start a run, and tells its sender why:
+// a send by a note, a call job by its failure, and a client by its receipt.
+func (b *build) notStarted(start *arrival, why string) {
+	switch {
+	case start.isSend():
+		b.undeliver(start, why)
+	case isCall(start.msg.Start):
+		b.noCall(start, why)
+	default:
+		b.refuse(start, "%s", why)
+	}
+}
+
 // located gives the start of a run at a location, from the file recorded
 // there, which the run's first step copies into its record; with the
 // directory last submitted at its tree and the values set at the location
@@ -992,14 +1005,7 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 	p, s := b.p, *start.msg.Start
 	sent, call := start.isSend(), isCall(&s)
 	no := func(format string, args ...any) (*run.Start, error) {
-		switch {
-		case sent:
-			b.undeliver(start, fmt.Sprintf(format, args...))
-		case call:
-			b.noCall(start, fmt.Sprintf(format, args...))
-		default:
-			b.refuse(start, format, args...)
-		}
+		b.notStarted(start, fmt.Sprintf(format, args...))
 		return nil, nil
 	}
 	if err := store.CheckLocation(s.Location); err != nil {
@@ -1034,18 +1040,6 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 	case start.kind == identity.Controller && file.Lifetime != machine.LifetimeSingleton:
 		b.drop(start)
 		return nil, nil
-	}
-	// A transient location at its limits: { runs } starts no run. Its runs
-	// are counted by their key files, as a keyed location's are. A start
-	// taken again finds the key file of its own ID, and is counted already.
-	if file.Lifetime == machine.LifetimeTransient && file.Runs > 0 {
-		files, err := p.keyFilesAt(s.Location)
-		if err != nil {
-			return nil, err
-		}
-		if why := delivery.AtLimit(s.Location, file.Runs, len(files)); why != "" && !slices.Contains(files, store.Key(p.ctl, s.Location, b.id)) {
-			return no("%s", why)
-		}
 	}
 	// A singleton started again waits for every run it replaces to end,
 	// children included, and so does everything waiting for it: until no

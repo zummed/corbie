@@ -901,6 +901,89 @@ func Test_controller_singleton_waits_for_the_children_of_the_run_it_replaces(t *
 	}
 }
 
+// A singleton started again while an earlier start still waits, stopped
+// between its key's file and its start, still waits for every run the
+// earlier start waited for.
+func Test_controller_singleton_restart_stopped_between_its_key_file_and_its_start(t *testing.T) {
+	w := newWorld(t)
+	holder := `
+		statechart: holder
+		lifetime: singleton
+		initial: w
+		states:
+		  w: { job: { machine: { statechart: inner, initial: x, states: { x: { on: { go: x } } } } } }
+	`
+	old := w.submitTree(w.client, w.tree("/s", "", map[string]string{"/s": holder}, nil)).Tree.Locations[0].Run
+	w.settle()
+	var child string
+	for _, name := range w.list(store.Running("ctl")) {
+		if head := w.head(store.RunOf("ctl", name)); head != nil && head.Parent == old {
+			child = head.Name
+		}
+	}
+	// The cancel of the child is not seen for a while, so the first start
+	// waits.
+	inner := w.ctrl.Store
+	hidden := &hiding{Store: inner, hide: func(name string) bool {
+		return strings.Contains(name, "/inbox/") && strings.HasSuffix(name, ".cancel") && w.cancels(name, child)
+	}}
+	w.afresh(hidden)
+	submit := func(title string) string {
+		message, err := w.client.Submit(ctx, w.tree("/s", "", map[string]string{"/s": strings.Replace(holder, "initial: w", "initial: w\n\t\ttitle: "+title, 1)}, nil), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return message
+	}
+	submit("one")
+	for range 4 {
+		w.pass()
+		w.tick(time.Second)
+	}
+	// The second start's key's file is written, and the controller stops
+	// before its start is.
+	second := submit("two")
+	s := &stopAtStart{stopping: stopping{Store: hidden}}
+	s.left.Store(1 << 40)
+	w.afresh(s)
+	for range 4 {
+		if _, err := w.ctrl.Pass(ctx); err != nil {
+			break
+		}
+	}
+	if !s.stopped.Load() {
+		t.Fatal("the controller wrote no start")
+	}
+	w.afresh(hidden)
+	for range 4 {
+		w.pass()
+		w.tick(time.Second)
+	}
+	single := w.receipt(second).Tree.Locations[0].Run
+	if w.head(child).Status != run.Running || w.head(single) != nil {
+		t.Fatalf("with the child still running the new singleton is %+v", w.head(single))
+	}
+	w.afresh(inner)
+	for range 4 {
+		w.settle()
+		w.tick(time.Second)
+	}
+	if w.head(child).Status != run.Cancelled || w.head(single) == nil || w.head(single).Status != run.Running {
+		t.Fatalf("the runs at /s are %v", w.at("/s"))
+	}
+}
+
+// stopAtStart is a store through which the controller stops as it writes
+// a singleton's start.
+type stopAtStart struct{ stopping }
+
+func (s *stopAtStart) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+	if strings.HasPrefix(name, store.Inbox("ctl")) && strings.HasSuffix(name, ".start") {
+		s.stopped.Store(true)
+	}
+	return s.stopping.Write(ctx, name, value, how)
+}
+
 // reading calls read before each read of a store.
 type reading struct {
 	store.Store

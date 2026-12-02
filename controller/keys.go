@@ -18,9 +18,10 @@ import (
 //
 //  1. A message that starts a run at a key writes the key's file for that
 //     run before it is written, so every later send finds the run. The run
-//     takes the file, only-if-new or as its own, before its first step is
-//     written, so a run that loses has done nothing. A singleton's key is
-//     the empty key.
+//     takes the file, only-if-new or as its own, once its first step is
+//     worked out and before the step is written, so a run that loses writes
+//     no step. A singleton's key is the empty key. Only delivery reads or
+//     writes a key's file.
 //  2. The step that ends a run is written first and the file is deleted
 //     after, so a run that has the key is running or has just ended.
 //  3. An event sent to a singleton's { at } or to { at, key } leaves the
@@ -158,59 +159,6 @@ func (p *pass) behind(a *arrival, seen *ahead) bool {
 	return true
 }
 
-// target is what the store says of a key at a location: the run that has
-// it, or, with none, the location's file and how many runs it has.
-type target struct {
-	holder  string
-	unbegun bool // the holder's start is still waiting
-	file    *delivery.Location
-	runs    int
-}
-
-// aimAt reads what a send to { at } or { at, key } needs: the key's file
-// and, where it names no run, the location's file and, for a location with
-// a limit on its runs, how many key files it has. live says the run the
-// file names must still have the key: a send takes the file's word, and the
-// event moves on from a run that has ended.
-func (p *pass) aimAt(at, key string, live bool) (*target, error) {
-	t := &target{}
-	file, _, err := run.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, store.Key(p.ctl, at, key), key)
-	if err != nil && !isAltered(err) {
-		return nil, err
-	}
-	if file != nil {
-		t.holder = file.Run
-		if live {
-			has, begun, err := p.live(file)
-			if err != nil {
-				return nil, err
-			}
-			if !has {
-				t.holder = ""
-			}
-			t.unbegun = has && !begun
-		}
-	}
-	if t.holder != "" {
-		return t, nil
-	}
-	if t.file, err = p.readLocated(at); err != nil && !isAltered(err) {
-		return nil, err
-	}
-	if t.file == nil || t.file.Runs == 0 {
-		return t, nil
-	}
-	files, err := p.keyFilesAt(at)
-	t.runs = len(files)
-	return t, err
-}
-
-// keyFilesAt gives the key files at a location, one for each run that counts
-// against the location's limits: { runs }.
-func (p *pass) keyFilesAt(at string) ([]string, error) {
-	return store.Names(p.store.List(p.ctx, store.Keys(p.ctl, at)))
-}
-
 // nothingAt is why a send, a call or a start goes to no run at a location
 // with no file.
 func nothingAt(at string) string { return fmt.Sprintf("nothing is recorded at %s", at) }
@@ -218,28 +166,6 @@ func nothingAt(at string) string { return fmt.Sprintf("nothing is recorded at %s
 // notKeyed is why a call or a send that names a key goes to no run at a
 // location that is not keyed.
 func notKeyed(at string) string { return machine.Addressable(at, machine.LifetimeTransient, true) }
-
-// aim says where a send to { at } or { at, key } goes: to the run that has
-// the key, or to a run it starts, which the caller names; or why it is not
-// delivered. A send to a transient location's { at } always starts one.
-func (t *target) aim(at string, keyed bool) (to string, starts bool, why string) {
-	switch {
-	case t.holder != "":
-		return t.holder, false, ""
-	case t.file == nil:
-		return "", false, nothingAt(at)
-	}
-	if why := machine.Addressable(at, t.file.Lifetime, keyed); why != "" {
-		return "", false, why
-	}
-	if !keyed && t.file.Lifetime != machine.LifetimeTransient {
-		return "", false, fmt.Sprintf("no run of the singleton at %s is running", at)
-	}
-	if why := delivery.AtLimit(at, t.file.Runs, t.runs); why != "" {
-		return "", false, why
-	}
-	return "", true, ""
-}
 
 // sendsTo says a request sends to a run by its address.
 func sendsTo(r machine.Request) bool { return r.Send != nil && r.Send.At != nil }
@@ -455,28 +381,8 @@ func (b *build) sent(a *arrival) {
 		}
 		return
 	}
-	if why := b.refuses(a.msg, b.def); why != "" {
-		b.undeliver(a, why)
-		return
-	}
 	b.took(a.msg.Sender)
 	b.give(machine.Event{Name: a.msg.Event.Name, Data: a.msg.Event.Data, Sender: a.msg.Sender}, a)
-}
-
-// refuses says why the run, of the definition given, does not take an event
-// sent to it by its address, or "" where it takes it.
-func (b *build) refuses(msg *run.Message, def *machine.Definition) string {
-	r := delivery.Receiver{ID: b.id, Location: b.st.Location, Tree: b.st.Tree, Definition: def}
-	return r.Refuses(msg)
-}
-
-// receives says whether a definition's receive: lists a sender for an
-// event. The tree's own client is always listed.
-func (b *build) receives(def *machine.Definition, sender *machine.Address, event string) bool {
-	if sender != nil && sender.Client != "" && sender.Client == store.RunClient(b.id) {
-		return true
-	}
-	return machine.ReceivesFrom(def, b.st.Tree, sender, event)
 }
 
 // undeliver leaves out an event sent to the run by its address, which it
@@ -510,90 +416,39 @@ func noteName(message string) string {
 	return message[strings.LastIndexByte(message, '/')+1:] + ".note"
 }
 
-// claim takes a key's file, named at, for a run. It gives the run that has
-// the key where that is another. A file whose run has ended, or never
-// began, is replaced. The file is sealed to the controller alone.
-func (p *pass) claim(id, at, key, start string) (string, error) {
-	for {
-		file, mark, err := run.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, at, key)
-		if err != nil && !isAltered(err) {
-			return "", err
-		}
-		how := store.OnlyIfNew
-		if mark != store.None {
-			how = store.OnlyIfUnchanged(mark)
-		}
-		if file != nil {
-			if file.Run == id {
-				return "", nil
-			}
-			live, _, err := p.live(file)
-			if err != nil {
-				return "", err
-			}
-			if live {
-				return file.Run, nil
-			}
-		}
-		data, err := p.c.ID.Write(at, p.now, noEnd, run.KeyFile{Key: key, Run: id, Start: start}, p.c.ID.Card)
-		if err != nil {
-			return "", err
-		}
-		if written, err := p.store.Write(p.ctx, at, data, how); err != nil || written {
-			return "", err
-		}
-		// The file changed under the write: read it again.
+// held gives the key's file a run holds, and says whether it holds one: its
+// key's, for a keyed run or a singleton, or its own ID's, for a transient
+// run its location counts.
+func held(id string, st *run.State) (delivery.Place, bool) {
+	switch {
+	case st.Lifetime == machine.LifetimeKeyed || st.Lifetime == machine.LifetimeSingleton:
+		return delivery.Place{At: st.Location, Key: st.Key}, true
+	case st.Counted:
+		return delivery.Place{At: st.Location, Key: id}, true
 	}
+	return delivery.Place{}, false
 }
 
-// live says whether the run a file names has the key: it is running, or
-// the message that starts it is still waiting. begun says it has a step.
-func (p *pass) live(file *run.KeyFile) (has, begun bool, err error) {
-	step, err := run.Current(p.ctx, p.store, p.c.ID.Card, p.c.ID, file.Run)
-	if err != nil && !isAltered(err) {
-		return false, false, err
+// claim takes the key's file a run's first step claims, before the step is
+// written. A run that loses writes no step: a send that started it moves on
+// to the run that has the key, and any other start is left. A start its
+// location's limit refuses starts no run.
+func (p *pass) claim(id string, t *taken) (*taken, error) {
+	holder, why, err := delivery.Take(p.ctx, p.env(), *t.claim)
+	if err != nil || holder == "" && why == "" {
+		return t, err
 	}
-	if step != nil {
-		return step.State.Status == run.Running, true, nil
+	b := &build{p: p, id: id}
+	b.out.rest = t.rest
+	switch {
+	case why != "":
+		b.notStarted(t.start, why)
+	case t.start.isSend():
+		b.move(t.start)
+	default:
+		b.drop(t.start)
 	}
-	waiting, err := p.store.ReadPart(p.ctx, file.Start, 0, 1)
-	return waiting != nil, false, err
-}
-
-// reserve writes a key's file for the run a message to the key starts,
-// before the message is written, so a later send to the key finds that run.
-// A run that has begun has taken its key already, or has ended and freed
-// it, and is left as it is. A file naming another run that has the key is
-// kept: the run loses as it starts, and its start moves on.
-func (p *pass) reserve(id, location, key, start string) error {
-	begun, err := p.begun(id)
-	if err != nil || begun {
-		return err
-	}
-	_, err = p.claim(id, store.Key(p.ctl, location, key), key, start)
-	return err
-}
-
-// begun says whether a run has a step.
-func (p *pass) begun(id string) (bool, error) {
-	step, err := run.Current(p.ctx, p.store, p.c.ID.Card, p.c.ID, id)
-	if err != nil && !isAltered(err) {
-		return false, err
-	}
-	return step != nil, nil
-}
-
-// unreserve deletes the key's file written for the run a message starts,
-// where the message is not delivered: a run that never began holds no key,
-// and a file left would count against limits: { runs }.
-func (p *pass) unreserve(id, location, key, start string) error {
-	at := store.Key(p.ctl, location, key)
-	file, mark, err := run.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, at, key)
-	if err != nil && !isAltered(err) || file == nil || file.Run != id || file.Start != start {
-		return err
-	}
-	_, err = p.store.Delete(p.ctx, at, store.OnlyIfUnchanged(mark))
-	return err
+	return &b.out, nil
 }
 
 // startsAtKey gives the start of a message to a key that names the run it
@@ -601,16 +456,6 @@ func (p *pass) unreserve(id, location, key, start string) error {
 func startsAtKey(msg *run.Message) (*run.Start, bool) {
 	s := msg.Start
 	return s, msg.Kind == run.KindSend && msg.To != nil && s != nil && s.Key != "" && s.Run != "" && s.Run == msg.Run
-}
-
-// free deletes a key's file, named at, where it still names the run.
-func (p *pass) free(id, at, key string) error {
-	file, mark, err := run.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, at, key)
-	if err != nil && !isAltered(err) || mark == store.None || file != nil && file.Run != id {
-		return err
-	}
-	_, err = p.store.Delete(p.ctx, at, store.OnlyIfUnchanged(mark))
-	return err
 }
 
 // tell writes a note into a run's record, as a step of the controller's own,
@@ -632,7 +477,7 @@ func (p *pass) tell(to, from, message, text string, cause *run.Cause) error {
 // begins.
 func (p *pass) undeliver(a *arrival, why string) error {
 	if s, ok := startsAtKey(a.msg); ok {
-		if err := p.unreserve(s.Run, s.Location, s.Key, a.name); err != nil {
+		if err := delivery.Free(p.ctx, p.env(), s.Run, delivery.Place{At: s.Location, Key: s.Key}); err != nil {
 			return err
 		}
 	}

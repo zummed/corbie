@@ -32,6 +32,10 @@ type taken struct {
 	used    []*arrival // what the step used
 	dropped []dropped  // what was refused or dropped without a step
 	rest    []*arrival // what waits for the step after
+	// claim is the key's file a run's first step takes before it is
+	// written, and start what started the run.
+	claim *delivery.Claim
+	start *arrival
 }
 
 // dropped is a message or a wake that led to no step. A client's message
@@ -1526,10 +1530,10 @@ func sentEvent(msg *run.Message) machine.Event {
 }
 
 // first takes the first step of a run from the point where its
-// definition is read, and says whether its start was refused, or left for
-// another run, before any run exists.
+// definition is read, and says whether its start was refused before any run
+// exists.
 func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
-	p, st := b.p, b.st
+	st := b.st
 	def, problems, err := b.checked(s)
 	if err != nil {
 		return false, err
@@ -1537,13 +1541,10 @@ func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
 	b.def = def
 	call := isCall(s)
 	given := start.isSend()
-	if len(problems) == 0 {
-		if given, refused = b.taken(start, def, call); refused {
-			return true, nil
-		}
-	}
-	if lost, err := b.claimed(s, start); err != nil || lost {
-		return lost, err
+	if given && len(problems) == 0 && !machine.Receives(def) {
+		// A flow or an agent takes no sent event: a send that starts one
+		// is its start alone.
+		given, b.events = false, nil
 	}
 	gone, refused, err := b.ownCopy(s, start, call)
 	if err != nil || refused {
@@ -1567,13 +1568,15 @@ func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
 	if len(problems) == 0 {
 		st.Input, st.Title = read.Input, read.Title
 	}
-	// A transient run whose file limits its runs takes a key file under its
-	// own ID, so that its location counts it. It is freed as a key is.
-	if st.Lifetime == machine.LifetimeTransient && def.Runs > 0 {
-		if _, err := p.claim(b.id, store.Key(p.ctl, st.Location, b.id), b.id, start.name); err != nil {
-			return false, err
+	// A keyed run or a singleton takes its key's file, and a transient run
+	// whose file limits its runs one under its own ID, so that its location
+	// counts it, before the step is written. It is freed as the run ends.
+	st.Counted = st.Lifetime == machine.LifetimeTransient && def.Runs > 0
+	if at, ok := held(b.id, st); ok {
+		b.out.claim, b.out.start = &delivery.Claim{Run: b.id, Start: start.name, At: at}, start
+		if st.Counted {
+			b.out.claim.Limit = def.Runs
 		}
-		st.Counted = true
 	}
 	b.use(start)
 	b.record(machine.Event{Name: machine.Start, Data: st.Input}, start, false)
@@ -1631,50 +1634,6 @@ func (b *build) checked(s *run.Start) (*machine.Definition, machine.Problems, er
 		return &machine.Definition{}, machine.Problems{{Text: err.Error()}}, nil
 	}
 	return nil, nil, err
-}
-
-// taken says whether the location's file takes what starts the run: a send
-// only where the file takes the event, and a call only where it takes the
-// caller. given says the run is given the event that started it: a flow or
-// an agent takes no sent event, so a send that starts one is its start
-// alone. A call's receive: is read as for the event call.
-func (b *build) taken(start *arrival, def *machine.Definition, call bool) (given, refused bool) {
-	given = start.isSend()
-	if given {
-		if why := b.refuses(start.msg, def); why != "" {
-			b.undeliver(start, why)
-			return false, true
-		}
-		if !machine.Receives(def) {
-			given, b.events = false, nil
-		}
-	}
-	if call && !b.receives(def, start.msg.Sender, machine.Call) {
-		b.noCall(start, fmt.Sprintf("%s does not receive a call from %s", b.st.Location, delivery.AddressText(start.msg.Sender)))
-		return false, true
-	}
-	return given, false
-}
-
-// claimed takes the key of a keyed run or a singleton, before anything of
-// the run is written, so a run that loses it has done nothing. A send that
-// loses it moves on to the run that has it, and a start of a singleton a
-// later submit started again is left.
-func (b *build) claimed(s *run.Start, start *arrival) (lost bool, err error) {
-	p, st := b.p, b.st
-	if st.Lifetime != machine.LifetimeKeyed && st.Lifetime != machine.LifetimeSingleton {
-		return false, nil
-	}
-	inUse, err := p.claim(b.id, store.Key(p.ctl, st.Location, s.Key), s.Key, start.name)
-	switch {
-	case err != nil || inUse == "":
-		return false, err
-	case start.isSend():
-		b.move(start)
-	default:
-		b.drop(start)
-	}
-	return true, nil
 }
 
 // ownCopy gives a run started at a location its own copy of the file

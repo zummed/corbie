@@ -14,7 +14,8 @@ import (
 //
 //  1. find the latest step, reading on from the number the head gives;
 //  2. finish that step first, if what it used is still waiting;
-//  3. give what is left to the next step and write it only-if-new;
+//  3. give what is left to the next step, take the key's file a first step
+//     claims, and write the step only-if-new;
 //  4. carry out what the entry asks for, bring the head up to date, and
 //     delete what the entry used.
 //
@@ -64,6 +65,9 @@ func (p *pass) advance(id string, waiting []*arrival) error {
 		taken, err := p.take(id, latest, waiting)
 		if errors.Is(err, errLeft) {
 			return nil // what is waiting waits for a later pass
+		}
+		if err == nil && taken.claim != nil {
+			taken, err = p.claim(id, taken)
 		}
 		if err != nil {
 			return err

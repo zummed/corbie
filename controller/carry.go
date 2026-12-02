@@ -23,15 +23,9 @@ import (
 // messages and wakes the entry names. Every write is only-if-new under a
 // name the entry gives, so doing any of it again is harmless.
 func (p *pass) finish(id string, step *run.Step) error {
-	// The step that ends a run frees its key before anything else: a
-	// singleton's is the empty key.
-	if st := &step.State; st.Status != run.Running && (st.Lifetime == machine.LifetimeKeyed || st.Lifetime == machine.LifetimeSingleton) {
-		if err := p.free(id, store.Key(p.ctl, st.Location, st.Key), st.Key); err != nil {
-			return err
-		}
-	}
-	if st := &step.State; st.Status != run.Running && st.Counted {
-		if err := p.free(id, store.Key(p.ctl, st.Location, id), id); err != nil {
+	// The step that ends a run frees its key's file before anything else.
+	if at, ok := held(id, &step.State); ok && step.State.Status != run.Running {
+		if err := delivery.Free(p.ctx, p.env(), id, at); err != nil {
 			return err
 		}
 	}

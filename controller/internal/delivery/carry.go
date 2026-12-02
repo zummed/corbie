@@ -1,7 +1,6 @@
 package delivery
 
 import (
-	"cmp"
 	"context"
 	"time"
 
@@ -27,7 +26,7 @@ func Reserve(ctx context.Context, env Env, asks []run.Ask) error {
 	}
 	return store.Each(ctx, env.SideBySide, len(starts), func(i int) error {
 		ask := starts[i]
-		return c.reserve(ask.Run, ask.Location, ask.Key, store.Message(c.ctl, c.ctl, ask.Message), false)
+		return c.reserve(ask.Run, Place{ask.Location, ask.Key}, store.Message(c.ctl, c.ctl, ask.Message), nil, false)
 	})
 }
 
@@ -36,15 +35,16 @@ func Reserve(ctx context.Context, env Env, asks []run.Ask) error {
 // names into the receiving run's record, then writes the message, and a
 // send job's result after it. A send action not delivered, or whose message
 // cannot be written, is noted in the sender's record; a send job or a call
-// job fails, and a client's receipt refuses it. Every write is only-if-new or only-if-unchanged, under a name
-// the answer gives, so Carry done again changes nothing.
+// job fails, and a client's receipt refuses it. Every write is only-if-new
+// or only-if-unchanged, under a name the answer gives, so Carry done again
+// changes nothing.
 func Carry(ctx context.Context, env Env, o Origin, ask *run.Ask) error {
 	c := &carrier{ctx: ctx, env: env, ctl: env.ID.Name}
 	if ask.Undelivered {
 		return c.refused(o, ask, ask.Text)
 	}
 	name := store.Message(c.ctl, c.ctl, ask.Message)
-	data, err := blob.CopyAll(ctx, env.Store, ask.Event.Data, c.ctl, store.Blobs(c.ctl, cmp.Or(ask.To, ask.Run)))
+	data, err := blob.CopyAll(ctx, env.Store, ask.Event.Data, c.ctl, blobsOf(c.ctl, ask))
 	if err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func Carry(ctx context.Context, env Env, o Origin, ask *run.Ask) error {
 	}
 	if ask.Key != "" && ask.Run != "" {
 		// A run whose start was not written holds no key.
-		if err := c.unreserve(ask.Run, ask.Location, ask.Key, name); err != nil {
+		if err := Free(ctx, env, ask.Run, Place{ask.Location, ask.Key}); err != nil {
 			return err
 		}
 	}
@@ -151,88 +151,6 @@ func (c *carrier) write(name string, msg *run.Message) (string, error) {
 		return "", nil
 	}
 	return "its name is taken by another message: " + name, nil
-}
-
-// reserve writes a key's file for the run a message to the key starts,
-// before the message is written, so a later send to the key finds that run.
-// A run that has begun has taken its key already, or has ended and freed
-// it, and is left as it is. A file naming another run that has the key is
-// kept, but where it is replaced: the run loses as it starts, and its start
-// moves on. A file whose run has ended, or never began, is replaced.
-func (c *carrier) reserve(id, location, key, start string, replace bool) error {
-	step, err := c.current(id)
-	if err != nil || step != nil {
-		return err
-	}
-	at := store.Key(c.ctl, location, key)
-	for {
-		file, mark, err := c.key(at, key)
-		if err != nil {
-			return err
-		}
-		how := store.OnlyIfNew
-		if mark != store.None {
-			how = store.OnlyIfUnchanged(mark)
-		}
-		if file != nil && file.Run == id {
-			return nil
-		}
-		if file != nil && !replace {
-			if live, err := c.live(file); err != nil || live {
-				return err
-			}
-		}
-		data, err := c.env.ID.Write(at, c.env.Now, time.Time{}, run.KeyFile{Key: key, Run: id, Start: start}, c.env.ID.Card)
-		if err != nil {
-			return err
-		}
-		if written, err := c.env.Store.Write(c.ctx, at, data, how); err != nil || written {
-			return err
-		}
-		// The file changed under the write: read it again.
-	}
-}
-
-// unreserve deletes the key's file written for the run a message starts,
-// where the message was not written: a file left would count against
-// limits: { runs }.
-func (c *carrier) unreserve(id, location, key, start string) error {
-	at := store.Key(c.ctl, location, key)
-	file, mark, err := c.key(at, key)
-	if err != nil || file == nil || file.Run != id || file.Start != start {
-		return err
-	}
-	_, err = c.env.Store.Delete(c.ctx, at, store.OnlyIfUnchanged(mark))
-	return err
-}
-
-// key reads a key's file: nil where there is none or it does not check.
-func (c *carrier) key(at, key string) (*run.KeyFile, store.Mark, error) {
-	file, mark, err := run.ReadKey(c.ctx, c.env.Store, c.env.ID.Card, c.env.ID, at, key)
-	if altered(err) {
-		err = nil
-	}
-	return file, mark, err
-}
-
-// live says whether the run a key's file names has the key: it is running,
-// or the message that starts it is still waiting.
-func (c *carrier) live(file *run.KeyFile) (bool, error) {
-	step, err := c.current(file.Run)
-	if err != nil || step != nil {
-		return step != nil && step.State.Status == run.Running, err
-	}
-	waiting, err := c.env.Store.ReadPart(c.ctx, file.Start, 0, 1)
-	return waiting != nil, err
-}
-
-// current reads a run's latest step: nil where it has none.
-func (c *carrier) current(id string) (*run.Step, error) {
-	step, err := run.Current(c.ctx, c.env.Store, c.env.ID.Card, c.env.ID, id)
-	if altered(err) {
-		return nil, nil
-	}
-	return step, err
 }
 
 // addressOf is the address an answer sends to.

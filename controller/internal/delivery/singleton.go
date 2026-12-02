@@ -21,9 +21,11 @@ type Singleton struct {
 }
 
 // Start starts a singleton for a submit, the origin: it writes the key's
-// file, which names the run, then the message that starts it, a root of
-// its location under the origin's name. Every write is only-if-new or
-// only-if-unchanged, so Start done again changes nothing.
+// file, which names the run and the runs it waits for, then the message
+// that starts it, a root of its location under the origin's name. Every
+// write is only-if-new or only-if-unchanged, so Start done again changes
+// nothing: one stopped between the two writes finds the runs it waits for
+// in the file.
 func Start(ctx context.Context, env Env, o Origin, s Singleton) error {
 	c := &carrier{ctx: ctx, env: env, ctl: env.ID.Name}
 	name := store.Message(c.ctl, c.ctl, o.Name)
@@ -32,12 +34,15 @@ func Start(ctx context.Context, env Env, o Origin, s Singleton) error {
 		return err
 	}
 	waits := s.Cancelled
-	if len(waits) == 0 && file != nil && file.Run != s.Run {
+	switch {
+	case file != nil && file.Run == s.Run:
+		waits = file.Replaces
+	case len(waits) == 0 && file != nil:
 		if waits, err = c.waits(file); err != nil {
 			return err
 		}
 	}
-	if err := c.reserve(s.Run, s.Location, "", name, s.Restart); err != nil {
+	if err := c.reserve(s.Run, Place{At: s.Location}, name, waits, s.Restart); err != nil {
 		return err
 	}
 	cause := o.Cause
@@ -50,7 +55,7 @@ func Start(ctx context.Context, env Env, o Origin, s Singleton) error {
 // waits gives the runs a singleton's start waits for where the submit
 // cancelled none: the run a key's file names, where it has the key, and,
 // while that run's own start is waiting, the runs it waits for.
-func (c *carrier) waits(file *run.KeyFile) ([]string, error) {
+func (c *carrier) waits(file *keyFile) ([]string, error) {
 	step, err := c.current(file.Run)
 	if err != nil || step != nil {
 		if step != nil && step.State.Status == run.Running {

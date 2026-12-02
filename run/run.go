@@ -579,30 +579,6 @@ func ReadHead(ctx context.Context, s store.Store, ctl identity.Card, name string
 	return nil, store.None, nil
 }
 
-// A KeyFile says which run a key names, and which message starts that run.
-type KeyFile struct {
-	Key   string `json:"key"`
-	Run   string `json:"run"`
-	Start string `json:"start"`
-}
-
-// ReadKey reads the file of a key, under its name at. It gives nil where
-// there is none. A file that does not check gives an error, and its mark.
-func ReadKey(ctx context.Context, s store.Store, ctl identity.Card, id *identity.Identity, at, key string) (*KeyFile, store.Mark, error) {
-	data, mark, err := s.Read(ctx, at)
-	if err != nil || mark == store.None {
-		return nil, mark, err
-	}
-	var file KeyFile
-	if _, err := identity.Read(data, at, ctl, id, &file); err != nil {
-		return nil, mark, fmt.Errorf("the file of a key: %w", err)
-	}
-	if file.Key != key {
-		return nil, mark, fmt.Errorf("the file of a key: %w", identity.ErrAltered)
-	}
-	return &file, mark, nil
-}
-
 // ReadStep reads one step entry of a record. It gives nil where there is
 // none.
 func ReadStep(ctx context.Context, s store.Store, ctl identity.Card, id *identity.Identity, name string, number int) (*Step, error) {

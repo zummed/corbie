@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -228,6 +229,37 @@ func Test_controller_send_not_delivered_says_why(t *testing.T) {
 	}
 }
 
+// A send is measured as Carry writes it, with the blobs its event names
+// copied into the receiving run's record: one that fits only before they
+// are copied is too large.
+func Test_controller_send_is_measured_as_it_is_written(t *testing.T) {
+	env := newEnv(t)
+	holder := "c2/20261010T110000.000Z-00000000aa"
+	facts := &delivery.Facts{Places: map[delivery.Place]*delivery.Target{{At: "/t/room", Key: "k1"}: {Holder: holder}}}
+	refs := func(n int, dir func(name string) string) []any {
+		var data []any
+		for i := range n {
+			name := fmt.Sprintf("%026d", i)
+			data = append(data, blob.Ref{At: dir(name), Type: "text/plain", Size: 1}.Value())
+		}
+		return data
+	}
+	copied := func(name string) string { return store.Blob("ctl", holder, name) }
+	located := func(name string) string { return store.LocationBlob("ctl", "/t/room", name) }
+	// The fewest blobs that make the send too large where they are in the
+	// holder's record already.
+	n := 0
+	for ; ; n += 20 {
+		if got := decide(t, env, facts, send("m.send", key("/t/room", "k1"), "said", refs(n, copied))); got.Undelivered {
+			break
+		}
+	}
+	got := decide(t, env, facts, send("m.send", key("/t/room", "k1"), "said", refs(n, located)))
+	if !got.Undelivered || !strings.HasPrefix(got.Text, "it is too large") {
+		t.Fatalf("a send of %d blobs to copy gives %+v", n, got)
+	}
+}
+
 // put signs a value and writes it, sealed to the controller, as the
 // controller writes its files.
 func put(t *testing.T, env delivery.Env, at string, value any) {
@@ -239,6 +271,25 @@ func put(t *testing.T, env delivery.Env, at string, value any) {
 	if _, err := env.Store.Write(ctx, at, data, store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// keyFile is a key's file as the controller writes it.
+type keyFile struct {
+	Key      string   `json:"key"`
+	Run      string   `json:"run"`
+	Start    string   `json:"start"`
+	Replaces []string `json:"replaces,omitempty"`
+}
+
+// readKey reads a key's file: nil where there is none.
+func readKey(env delivery.Env, at string) (*keyFile, error) {
+	data, mark, err := env.Store.Read(ctx, at)
+	if err != nil || mark == store.None {
+		return nil, err
+	}
+	var file keyFile
+	_, err = identity.Read(data, at, env.ID.Card, env.ID, &file)
+	return &file, err
 }
 
 // at0 is when the files a test writes were written.
@@ -273,8 +324,8 @@ func Test_controller_read_gives_what_each_address_needs(t *testing.T) {
 	room := stored(t, env, holder, "statechart: room\ninitial: a\nstates:\n  a: { on: { said: a } }\n")
 	own := stored(t, env, holder, "statechart: own\ninitial: a\nstates:\n  a: { on: { said: a } }\n")
 	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Definition: room, Lifetime: machine.LifetimeKeyed, Runs: 3})
-	put(t, env, store.Key("ctl", "/t/room", "k1"), run.KeyFile{Key: "k1", Run: holder, Start: "ctl/inbox/ctl/m"})
-	put(t, env, store.Key("ctl", "/t/room", "k3"), run.KeyFile{Key: "k3", Run: ended, Start: "ctl/inbox/ctl/n"})
+	put(t, env, store.Key("ctl", "/t/room", "k1"), keyFile{Key: "k1", Run: holder, Start: "ctl/inbox/ctl/m"})
+	put(t, env, store.Key("ctl", "/t/room", "k3"), keyFile{Key: "k3", Run: ended, Start: "ctl/inbox/ctl/n"})
 	running(t, env, holder, run.State{Machine: "own", Status: run.Running, Location: "/t/room", Tree: "/t", Key: "k1", Definition: own})
 	running(t, env, ended, run.State{Machine: "own", Status: run.Done, Location: "/t/room", Tree: "/t", Definition: own})
 
@@ -569,7 +620,7 @@ func Test_controller_singleton_start_writes_the_key_file_then_the_start(t *testi
 		if !slices.Equal(*written, []string{at, name}) {
 			t.Fatalf("the writes were %v", *written)
 		}
-		file, _, err := run.ReadKey(ctx, env.Store, env.ID.Card, env.ID, at, "")
+		file, err := readKey(env, at)
 		if err != nil || file == nil || file.Run != "c2/s1" || file.Start != name {
 			t.Fatalf("the key's file is %+v: %v", file, err)
 		}
@@ -606,12 +657,12 @@ func Test_controller_singleton_restart_replaces_the_run_that_has_the_key(t *test
 		running(t, env, holder, run.State{Status: run.Running, Location: "/t/one"})
 		start := store.Message("ctl", "ctl", "s0/one.start")
 		put(t, env, start, run.Message{Kind: run.KindStart, Run: waiting, Start: &run.Start{Location: "/t/one", Replaces: []string{holder}}})
-		put(t, env, at, run.KeyFile{Run: c.holder, Start: start})
+		put(t, env, at, keyFile{Run: c.holder, Start: start})
 		err := delivery.Start(ctx, env, submitted("submit"), delivery.Singleton{Run: "c2/s1", Location: "/t/one", Restart: c.restart})
 		if err != nil {
 			t.Fatal(err)
 		}
-		file, _, err := run.ReadKey(ctx, env.Store, env.ID.Card, env.ID, at, "")
+		file, err := readKey(env, at)
 		if err != nil || file == nil || file.Run != c.file {
 			t.Errorf("restart %v of the key %s leaves it to %+v: %v", c.restart, c.holder, file, err)
 		}
@@ -792,5 +843,78 @@ func Test_controller_move_writes_the_key_file_then_the_message(t *testing.T) {
 	}
 	if told := opened(t, env, note); told.Run != sender || told.Note != "the event said sent to /t/room#k1 went to the run "+moved.Run+", not "+ended {
 		t.Fatalf("the note is %+v", told)
+	}
+}
+
+// A run takes its key's file at its first step: a free key, or one whose
+// file names it already, is its own; one a running run has is that run's,
+// and is left; one whose run has ended is replaced. Free deletes the file
+// only where it names the run.
+func Test_controller_take_claims_a_key_and_free_lets_it_go(t *testing.T) {
+	env := newEnv(t)
+	first, second := "c2/20261010T110000.000Z-00000000aa", "c2/20261010T110000.000Z-00000000bb"
+	room := delivery.Place{At: "/t/room", Key: "k1"}
+	at := store.Key("ctl", "/t/room", "k1")
+	take := func(id string) string {
+		t.Helper()
+		holder, why, err := delivery.Take(ctx, env, delivery.Claim{Run: id, Start: "ctl/inbox/ctl/" + id[len(id)-2:], At: room})
+		if err != nil || why != "" {
+			t.Fatalf("%s takes the key: %q, %v", id, why, err)
+		}
+		return holder
+	}
+	holds := func() string {
+		t.Helper()
+		file, err := readKey(env, at)
+		if err != nil || file == nil {
+			t.Fatalf("the key's file is %+v: %v", file, err)
+		}
+		return file.Run
+	}
+	if holder := take(first); holder != "" || holds() != first {
+		t.Fatalf("a free key goes to %s, and its file names %s", holder, holds())
+	}
+	if holder := take(first); holder != "" {
+		t.Fatalf("a key taken again goes to %s", holder)
+	}
+	running(t, env, first, run.State{Status: run.Running, Location: "/t/room", Key: "k1"})
+	if holder := take(second); holder != first || holds() != first {
+		t.Fatalf("a key its running run has goes to %s", holder)
+	}
+	if err := delivery.Free(ctx, env, second, room); err != nil || holds() != first {
+		t.Fatalf("freed by another run, the key's file names %s: %v", holds(), err)
+	}
+	put(t, env, store.Step("ctl", first, 2), run.Step{Number: 2, Time: at0, State: run.State{Status: run.Done, Location: "/t/room", Key: "k1"}})
+	if holder := take(second); holder != "" || holds() != second {
+		t.Fatalf("a key whose run has ended goes to %s", holder)
+	}
+	if err := delivery.Free(ctx, env, second, room); err != nil {
+		t.Fatal(err)
+	}
+	if file, err := readKey(env, at); file != nil || err != nil {
+		t.Fatalf("freed, the key's file is %+v: %v", file, err)
+	}
+}
+
+// A transient run its location counts takes a file under its own ID, and
+// one that would pass the location's limits: { runs } is refused. Its own
+// file, from a take done again, is not counted.
+func Test_controller_take_counts_a_transient_run_against_its_limit(t *testing.T) {
+	env := newEnv(t)
+	first, second := "c2/20261010T110000.000Z-00000000aa", "c2/20261010T110000.000Z-00000000bb"
+	claim := func(id string) delivery.Claim {
+		return delivery.Claim{Run: id, Start: "ctl/inbox/ctl/" + id[len(id)-2:], At: delivery.Place{At: "/t/pad", Key: id}, Limit: 1}
+	}
+	for range 2 {
+		if holder, why, err := delivery.Take(ctx, env, claim(first)); holder != "" || why != "" || err != nil {
+			t.Fatalf("the first run takes %q, %q: %v", holder, why, err)
+		}
+	}
+	holder, why, err := delivery.Take(ctx, env, claim(second))
+	if holder != "" || why != "/t/pad is at its limit of 1 runs" || err != nil {
+		t.Fatalf("the second run takes %q, %q: %v", holder, why, err)
+	}
+	if file, err := readKey(env, store.Key("ctl", "/t/pad", second)); file != nil || err != nil {
+		t.Fatalf("the refused run has the file %+v: %v", file, err)
 	}
 }

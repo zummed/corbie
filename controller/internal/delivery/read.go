@@ -92,13 +92,13 @@ type reader struct {
 func (r *reader) place(p Place) (*Target, error) {
 	s, ctl := r.env.Store, r.env.ID
 	t := &Target{}
-	file, _, err := run.ReadKey(r.ctx, s, ctl.Card, ctl, store.Key(ctl.Name, p.At, p.Key), p.Key)
+	file, _, err := readKey(r.ctx, r.env, store.Key(ctl.Name, p.At, p.Key), p.Key)
 	if err != nil && !altered(err) {
 		return nil, err
 	}
 	if file != nil {
 		t.Holder = file.Run
-		if t.Running, err = r.running(file.Run); err != nil {
+		if t.Running, t.Waiting, err = r.holder(file); err != nil {
 			return nil, err
 		}
 	}
@@ -121,16 +121,50 @@ func (r *reader) place(p Place) (*Target, error) {
 	return t, nil
 }
 
+// holder reads the run a key's file names, as running reads it, and, where
+// it has no step, whether its start is still waiting.
+func (r *reader) holder(file *keyFile) (*Receiver, bool, error) {
+	step, err := r.step(file.Run)
+	switch {
+	case err != nil:
+		return nil, false, err
+	case step == nil:
+		waiting, err := r.env.Store.ReadPart(r.ctx, file.Start, 0, 1)
+		return nil, waiting != nil, err
+	}
+	running, err := r.receiver(file.Run, step)
+	return running, false, err
+}
+
 // running reads a run as an event is checked against it: nil where it has
 // no step or is not running.
 func (r *reader) running(id string) (*Receiver, error) {
+	step, err := r.step(id)
+	if err != nil {
+		return nil, err
+	}
+	return r.receiver(id, step)
+}
+
+// step reads a run's latest step: nil where it has none, or the ID is no
+// run's.
+func (r *reader) step(id string) (*run.Step, error) {
 	if store.CheckRun(id) != nil {
 		return nil, nil
 	}
 	ctl := r.env.ID
 	step, err := run.Current(r.ctx, r.env.Store, ctl.Card, ctl, id)
-	if err != nil && !altered(err) || step == nil || step.State.Status != run.Running {
-		return nil, err
+	if altered(err) {
+		return nil, nil
+	}
+	return step, err
+}
+
+// receiver is a run's latest step as an event is checked against it: nil
+// where it is not running.
+func (r *reader) receiver(id string, step *run.Step) (*Receiver, error) {
+	if step == nil || step.State.Status != run.Running {
+		return nil, nil
 	}
 	st := &step.State
 	def, err := r.definition(st.Definition)

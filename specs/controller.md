@@ -265,10 +265,11 @@ The controller carries out a set or a remove only where the client may set there
 Addresses and `receive:` are written as machine.md says.
 
 1. While the sender's step is worked out, the controller checks `send:` in every permission layer of the sender. A refusal is `denied` (see permission.md).
-2. It names the receiving run, or the run the send or the call starts, from what the store held before the step. It checks there the receiver's `receive:`, the location's `limits: { runs }` and the message's size.
+2. It names the receiving run, or the run the send or the call starts, from what the store held before the step. It checks there the receiver's `receive:`, the location's `limits: { runs }` and the size of the message as it is written.
 3. When it carries out the step, it writes the key's file of a run the send starts, then the blobs the event names into the receiving run's record, then the message.
-4. The receiving run takes the message only if its `receive:` lists the sender, by default every location and the client of its own tree. A run checks the definition it started with, and a run about to start checks its location's file.
-5. The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`, whatever a client wrote.
+4. The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`, whatever a client wrote.
+
+`receive:` lists every location and the client of the receiver's own tree by default. A running receiver is checked against the definition it started with, and a run the send starts against its location's file.
 
 The sender's record names the run the step named, or the run the send started, and the receiving run's record names the sender.
 
@@ -336,7 +337,7 @@ A send to the address of a call the run has answered, or never took, is noted as
 
 ## Keyed runs
 
-A key's file is at its location (see store.md), named by the SHA-256 of the key. It holds the key, the run and the message that starts the run, signed by the controller and sealed to it.
+A key's file is at its location (see store.md), named by the SHA-256 of the key. It holds the key, the run, the message that starts the run and, for a singleton's start, the runs that start waits for, signed by the controller and sealed to it.
 
 A singleton's run is named the same way, by the file of the empty key, which the submit writes before the message that starts the run. A submit that starts a singleton again replaces the file; any other start leaves a file whose run has the key. A send to a singleton's `{ at }` never starts a run: with no running singleton it is noted as undelivered.
 
@@ -347,7 +348,7 @@ A transient run takes a key's file only where its file has `limits: { runs }`: t
 1. A send reads the file once, while the step is worked out, and the step names the run the event goes to: the run the file names or, when it names none at a keyed location, a new run. A carry-out done again goes to the same run.
 2. A message that starts a run at a key writes the key's file for that run, only-if-new, before the message is written, and deletes it when the message is too large to write. A run that has begun is left as it is.
 3. A message to a key carries the event, and what would start a run there. The new run's first step takes both, and the run with the key takes the event alone.
-4. A run checks `receive:`, then takes its key after its definition has been read and before anything of the run is written: the file is its own, or it writes it only-if-new. It then copies its location's file into its record. A run that loses has done nothing, and a run that is refused deletes the file written for it.
+4. A run takes its key once its first step is worked out, and before the step is written: the file is its own, or it writes it only-if-new. A run that loses writes no step, and a run that is refused deletes the file written for it.
 5. A run's last step is written, then its key's file is deleted, then the step is carried out.
 
 A run's next step is worked out only after its last step is carried out, and a client's sends are routed in the order it sent them. So every send from one run to a key goes to the run the first of them started, while that run runs, and so does every send from one client.

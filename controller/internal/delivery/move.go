@@ -61,8 +61,6 @@ type movedFacts struct {
 	// Target is what a send reads of the event's place, with no holder
 	// where the run the key's file names does not have the key.
 	*Target
-	// waiting says the holder has not begun, and its start is waiting.
-	waiting bool
 	// begun says, of the run the message names and the run its start
 	// names, whether each has a step.
 	begun map[string]bool
@@ -80,22 +78,10 @@ func (c *carrier) readMoved(msg *run.Message) (*movedFacts, error) {
 		return nil, err
 	}
 	f := &movedFacts{Target: t, begun: map[string]bool{}}
-	if t.Holder != "" && t.Running == nil {
-		file, _, err := c.key(store.Key(c.ctl, msg.To.At, key), key)
-		if err != nil {
+	if t.Holder != "" && t.Running == nil && !t.Waiting {
+		t.Holder = ""
+		if err := c.count(t, msg.To.At); err != nil {
 			return nil, err
-		}
-		has := false
-		if file != nil && file.Run == t.Holder {
-			if has, err = c.live(file); err != nil {
-				return nil, err
-			}
-		}
-		if f.waiting = has; !has {
-			t.Holder = ""
-			if err := c.count(t, msg.To.At); err != nil {
-				return nil, err
-			}
 		}
 	}
 	for _, id := range []string{msg.Run, startOf(msg)} {
@@ -140,7 +126,7 @@ func (m Moved) aim(f *movedFacts) (to *run.Message, starts bool, why string) {
 	case id != "" && id == msg.Run:
 		return nil, false, "" // it has the key after all
 	case id != "":
-		if keyed && f.waiting && msg.Start != nil {
+		if keyed && f.Waiting && msg.Start != nil {
 			// The holder's start may have been sent after this event: the
 			// run begins with whichever of the two sorts first, so the
 			// sender's events reach it in order.
@@ -196,7 +182,7 @@ func movable(env Env, m Moved, f *movedFacts, msg *run.Message) (string, error) 
 		receiver = &Receiver{ID: msg.Run, Location: msg.To.At, Tree: f.File.Tree, Definition: f.Definition}
 	}
 	if receiver != nil {
-		if why := receiver.Refuses(msg); why != "" {
+		if why := receiver.refuses(msg); why != "" {
 			return why, nil
 		}
 	}
@@ -209,7 +195,7 @@ func movable(env Env, m Moved, f *movedFacts, msg *run.Message) (string, error) 
 // Where another copy rewrote the message first, it writes nothing more.
 func (c *carrier) move(m Moved, msg *run.Message, starts bool) error {
 	if starts {
-		if err := c.reserve(msg.Run, msg.Start.Location, msg.Start.Key, m.Name, false); err != nil {
+		if err := c.reserve(msg.Run, Place{msg.Start.Location, msg.Start.Key}, m.Name, nil, false); err != nil {
 			return err
 		}
 	}

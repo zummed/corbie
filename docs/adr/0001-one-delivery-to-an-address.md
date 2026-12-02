@@ -9,6 +9,7 @@ Six parts of the controller each worked out which run a message to an address go
 | `Reserve` | writes the key's file of each run a step's answers start |
 | `Carry` | writes the blobs, then the message, or tells the sender why it was not delivered |
 | `Start` | writes a singleton's key's file, then its start, for a submit |
+| `Move` | reads, answers and writes an event moved on from a run that cannot take it |
 | `Take`, `Free` | a run's claim of its key's file, and the file's deletion (to come) |
 
 - An ask is an `Origin`, an address, and an event or the call job that asks. The origin is the sender, its step or message, the time, name and seed a new run takes, and the sender's depth.
@@ -25,8 +26,9 @@ Six parts of the controller each worked out which run a message to an address go
 
 ## Consequences
 
-- A run's `send:` action, send job and call job, a client's send and call, and a submit's start of a singleton, are its callers. An event moved to the run that has the key moves onto the package next, and keeps its own code until then.
+- A run's `send:` action, send job and call job, a client's send and call, a submit's start of a singleton, and an event moved on from a run that cannot take it, are its callers.
 - A singleton's start is seeded from the SHA-256 of the submit's message, which only its sender and the controller read: the blobs it names have random keys. A restart replaces the run that has the key; any other start leaves it the key.
+- No step records where a moved event goes, so `Move` reads, answers and writes in one call. It names a fresh run from the message's time and name and the run the event moves from: two copies of the controller name the same run, and it is never the run the event moves from.
 - A run's or a client's send or call has its `receive:` checked twice while the receiving run keeps its own check for the other callers.
 - The controller checks a client's ceiling before it asks, as it checks a run's layers, and writes a refusal by it, with `denied`, in the receipt itself.
 - `Decide` measures a message before its blobs are copied, so a message whose blob references grow as they are copied can pass the limit by a few bytes.

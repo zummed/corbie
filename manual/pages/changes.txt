@@ -23,6 +23,8 @@ fails, unless it reads that stage's failure.
   singleton as at a transient one.
 - A client's send that its ceiling refuses has `denied` in its receipt, with
   what was refused, the layer and the fix, as a client's call has.
+- An event that moves on from a run that has ended to another run is not
+  delivered when its message would be larger than 256 KiB.
 
 A `*.yaml` file in a tree is a machine when it names its type, in itself or
 in a file it includes, and no directory above it has a name starting with

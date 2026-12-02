@@ -70,7 +70,7 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-controller-20** A job written again by a repeated carry-out is the same job: the same name, the same due time, the same time until which it is good. A runner's mark goes once the due time has passed, and after that only the job's own due time stops it being run a second time. *Test:* `Test_controller_job_sent_again_keeps_name_and_due_time`
 
-**C-controller-21** A carry-out too large for one pass still finishes: how far it has got is noted in the record a batch at a time, and a later pass goes on from the note and does not spend its time doing again what an earlier one did. A pass on a serverless host has a fixed time, and one that begins each time from the first job of a thousand never reaches the last. *Test:* `Test_controller_carry_out_larger_than_a_pass_finishes`
+**C-controller-21** A carry-out too large for one pass still finishes: how far it has got is noted in the record a batch at a time, and a later pass goes on from the note and does not spend its time doing again what an earlier one did. A pass on a serverless host has a fixed time, and one that begins each time from the first job of a thousand never sends the last. *Test:* `Test_controller_carry_out_larger_than_a_pass_finishes`
 
 **C-controller-26** The names of a last step's events sort ahead of the name of its ending, and the events are written first. The parent takes its messages in the order of their names, also when it finds the events and the ending waiting together. *Test:* `Test_controller_stopped_between_last_events_and_ending_parent_sees_events_first`
 
@@ -101,7 +101,7 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-controller-33** The same attempt goes to the same runner also when it is carried out twice and the set of runners that qualify has changed in between; which runner it went to is settled once and found by every later copy. Two copies, or one copy repeating a carry-out, read the trusted runners at different moments, and each choosing from what it sees sends one job to two runners. *Test:* `Test_controller_attempt_goes_to_one_runner_when_runners_change`
 
-**C-controller-34** A job fails for want of a runner only when every trusted runner's tags have been read. If one cannot be read because the store is out of reach, the pass ends instead; passing it over fails a job for good because of a moment's trouble. *Test:* `Test_controller_unreadable_runner_ends_pass_not_run`
+**C-controller-34** A job fails for want of a runner only when every trusted runner's tags have been read. If one cannot be read because the store cannot be read, the pass ends instead; passing it over fails a job for good because of a moment's trouble. *Test:* `Test_controller_unreadable_runner_ends_pass_not_run`
 
 ## What the controller does for every machine
 
@@ -120,7 +120,7 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 **R-controller-56** The record shows each attempt, under the job's name with the attempt's number added, and each attempt at a job that is a machine is a new run of the child.
 *Accept:* after a job that took two attempts, the record holds the emits of both under names that differ only by the attempt's number, and a step entry shows the first failure. Parity case 62 for a child.
 
-**R-controller-58** Values an attempt emitted stand, and every value of the next attempt is delivered.
+**R-controller-58** Values an attempt emitted stay delivered, and every value of the next attempt is delivered.
 *Accept:* attempt one emits two values of a name the machine acts on and then throws: the machine has received both, they remain in the record, and nothing withdraws them when attempt two starts. Attempt two emits the same two values and a third: the machine receives all three, so it has five. *Test:* `Test_controller_a_restart_delivers_all_it_emits`
 
 **R-controller-68** A script job is cancelled by a message to the runner it was sent to.
@@ -162,7 +162,7 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-controller-56** A step of any other machine is taken in the controller's own process. *Test:* `Test_controller_owner_step_spawns_no_process`
 
-**C-controller-57** A step's process gives back what the machine asks for and nothing of the controller's: no name in the store, no runner, no status, no flag, no receipt, nothing of what the step used. The controller works out each of those by the code that serves every machine. That process can be taken over through a bug in what it runs, and what the controller takes from it is the only way it reaches the store. *Test:* `Test_controller_answer_says_nothing_of_what_a_step_used`, `Test_controller_answer_cannot_mark_a_job_as_from_above`, `Test_controller_answer_cannot_drop_a_made_machines_narrowing`, `Test_controller_answer_cannot_send_to_another_run`, `Test_controller_answer_cannot_forge_a_receipt`, `Test_controller_answer_cannot_cancel_another_runs_job`, `Test_controller_answer_cannot_take_a_message_name`, `Test_controller_answer_cannot_end_its_machine_by_saying_so` and `Test_controller_answer_of_a_made_machine_sends_to_no_address`
+**C-controller-57** A step's process gives back what the machine asks for and nothing of the controller's: no name in the store, no runner, no status, no flag, no receipt, nothing of what the step used. The controller works out each of those by the code that serves every machine. That process can be taken over through a bug in what it runs, and what the controller takes from it is all of it that is written to the store. *Test:* `Test_controller_answer_says_nothing_of_what_a_step_used`, `Test_controller_answer_cannot_mark_a_job_as_from_above`, `Test_controller_answer_cannot_drop_a_made_machines_narrowing`, `Test_controller_answer_cannot_send_to_another_run`, `Test_controller_answer_cannot_forge_a_receipt`, `Test_controller_answer_cannot_cancel_another_runs_job`, `Test_controller_answer_cannot_take_a_message_name`, `Test_controller_answer_cannot_end_its_machine_by_saying_so` and `Test_controller_answer_of_a_made_machine_sends_to_no_address`
 
 **C-controller-58** A made machine's name, type, `approve`, `keep`, limit on jobs, deny list, scripts and machines are read by the controller from its definition as plain JSON, in which nothing is compiled or evaluated. Its `keep` is no longer than its parent's, and its time limit, which an expression may give and so comes from the answer, no longer than the job that starts it allows. An answer that gave these could clear the marks of approval or outlive what the record above it may. *Test:* `Test_controller_answer_cannot_change_what_the_controller_holds`, `Test_controller_answer_cannot_outlast_its_job`, `Test_controller_keep_of_a_made_machine_is_no_longer_than_its_parents` and `Test_controller_answer_cannot_pass_what_its_definition_limits`
 
@@ -172,7 +172,7 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-controller-61** No step entry an answer leads to can end a controller, or stop its passes, when it is written, carried out, read after a restart or taken further. A step's process is a boundary, and a step that ended the controller would be found again by the next one. *Test:* `Test_controller_answer_holding_nothing_ends_no_controller`, `Test_controller_answer_with_strange_values_ends_no_controller`, `Test_controller_answer_ending_with_a_reference_to_nothing_ends_as_any_other`, `Test_controller_answer_of_an_agent_cannot_send_to_an_address` and `Test_controller_stored_step_with_hostile_content_ends_no_controller`
 
-**C-controller-62** A pass takes a step in a process of its own only if the step's whole time and 5 seconds fit in the time the host has left, and otherwise the step waits for the next call with no try spent. A host whose calls are too short for that fails the machine and says so. A host stops a pass at its limit, and a step cut off twice for that would fail a healthy machine. *Test:* `Test_controller_made_step_waits_for_a_call_with_time_for_it` and `Test_controller_made_step_too_long_for_any_call_fails_its_machine`
+**C-controller-62** A pass takes a step in a process of its own only if the step's whole time and 5 seconds fit in the time the host has left, and otherwise the step waits for the next call with no try spent. A host whose calls are too short for that fails the machine with the reason. A host stops a pass at its limit, and a step cut off twice for that would fail a healthy machine. *Test:* `Test_controller_made_step_waits_for_a_call_with_time_for_it` and `Test_controller_made_step_too_long_for_any_call_fails_its_machine`
 
 **C-controller-63** A message the controller sends itself that finds its name holding another message fails what it was for, with the reason. A carry-out done again finds the same message there, and that is no fault. A runner's inbox cannot be read, and only one job has a job's name. A write that goes unnoticed leaves a machine waiting for something that will never come. *Test:* `Test_controller_message_finds_its_name_taken` and `Test_controller_carry_out_done_again_finds_only_its_own_messages`
 
@@ -368,21 +368,21 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 **R-controller-98** The controller removes what is past keeping (finished runs, the older history of runs still running, receipts with the results of calls and their blobs, and uploads for runs that never started and for submits never taken) a little at a time as part of its passes, and a pass that has machines to advance does that first.
 *Accept:* with ten thousand finished runs past keeping and messages waiting, every waiting message is handled in the pass before anything is removed, each pass ends within its time having removed some, and after enough passes all are gone. What is removed and when is as the Runs rules say (R-run-33 to R-run-41, R-run-62, R-blob-29).
 
-**C-controller-44** How far housekeeping has got is not kept in memory: a controller started afresh for each pass still gets through all of it. On a serverless host every pass is a fresh start, and housekeeping that begins again from the first name each time never reaches the last. *Test:* `Test_controller_housekeeping_gets_through_all_across_fresh_starts`
+**C-controller-44** How far housekeeping has got is not kept in memory: a controller started afresh for each pass still gets through all of it. On a serverless host every pass is a fresh start, and housekeeping that begins again from the first name each time never removes the last. *Test:* `Test_controller_housekeeping_gets_through_all_across_fresh_starts`
 
 **C-controller-45** A message or a wake left for a run that has been removed is deleted. Nothing else will ever take it, and every pass would list it. *Test:* `Test_controller_message_for_removed_run_dropped`
 
 ## When things go wrong
 
-**R-controller-100** If the store cannot be reached nothing fails: the pass ends, and what was waiting is still waiting for the next one.
+**R-controller-100** If the store cannot be read or written nothing fails: the pass ends, and what was waiting is still waiting for the next one.
 *Accept:* the store refuses every request partway through a step and then answers again: no run is marked failed, no start is refused, no sender is treated as a stranger, no receipt says refused, and the run ends as it would have.
 
 **R-controller-101** A message too large to send, or a result too large to deliver, fails the job it belongs to with a reason, and nothing is left waiting for something that will never come.
 *Accept:* a job whose input, written inline, is larger than a message may be: the machine receives `failed` with an error saying the job could not be sent because it is too large, and no runner's inbox gains anything. A child ends with an inline output too large to pass to its parent: the parent receives `failed` for that job with an error saying the result is too large. After either, the run's head no longer counts that job, and no wake for it changes anything later.
 
-**C-controller-47** A step that could not finish because the store was out of reach, or because its pass was ending, is not a step that failed: nothing is written for it, and it is taken again in the next pass. The two look alike from where the step is called and must be told apart there. *Test:* `Test_controller_step_that_cannot_reach_store_is_not_a_failed_step`
+**C-controller-47** A step that could not finish because the store could not be read or written, or because its pass was ending, is not a step that failed: nothing is written for it, and it is taken again in the next pass. The two look alike from where the step is called and must be told apart there. *Test:* `Test_controller_step_that_cannot_reach_store_is_not_a_failed_step`
 
-**C-controller-48** A job that fails before anything is sent reaches its machine as a result does: as a message in the controller's own inbox, written during the carry-out under a name the entry gives. A failure found during a carry-out and held in memory is lost when the controller stops, and the machine waits for ever. *Test:* `Test_controller_job_that_cannot_be_sent_fails_though_controller_stops`
+**C-controller-48** A job that fails before anything is sent is given to its machine as a result is: as a message in the controller's own inbox, written during the carry-out under a name the entry gives. A failure found during a carry-out and held in memory is lost when the controller stops, and the machine waits for ever. *Test:* `Test_controller_job_that_cannot_be_sent_fails_though_controller_stops`
 
 ## Interfaces
 

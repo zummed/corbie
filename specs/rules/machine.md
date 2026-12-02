@@ -16,7 +16,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-machine-05** Everything a machine has done can be read back from its record.
 *Accept:* for a finished run, giving each step's recorded events to the machine in order, starting from nothing, reproduces every recorded state and every recorded request.
 
-**R-machine-06** A machine runs until it reaches an end of its own, is cancelled, or passes its timeout; one that is cancelled ends as cancelled and takes no further step, and one that is waiting costs nothing.
+**R-machine-06** A machine runs until a step of its own ends it, it is cancelled, or it passes its timeout; one that is cancelled ends as cancelled and takes no further step, and one that is waiting costs nothing.
 *Accept:* parity case 41: the root ends `cancelled` and its record holds no step after the cancel. A chart with no timeout waits on a ticket over a long stretch of simulated time with nothing arriving: no step is written for it and no job exists for it, and an answer at the end is taken as usual.
 
 ## Definitions
@@ -74,7 +74,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 ## Values
 
 **R-machine-21** A value that is exactly one expression takes the expression's value, whatever its type; text with expressions inside it is text with the values filled in; everything else is literal.
-*Accept:* `count: "${input.n}"` with the input `{ n: 3 }` gives the number 3, and with `{ n: [1, 2] }` gives the list. `"Look into ${input.topic}."` with the topic `the disk` gives `Look into the disk.` `n: 3`, `title: hello` and a nested map reach a job's input exactly as written.
+*Accept:* `count: "${input.n}"` with the input `{ n: 3 }` gives the number 3, and with `{ n: [1, 2] }` gives the list. `"Look into ${input.topic}."` with the topic `the disk` gives `Look into the disk.` `n: 3`, `title: hello` and a nested map arrive in a job's input exactly as written.
 
 **R-machine-24** Expressions are JavaScript, and an expression reads `input`, `values`, `run` and what its machine's type adds, and nothing else. `run` holds the run's `id`, its `location`, its `key`, its `address`, its `context` and its `tree`, the prefix of its tree. `run.key` is the key of a run at a keyed location, and null for any other run. `run.address` is `{ at, run }`, with `key` for a keyed run: the address `event.from` gives for the run's sends.
 *Accept:* `${input.urls.filter(u => u.startsWith("https")).length}` gives the number of matching items. A flow's expression that reads `states`, and an expression that names something outside the language itself such as `require` or `process`, are each refused when the definition is checked. `${run.id}` gives the run's ID in a flow's output, a statechart's final state, an agent's prompt and a limit's `timeout`, and `${run.location}` gives `/home/devices/boiler` and `${run.tree}` gives `/home` for a run there. A run there reads `run.key` as null and `run.address` as `{ at: /home/devices/boiler, run: <its ID> }`, and the run for the key `kitchen` at `/home/rooms/room` reads `kitchen` and `{ at: /home/rooms/room, key: kitchen, run: <its ID> }`. Parity case 137: the address a run hands out as `run.address` is the one its receiver reads as `event.from`. *Test:* `Test_machine_run_is_read_in_every_type`
@@ -150,12 +150,12 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 *Accept:* parity case 26 with the emitted value's own name in `on:`. A parent chart has a rule for `page` on a state with a job; once with the job a script that emits `page`, and once with the job a child chart that sends `page` to its parent, the parent's record shows an event of the same shape and the same transition taken.
 
 **R-machine-53** A parent can send a named event down to a child machine, and any other run is sent to by its address. No client, machine or script can send an event named `start`, `done`, `failed`, `timer` or `call`.
-*Accept:* parity case 33. Parity case 38: the bottom chart's event reaches the top only because the middle chart passes it on, and the answer comes down the same way. *Test:* `Test_machine_no_event_takes_a_name_of_corbies`, `Test_machine_emitted_value_takes_no_name_of_corbies` and `Test_runner_emit_cannot_take_a_name_of_corbies`
+*Accept:* parity case 33. Parity case 38: the bottom chart's event is delivered to the top only because the middle chart passes it on, and the answer comes down the same way. *Test:* `Test_machine_no_event_takes_a_name_of_corbies`, `Test_machine_emitted_value_takes_no_name_of_corbies` and `Test_runner_emit_cannot_take_a_name_of_corbies`
 
 **R-machine-55** A value a script emits goes to the machine that asked for the script, and to no machine above it unless that machine sends it on.
 *Accept:* parity case 37: the child chart's script emits two values, and the parent, which has a rule for them on the state that runs the child, never takes it.
 
-**R-machine-56** The client that owns a root's tree stands where a parent would: it can send the root named events by its address, and what the root sends up is written in its record, where the client and any watcher can see it.
+**R-machine-56** The client that owns a root's tree takes the place of its parent: it can send the root named events by its address, and what the root sends up is written in its record, where the client and any watcher can see it.
 *Accept:* a client sends `go` with data to a root chart that has a rule for it; the chart receives an event named `go`, from `{ client }`, with that data, and takes the rule. Parity case 23's chart is run; its record holds the three events it sent to its parent, in the order sent, and a client following the record sees each.
 
 **R-machine-58** Events sent from one run to another, between a parent and a child or by address, arrive once each and in the order they were sent, across steps as well as within one.
@@ -164,10 +164,10 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-machine-61** An event sent to a child the sender knows is not running is noted in the sender's record as undelivered and fails nothing; one sent to a child that has ended before the sender has heard so is dropped by the child.
 *Accept:* parity case 94: the parent's record notes the event `hello` as undelivered, and the parent carries on.
 
-**R-machine-63** An event sent up reaches the parent whatever the two types are, and the parent's type handles it in its own way.
+**R-machine-63** An event sent up is delivered to the parent whatever the two types are, and the parent's type handles it in its own way.
 *Accept:* a chart under a chart: parity case 33. A chart under a flow: parity case 50, where the event is one of that stage's emitted items. A chart under an agent: parity case 103, received and ignored. A flow whose `emit:` names a stage, under a flow, under a chart and under an agent: the parent receives each item as the stage emits it. An agent child sends nothing up under any parent.
 
-**R-machine-64** An event sent down reaches the child whatever its type, and the child's type handles it in its own way.
+**R-machine-64** An event sent down is delivered to the child whatever its type, and the child's type handles it in its own way.
 *Accept:* chart to chart: parity case 33. Chart to flow: parity case 45. Chart to agent: parity case 87. A flow and an agent have nothing to send with, so there are no other pairings.
 
 **C-machine-17** An event sent down before the child has taken its first step waits for the child; it is not counted as undelivered. A parent may send in the very step that starts the child, and the start and the event travel separately. *Test:* `Test_machine_event_sent_before_child_starts_is_kept`
@@ -238,7 +238,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 
 **C-machine-33** An included file is read as a definition is: a number is a number, a plain value YAML would read as a date or a time stays the text written, and an empty file is refused, as an empty definition is. A file that is a list is included only into a list. Read otherwise, `restart: { limit: 2 }` in a job is refused and an unquoted `2026-01-02` changes before any expression sees it. *Test:* `Test_machine_included_file_is_read_as_a_definition_is`
 
-**C-machine-34** A definition and what is below it write out at most 1,000 includes, a file reached by two routes counting each time, and the rest are refused. Files that each include the next twice grow past what a process can hold from a few bytes each, and they do not lead back to themselves. *Test:* `Test_machine_includes_are_limited`
+**C-machine-34** A definition and what is below it write out at most 1,000 includes, a file included by two routes counting each time, and the rest are refused. Files that each include the next twice grow past what a process can hold from a few bytes each, and they do not lead back to themselves. *Test:* `Test_machine_includes_are_limited`
 
 **C-machine-35** A problem in an included file names that file, and a problem in what a definition writes itself does not. A place alone would send an author to the wrong file. *Test:* `Test_machine_include_problems_name_the_file`
 
@@ -282,7 +282,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-machine-82** A machine waits for a person or an outside system by waiting on a ticket, which its step creates as a random value and hands to whoever should answer.
 *Accept:* the review chart enters `waiting`; its head gives the ticket's name and not its value, the value is in its record, two runs of the chart get different values, and run as a child with a send that reads `${tickets.verdict}`, it gives its parent the value its record holds.
 
-**R-machine-84** A client answers by naming the run and the ticket and giving a value; the value arrives as the event's data, any client that holds the ticket may answer, and what the answer says about who gave it reaches the machine as given, unchecked.
+**R-machine-84** A client answers by naming the run and the ticket and giving a value; the value arrives as the event's data, any client that holds the ticket may answer, and what the answer says about who gave it is given to the machine as written, unchecked.
 *Accept:* parity case 21. A second client, enrolled with the controller but not the one that started the run, answers with the ticket `{ by: "anyone", ok: true }`: the answer is taken, the machine receives an event with exactly that data, and that client's receipt says it was taken.
 
 **R-machine-87** A ticket is answered once, and the receipt for an answer says whether it was the one taken.
@@ -302,7 +302,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 *Accept:* parity case 66: the two items the hook says yes to run, the other two appear with an error, and nothing was ever sent to a runner for them. Parity case 65: the note is in the error. Parity case 146: the hook gives the input 100 for the item 900, and the job runs with 100. Parity case 151: a root's hook gives the input of a job two machines below it.
 
 **R-machine-168** After a job ends `done`, its `after` hooks run one at a time, and then the machine is given the outcome. A hook that returns `{ ok: true }` gives the machine the job's output, or the `output` the hook gives in its place. A job a hook refuses fails, with the hook's name and its note. No `after` hook runs for a job that failed or never started.
-*Accept:* parity case 144: one tool's result reaches the model as the hook gave it, and the other as a failure with the hook's note. Parity case 150: a hook gives the output of a job that is a child machine. Parity case 147: the hook after `refund` runs for the job that ran, and not for the one a hook denied.
+*Accept:* parity case 144: one tool's result is given to the model as the hook gave it, and the other as a failure with the hook's note. Parity case 150: a hook gives the output of a job that is a child machine. Parity case 147: the hook after `refund` runs for the job that ran, and not for the one a hook denied.
 
 **R-machine-106** A hook whose `when:` cannot be evaluated, that cannot be filled in or started, that fails, or whose result is neither `{ ok: true }` nor `{ ok: false }` refuses the job. A hook that is a send returns nothing, and refuses nothing.
 *Accept:* parity case 76: the first child's hook fails, the second's result holds no `ok`, and neither held job starts. An agent whose hook's input reads a field its input does not have: the held call is denied with an error naming `hooks.check.before.input`, and the agent carries on (`TestAgentHookThatCannotBeFilledDenies`). Parity case 147: a hook that sends to `log` refuses nothing. *Test:* `Test_machine_denial_says_why_a_hook_refused`, `Test_machine_hook_whose_when_cannot_be_evaluated_denies`
@@ -334,7 +334,7 @@ The detailed rules behind the [Machines overview](../machine.md). Area code: `ma
 **R-machine-115** A machine run as a hook takes no hook from above it, and the `approve:` lists above it mark none of its jobs: one that marks a job and has no `before` hook of its own is refused.
 *Accept:* parity case 77.
 
-**C-machine-21** A hook's input and permissions are filled from the input of the machine that declares it and from the job, its `allow:` scopes from that machine's input alone, and its job runs with the layers of that machine. The permissions and secrets of a hook from above go into the hook's own job and into no other job of the machine below. A job's input could otherwise widen what the hook may reach, and any job in a child could name the secrets its parent gave the hook. *Test:* `Test_machine_hook_from_above_filled_from_declaring_machine`
+**C-machine-21** A hook's input and permissions are filled from the input of the machine that declares it and from the job, its `allow:` scopes from that machine's input alone, and its job runs with the layers of that machine. The permissions and secrets of a hook from above go into the hook's own job and into no other job of the machine below. A job's input could otherwise widen the hook's permissions, and any job in a child could name the secrets its parent gave the hook. *Test:* `Test_machine_hook_from_above_filled_from_declaring_machine`
 
 ## Words from outside
 

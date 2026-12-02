@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -39,6 +38,9 @@ type taken struct {
 	// left says the step is left for a later pass, and more that the next
 	// pass is to begin at once.
 	left, more bool
+	// due is when the run is next to be looked at, where a first step
+	// waits.
+	due time.Time
 }
 
 // dropped is a message or a wake that led to no step. A client's message
@@ -94,8 +96,9 @@ type build struct {
 }
 
 // take gives what is waiting for a run to its next step. It reads the run's
-// definition, works the step out, and while the step lacks facts, reads
-// them, or runs the step's process, and works it out again.
+// definition, or the file recorded at the location its first step starts
+// from, works the step out, and while the step lacks facts, reads them, or
+// runs the step's process, and works it out again.
 func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, error) {
 	// Messages are taken before wakes, whatever order they were found in: a
 	// result that has arrived wins over its own due time.
@@ -108,11 +111,15 @@ func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, er
 		}
 		return 1
 	})
-	f, client := newFacts(), store.RunClient(id)
-	if latest != nil && latest.State.Status == run.Running {
-		if err := p.fill(f, &needs{defs: []blob.Ref{latest.State.Definition}}, client); err != nil {
-			return nil, err
-		}
+	f, client, first := newFacts(), store.RunClient(id), &needs{}
+	switch {
+	case latest == nil:
+		first.locations = startsAt(id, waiting)
+	case latest.State.Status == run.Running:
+		first.defs = []blob.Ref{latest.State.Definition}
+	}
+	if err := p.fill(f, first, client); err != nil {
+		return nil, err
 	}
 	for n := 1; ; n++ {
 		t, lacks, err := p.attempt(id, latest, waiting, f)
@@ -132,6 +139,21 @@ func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, er
 			return nil, err
 		}
 	}
+}
+
+// startsAt gives the location whose file a run's first step starts from,
+// as the start that is waiting names it, where there is one.
+func startsAt(id string, waiting []*arrival) []string {
+	for _, a := range waiting {
+		if !a.starts(id) {
+			continue
+		}
+		if s := a.msg.Start; a.fromLocation() && store.CheckLocation(s.Location) == nil {
+			return []string{s.Location}
+		}
+		return nil
+	}
+	return nil
 }
 
 // attempt works a run's next step out from the facts, and gives what it
@@ -1530,7 +1552,7 @@ func (b *build) initial(waiting []*arrival) (*taken, error) {
 	case start.kind == identity.Client && s.Allow != nil && s.Allow.Check() != nil:
 		b.refuse(start, "the list the run was started with: %v", s.Allow.Check())
 		return &b.out, nil
-	case start.isSend() || s.Location != "" && (s.Above == nil || isCall(s)) && (start.kind == identity.Client || start.kind == identity.Controller):
+	case start.fromLocation():
 		// A start of a location: the run begins from the file recorded
 		// there. A client's start of a location in another client's tree
 		// is a call, which starts a run under that client.
@@ -1576,6 +1598,14 @@ func (b *build) initial(waiting []*arrival) (*taken, error) {
 	return b.done()
 }
 
+// fromLocation says a start begins a run from the file recorded at its
+// location: a send that starts a run, a call, or the start of a root by a
+// client or the controller.
+func (a *arrival) fromLocation() bool {
+	s := a.msg.Start
+	return a.isSend() || s.Location != "" && (s.Above == nil || isCall(s)) && (a.kind == identity.Client || a.kind == identity.Controller)
+}
+
 // sentEvent is the event a message sent to an address gives the run.
 func sentEvent(msg *run.Message) machine.Event {
 	return machine.Event{Name: msg.Event.Name, Data: msg.Event.Data, Sender: msg.Sender}
@@ -1586,9 +1616,9 @@ func sentEvent(msg *run.Message) machine.Event {
 // exists.
 func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
 	st := b.st
-	def, problems, err := b.checked(s)
-	if err != nil {
-		return false, err
+	def, problems, known := b.checked(s)
+	if !known {
+		return false, nil
 	}
 	b.def = def
 	call := isCall(s)
@@ -1606,9 +1636,7 @@ func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
 	b.narrowed(s, start)
 	read := &stepOut{Problems: problems}
 	if len(problems) == 0 && !gone {
-		if err := b.recorded(def); err != nil {
-			return false, err
-		}
+		b.recorded(def)
 		if read, err = b.readStep(s, start); err != nil || read == nil {
 			return false, err
 		}
@@ -1669,18 +1697,15 @@ func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
 	return false, err
 }
 
-// checked reads the definition a start names. The controller checks it
+// checked gives the definition a start names. The controller checks it
 // again with the same code as the client: it does not take a client's word.
 // One that does not pass gives its problems and an empty definition.
-func (b *build) checked(s *run.Start) (*machine.Definition, machine.Problems, error) {
-	def, err := b.p.definitionAt(s.Definition)
-	switch {
-	case err == nil:
-		return def, nil, nil
-	case errors.Is(err, machine.ErrDefinition):
-		return &machine.Definition{}, machine.Problems{{Text: err.Error()}}, nil
+func (b *build) checked(s *run.Start) (def *machine.Definition, problems machine.Problems, known bool) {
+	def, known, err := b.definitionAt(s.Definition)
+	if err != nil {
+		return &machine.Definition{}, machine.Problems{{Text: err.Error()}}, known
 	}
-	return nil, nil, err
+	return def, nil, known
 }
 
 // ownCopy gives a run started at a location its own copy of the file

@@ -35,6 +35,7 @@ type members struct {
 	mu      sync.Mutex
 	parties map[string]servedParty
 	cut     map[string]bool // the members cut off from the others
+	opened  []Store         // the stores the parties opened
 }
 
 type testMember struct {
@@ -148,7 +149,10 @@ func (c *members) start(tm *testMember) {
 	c.t.Cleanup(func() { c.stop(tm) })
 }
 
-// stop ends a member's process, as far as a test can.
+// stop ends a member's process, as far as a test can. Each party has seen
+// its connections to the member close, as it does at once on a computer that
+// is not busy: a change sent on one it had not yet seen close is half the
+// time a change whose outcome is not known.
 func (c *members) stop(tm *testMember) {
 	if tm.listening == nil {
 		return
@@ -156,6 +160,11 @@ func (c *members) stop(tm *testMember) {
 	_ = tm.listening.Close()
 	tm.member.Stop()
 	tm.listening, tm.listener = nil, nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, s := range c.opened {
+		s.(*served).client.CloseIdleConnections()
+	}
 }
 
 func (c *members) address(of ...*testMember) string {
@@ -184,6 +193,9 @@ func (c *members) as(p Party, of ...*testMember) Store {
 	if err != nil {
 		c.t.Fatal(err)
 	}
+	c.mu.Lock()
+	c.opened = append(c.opened, s)
+	c.mu.Unlock()
 	return s
 }
 
@@ -541,6 +553,9 @@ func Test_store_members_a_party_is_told_the_members_addresses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.mu.Lock()
+	c.opened = append(c.opened, s)
+	c.mu.Unlock()
 	did(t)(s.Write(ctx, "a/one", []byte("1"), OnlyIfNew))
 	hosts := func(address string) []string {
 		hosts, err := ServedHosts(address)

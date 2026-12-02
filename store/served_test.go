@@ -295,15 +295,20 @@ func Test_store_served_directory_tells_a_waiting_party(t *testing.T) {
 	defer stop()
 	other, stopOther := f.as(Party{Kind: Runner, Name: "run2", Controller: "ctl"}).Notice("run/inbox")
 	defer stopOther()
-	// The asking has to have reached the server before the write.
-	time.Sleep(200 * time.Millisecond)
-	if _, err := f.directory.Write(ctx, "run/inbox/ctl/job1", []byte("job"), OnlyIfNew); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-told:
-	case <-time.After(5 * time.Second):
-		t.Fatal("a runner waiting on its inbox was not told of a job written there")
+	// A job is written each moment until the runner is told: the first may
+	// be written before its asking has reached the server.
+	for i, end := 0, time.After(5*time.Second); ; i++ {
+		if _, err := f.directory.Write(ctx, fmt.Sprintf("run/inbox/ctl/job%d", i), []byte("job"), OnlyIfNew); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-told:
+		case <-time.After(50 * time.Millisecond):
+			continue
+		case <-end:
+			t.Fatal("a runner waiting on its inbox was not told of a job written there")
+		}
+		break
 	}
 	select {
 	case <-other:
@@ -353,6 +358,35 @@ func Test_store_served_directory_tries_outlast_a_restart(t *testing.T) {
 	}
 }
 
+// A request whose connection breaks before all of it is written was not
+// sent: no server acts on half a request. A party's kept connection to a
+// process that was stopped breaks so, and the write goes on a new one.
+func Test_store_served_directory_half_sent_is_not_sent(t *testing.T) {
+	f := newServedDirectory(t)
+	s := f.as(Party{Kind: Client, Name: "cli", Controller: "ctl"})
+	var broken atomic.Bool
+	f.between = func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/write" && broken.CompareAndSwap(false, true) {
+				// Closed with the value unread: the party is still writing it.
+				conn, _, err := http.NewResponseController(w).Hijack()
+				if err == nil {
+					_ = conn.Close()
+				}
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	value := bytes.Repeat([]byte("v"), 32<<20)
+	if done, err := s.Write(ctx, "ctl/uploads/cli/a/big", value, OnlyIfNew); !done || err != nil {
+		t.Fatalf("an only-if-new write cut off as it was sent: %v %v", done, err)
+	}
+	if got, _, err := f.directory.Read(ctx, "ctl/uploads/cli/a/big"); err != nil || !bytes.Equal(got, value) {
+		t.Fatalf("the value was written as %d bytes: %v", len(got), err)
+	}
+}
+
 // What goes wrong on the serving machine is told to that machine. The party
 // is told only that something did, at once, and not as a store it cannot
 // reach.
@@ -399,9 +433,12 @@ func Test_store_served_directory_failure_names_nothing_of_the_machine(t *testing
 func Test_store_served_directory_stopping_answers_what_it_has_in_hand(t *testing.T) {
 	f := newServedDirectory(t)
 	var closing []string
-	answered := make(chan struct{}, 4)
+	asked, answered := make(chan struct{}, 4), make(chan struct{}, 4)
 	f.between = func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/wait" {
+				asked <- struct{}{}
+			}
 			next.ServeHTTP(w, r)
 			if r.URL.Path == "/wait" {
 				closing = append(closing, w.Header().Get("Connection"))
@@ -411,7 +448,11 @@ func Test_store_served_directory_stopping_answers_what_it_has_in_hand(t *testing
 	}
 	_, stop := f.as(Party{Kind: Runner, Name: "run", Controller: "ctl"}).Notice("run/inbox")
 	defer stop()
-	time.Sleep(200 * time.Millisecond) // the asking has reached the server
+	select {
+	case <-asked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a party waiting on its inbox did not ask the server")
+	}
 	f.server.Stop()
 	select {
 	case <-answered:
@@ -530,11 +571,11 @@ func Test_store_served_directory_cuts_off_a_silent_party(t *testing.T) {
 	// Slow and never silent for so long: written, though the whole value
 	// takes longer than the timeout.
 	slow, answered := f.sending("cli", "ctl/uploads/cli/a/slow")
-	for range 8 {
+	for range 20 {
 		if _, err := slow.Write([]byte("x")); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	if err := slow.Close(); err != nil {
 		t.Fatal(err)

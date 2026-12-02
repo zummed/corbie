@@ -333,9 +333,12 @@ func (s *served) once(ctx context.Context, origin string, c call) (a servedAnswe
 	silence.Stop() // it begins when the request is sent
 	defer silence.Stop()
 	heard := func() { silence.Reset(servedSilence) }
+	// A request is sent once all of it is written: no server acts on part
+	// of one.
 	var sent atomic.Bool
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteHeaders:   func() { sent.Store(true); heard() },
+		WroteHeaders:   heard,
+		WroteRequest:   func(w httptrace.WroteRequestInfo) { sent.Store(w.Err == nil) },
 		Got1xxResponse: func(int, textproto.MIMEHeader) error { heard(); return nil },
 	})
 	req, err := http.NewRequestWithContext(ctx, c.method, target, body)
@@ -358,9 +361,10 @@ func (s *served) once(ctx context.Context, origin string, c call) (a servedAnswe
 		// The other connections kept to the server are as likely gone as
 		// this one: the next try starts on a new one.
 		s.client.CloseIdleConnections()
-		// A request that never found the server, or found another computer
-		// in its place, was never sent. A value the server did not ask for
-		// was not sent either, and the server has nothing to act on.
+		// A request that never found the server, found another computer in
+		// its place, or broke before all of it was written, was never sent.
+		// A value the server did not ask for was not sent either, and the
+		// server has nothing to act on.
 		s.turn(origin, "")
 		return a, sent.Load() && (c.read == nil || c.read()), withoutAddress(err)
 	}

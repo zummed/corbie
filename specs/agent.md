@@ -385,7 +385,9 @@ A run that carries a conversation on runs nothing for it at its start. The conve
 - that toolkit is not marked `approve: true`;
 - a list whose names are a blob names a blob the conversation holds, and a stored list holds the reference of a blob.
 
-A list that is kept is open from the first turn, as the model was shown it: its tools are offered, and its instructions are in the conversation and are not given again at the start. The model opens it again as it opens any toolkit that is open. A toolkit with `open: true` that is kept is not opened again. Any other list is passed over, and the model opens that toolkit with `open`.
+A kept list is open from the first turn, as the model was shown it: its tools are offered, and its instructions are in the conversation and are not given again at the start. The model opens it again as it opens any open toolkit, and a kept toolkit with `open: true` is not opened again.
+
+The run passes over any other list, and the model opens that toolkit with `open`.
 
 - Every call is the job of that toolkit, which hooks hold and the toolkit checks at its location. A kept list that misdescribes a tool misleads the model, and the toolkit refuses the call.
 - The run keeps each task whose `toolkit` it has, as a toolkit that is offered, and the model resumes it by its name. A task's state is the claim of whoever wrote the conversation.
@@ -405,7 +407,7 @@ The first time a blob is to be shown, a job named `preview` looks at it, between
 
 A blob of a type the model's service takes as content, an image or a document, is also sent to the model as it is, beside its handle, from the turn it is first shown. Any other blob is only its handle, and the model works on it with its tools.
 
-The model uses the handle's name to refer to the blob. The agent turns names into references before a tool is run, and references into handles before the model sees anything. A blob's key never reaches a model by any path, including inside the contents of another blob.
+The model uses the handle's name to refer to the blob. The agent turns names into references before a tool is run, and references into handles before the model sees anything. The agent never sends a blob's key to a model by any path, including inside the contents of another blob.
 
 Every agent has tools for working with blobs without reading them whole: one to read a range of items, one to search, and one to run a few lines of code over a blob and get back only the answer. They are ordinary scripts, allowed nothing from the definition's lists. A tool result too large to show is stored as a blob, by the job that makes its preview, and the model is given its handle.
 

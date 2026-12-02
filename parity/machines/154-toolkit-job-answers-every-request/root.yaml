@@ -1,4 +1,4 @@
-# The toolkit has one job, which answers every request. The entry its
+# The toolkit has one job, which answers every request. The tool its
 # answer to an open gives holds a field of its own, at:, which is dropped.
 flow: caller
 stages:

@@ -9,8 +9,8 @@ import (
 	"github.com/zummed/corbie/machine/toolkit"
 )
 
-// agentOf gives an agent's model, its entries, each a card, and its hooks.
-// An entry that names a toolkit is marked by the jobs the run asked for
+// agentOf gives an agent's model, its tools, each a card, and its hooks.
+// A tool that names a toolkit is marked by the jobs the run asked for
 // through it.
 func agentOf(def *machine.Definition, a *agent.Agent, run *Run, w *walker) *Agent {
 	out := &Agent{Model: a.Model.Name, Turns: a.Turns, Tools: []Tool{}, Turn: run.latest().Turn}

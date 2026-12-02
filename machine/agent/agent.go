@@ -25,7 +25,7 @@ type Agent struct {
 	Model  Model  `json:"model"`
 	System string `json:"system,omitzero"`
 	Prompt any    `json:"prompt,omitzero"`
-	// Tools are the agent's entries: each a tool written in place, or a
+	// Tools are the agent's tools: each a job written in place, or a
 	// machine, which is one tool or, where it is a toolkit, a toolkit.
 	Tools map[string]*Tool `json:"tools,omitzero"`
 	// Turns is how many turns the agent has; twenty if it says nothing.
@@ -64,7 +64,7 @@ type Model struct {
 	ToolChanges bool `json:"tool_changes,omitzero"`
 }
 
-// Tool is an entry of an agent's tools. Written in place it is a named job
+// Tool is an item of an agent's tools:. Written in place it is a named job
 // a model may pick, with its description and the shape of its arguments, a
 // JSON Schema of an object. Written machine: or call: it names a machine,
 // whose description it takes: any machine is one tool, whose arguments are
@@ -74,19 +74,19 @@ type Tool struct {
 	// Agent says the tool's job is an agent: the model is shown what that
 	// agent replied, and not the conversation it had.
 	Agent bool `json:"agent,omitzero"`
-	// Toolkit says the machine the entry names is a toolkit.
+	// Toolkit says the machine the tool names is a toolkit.
 	Toolkit bool `json:"toolkit,omitzero"`
 	// Open says a toolkit is opened before the first turn.
 	Open bool `json:"open,omitzero"`
 	// When is a condition on the agent's input, checked when the run
-	// starts: the entry is offered only if it holds.
+	// starts: the tool is offered only if it holds.
 	When string `json:"when,omitzero"`
 }
 
-// place is where an entry of a name is in the definition.
+// place is where the tool of a name is in the definition.
 func place(name string) string { return "tools." + name }
 
-// Calls gives the locations the agent's entries written call: name in
+// Calls gives the locations the agent's tools written call: name in
 // full, whose machines a run reads as it starts.
 func (agentType) Calls(def *machine.Definition) []string {
 	var a Agent
@@ -297,19 +297,19 @@ func (agentType) Shape() *machine.Shape {
 		{Name: "call", Kind: machine.KindWord,
 			Description: "the location of a machine, in place of machine:. One in the same tree is written from its prefix and read with the tree; one written in full from / is read when the run starts"},
 		{Name: "input", Kind: machine.KindValue,
-			Description: "of an entry with machine: or call:, the names of the machine's input the entry fixes, which the model is not given; it reads the agent's input"},
-		{Name: "approve", Kind: machine.KindFlag, Description: "of an entry with machine: or call:, every job the entry starts needs approval, so each starts only after a hook before it"},
-		{Name: "meta", Kind: machine.KindValue, Description: "of an entry with machine: or call:, data of any kind, which hooks read as job.meta and nothing else reads"},
-		{Name: "open", Kind: machine.KindFlag, Description: "of an entry that names a toolkit: the toolkit is opened before the first turn"},
+			Description: "of a tool with machine: or call:, the names of the machine's input the tool fixes, which the model is not given; it reads the agent's input"},
+		{Name: "approve", Kind: machine.KindFlag, Description: "of a tool with machine: or call:, every job the tool starts needs approval, so each starts only after a hook before it"},
+		{Name: "meta", Kind: machine.KindValue, Description: "of a tool with machine: or call:, data of any kind, which hooks read as job.meta and nothing else reads"},
+		{Name: "open", Kind: machine.KindFlag, Description: "of a tool that names a toolkit: the toolkit is opened before the first turn"},
 		{Name: "when", Kind: machine.KindWord,
-			Description: "a condition, one expression of the agent's input, checked when the run starts: the entry is offered only if it holds"},
+			Description: "a condition, one expression of the agent's input, checked when the run starts: the tool is offered only if it holds"},
 	}}
 	return &machine.Shape{Name: "agent", What: "an agent", Fields: []machine.Field{
 		{Name: "model", Kind: machine.KindFields, Of: model, Description: "the model its turns are sent to"},
 		{Name: "system", Kind: machine.KindText, Description: "the system text"},
 		{Name: "prompt", Kind: machine.KindValue, Description: "what the agent is asked; an expression of its input"},
 		{Name: "tools", Kind: machine.KindNamed, Of: tool,
-			Description: "the agent's entries: each a tool written in place, or a machine named by its file or its location"},
+			Description: "the agent's tools: each a job written in place, or a machine named by its file or its location"},
 		{Name: "reply", Kind: machine.KindTypes, Description: "the shape of its reply where it is data: each name with the type of its value, or a JSON Schema with type: object"},
 		{Name: "conversation", Kind: machine.KindValue,
 			Description: "a conversation to carry on from: the conversation of an earlier agent's result, given whole"},
@@ -317,7 +317,7 @@ func (agentType) Shape() *machine.Shape {
 	}}
 }
 
-// fillTool reads one entry as written and adds it to the agent's tools.
+// fillTool reads one tool as written and adds it to the agent's tools.
 func fillTool(p *machine.Parser, a *Agent, shape *machine.Shape, place, name string, written any) {
 	tf := p.Fields(place, written, shape)
 	if tf == nil {
@@ -328,20 +328,20 @@ func fillTool(p *machine.Parser, a *Agent, shape *machine.Shape, place, name str
 		tf.Done()
 		return
 	}
-	p.OnlyNamed(tf, place, "an entry", "open")
-	tool := &Tool{ToolSpec: p.Tool(tf, place, "an entry", shortForm), When: tf.Cond("when")}
+	p.OnlyNamed(tf, place, "open")
+	tool := &Tool{ToolSpec: p.Tool(tf, place, shortForm), When: tf.Cond("when")}
 	tool.Agent = tool.Job != nil && p.MachineType(tool.Job.Machine) == "agent"
 	tf.Done()
 	a.Tools[name] = tool
 }
 
-// fillNamed reads an entry written with machine: or call:. Nothing else of
+// fillNamed reads a tool written with machine: or call:. Nothing else of
 // a tool is written for it: its job runs the machine with the input the
-// entry fixes, and one written call: holds send: for the location.
+// tool fixes, and one written call: holds send: for the location.
 func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
 	for _, field := range []string{"description", "args", "job"} {
 		if tf.Has(field) {
-			p.Problem(place+"."+field, "an entry with machine: or call: has no %s: the description and arguments come from the machine it names", field)
+			p.Problem(place+"."+field, "a tool with machine: or call: has no %s: the description and arguments come from the machine it names", field)
 		}
 	}
 	tf.Text("description")
@@ -349,7 +349,7 @@ func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
 	tf.Value("job")
 	tool := &Tool{When: tf.Cond("when"), Open: tf.Bool("open")}
 	var target *machine.Definition
-	tool.Job, tool.Machine, tool.Call, target = p.Named(tf, place, "an entry")
+	tool.Job, tool.Machine, tool.Call, target = p.Named(tf, place)
 	if target == nil {
 		// One that cannot be read has its problem, and a location in full
 		// is read when the run starts.
@@ -361,14 +361,14 @@ func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
 	return tool
 }
 
-// wrong is what is wrong with an entry that names a machine, at a place
-// under the entry's: .machine or .call, or .input.<name> for a name it fixes.
+// wrong is what is wrong with a tool that names a machine, at a place
+// under the tool's: .machine or .call, or .input.<name> for a name it fixes.
 type wrong = machine.Wrong
 
-// read gives an entry that names a machine its description from what is
-// read of that machine, and says what is wrong. A toolkit makes the entry a
+// read gives a tool that names a machine its description from what is
+// read of that machine, and says what is wrong. A toolkit makes the tool a
 // toolkit. Any other machine makes it one tool, whose arguments are the
-// machine's input without the names the entry fixes, and no other name. A
+// machine's input without the names the tool fixes, and no other name. A
 // blob in that input is the name the model was shown.
 func (t *Tool) read(m machine.Recorded) []wrong {
 	at, the := ".machine", "the machine "+t.Machine
@@ -380,9 +380,9 @@ func (t *Tool) read(m machine.Recorded) []wrong {
 		return []wrong{{At: at, Text: m.Refused}}
 	}
 	t.Description, t.Agent, t.Toolkit = m.Description, m.Type == "agent", m.Type == "toolkit"
-	out = append(out, m.Named(at, the, "entry", t.Call != "")...)
+	out = append(out, m.Named(at, the, t.Call != "")...)
 	if t.Open && !t.Toolkit {
-		out = append(out, wrong{At: ".open", Text: fmt.Sprintf("%s is no toolkit: open: is for an entry that names a toolkit", the)})
+		out = append(out, wrong{At: ".open", Text: fmt.Sprintf("%s is no toolkit: open: is for a tool that names a toolkit", the)})
 	}
 	fixed, _ := t.Job.Input.(map[string]any)
 	if t.Toolkit {
@@ -462,7 +462,7 @@ func (agentType) Fill(p *machine.Parser, f *machine.Fields) any {
 		fillTool(p, a, f.Of("tools"), "tools."+name, name, tools[name])
 	}
 	// The tool that opens a toolkit is Corbie's, and the agent itself
-	// answers it: it starts the job of the entry that names the toolkit.
+	// answers it: it starts the job of the tool that names the toolkit.
 	for _, name := range []string{openTool, toolkitsList, resumeTool} {
 		if _, taken := a.Tools[name]; taken {
 			p.Problem(place(name), "the tool %q has a name Corbie's own tools for toolkits have: open, with the list toolkits, and resume", name)
@@ -494,7 +494,7 @@ func (agentType) Fill(p *machine.Parser, f *machine.Fields) any {
 	}
 	p.Builtin(previewScript, previewSource)
 	p.Builtin(listScript, listSource)
-	p.Builtin(entryScript, entrySource)
+	p.Builtin(toolScript, toolSource)
 	a.Turn.Alone = true
 	if a.Model.check() == nil {
 		a.Turn.Allow = append(a.Model.permissions(), a.Turn.Allow...)
@@ -537,7 +537,7 @@ func (agentType) Check(c *machine.Checker, def *machine.Definition) {
 	}
 }
 
-// checkTool reports what is wrong with one entry.
+// checkTool reports what is wrong with one tool.
 func checkTool(c *machine.Checker, name string, tool *Tool) {
 	place := place(name)
 	c.Name(place, name)

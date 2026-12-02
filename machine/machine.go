@@ -414,19 +414,14 @@ type Wrong struct{ At, Text string }
 
 // Named says what is wrong with the machine for a tool that names it: it
 // has no description, which is the tool's, or a tool that calls it finds it
-// at a location that is not transient. what is the tool as its machine's
-// type knows it: "entry" for an agent's, "tool" for a toolkit's.
-func (m Recorded) Named(at, the, what string, call bool) []Wrong {
+// at a location that is not transient.
+func (m Recorded) Named(at, the string, call bool) []Wrong {
 	var out []Wrong
 	if m.Description == "" {
-		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s has no description:, which is the %s's", the, what)})
+		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s has no description:, which is the tool's", the)})
 	}
 	if call && m.Lifetime != LifetimeTransient {
-		article := "a"
-		if strings.ContainsRune("aeiou", rune(what[0])) {
-			article = "an"
-		}
-		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s is %s: %s %s calls a transient location only", the, m.Lifetime, article, what)})
+		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s is %s: a tool calls a transient location only", the, m.Lifetime)})
 	}
 	return out
 }

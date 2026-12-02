@@ -78,7 +78,7 @@ A plugin's page in the manual is its specification. It lists each call, its opti
 
 | Request | Answer |
 |---|---|
-| `{ do: open }` | `{ instructions, entries }`: the server's instructions and its tools |
+| `{ do: open }` | `{ instructions, tools }`: the server's instructions and its tools |
 | `{ do: call, tool, args }` | `{ result }`, `{ working, state }` or `{ requests, state }` |
 | `{ do: resume, tool, state, responses }` | the same three |
 | `{ do: cancel, tool, state }` | `{ result }` |

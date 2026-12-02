@@ -183,8 +183,8 @@ send that needs its result.
   `${input.price * (input.qty ?? 1)}` does not.
 - A step whose expressions fail reports every one, one to a line, each with
   its place.
-- `when:` is a condition on a flow's stage, a statechart's transition, and an
-  entry of an agent's `tools:`.
+- `when:` is a condition on a flow's stage, a statechart's transition, and a
+  tool of an agent's `tools:`.
 - A condition holds unless its value is false, null, zero or empty text. An
   empty list holds: write `${input.a.length > 0}`.
 - An expression cannot change what it reads. It has no `eval`, `Function`,
@@ -539,7 +539,7 @@ outside. It names no hook and no address.
   send to an address, a call or a job that runs a command fails it.
 - A machine made while running writes the names of its jobs and tools. Write a
   hook for its jobs with `when: "${job.approve}"`, and not with a name.
-- The entries a toolkit's job gives are words from outside too. Corbie keeps
+- The tools a toolkit's job gives are words from outside too. Corbie keeps
   each one's kind, name, description and args, and reads nothing else of it.
 
 Reference

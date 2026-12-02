@@ -1,5 +1,5 @@
 // Package toolkit is the machine that answers requests for tools: an open
-// gives its instructions and its entries, and a call runs one tool. Its
+// gives its instructions and its tools, and a call runs one tool. Its
 // tools are written in its definition, or one job answers every request.
 package toolkit
 
@@ -65,7 +65,7 @@ const (
 	Cancel = "cancel"
 )
 
-// The kinds of entry an open gives.
+// The kinds of tool an open gives.
 const (
 	KindTool    = "tool"
 	KindToolkit = "toolkit"
@@ -164,7 +164,7 @@ func (toolkitType) Fill(p *machine.Parser, f *machine.Fields) any {
 		if tf.Has("machine") || tf.Has("call") {
 			tool = fillNamed(p, tf, place)
 		} else {
-			tool = &Tool{p.Tool(tf, place, "a tool", shortForm)}
+			tool = &Tool{p.Tool(tf, place, shortForm)}
 		}
 		tf.Done()
 		if t.Tools == nil {
@@ -191,7 +191,7 @@ func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
 	tf.Value("job")
 	tool := &Tool{}
 	var target *machine.Definition
-	tool.Job, tool.Machine, tool.Call, target = p.Named(tf, place, "a tool")
+	tool.Job, tool.Machine, tool.Call, target = p.Named(tf, place)
 	at, the := ".machine", "the machine "+tool.Machine
 	if tool.Call != "" {
 		at, the = ".call", "the machine at "+tool.Call
@@ -208,7 +208,7 @@ func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
 	if target.Type == "toolkit" {
 		p.Problem(place+at, "%s is a toolkit: a toolkit's tool names a machine that is no toolkit", the)
 	} else {
-		wrong = named.Named(at, the, "tool", tool.Call != "")
+		wrong = named.Named(at, the, tool.Call != "")
 	}
 	fixed, _ := tool.Job.Input.(map[string]any)
 	args, more := named.Args(at, the, fixed)
@@ -429,12 +429,12 @@ func (t *Toolkit) start(in *machine.StepIn, r *request, input any) (any, *machin
 		if err != nil {
 			return nil, nil, err
 		}
-		entries := []any{}
+		tools := []any{}
 		for _, name := range sortedNames(t.Tools) {
-			entries = append(entries, map[string]any{"kind": KindTool, "name": name,
+			tools = append(tools, map[string]any{"kind": KindTool, "name": name,
 				"description": t.Tools[name].Description, "args": t.Tools[name].Args})
 		}
-		return map[string]any{"instructions": instructions, "entries": entries}, nil, nil
+		return map[string]any{"instructions": instructions, "tools": tools}, nil, nil
 	}
 	tool, ok := t.Tools[r.Tool]
 	if !ok {
@@ -507,42 +507,42 @@ func answered(do string, data any) (any, error) {
 	return nil, fmt.Errorf("the toolkit's job answers a %s with { result }, { working, state } or { requests, state }", do)
 }
 
-// opened gives the answer to an open: the instructions, and each entry
-// with its kind, its name, its description and, for a tool, the shape of
-// its arguments. Anything else an entry holds is dropped.
+// opened gives the answer to an open: the instructions, and each tool
+// with its kind, its name, its description and, for a kind tool, the shape
+// of its arguments. Anything else a tool holds is dropped.
 func opened(given map[string]any) (any, error) {
 	instructions, isText := given["instructions"].(string)
-	list, isList := given["entries"].([]any)
+	list, isList := given["tools"].([]any)
 	if (!isText && given["instructions"] != nil) || !isList {
-		return nil, fmt.Errorf("the toolkit's job answers an open with { instructions, entries }: a text and a list")
+		return nil, fmt.Errorf("the toolkit's job answers an open with { instructions, tools }: a text and a list")
 	}
-	entries := []any{}
+	tools := []any{}
 	seen := map[string]bool{}
 	for i, item := range list {
-		entry, _ := item.(map[string]any)
-		kind, _ := entry["kind"].(string)
-		name, _ := entry["name"].(string)
-		description, _ := entry["description"].(string)
+		tool, _ := item.(map[string]any)
+		kind, _ := tool["kind"].(string)
+		name, _ := tool["name"].(string)
+		description, _ := tool["description"].(string)
 		switch {
 		case kind != KindTool && kind != KindToolkit:
-			return nil, fmt.Errorf("entries[%d].kind: an entry's kind is %s or %s", i, KindTool, KindToolkit)
+			return nil, fmt.Errorf("tools[%d].kind: a tool's kind is %s or %s", i, KindTool, KindToolkit)
 		case name == "":
-			return nil, fmt.Errorf("entries[%d].name: an entry has a name", i)
+			return nil, fmt.Errorf("tools[%d].name: a tool has a name", i)
 		case seen[name]:
-			return nil, fmt.Errorf("entries[%d].name: two entries are named %q", i, name)
+			return nil, fmt.Errorf("tools[%d].name: two tools are named %q", i, name)
 		}
 		seen[name] = true
 		kept := map[string]any{"kind": kind, "name": name, "description": description}
 		if kind == KindTool {
-			args, _ := entry["args"].(map[string]any)
+			args, _ := tool["args"].(map[string]any)
 			if args == nil {
 				args = map[string]any{"type": "object"}
 			}
 			kept["args"] = args
 		}
-		entries = append(entries, kept)
+		tools = append(tools, kept)
 	}
-	return map[string]any{"instructions": instructions, "entries": entries}, nil
+	return map[string]any{"instructions": instructions, "tools": tools}, nil
 }
 
 func sortedNames[V any](m map[string]V) []string {

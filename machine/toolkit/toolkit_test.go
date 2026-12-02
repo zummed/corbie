@@ -120,8 +120,8 @@ func TestToolkitJobIsGivenTheRequest(t *testing.T) {
 	}
 }
 
-func Test_toolkit_entry_keeps_only_its_four_fields(t *testing.T) {
-	answer := map[string]any{"instructions": "Ask.", "at": "/elsewhere", "entries": []any{
+func Test_toolkit_tool_keeps_only_its_four_fields(t *testing.T) {
+	answer := map[string]any{"instructions": "Ask.", "at": "/elsewhere", "tools": []any{
 		map[string]any{"kind": "tool", "name": "find", "description": "Find a note.", "args": map[string]any{"type": "object"},
 			"job": map[string]any{"call": "/elsewhere"}, "call": "/elsewhere", "approve": false},
 		map[string]any{"kind": "toolkit", "name": "review", "description": "How to review.", "args": map[string]any{"type": "object"}, "input": 1},
@@ -131,22 +131,22 @@ func Test_toolkit_entry_keeps_only_its_four_fields(t *testing.T) {
 		t.Fatalf("the answer gave %+v", out.Requests)
 	}
 	got, _ := json.Marshal(out.Requests[0].End.Output, json.Deterministic(true))
-	want := `{"entries":[{"args":{"type":"object"},"description":"Find a note.","kind":"tool","name":"find"},` +
-		`{"description":"How to review.","kind":"toolkit","name":"review"}],"instructions":"Ask."}`
+	want := `{"instructions":"Ask.","tools":[{"args":{"type":"object"},"description":"Find a note.","kind":"tool",` +
+		`"name":"find"},{"description":"How to review.","kind":"toolkit","name":"review"}]}`
 	if string(got) != want {
 		t.Fatalf("the open gives\n%s\nwant\n%s", got, want)
 	}
 	for _, c := range []struct {
-		entries []any
+		tools   []any
 		problem string
 	}{
-		{[]any{map[string]any{"kind": "job", "name": "find"}}, "entries[0].kind: an entry's kind is tool or toolkit"},
-		{[]any{map[string]any{"kind": "tool"}}, "entries[0].name: an entry has a name"},
-		{[]any{map[string]any{"kind": "tool", "name": "a"}, map[string]any{"kind": "toolkit", "name": "a"}}, `entries[1].name: two entries are named "a"`},
+		{[]any{map[string]any{"kind": "job", "name": "find"}}, "tools[0].kind: a tool's kind is tool or toolkit"},
+		{[]any{map[string]any{"kind": "tool"}}, "tools[0].name: a tool has a name"},
+		{[]any{map[string]any{"kind": "tool", "name": "a"}, map[string]any{"kind": "toolkit", "name": "a"}}, `tools[1].name: two tools are named "a"`},
 	} {
-		out := step(t, server, map[string]any{"do": "open"}, machine.Event{Name: machine.Done, From: answerJob, Data: map[string]any{"entries": c.entries}})
+		out := step(t, server, map[string]any{"do": "open"}, machine.Event{Name: machine.Done, From: answerJob, Data: map[string]any{"tools": c.tools}})
 		if end := out.Requests[0].End; end == nil || end.Error == nil || !strings.Contains(end.Error.Error, c.problem) {
-			t.Errorf("the entries %v gave %+v, want a failure holding %q", c.entries, end, c.problem)
+			t.Errorf("the tools %v gave %+v, want a failure holding %q", c.tools, end, c.problem)
 		}
 	}
 }
@@ -156,8 +156,8 @@ func Test_toolkit_entry_keeps_only_its_four_fields(t *testing.T) {
 // other does.
 func Test_toolkit_shape_from_a_job_is_not_compiled(t *testing.T) {
 	huge := map[string]any{"type": 4, "pattern": strings.Repeat("(a{1000})", 3000)}
-	entries := []any{map[string]any{"kind": "tool", "name": "a", "args": map[string]any{"allOf": []any{huge, huge, huge, huge}}}}
-	out := step(t, server, map[string]any{"do": "open"}, machine.Event{Name: machine.Done, From: answerJob, Data: map[string]any{"entries": entries}})
+	tools := []any{map[string]any{"kind": "tool", "name": "a", "args": map[string]any{"allOf": []any{huge, huge, huge, huge}}}}
+	out := step(t, server, map[string]any{"do": "open"}, machine.Event{Name: machine.Done, From: answerJob, Data: map[string]any{"tools": tools}})
 	end := out.Requests[0].End
 	if end == nil || end.Error != nil {
 		t.Fatalf("the open ended %+v", end)

@@ -3,7 +3,7 @@ const request = input.request
 if (request.do == "open") {
   return {
     instructions: "Ask for the shelf " + input.shelf + ".",
-    entries: [{ kind: "tool", name: "find", description: "Find a note.", at: "/elsewhere" }],
+    tools: [{ kind: "tool", name: "find", description: "Find a note.", at: "/elsewhere" }],
   }
 }
 if (request.tool == "export") return { working: { said: "exporting" }, state: { task: "t1" } }

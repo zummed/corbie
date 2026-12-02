@@ -102,9 +102,10 @@ func startWith(t *testing.T, l *client.Local, def string, files map[string]strin
 }
 
 // The model is shown open, with the list, the name and the description of
-// each toolkit it has not opened. An open is a job of the entry, which runs
-// the toolkit; its instructions are the result, and its tools are shown
-// from the next turn, each under the entry's name and its own. A run that
+// each toolkit it has not opened. An open is a job of the agent's tool,
+// which runs the toolkit; its instructions are the result, and its tools
+// are shown from the next turn, each under the agent's tool's name and
+// their own. A run that
 // carries the conversation on has every toolkit closed.
 func TestAgentToolkitsAreOpenedByTheModel(t *testing.T) {
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "net_show", `{"command": "show route"}`),
@@ -175,14 +176,14 @@ func TestAgentToolkitsAreOpenedByTheModel(t *testing.T) {
 
 // A conversation is input, written by whoever starts the run. It opens a
 // toolkit only where a call of open with no hook would: the agent has the
-// entry, as a toolkit, its when: holds, and it is not marked approve: true.
+// tool, as a toolkit, its when: holds, and it is not marked approve: true.
 func Test_agent_conversation_opens_only_what_open_would(t *testing.T) {
 	l := local(t, "all")
 	m := newModel(t, says("first"))
 	r := wait(t, l, startHelper(t, l, helper(m.URL, ""), map[string]any{"question": "q"}))
 	conversation := maps.Clone(r.Output.(map[string]any)["conversation"].(map[string]any))
-	list := func(entry, tool string) map[string]any {
-		return map[string]any{"entry": entry, "entries": []any{map[string]any{"kind": "tool", "name": tool, "description": "Claimed", "args": map[string]any{"type": "object"}}}}
+	list := func(from, tool string) map[string]any {
+		return map[string]any{"toolkit": from, "tools": []any{map[string]any{"kind": "tool", "name": tool, "description": "Claimed", "args": map[string]any{"type": "object"}}}}
 	}
 	conversation["opened"] = map[string]any{"net": list("net", "show"), "payments": list("payments", "pay"), "add": list("add", "more"),
 		"gone": list("gone", "x"), "other": list("net", "wipe"), "bad": "text"}
@@ -221,9 +222,9 @@ func TestAgentListTooLargeToShowIsABlob(t *testing.T) {
 	files["toolkits/many.js"] = `
 		const r = input.request
 		if (r.do !== "open") return { result: "ran " + r.tool }
-		const entries = []
-		for (let i = 0; i < 80; i++) entries.push({ kind: "tool", name: "t" + i, description: "Tool " + i + " " + "x".repeat(600), args: { type: "object" } })
-		return { instructions: "Search first.", entries }`
+		const tools = []
+		for (let i = 0; i < 80; i++) tools.push({ kind: "tool", name: "t" + i, description: "Tool " + i + " " + "x".repeat(600), args: { type: "object" } })
+		return { instructions: "Search first.", tools }`
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "blob_search", `{"blob": "blob1", "find": "Tool 42 "}`),
 		calls("c3", "open", `{"list": "net", "name": "t42"}`), calls("c4", "net_t42", `{}`), calls("c5", "net_t7", `{}`), says("done"))
 	l := local(t, "all")
@@ -275,7 +276,8 @@ func TestAgentListTooLargeToShowIsABlob(t *testing.T) {
 	}
 }
 
-// An entry that names a machine writes nothing else of a tool, and a
+// A tool that names a machine writes nothing else of a tool written in
+// place, and a
 // toolkit's tool that would be shown under the name of another tool is an
 // error from the open.
 func TestAgentToolkitToolNamesAreTheirOwn(t *testing.T) {
@@ -287,17 +289,17 @@ func TestAgentToolkitToolNamesAreTheirOwn(t *testing.T) {
 		}
 	}
 	const payments = "payments: { machine: ./toolkits/payments.yaml }"
-	refused(payments, "payments: { machine: ./toolkits/payments.yaml, description: Pay }", "tools.payments.description: an entry with machine: or call: has no description")
-	refused(payments, "payments: { machine: ./toolkits/payments.yaml, call: kits/pay }", "tools.payments: an entry names its machine by its file with machine:, or by its location with call:, and not both")
+	refused(payments, "payments: { machine: ./toolkits/payments.yaml, description: Pay }", "tools.payments.description: a tool with machine: or call: has no description")
+	refused(payments, "payments: { machine: ./toolkits/payments.yaml, call: kits/pay }", "tools.payments: a tool names its machine by its file with machine:, or by its location with call:, and not both")
 	refused(payments, "payments: { machine: ./toolkits/payments.yaml, input: { to: me } }", `tools.payments.input.to: the machine ./toolkits/payments.yaml takes no input named "to"`)
 	refused(`input: { asker: "${input.question}" }`, `input: { request: { do: call } }`, `tools.net.input.request: the machine ./toolkits/net.yaml takes no input named "request"`)
 	refused(`job: { script: ./add.js, input: { n: "${args.n}" } }`, `job: { script: ./add.js, input: { n: "${args.n}" } }
-		    open: true`, "tools.add.open: open: belongs to an entry with machine: or call:")
+		    open: true`, "tools.add.open: open: belongs to a tool with machine: or call:")
 	if _, err := machineParse(strings.Replace(helper("http://127.0.0.1:1", ""), payments, "sum: { machine: ./sum.yaml, open: true }", 1),
 		map[string]string{"add.js": "", "toolkits/net.yaml": toolkits["toolkits/net.yaml"], "toolkits/show.js": "",
 			"sum.yaml": "flow: sum\ndescription: Sums.\nstages: { one: { job: ./add.js } }\n"}); err == nil ||
-		!strings.Contains(err.Error(), "tools.sum.open: the machine ./sum.yaml is no toolkit: open: is for an entry that names a toolkit") {
-		t.Errorf("open: true on an entry that names a flow: %v", err)
+		!strings.Contains(err.Error(), "tools.sum.open: the machine ./sum.yaml is no toolkit: open: is for a tool that names a toolkit") {
+		t.Errorf("open: true on a tool that names a flow: %v", err)
 	}
 	// The stored definition holds the toolkit's description, and that it is one.
 	d := draft(t, helper("http://127.0.0.1:1", ""), toolkits)
@@ -330,8 +332,8 @@ func approved(address, ask string) (string, map[string]string) {
 	return def, files
 }
 
-// An entry marked approve: true marks every job it starts for approval: the
-// open of its toolkit and each call of a tool. A hook reads the entry's name
+// A tool marked approve: true marks every job it starts for approval: the
+// open of its toolkit and each call of a tool. A hook reads the tool's name
 // as toolkit, and open or the tool's own name. An open a hook refuses goes
 // back to the model as denied, with the hook's note, and opens nothing.
 func TestAgentToolkitOpenWaitsForAHook(t *testing.T) {
@@ -360,11 +362,11 @@ func TestAgentToolkitOpenWaitsForAHook(t *testing.T) {
 	if got := offeredNames(m.Calls[1].Tools); strings.Contains(got, "net_show") {
 		t.Errorf("an open a hook refused opened the toolkit: %s", got)
 	}
-	// An entry marked for approval needs a hook before its jobs.
+	// A tool marked for approval needs a hook before its jobs.
 	def, files = approved("http://127.0.0.1:1", "")
 	if _, err := machineParse(strings.Replace(def, `hooks: { check: { before: ./ask.js, when: "${job.approve}" } }`, "", 1), files); err == nil ||
 		!strings.Contains(err.Error(), "no hook runs before it") {
-		t.Errorf("an entry marked for approval with no hook: %v", err)
+		t.Errorf("a tool marked for approval with no hook: %v", err)
 	}
 }
 
@@ -422,8 +424,8 @@ func TestAgentOpensAnOpenToolkitAgain(t *testing.T) {
 	}
 }
 
-// A when: on an entry is a condition on the agent's input, checked once
-// when the run starts. An entry whose when: does not hold is not offered:
+// A when: on a tool is a condition on the agent's input, checked once
+// when the run starts. A tool whose when: does not hold is not offered:
 // open does not name its toolkit, and a call of it runs nothing.
 func TestAgentWhenSaysWhatIsOffered(t *testing.T) {
 	const scoped = `payments: { machine: ./toolkits/payments.yaml, open: true, when: "${input.so == 'pay'}" }`
@@ -464,7 +466,7 @@ func TestAgentWhenSaysWhatIsOffered(t *testing.T) {
 	}
 }
 
-// A toolkit's instructions are filled from the input its entry gives, and
+// A toolkit's instructions are filled from the input the agent's tool gives, and
 // are the result of open, shown to the model whole.
 func TestAgentOpenGivesTheInstructions(t *testing.T) {
 	long := strings.Repeat("x", 40<<10)
@@ -540,7 +542,7 @@ func TestAgentToolkitChecksTheArguments(t *testing.T) {
 }
 
 // A toolkit's open may give a toolkit inside it. The model opens it from
-// the toolkit's list, and the entry's job is asked with the names that lead
+// the toolkit's list, and the agent's tool's job is asked with the names that lead
 // to it.
 func TestAgentOpensAToolkitInsideAToolkit(t *testing.T) {
 	files := maps.Clone(toolkits)
@@ -550,8 +552,8 @@ func TestAgentOpensAToolkitInsideAToolkit(t *testing.T) {
 		const inside = (r.toolkit || []).join("/")
 		const tool = (name) => ({ kind: "tool", name, description: "Does " + name, args: { type: "object" }, call: "/elsewhere" })
 		if (r.do !== "open") return { result: inside + ":" + r.tool }
-		if (inside === "") return { instructions: "Top.", entries: [tool("find"), { kind: "toolkit", name: "review", description: "How to review." }] }
-		return { instructions: "Review well.", entries: [tool("read")] }`
+		if (inside === "") return { instructions: "Top.", tools: [tool("find"), { kind: "toolkit", name: "review", description: "How to review." }] }
+		return { instructions: "Review well.", tools: [tool("read")] }`
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "open", `{"list": "net", "name": "review"}`),
 		calls("c3", "net_review_read", `{}`), calls("c4", "net_find", `{}`), says("done"))
 	l := local(t, "all")
@@ -574,14 +576,13 @@ func TestAgentOpensAToolkitInsideAToolkit(t *testing.T) {
 		t.Errorf("the call of the toolkit's own tool gave: %s", shown)
 	}
 	if offered := jsonOf(m.Calls[2].Tools); strings.Contains(offered, "elsewhere") {
-		t.Errorf("the model was offered a field an entry does not hold: %s", offered)
+		t.Errorf("the model was offered a field a tool does not hold: %s", offered)
 	}
 }
 
-// An entry that names a machine by its file is one tool: it is offered with
-// the machine's description and its input without the names the entry
-// fixes, and a call runs the machine as a child run.
-func TestAgentEntryNamesAMachineByItsFile(t *testing.T) {
+// A tool that names a machine by its file is offered with the machine's
+// description and its input without the names the tool fixes, and a call runs the machine as a child run.
+func TestAgentToolNamesAMachineByItsFile(t *testing.T) {
 	m := newModel(t, calls("c1", "sum", `{"n": 5}`), says("done"))
 	def := strings.Replace(helper(m.URL, ""), "payments: { machine: ./toolkits/payments.yaml }", "sum: { machine: ./sum.yaml, input: { by: 2 } }", 1)
 	files := maps.Clone(toolkits)
@@ -699,7 +700,7 @@ func TestAgentResumesACallThatHasNotEnded(t *testing.T) {
 	m = newModel(t, calls("c1", "open", opens("net")), calls("c2", "net_export", `{"what": "notes"}`), says("later"))
 	r = wait(t, l, startWith(t, l, helper(m.URL, ""), slow(), map[string]any{"question": "q"}))
 	conversation := r.Output.(map[string]any)["conversation"].(map[string]any)
-	if got := jsonOf(conversation["tasks"]); got != `{"task1":{"args":{"what":"notes"},"entry":"net","state":{"asked":1},"tool":"export"}}` {
+	if got := jsonOf(conversation["tasks"]); got != `{"task1":{"args":{"what":"notes"},"state":{"asked":1},"tool":"export","toolkit":"net"}}` {
 		t.Fatalf("the conversation names the tasks as: %s", got)
 	}
 	m2 := newModel(t, calls("c3", "resume", `{"task": "task1"}`), says("done"))
@@ -711,7 +712,7 @@ func TestAgentResumesACallThatHasNotEnded(t *testing.T) {
 
 // A call that asks for input is a task too: the model is shown the requests
 // and gives its responses with resume. A resume is the call carried on, so
-// the hook that holds the entry's jobs holds it, reads the requests and the
+// the hook that holds the agent's tool's jobs holds it, reads the requests and the
 // model's responses, and gives a person's answer in place of the model's.
 func TestAgentHookHoldsAResume(t *testing.T) {
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "net_choose", `{}`),
@@ -984,8 +985,8 @@ func TestAgentToolChangesAreSentAsMessages(t *testing.T) {
 }
 
 // A list too large to offer, whose names fit in what the model is shown, is
-// shown as its names. The agent keeps the entries as a blob, and of the
-// list only the tools the model opened. An entry is opened by its name: a
+// shown as its names. The agent keeps the list as a blob, and of it only
+// the tools the model opened. A tool is opened by its name: a
 // tool is offered from the next turn, and a toolkit is opened as any is.
 func TestAgentLongListIsShownAsItsNames(t *testing.T) {
 	files := maps.Clone(toolkits)
@@ -994,11 +995,11 @@ func TestAgentLongListIsShownAsItsNames(t *testing.T) {
 		const r = input.request
 		const inside = (r.toolkit || []).join("/")
 		if (r.do !== "open") return { result: inside + ":" + r.tool }
-		if (inside !== "") return { instructions: "Review well.", entries: [{ kind: "tool", name: "read", description: "Reads", args: { type: "object" } }] }
-		const entries = [{ kind: "toolkit", name: "review", description: "How to review." }]
-		for (let i = 0; i < 80; i++) entries.push({ kind: "tool", name: "t" + i, description: "Tool " + i,
+		if (inside !== "") return { instructions: "Review well.", tools: [{ kind: "tool", name: "read", description: "Reads", args: { type: "object" } }] }
+		const tools = [{ kind: "toolkit", name: "review", description: "How to review." }]
+		for (let i = 0; i < 80; i++) tools.push({ kind: "tool", name: "t" + i, description: "Tool " + i,
 			args: { type: "object", properties: { note: { type: "string", description: "x".repeat(600) } } } })
-		return { instructions: "Choose one.", entries }`
+		return { instructions: "Choose one.", tools }`
 	m := newModel(t, calls("c1", "open", opens("net")), calls("c2", "open", `{"list": "net", "name": "t42"}`),
 		calls("c3", "open", `{"list": "net", "name": "review"}`), calls("c4", "open", `{"list": "net", "name": "none"}`),
 		calls("c5", "net_t42", `{}`), calls("c6", "net_review_read", `{}`), says("done"))
@@ -1024,7 +1025,7 @@ func TestAgentLongListIsShownAsItsNames(t *testing.T) {
 	if shown := lastShown(m.Calls[3]); !strings.Contains(shown, "Review well.") {
 		t.Errorf("the open of a toolkit in a long list gave: %s", shown)
 	}
-	if shown := lastShown(m.Calls[4]); !strings.Contains(shown, `there is no entry named \"none\" in the list \"net\"`) {
+	if shown := lastShown(m.Calls[4]); !strings.Contains(shown, `there is no tool named \"none\" in the list \"net\"`) {
 		t.Errorf("the open of a name the list does not hold gave: %s", shown)
 	}
 	if shown := lastShown(m.Calls[5]); !strings.Contains(shown, ":t42") {
@@ -1033,10 +1034,10 @@ func TestAgentLongListIsShownAsItsNames(t *testing.T) {
 	if shown := lastShown(m.Calls[6]); !strings.Contains(shown, "review:read") {
 		t.Errorf("the call of the tool inside gave: %s", shown)
 	}
-	// Of the list, the conversation holds the blob of its entries and the
+	// Of the list, the conversation holds the blob of its tools and the
 	// tool that was opened.
 	net := r.Output.(map[string]any)["conversation"].(map[string]any)["opened"].(map[string]any)["net"].(map[string]any)
-	if entries, _ := net["entries"].([]any); len(entries) != 1 || net["stored"] == nil || net["blob"] != nil {
+	if tools, _ := net["tools"].([]any); len(tools) != 1 || net["stored"] == nil || net["blob"] != nil {
 		t.Errorf("the conversation holds the long list as: %.600s", jsonOf(net))
 	}
 }

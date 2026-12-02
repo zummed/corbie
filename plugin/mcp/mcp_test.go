@@ -287,12 +287,12 @@ func TestServerAsToolkit(t *testing.T) {
 	}
 	for _, w := range ways(t, "") {
 		opened, err := toolkit(t, w, map[string]any{"do": "open"})
-		entries, _ := opened["entries"].([]any)
-		if err != nil || opened["instructions"] != "Notes are kept on shelves." || len(entries) < 7 {
+		tools, _ := opened["tools"].([]any)
+		if err != nil || opened["instructions"] != "Notes are kept on shelves." || len(tools) < 7 {
 			t.Fatalf("%s: open gave %v, %v", w.name, opened, err)
 		}
-		if first := entries[0].(map[string]any); first["kind"] != "tool" || first["name"] != "add_note" || first["description"] != "Add a note" || first["args"] == nil {
-			t.Errorf("%s: the first entry was %v", w.name, first)
+		if first := tools[0].(map[string]any); first["kind"] != "tool" || first["name"] != "add_note" || first["description"] != "Add a note" || first["args"] == nil {
+			t.Errorf("%s: the first tool was %v", w.name, first)
 		}
 		found, err := toolkit(t, w, map[string]any{"do": "call", "tool": "find_notes", "args": map[string]any{"text": "tea"}})
 		if err != nil || !reflect.DeepEqual(found, result("2 notes: tea at 4, tea at 5")) {
@@ -378,7 +378,7 @@ func TestServerAsToolkit(t *testing.T) {
 	// to resume. server.call takes no task: the server answers it at once.
 	for _, w := range ways(t, "2025-11-25") {
 		opened, err := toolkit(t, w, map[string]any{"do": "open"})
-		if err != nil || len(opened["entries"].([]any)) < 7 {
+		if err != nil || len(opened["tools"].([]any)) < 7 {
 			t.Errorf("%s: open of an earlier server gave %v, %v", w.name, opened, err)
 		}
 		exported, err := toolkit(t, w, map[string]any{"do": "call", "tool": "export_notes"})
@@ -620,13 +620,13 @@ func TestServerSkillsAreToolkits(t *testing.T) {
 		}
 		w.server.Skills = true
 		opened, err := toolkit(t, w, map[string]any{"do": "open"})
-		entries, _ := opened["entries"].([]any)
-		if err != nil || len(entries) == 0 {
+		tools, _ := opened["tools"].([]any)
+		if err != nil || len(tools) == 0 {
 			t.Fatalf("open gave %v, %v", opened, err)
 		}
-		last := entries[len(entries)-1].(map[string]any)
+		last := tools[len(tools)-1].(map[string]any)
 		if want := map[string]any{"kind": "toolkit", "name": "code-review", "description": "Review code using the team's checklist."}; !reflect.DeepEqual(last, want) {
-			t.Errorf("the skill's entry was %v", last)
+			t.Errorf("the skill's tool was %v", last)
 		}
 		in := []any{"code-review"}
 		skill, err := toolkit(t, w, map[string]any{"do": "open", "toolkit": in})
@@ -634,7 +634,7 @@ func TestServerSkillsAreToolkits(t *testing.T) {
 		if err != nil || !strings.Contains(text, "Read `references/checklist.md`, then review the diff.") {
 			t.Fatalf("the open of the skill gave %v, %v", skill, err)
 		}
-		read := skill["entries"].([]any)[0].(map[string]any)
+		read := skill["tools"].([]any)[0].(map[string]any)
 		paths := read["args"].(map[string]any)["properties"].(map[string]any)["path"].(map[string]any)["enum"]
 		if read["name"] != "read" || !reflect.DeepEqual(paths, []any{"references/checklist.md"}) {
 			t.Errorf("the skill's tool was %v", read)

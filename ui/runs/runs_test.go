@@ -1449,8 +1449,9 @@ func Test_runs_a_run_links_to_its_machine(t *testing.T) {
 }
 
 // An agent's job for a toolkit, its open or a call of one of its tools, is
-// marked as the entry it goes through, which is the card the drawing has.
-func Test_runs_agent_marks_a_toolkits_jobs_as_its_entry(t *testing.T) {
+// marked as the agent's tool it goes through, which is the card the drawing
+// has.
+func Test_runs_agent_marks_a_toolkits_jobs_as_its_tool(t *testing.T) {
 	call := &machine.Job{Name: "net_show", Tool: map[string]any{"toolkit": "net", "name": "show"}}
 	entries := []client.Entry{{ID: "a-client/1", Step: 1, Asks: []instance.Ask{
 		{Kind: instance.AskChild, Name: "open#1", Child: "a-client/2", Job: &machine.Job{Name: "open", Tool: map[string]any{"toolkit": "net", "open": true}}},

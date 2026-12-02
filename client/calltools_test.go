@@ -81,7 +81,7 @@ func offeredTool(tools []any, name string) map[string]any {
 	return nil
 }
 
-// An entry written call: <location> is offered with the description and
+// A tool written call: <location> is offered with the description and
 // the input of the machine at the location, without the names it fixes. The
 // machine is given the fixed input with the model's arguments, and an
 // optional argument left out is absent. A call marked approve: true waits for
@@ -251,14 +251,14 @@ func TestAgentCallToolIsRefused(t *testing.T) {
 		{"no description", "{ call: plain }", "tools.t.call: the machine at plain has no description:",
 			map[string]string{"plain.yaml": "flow: plain\nstages: { s: { job: gitlab/files/given.js } }\n"}},
 		{"a fixed name not in the input", "{ call: gitlab/files/read, input: { branch: main } }", `tools.t.input.branch: the machine at gitlab/files/read takes no input named "branch"`, nil},
-		{"job beside call", "{ call: gitlab/files/read, job: ./x.js }", "tools.t.job: an entry with machine: or call: has no job: the description and arguments come from the machine it names", nil},
-		{"args beside call", "{ call: gitlab/files/read, args: { a: string } }", "tools.t.args: an entry with machine: or call: has no args:", nil},
-		{"description beside call", "{ call: gitlab/files/read, description: Read }", "tools.t.description: an entry with machine: or call: has no description:", nil},
-		{"a singleton", "{ call: always }", "tools.t.call: the machine at always is singleton: an entry calls a transient location only",
+		{"job beside call", "{ call: gitlab/files/read, job: ./x.js }", "tools.t.job: a tool with machine: or call: has no job: the description and arguments come from the machine it names", nil},
+		{"args beside call", "{ call: gitlab/files/read, args: { a: string } }", "tools.t.args: a tool with machine: or call: has no args:", nil},
+		{"description beside call", "{ call: gitlab/files/read, description: Read }", "tools.t.description: a tool with machine: or call: has no description:", nil},
+		{"a singleton", "{ call: always }", "tools.t.call: the machine at always is singleton: a tool calls a transient location only",
 			map[string]string{"always.yaml": "statechart: always\ndescription: Always.\nlifetime: singleton\ninitial: a\nstates: { a: {} }\n"}},
 		{"an expression", `{ call: "${input.where}" }`, "tools.t.call: \"${input.where}\": the location is written out", nil},
-		{"input without call", `{ description: D, args: {}, job: gitlab/files/given.js, input: { a: 1 } }`, "tools.t.input: input: belongs to an entry with machine: or call:", nil},
-		{"approve without call", `{ description: D, args: {}, job: gitlab/files/given.js, approve: true }`, "tools.t.approve: approve: belongs to an entry with machine: or call:", nil},
+		{"input without call", `{ description: D, args: {}, job: gitlab/files/given.js, input: { a: 1 } }`, "tools.t.input: input: belongs to a tool with machine: or call:", nil},
+		{"approve without call", `{ description: D, args: {}, job: gitlab/files/given.js, approve: true }`, "tools.t.approve: approve: belongs to a tool with machine: or call:", nil},
 		{"an input written with allOf", "{ call: anyof }", "tools.t.call: the input of the machine at anyof is written with allOf",
 			map[string]string{"anyof.yaml": "flow: anyof\ndescription: A.\ninput: { type: object, allOf: [{ required: [a] }] }\nstages: { s: { job: gitlab/files/given.js } }\n"}},
 	}

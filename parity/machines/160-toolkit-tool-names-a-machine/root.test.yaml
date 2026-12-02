@@ -11,7 +11,7 @@ cases:
       output:
         open:
           instructions: ''
-          entries:
+          tools:
             - kind: tool
               name: change_file
               description: Change one file of a project.

@@ -122,7 +122,7 @@ test("drawing_agent_is_a_loop_of_model_and_tools", async () => {
   assert(texts(v, "text.sub").includes("approve: true") && texts(v, "text.sub").includes("machine: ./approval.yaml"), "the tools' lines are not written");
   assert(text(card(v, "tell").querySelector("title")) === "tells someone", "a tool's description is not its tooltip");
   equal([card(v, "messages").querySelector("use.icon").getAttribute("href"), texts(v, "text.sub").includes("machine: ./messages.yaml"), text(card(v, "messages").querySelector("title"))],
-    ["#g-toolkit", true, "messages"], "an entry that names a toolkit: its icon, its file and its description");
+    ["#g-toolkit", true, "messages"], "a tool that names a toolkit: its icon, its file and its description");
   equal(all(v, "path.edge").length, 2, "the arrows: model to tools, and tools to reply");
   v = await draw("helper-corbie-tool");
   assert(!v.textContent.includes("blob_read"), "a tool of Corbie's own is drawn, and no definition wrote it");
@@ -161,7 +161,7 @@ test("drawing_call_and_send_jobs_are_cards", async () => {
 
 test("drawing_conditions_approvals_and_calls_are_marked", async () => {
   let v = await draw("conditions");
-  equal([classes(card(v, "orders")), card(v, "orders").querySelector("title").textContent], ["state tool when", "orders\nwhen: input.asker.scopes.includes('orders')"], "an entry that names a toolkit, with when:");
+  equal([classes(card(v, "orders")), card(v, "orders").querySelector("title").textContent], ["state tool when", "orders\nwhen: input.asker.scopes.includes('orders')"], "a tool that names a toolkit, with when:");
   equal([classes(card(v, "look")), card(v, "look").querySelector("title").textContent], ["state tool when", "looks\nwhen: input.look"], "a tool with when:");
   equal(classes(card(v, "jot")), "state tool", "a tool with no when:");
   v = await draw("deploy-running");

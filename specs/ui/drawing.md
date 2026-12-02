@@ -92,12 +92,12 @@ Which stage waits for which is the flow package's rule, which it keeps to itself
 An agent is three things, one below another, joined by two arrows.
 
 1. The model is a card, holding the model's name.
-2. Its entries are in one holder: each is a card, in the order of their names, six to a column, and each of the agent's hooks is a card below them, named as the hook is, with a dashed border where it has a `when:`. The chip on the arrow into the holder gives how many turns the agent has.
+2. Its tools are in one holder: each is a card, in the order of their names, six to a column, and each of the agent's hooks is a card below them, named as the hook is, with a dashed border where it has a `when:`. The chip on the arrow into the holder gives how many turns the agent has.
 3. `reply` is a narrow card.
 
-- An entry with `when:` has a dashed border, and its tooltip gives the condition: `when: input.asker.scopes.includes('orders:read')`.
-- An entry written `machine:` or `call:` is the card of a job that runs or calls a machine: `machine: ./toolkits/net.yaml`, `call: people/find`. One that names a toolkit has the toolkit's icon, and its tooltip gives the toolkit's `description:`.
-- On a run, an entry that names a toolkit is marked by the jobs the run asked for through it: its opens and the calls of its tools.
+- A tool with `when:` has a dashed border, and its tooltip gives the condition: `when: input.asker.scopes.includes('orders:read')`.
+- A tool written `machine:` or `call:` is the card of a job that runs or calls a machine: `machine: ./toolkits/net.yaml`, `call: people/find`. One that names a toolkit has the toolkit's icon, and its tooltip gives the toolkit's `description:`.
+- On a run, a tool that names a toolkit is marked by the jobs the run asked for through it: its opens and the calls of its tools.
 - Tools that are Corbie's own, whose script begins `corbie:`, are not drawn.
 
 ## A decision

@@ -26,11 +26,11 @@ func TestShapeThatNamesItselfIsReadToALimit(t *testing.T) {
 // taken, and the model is offered the tool once.
 func TestToolkitAndToolShownAlikeAreOfferedOnce(t *testing.T) {
 	s := &stepper{a: &Agent{}, st: &state{}}
-	entries := []any{
+	tools := []any{
 		map[string]any{"kind": "toolkit", "name": "a.b", "description": "A toolkit."},
 		map[string]any{"kind": "tool", "name": "a_b", "description": "A tool."},
 	}
-	if _, err := s.take(&opening{List: "kit", Entry: "kit"}, map[string]any{"entries": entries}); err != nil {
+	if _, err := s.take(&opening{List: "kit", Toolkit: "kit"}, map[string]any{"tools": tools}); err != nil {
 		t.Fatal(err)
 	}
 	named := 0
@@ -43,8 +43,8 @@ func TestToolkitAndToolShownAlikeAreOfferedOnce(t *testing.T) {
 		t.Errorf("the tool kit_a_b was offered %d times", named)
 	}
 	// A second tool shown as the first is refused, with a toolkit between them.
-	entries = append(entries, map[string]any{"kind": "tool", "name": "a b", "description": "Another."})
-	if _, err := s.take(&opening{List: "kit2", Entry: "kit2"}, map[string]any{"entries": entries}); err == nil || !strings.Contains(err.Error(), "which another tool has") {
+	tools = append(tools, map[string]any{"kind": "tool", "name": "a b", "description": "Another."})
+	if _, err := s.take(&opening{List: "kit2", Toolkit: "kit2"}, map[string]any{"tools": tools}); err == nil || !strings.Contains(err.Error(), "which another tool has") {
 		t.Errorf("two tools shown alike gave %v", err)
 	}
 }

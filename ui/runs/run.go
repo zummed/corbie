@@ -998,7 +998,7 @@ func waitsOf(run *client.Run, st *client.State, kids []*client.Run, at time.Time
 func marksOf(id string, entries []client.Entry, status string, st *client.State, byID map[string]*client.Run) *drawing.Run {
 	m := &drawing.Run{Ended: status != instance.Running && status != instance.Waiting, Failed: status == instance.Failed, Children: map[string]drawing.Child{}}
 	hooks := map[string]string{} // the hook of each hook's job the run asked for, by the job's name
-	// An agent's job for a toolkit is named by the entry it goes through.
+	// An agent's job for a toolkit is named by the agent's tool it goes through.
 	kits := map[string]string{}
 	agent := byID[id] != nil && byID[id].Type == "agent"
 	for _, e := range entries {

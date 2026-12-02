@@ -553,8 +553,8 @@ func (p *Parser) MachineNamed(name string) *Definition {
 // approve: and its meta:, and the machine it names, by its file or by its
 // location. One written call: holds send: for the location. The machine is
 // nil where it cannot be read, and for a location in full, which no tree
-// read gives. what is the tool as a problem names it: "an entry" or "a tool".
-func (p *Parser) Named(tf *Fields, place, what string) (job *JobSpec, file, at string, target *Definition) {
+// read gives.
+func (p *Parser) Named(tf *Fields, place string) (job *JobSpec, file, at string, target *Definition) {
 	job = &JobSpec{Approve: tf.Bool("approve")}
 	job.Meta, _ = tf.Value("meta")
 	if written, ok := tf.Value("input"); ok {
@@ -573,7 +573,7 @@ func (p *Parser) Named(tf *Fields, place, what string) (job *JobSpec, file, at s
 	}
 	switch {
 	case byFile && at != "":
-		p.Problem(place, "%s names its machine by its file with machine:, or by its location with call:, and not both", what)
+		p.Problem(place, "a tool names its machine by its file with machine:, or by its location with call:, and not both")
 		return job, "", "", nil
 	case byFile:
 		file = p.Machine(place+".machine", file)

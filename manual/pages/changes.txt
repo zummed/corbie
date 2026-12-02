@@ -27,6 +27,12 @@ A job that runs one of Corbie's commands is written with `command:`:
 written with `client:` is refused: write `command:` in its place. A hook reads
 the command as `job.command`.
 
+A toolkit answers `{ do: open }` with `{ instructions, tools }`, and
+`server.toolkit` of the `mcp` plugin does the same. A toolkit's job that
+answers an open with `entries` is refused: write `tools` in its place. In a
+carried conversation, an open list is `{ toolkit, tools, stored, blob }` and a
+task is `{ toolkit, tool, args, state }`.
+
 After 0.47.0
 ------------
 

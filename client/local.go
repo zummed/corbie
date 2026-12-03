@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -64,13 +63,8 @@ func NewLocal(ctx context.Context, ceiling permission.Layer, report func(role st
 	if err := store.SetUp(ctx, ctlStore); err != nil {
 		return nil, err
 	}
-	// The client may submit a tree at any prefix.
-	clientCeiling := ceiling
-	clientCeiling.Allow = append(slices.Clone(ceiling.Allow), permission.At+":/**")
-	for _, t := range []identity.Trust{{Card: runnerID.Card}, {Card: cli.Card, Ceiling: clientCeiling}} {
-		if err := identity.WriteTrust(ctx, ctlStore, ctl, t); err != nil {
-			return nil, err
-		}
+	if err := identity.TrustOwn(ctx, ctlStore, ctl, runnerID.Card, cli.Card, ceiling); err != nil {
+		return nil, err
 	}
 	l := &Local{Memory: mem, done: make(chan struct{}), moved: make(chan struct{}, 1)}
 	l.Controller = controller.New(ctl, ctlStore, Reads())

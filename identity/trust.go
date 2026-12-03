@@ -83,6 +83,32 @@ func WriteTrust(ctx context.Context, s store.Store, ctl *Identity, t Trust) erro
 	return err
 }
 
+// TrustOwn writes the controller's trust of its own runner and client: the
+// runner's with no ceiling, the client's with the ceiling and at:/**, so
+// the client may submit a tree at any prefix. A name stays tied to the key
+// it was first trusted with, and both are looked at before either is
+// written.
+func TrustOwn(ctx context.Context, s store.Store, ctl *Identity, runner, client Card, limit permission.Layer) error {
+	clientCeiling := limit
+	clientCeiling.Allow = append(slices.Clone(limit.Allow), permission.At+":/**")
+	trusted := []Trust{{Card: runner}, {Card: client, Ceiling: clientCeiling}}
+	for _, t := range trusted {
+		old, err := ReadTrust(ctx, s, ctl.Card, t.Card.Name)
+		if err != nil {
+			return err
+		}
+		if _, err := Take(old, t.Card, "", false); err != nil {
+			return err
+		}
+	}
+	for _, t := range trusted {
+		if err := WriteTrust(ctx, s, ctl, t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ListTrust reads everything a controller holds about other parties.
 func ListTrust(ctx context.Context, s store.Store, ctl Card) ([]Trust, error) {
 	listed, err := s.List(ctx, store.TrustList(ctl.Name))

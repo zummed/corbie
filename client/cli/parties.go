@@ -757,8 +757,8 @@ func cmdInit(e *Env, args []string) error {
 	})
 }
 
-// setUp makes a controller, a runner and a client in a config, each
-// trusting the others, on the store at an address, and sets the store up.
+// setUp opens the store at an address and sets the config up on it: a
+// controller, a runner and a client, each trusting the others.
 func (e *Env) setUp(cfg identity.Config, address, name, keys string, limit permission.Layer) (ctl, runner, cli *identity.Identity, err error) {
 	s, err := store.Open(address)
 	if err != nil {
@@ -779,72 +779,7 @@ func (e *Env) setUp(cfg identity.Config, address, name, keys string, limit permi
 			return nil, nil, nil, err
 		}
 	}
-	if err := store.SetUp(e.ctx, s); err != nil {
-		return nil, nil, nil, err
-	}
-	// A controller this config has yet to make has signed nothing: trust
-	// held in the store under its name is another controller's, and nothing
-	// is made here under a name that is taken there.
-	if !cfg.Has(identity.Controller) {
-		held, err := store.Names(s.First(e.ctx, store.TrustList(name+"-controller"), 1))
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if len(held) > 0 {
-			return nil, nil, nil, fmt.Errorf("the name %q is taken on that store: another controller holds trust there under it. Give this computer's controller, runner and client another name with --name", name+"-controller")
-		}
-	}
-	if keys != "" {
-		for _, kind := range []identity.Kind{identity.Controller, identity.Runner, identity.Client} {
-			if err := cfg.SetIdentityAddress(kind, keys); err != nil {
-				return nil, nil, nil, err
-			}
-		}
-	}
-	ctl, err = cfg.Make(e.ctx, identity.Controller, name+"-controller")
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	runner, err = cfg.Make(e.ctx, identity.Runner, name+"-runner")
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	cli, err = cfg.Make(e.ctx, identity.Client, name+"-client")
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	// The controller trusts the runner and the client; they trust it. A
-	// name stays tied to the key it was first trusted with, here as when a
-	// party is enrolled, and both are looked at before either is written.
-	// The client's ceiling holds at:/** beside the ceiling, so it may
-	// submit a tree at any prefix.
-	clientCeiling := limit
-	clientCeiling.Allow = append(slices.Clone(limit.Allow), permission.At+":/**")
-	trusted := []identity.Trust{{Card: runner.Card}, {Card: cli.Card, Ceiling: clientCeiling}}
-	for _, t := range trusted {
-		old, err := identity.ReadTrust(e.ctx, s, ctl.Card, t.Card.Name)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if _, err := identity.Take(old, t.Card, "", false); err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	if err := cfg.SetControllerStore(address); err != nil {
-		return nil, nil, nil, err
-	}
-	for _, t := range trusted {
-		if err := identity.WriteTrust(e.ctx, s, ctl, t); err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	if err := cfg.SetTrust(identity.Runner, identity.Trust{Card: ctl.Card, Store: address, Ceiling: limit}); err != nil {
-		return nil, nil, nil, err
-	}
-	if err := cfg.SetTrust(identity.Client, identity.Trust{Card: ctl.Card, Store: address}); err != nil {
-		return nil, nil, nil, err
-	}
-	return ctl, runner, cli, nil
+	return cfg.SetUp(e.ctx, s, address, name, keys, limit)
 }
 
 // card is `corbie runner card`, `corbie client card` and `corbie
@@ -1704,14 +1639,7 @@ func cmdControllerCancel(e *Env, args []string) error {
 	if head.HasEnded() {
 		return fmt.Errorf("the run has ended (it is %s)", head.Status)
 	}
-	var sender store.Sender
-	now := time.Now()
-	name := store.Message(ctl.Name, ctl.Name, "owner-"+sender.Next(now))
-	data, err := ctl.Write(name, now, now.Add(24*time.Hour), &run.Message{Kind: run.KindCancel, Run: rest[0]}, ctl.Card)
-	if err != nil {
-		return err
-	}
-	if _, err := s.Write(e.ctx, name, data, store.OnlyIfNew); err != nil {
+	if err := e.sendOwn(ctl, s, &run.Message{Kind: run.KindCancel, Run: rest[0]}); err != nil {
 		return err
 	}
 	e.Say("the cancel is in the controller's inbox; the controller acts on it when it next reads its inbox")
@@ -1742,19 +1670,26 @@ func cmdControllerTreeRemove(e *Env, args []string) error {
 	if mark == store.None {
 		return fmt.Errorf("no tree is recorded at %s", rest[0])
 	}
-	var sender store.Sender
-	now := time.Now()
-	name := store.Message(ctl.Name, ctl.Name, "owner-"+sender.Next(now))
 	msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: rest[0], Remove: true}}
-	data, err := ctl.Write(name, now, now.Add(24*time.Hour), msg, ctl.Card)
-	if err != nil {
-		return err
-	}
-	if _, err := s.Write(e.ctx, name, data, store.OnlyIfNew); err != nil {
+	if err := e.sendOwn(ctl, s, msg); err != nil {
 		return err
 	}
 	e.Say("the removal is in the controller's inbox; the controller acts on it when it next reads its inbox")
 	return nil
+}
+
+// sendOwn writes a message with the controller's own key into its own
+// inbox, where the controller acts on it as on any client's.
+func (e *Env) sendOwn(ctl *identity.Identity, s store.Store, msg *run.Message) error {
+	var sender store.Sender
+	now := time.Now()
+	name := store.Message(ctl.Name, ctl.Name, "owner-"+sender.Next(now))
+	data, err := ctl.Write(name, now, now.Add(24*time.Hour), msg, ctl.Card)
+	if err != nil {
+		return err
+	}
+	_, err = s.Write(e.ctx, name, data, store.OnlyIfNew)
+	return err
 }
 
 // cmdPolicy prints the policy that limits one party's key to a bucket to

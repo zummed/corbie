@@ -41,6 +41,9 @@ type taken struct {
 	// due is when the run is next to be looked at, where a first step
 	// waits.
 	due time.Time
+	// copy is the location's file a first step copies into the run's
+	// record, before the key's file is taken.
+	copy *blob.Ref
 }
 
 // dropped is a message or a wake that led to no step. A client's message
@@ -98,7 +101,8 @@ type build struct {
 // take gives what is waiting for a run to its next step. It reads the run's
 // definition, or the file recorded at the location its first step starts
 // from, works the step out, and while the step lacks facts, reads them, or
-// runs the step's process, and works it out again.
+// runs the step's process, and works it out again. It then copies the
+// location's file a first step names into the run's record.
 func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, error) {
 	// Messages are taken before wakes, whatever order they were found in: a
 	// result that has arrived wins over its own due time.
@@ -123,10 +127,22 @@ func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, er
 	}
 	for n := 1; ; n++ {
 		t, lacks, err := p.attempt(id, latest, waiting, f)
-		if err != nil || lacks.none() {
-			return t, err
-		}
-		if n == maxAttempts {
+		switch {
+		case err != nil:
+			return nil, err
+		case lacks.none() && t.copy == nil:
+			return t, nil
+		case lacks.none():
+			// The copy is made once the step is worked out. A file gone
+			// meanwhile is a fact, and the step is worked out again.
+			if f.fileGone, err = p.copyFile(id, *t.copy); err != nil {
+				return nil, err
+			}
+			if !f.fileGone {
+				return t, nil
+			}
+			continue
+		case n == maxAttempts:
 			return nil, fmt.Errorf("the step of the run %s still lacked facts after %d attempts: a fault in the controller", id, maxAttempts)
 		}
 		if lacks.made != nil {
@@ -1628,9 +1644,9 @@ func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
 		// is its start alone.
 		given, b.events = false, nil
 	}
-	gone, refused, err := b.ownCopy(s, start, call)
-	if err != nil || refused {
-		return refused, err
+	gone, refused := b.ownCopy(s, start, call)
+	if refused {
+		return true, nil
 	}
 	b.above(def)
 	b.narrowed(s, start)
@@ -1708,31 +1724,34 @@ func (b *build) checked(s *run.Start) (def *machine.Definition, problems machine
 	return def, nil, known
 }
 
-// ownCopy gives a run started at a location its own copy of the file
-// recorded there, and of what that names. gone says the file is no longer
-// in the store; a client's start or a call is then refused, and any other
-// run fails as it starts.
-func (b *build) ownCopy(s *run.Start, start *arrival, call bool) (gone, refused bool, err error) {
-	p, st := b.p, b.st
-	if !b.fromLocation {
-		return false, false, nil
+// ownCopy names a run started at a location its own copy of the file
+// recorded there, and of what that names, which take makes. gone says the
+// copy found the file no longer in the store; a client's start or a call
+// is then refused, and any other run fails as it starts.
+func (b *build) ownCopy(s *run.Start, start *arrival, call bool) (gone, refused bool) {
+	st := b.st
+	switch {
+	case !b.fromLocation:
+		return false, false
+	case !b.facts.fileGone:
+		b.out.copy = &s.Definition
+		st.Definition = s.Definition.In(store.Blobs(b.p.ctl, b.id))
+		return false, false
+	case start.kind == identity.Client || call:
+		b.notStarted(start, fmt.Sprintf("the file at %s is no longer in the store", st.Location))
+		return false, true
 	}
-	if b.facts.copied.At == "" {
-		copied, err := blob.CopyWhole(p.ctx, p.store, s.Definition, p.ctl, store.Blobs(p.ctl, b.id))
-		switch {
-		case err == nil:
-		case p.blobError(err) != nil:
-			return false, false, p.blobError(err)
-		case start.kind == identity.Client || call:
-			b.notStarted(start, fmt.Sprintf("the file at %s is no longer in the store", st.Location))
-			return false, true, nil
-		default:
-			return true, false, nil
-		}
-		b.facts.copied = copied
+	return true, false
+}
+
+// copyFile copies the location's file a run's first step names into the
+// run's record, with what it names, and says whether the file is gone.
+func (p *pass) copyFile(id string, file blob.Ref) (gone bool, err error) {
+	_, err = blob.CopyWhole(p.ctx, p.store, file, p.ctl, store.Blobs(p.ctl, id))
+	if p.blobError(err) != nil {
+		return false, err
 	}
-	st.Definition = b.facts.copied
-	return false, false, nil
+	return err != nil, nil
 }
 
 // above writes what the run takes from its definition for itself and for

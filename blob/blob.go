@@ -335,18 +335,24 @@ func ReadAll(ctx context.Context, s store.Store, ref Ref, limit int64) ([]byte, 
 // record, among a location's entries, beside a call's receipt, or among
 // the files a client sends with a message.
 func Copy(ctx context.Context, s store.Store, ref Ref, ctl, dir string) (Ref, error) {
-	if path.Dir(ref.At) == dir {
+	to := ref.In(dir)
+	if to == ref {
 		return ref, nil
 	}
 	if !kept(ctl, ref.At) {
 		return Ref{}, ErrGone
 	}
-	to := dir + "/" + path.Base(ref.At)
-	if _, err := s.Copy(ctx, ref.At, to); err != nil {
+	if _, err := s.Copy(ctx, ref.At, to.At); err != nil {
 		return Ref{}, gone(err)
 	}
-	ref.At = to
-	return ref, nil
+	return to, nil
+}
+
+// In gives the reference of a blob's copy in a directory of blobs, where
+// Copy puts it.
+func (r Ref) In(dir string) Ref {
+	r.At = dir + "/" + path.Base(r.At)
+	return r
 }
 
 // kept says whether a name is one a blob is kept under in a controller's

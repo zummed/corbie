@@ -55,9 +55,9 @@ type facts struct {
 	// made are the answers of the process of a machine made while running,
 	// by the step's input: the process runs once for the step.
 	made map[string]*madeAnswer
-	// copied is the copy of a location's file a first step made in the
-	// run's record: it is made once for the step.
-	copied blob.Ref
+	// fileGone says the copy of the location's file a first step names
+	// found the file gone from the store.
+	fileGone bool
 }
 
 // A loaded definition is one read, or what is wrong with it.

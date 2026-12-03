@@ -324,13 +324,50 @@ func Test_controller_made_step_lists_its_input(t *testing.T) {
 }
 
 // firstStep works the first step of the run out once, from a start.
-func (b *bench) firstStep(start *arrival, f *facts) (*run.Step, *needs) {
+func (b *bench) firstStep(start *arrival, f *facts) (*taken, *needs) {
 	b.t.Helper()
 	t, lacks, err := b.p.attempt(b.id, nil, []*arrival{start}, f)
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	return t.step, lacks
+	return t, lacks
+}
+
+// clientStart is c1's start of the run at /t/bell, with the facts it needs.
+func (b *bench) clientStart() (*arrival, *facts) {
+	in := blob.Ref{At: store.Blob(b.p.ctl, b.id, "input"), Type: "application/json"}
+	start := &arrival{name: store.Message(b.p.ctl, "c1", "0001-start"), kind: identity.Client, sender: "c1", sent: benchTime,
+		msg: &run.Message{Kind: run.KindStart, Run: b.id, Start: &run.Start{Location: "/t/bell", InputBlob: in}}}
+	f := newFacts()
+	f.locations["/t/bell"] = &delivery.Location{Tree: "/t", Client: "c1", Definition: benchRef("bell"), Lifetime: machine.LifetimeTransient}
+	f.inputs[in.At] = startInput{value: map[string]any{"n": 1.0}}
+	f.trees["/t"] = &treeEntry{Client: "c1", Directory: "/home/c1/t"}
+	f.values["/t/bell"] = setValues{values: map[string]string{"colour": "red"}}
+	f.defs[benchRef("bell").At] = loaded{def: benchDefinition(b.t, bell, nil)}
+	return start, f
+}
+
+// A first step from a location names the copy of the location's file in
+// the run's record, and makes none: the pass has no store. Given that the
+// file is gone, the client's start is refused.
+func Test_controller_first_step_names_the_copy_of_its_location_file(t *testing.T) {
+	b := newBench(t, bell, nil)
+	start, f := b.clientStart()
+	taken, lacks := b.firstStep(start, f)
+	if !lacks.none() {
+		t.Fatalf("the step lacks %+v", lacks)
+	}
+	copied := blob.Ref{At: store.Blob(b.p.ctl, b.id, "bell"), Type: blob.Definition}
+	if taken.copy == nil || *taken.copy != benchRef("bell") || taken.step.State.Definition != copied {
+		t.Fatalf("the step copies %+v, and runs %+v", taken.copy, taken.step.State.Definition)
+	}
+	f.fileGone = true
+	taken, _ = b.firstStep(start, f)
+	r := taken.dropped
+	if taken.step != nil || taken.copy != nil || len(r) != 1 || r[0].receipt == nil ||
+		r[0].receipt.Refused != "the file at /t/bell is no longer in the store" {
+		t.Fatalf("the start with its file gone gives %+v", taken)
+	}
 }
 
 // A client's start at a location needs, beside the file recorded there, its
@@ -354,13 +391,12 @@ func Test_controller_first_step_lists_what_a_client_start_needs(t *testing.T) {
 		t.Fatalf("the step lacks %+v", lacks)
 	}
 	f.defs[benchRef("bell").At] = loaded{def: benchDefinition(t, bell, nil)}
-	f.copied = blob.Ref{At: store.Blob(b.p.ctl, b.id, "bell"), Type: blob.Definition}
-	step, lacks := b.firstStep(start, f)
+	taken, lacks := b.firstStep(start, f)
 	if !lacks.none() {
 		t.Fatalf("the step still lacks %+v", lacks)
 	}
-	st := step.State
-	if st.Status != run.Running || st.Definition != f.copied || st.Location != "/t/bell" || st.Above.Context != "/home/c1/t" ||
+	step, st := taken.step, taken.step.State
+	if st.Status != run.Running || st.Definition != (blob.Ref{At: store.Blob(b.p.ctl, b.id, "bell"), Type: blob.Definition}) || st.Location != "/t/bell" || st.Above.Context != "/home/c1/t" ||
 		!reflect.DeepEqual(st.Input, map[string]any{"n": 1.0}) || !reflect.DeepEqual(st.Above.Values, map[string]string{"colour": "red"}) {
 		t.Fatalf("the run starts as %+v", st)
 	}

@@ -14,8 +14,9 @@ import (
 //
 //  1. find the latest step, reading on from the number the head gives;
 //  2. finish that step first, if what it used is still waiting;
-//  3. give what is left to the next step, take the key's file a first step
-//     claims, and write the step only-if-new;
+//  3. give what is left to the next step, copy the location's file a first
+//     step names into its record, take the key's file it claims, and write
+//     the step only-if-new;
 //  4. carry out what the entry asks for, bring the head up to date, and
 //     delete what the entry used.
 //

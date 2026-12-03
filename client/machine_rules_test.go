@@ -525,7 +525,7 @@ func Test_machine_description_is_kept_as_written(t *testing.T) {
 // approve: at the top of a definition is a list of permissions, and in a job
 // true or false. Each written in the other's place is refused, and the
 // refusal tells the two apart.
-func Test_machine_approve_is_a_list_on_a_definition_and_a_flag_on_a_job(t *testing.T) {
+func TestApproveIsAListOnADefinitionAndAFlagOnAJob(t *testing.T) {
 	for def, want := range map[string]string{
 		"flow: f\nhooks: { no: { before: ./ask.js } }\napprove: true\nstages:\n  a: { job: ./add.js }\n":                              "approve: at the top of a definition, this is a list of the permissions a job may use only after a yes",
 		"flow: f\nhooks: { no: { before: ./ask.js } }\nstages:\n  a: { job: { script: ./add.js, approve: [exec] } }\n":                "stages.a.job.approve: in a job, this is true or false",
@@ -563,7 +563,7 @@ func TestListFieldWrittenAsOneTextIsRefused(t *testing.T) {
 
 // Every field named when, in every shape of every type, is a condition: one
 // expression, written ${…}.
-func Test_machine_every_when_is_a_condition(t *testing.T) {
+func TestEveryWhenIsACondition(t *testing.T) {
 	found := 0
 	for _, name := range machine.Types() {
 		d, _ := machine.Describe(name)

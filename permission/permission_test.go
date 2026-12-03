@@ -486,7 +486,7 @@ func Test_permission_dangling_link_followed(t *testing.T) {
 	}
 }
 
-func Test_permission_link_ring_refused(t *testing.T) {
+func TestLinkRingRefused(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Symlink(filepath.Join(dir, "b"), filepath.Join(dir, "a")); err != nil {
 		t.Fatal(err)
@@ -499,7 +499,7 @@ func Test_permission_link_ring_refused(t *testing.T) {
 	}
 }
 
-func Test_permission_scratch_needs_an_entry(t *testing.T) {
+func TestScratchNeedsAnEntry(t *testing.T) {
 	if set(allow("fs.read:/srv/**")).Check(Write, "/scratch/job/notes.txt") == nil {
 		t.Fatal("the scratch directory was written with no entry for it")
 	}
@@ -511,7 +511,7 @@ func Test_permission_scratch_needs_an_entry(t *testing.T) {
 	}
 }
 
-func Test_permission_refusal_line_pastes(t *testing.T) {
+func TestRefusalLinePastes(t *testing.T) {
 	s := set(allow())
 	for kind, value := range map[string]string{Read: "/srv/a b/c", Net: "api.github.com:443", Exec: "git", Env: "HOME", Send: "/home/thermostats/kitchen"} {
 		r := s.Check(kind, value)
@@ -532,7 +532,7 @@ func Test_permission_refusal_line_pastes(t *testing.T) {
 	}
 }
 
-func Test_permission_refused_call_notes_nothing(t *testing.T) {
+func TestRefusedCallNotesNothing(t *testing.T) {
 	s := set(allow("net:api.github.com"))
 	mark := s.Mark()
 	if err := s.Check(Net, "api.github.com:443"); err != nil {
@@ -603,7 +603,7 @@ func TestAllowsSecret(t *testing.T) {
 	}
 }
 
-func Test_permission_used_entries_paste(t *testing.T) {
+func TestUsedEntriesPaste(t *testing.T) {
 	s := set(allow("all"))
 	if err := s.Check(Read, "/srv/a"); err != nil {
 		t.Fatal(err)

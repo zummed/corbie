@@ -147,7 +147,7 @@ func Test_store_location_part_cannot_be_plus(t *testing.T) {
 
 // Each reader gives back what its maker made, and ok false for a name of
 // another form, or with a part too many or too few.
-func Test_store_readers_give_back_what_makers_made(t *testing.T) {
+func TestReadersGiveBackWhatMakersMade(t *testing.T) {
 	if sender, message, ok := MessageOf("ctl", Message("ctl", "c1", "m1")); !ok || sender != "c1" || message != "m1" {
 		t.Errorf("a message is read as from %q, %q", sender, message)
 	}

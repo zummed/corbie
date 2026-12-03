@@ -82,7 +82,7 @@ func newDirectory(t *testing.T) (Store, string) {
 	return s, dir
 }
 
-func Test_store_directory_value_whole_or_absent(t *testing.T) {
+func TestDirectoryValueWholeOrAbsent(t *testing.T) {
 	s, dir := newDirectory(t)
 	a, b := bytes.Repeat([]byte("a"), 1<<20), bytes.Repeat([]byte("b"), 1<<20)
 	// The value is there before the first read, and is written over until

@@ -231,12 +231,12 @@ func Test_ui_machines_a_run_differs_from_the_definition_recorded(t *testing.T) {
 	}
 }
 
-// Test_ui_machines_counts_in_the_browser runs counts_test.js on the room of a
+// TestCountsInTheBrowser runs counts_test.js on the room of a
 // house with runs, as the UI acting as the controller and its client shows
 // it. The page reads again only when the list of runs changes: its
 // interval is an hour. POST /started starts the room's run at a key and
 // pokes the list, as the UI's list does when it reads a change.
-func Test_ui_machines_counts_in_the_browser(t *testing.T) {
+func TestCountsInTheBrowser(t *testing.T) {
 	h := newHouse(t, time.Hour)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /started", func(w http.ResponseWriter, r *http.Request) {

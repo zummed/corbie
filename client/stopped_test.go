@@ -56,7 +56,7 @@ func stopped(t *testing.T, prefix string, files map[string]string, first string)
 // Once nothing in this process can move a run, a test gives the other runs
 // worth printing, a line for each send not delivered and each ticket a run
 // waits on, and whether a send went to another location of its tree.
-func Test_client_test_stops_when_nothing_can_move(t *testing.T) {
+func TestATestStopsWhenNothingCanMove(t *testing.T) {
 	_, door := stopped(t, "/door", map[string]string{"door.yaml": `
 		statechart: door
 		initial: closed

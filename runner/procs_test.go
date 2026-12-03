@@ -170,7 +170,7 @@ func Test_runner_job_end_stops_what_started_at_the_last_moment(t *testing.T) {
 	soon(t, "the program the job started to be stopped", func() bool { return ended(pid) })
 }
 
-func Test_runner_relative_scratch_setting_resolved_once(t *testing.T) {
+func TestRelativeScratchSettingResolvedOnce(t *testing.T) {
 	w := newWorld(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

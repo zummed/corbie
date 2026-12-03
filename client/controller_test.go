@@ -145,7 +145,7 @@ func TestTagsNoRunnerHas(t *testing.T) {
 // A child started by machine: and a machine made while running are at the
 // location of the run that starts them: their jobs go to a runner whose
 // prefix holds it, and fail where none does.
-func Test_controller_child_and_made_machine_count_at_their_parents_location(t *testing.T) {
+func TestChildAndMadeMachineCountAtTheirParentsLocation(t *testing.T) {
 	l := local(t)
 	ctl := l.Controller
 	if err := identity.WriteTrust(ctx, ctl.Store, ctl.ID, identity.Trust{Card: l.Runner.ID.Card, Prefixes: []string{"/team"}}); err != nil {
@@ -337,7 +337,7 @@ return 1`}, nil)
 }
 
 // The record names an attempt's end as that attempt, and not the one after it.
-func Test_controller_the_record_names_each_attempt(t *testing.T) {
+func TestTheRecordNamesEachAttempt(t *testing.T) {
 	l := local(t)
 	r := runToEnd(t, l, `
 		flow: named

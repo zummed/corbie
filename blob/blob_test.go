@@ -107,7 +107,7 @@ func TestReadPart(t *testing.T) {
 	}
 }
 
-func Test_blob_no_byte_before_its_piece_is_checked(t *testing.T) {
+func TestNoByteBeforeItsPieceIsChecked(t *testing.T) {
 	s := memory(t)
 	contents := bytes.Repeat([]byte("abcdefgh"), 3*pieceSize/8)
 	at := "ctl/records/c1/i1/blobs/b"
@@ -365,7 +365,7 @@ func TestBlobsAreCopiedBetweenAreas(t *testing.T) {
 	}
 }
 
-func Test_blob_directory_linked_copy_survives_original_removed(t *testing.T) {
+func TestDirectoryLinkedCopySurvivesOriginalRemoved(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := store.Open(dir, store.Proof{})
 	contents := bytes.Repeat([]byte("large"), 100000)
@@ -476,7 +476,7 @@ func TestReferencesWrittenInAText(t *testing.T) {
 
 // A stored definition is text a job may have written. Definitions that each
 // name the one before twice take as many reads as there are definitions.
-func Test_blob_named_reads_each_definition_once(t *testing.T) {
+func TestNamedReadsEachDefinitionOnce(t *testing.T) {
 	s, _ := store.Open(t.TempDir(), store.Proof{})
 	write := func(text string) Ref {
 		ref, err := Write(ctx, s, store.Blob("ctl", "c-run", NewName()), Definition, NewKey(), strings.NewReader(text))

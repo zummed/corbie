@@ -18,7 +18,7 @@ func (broken) Write([]byte) (int, error) { return 0, errors.New("the pipe is clo
 
 // A listing being watched ends when what it prints cannot be written, and
 // says why.
-func Test_client_watch_ends_when_it_cannot_print(t *testing.T) {
+func TestWatchEndsWhenItCannotPrint(t *testing.T) {
 	m := machine{t, filepath.Join(t.TempDir(), "config")}
 	m.ok("", "init", "--store", filepath.Join(t.TempDir(), "store"), "--name", "box", "--ceiling", "all")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -32,7 +32,7 @@ func Test_client_watch_ends_when_it_cannot_print(t *testing.T) {
 
 // Main takes the binary's commands beside Corbie's own on each call, and
 // changes no table: called twice, it answers twice alike.
-func Test_client_main_answers_alike_each_call(t *testing.T) {
+func TestMainAnswersAlikeEachCall(t *testing.T) {
 	zap := cli.Command{Name: "zap", Summary: "zap a thing", Run: func(e *cli.Env, args []string) error { return nil }}
 	before := len(cli.Commands)
 	var said []string

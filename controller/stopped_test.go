@@ -340,7 +340,7 @@ func Test_controller_carry_out_larger_than_a_pass_finishes(t *testing.T) {
 	}
 }
 
-func Test_role_long_carry_out_finishes_over_several_passes(t *testing.T) {
+func TestLongCarryOutFinishesOverSeveralPasses(t *testing.T) {
 	w := newWorld(t)
 	w.enrol(w.party("r1", identity.Runner), permission.Layer{Allow: []string{"all"}}, nil)
 	id := w.submit(`

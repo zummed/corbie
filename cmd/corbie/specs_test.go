@@ -90,7 +90,7 @@ func unwritten(t *testing.T, root string) []string {
 	return found
 }
 
-func Test_specs_every_test_a_rule_names_exists(t *testing.T) {
+func TestEveryTestARuleNamesExists(t *testing.T) {
 	// Rules that name a missing test and a test spelled another way are found.
 	bad := t.TempDir()
 	write := func(path, source string) {
@@ -165,7 +165,7 @@ func undefined(t *testing.T, root string) []string {
 	return slices.Compact(found)
 }
 
-func Test_specs_every_rule_referenced_is_defined(t *testing.T) {
+func TestEveryRuleReferencedIsDefined(t *testing.T) {
 	// A reference to a rule no file defines is found, in the specs and in
 	// a parity case.
 	bad := t.TempDir()

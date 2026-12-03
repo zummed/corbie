@@ -84,7 +84,7 @@ func code(err error) string {
 	return ""
 }
 
-func Test_websocket_text_and_bytes_each_way(t *testing.T) {
+func TestTextAndBytesEachWay(t *testing.T) {
 	job := newJob(t, "all")
 	ws := open(t, job, serve(t, nil, echo), nil)
 	for _, message := range []any{"hello", plugin.Bytes{0, 1, 2, 0xff}, plugin.NewBlob("", []byte("in a blob"))} {
@@ -110,7 +110,7 @@ func Test_websocket_text_and_bytes_each_way(t *testing.T) {
 	}
 }
 
-func Test_websocket_headers_and_secrets(t *testing.T) {
+func TestHeadersAndSecrets(t *testing.T) {
 	address := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, r *http.Request) {
 		_ = conn.Write(ctx, websocket.MessageText, []byte(r.Header.Get("Authorization")+" "+r.Header.Get("X-Plain")))
 		echo(ctx, conn, r)
@@ -153,7 +153,7 @@ func TestAddressGoesOutAsWritten(t *testing.T) {
 	}
 }
 
-func Test_websocket_close(t *testing.T) {
+func TestClose(t *testing.T) {
 	closed := make(chan error, 1)
 	address := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 		_, _, err := conn.Read(ctx)
@@ -175,7 +175,7 @@ func Test_websocket_close(t *testing.T) {
 	}
 }
 
-func Test_websocket_other_side_closes(t *testing.T) {
+func TestOtherSideCloses(t *testing.T) {
 	job := newJob(t, "all")
 	politely := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 		_ = conn.Write(ctx, websocket.MessageText, []byte("last"))
@@ -194,7 +194,7 @@ func Test_websocket_other_side_closes(t *testing.T) {
 	}
 }
 
-func Test_websocket_kept_alive_while_the_script_works(t *testing.T) {
+func TestKeptAliveWhileTheScriptWorks(t *testing.T) {
 	pingEvery = 20 * time.Millisecond
 	t.Cleanup(func() { pingEvery = 30 * time.Second })
 	var asked atomic.Int32
@@ -295,7 +295,7 @@ func Test_plugin_left_open_closed_at_job_end(t *testing.T) {
 	}
 }
 
-func Test_websocket_refused_without_permission(t *testing.T) {
+func TestRefusedWithoutPermission(t *testing.T) {
 	var seen atomic.Bool
 	address := serve(t, nil, func(context.Context, *websocket.Conn, *http.Request) { seen.Store(true) })
 	_, err := connectTo(newJob(t), address, nil)

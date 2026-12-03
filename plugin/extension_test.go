@@ -17,7 +17,7 @@ import (
 // any module, and Go fetches Corbie by that name. Here the fetching is from
 // a directory laid out as a module proxy serves one, holding this source as a
 // version of Corbie: no line in the extension says where Corbie is.
-func Test_plugin_extension_builds_from_its_own_repository(t *testing.T) {
+func TestExtensionBuildsFromItsOwnRepository(t *testing.T) {
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)

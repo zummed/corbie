@@ -10,7 +10,7 @@ import (
 
 // A context reached by a link holds what is in it, and a directory given by a
 // link is the directory it names.
-func Test_client_within_follows_a_directory(t *testing.T) {
+func TestWithinFollowsADirectory(t *testing.T) {
 	top := t.TempDir()
 	real := filepath.Join(top, "real")
 	for _, name := range []string{"real/bridges", "elsewhere"} {

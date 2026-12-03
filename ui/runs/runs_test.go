@@ -1367,7 +1367,7 @@ states:
 	}
 }
 
-func Test_ui_runs_a_send_shows_the_timer_its_step_set(t *testing.T) {
+func TestASendShowsTheTimerItsStepSet(t *testing.T) {
 	l, viewer, _ := local(t)
 	ctx := context.Background()
 	submit(t, l, "/house", map[string]string{
@@ -1581,7 +1581,7 @@ func narrowedTo(t *testing.T, q url.Values) narrowing {
 // A client that a file's read: lists is shown the run as the command line
 // shows it: its record and what it waits on. One whose key cannot open the
 // run's steps is shown what `corbie run show` gives it, the head alone.
-func Test_ui_runs_a_listed_client_reads_the_run(t *testing.T) {
+func TestAListedClientReadsTheRun(t *testing.T) {
 	ctx := context.Background()
 	l, err := client.NewTest(ctx, func(string, error) {})
 	if err != nil {

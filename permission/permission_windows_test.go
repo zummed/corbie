@@ -61,7 +61,7 @@ func Test_permission_windows_name_in_any_case(t *testing.T) {
 	}
 }
 
-func Test_permission_windows_scratch_written_relative(t *testing.T) {
+func TestWindowsScratchWrittenRelative(t *testing.T) {
 	r := windowsSet(allow()).Check(Write, "C:/scratch/job/out/a.txt")
 	if r == nil || r.What != "fs.write:out/a.txt" {
 		t.Fatalf("a refusal in the scratch directory says %v", r)

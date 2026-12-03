@@ -126,7 +126,7 @@ const bell = `
 
 // A send action lists the address it sends to and the client its send is
 // checked against together. Given both, the step starts a run there.
-func Test_controller_step_lists_what_a_send_needs(t *testing.T) {
+func TestStepListsWhatASendNeeds(t *testing.T) {
 	b := newBench(t, bell, nil)
 	f := b.facts(bell, nil)
 	_, lacks := b.attempt(f)
@@ -151,7 +151,7 @@ func Test_controller_step_lists_what_a_send_needs(t *testing.T) {
 
 // A step whose facts are all read before it is worked out needs no second
 // attempt, and is the step the attempts that read them arrive at.
-func Test_controller_step_from_facts_read_up_front_is_one_attempt(t *testing.T) {
+func TestStepFromFactsReadUpFrontIsOneAttempt(t *testing.T) {
 	b := newBench(t, bell, nil)
 	whole := func() *facts {
 		f := b.facts(bell, nil)
@@ -196,7 +196,7 @@ const above = `
 
 // A job held for a hook from above needs the definition that declares the
 // hook, and then the runners its hook's script may go to.
-func Test_controller_step_lists_what_a_hook_needs(t *testing.T) {
+func TestStepListsWhatAHookNeeds(t *testing.T) {
 	b := newBench(t, worker, map[string]string{"work.js": "return 1"})
 	declares := benchDefinition(t, above, map[string]string{"check.js": "return { ok: true }"})
 	b.latest.State.Above.Hooks = []run.HooksAbove{{Hooks: declares.Hooks, Definition: benchRef("above"), Run: b.latest.State.Above.Parent}}
@@ -233,7 +233,7 @@ const shows = `
 
 // A job that shows a run needs the run's head, and then the client it is
 // checked against.
-func Test_controller_step_lists_what_a_command_needs(t *testing.T) {
+func TestStepListsWhatACommandNeeds(t *testing.T) {
 	other := store.RootRun("c1", benchTime, "other")
 	src := strings.Replace(shows, "RUN", other, 1)
 	b := newBench(t, src, nil)
@@ -267,7 +267,7 @@ const exports = `
 
 // A job that names a tree needs why its client may not name it, and is
 // denied for it.
-func Test_controller_step_lists_the_tree_a_command_names(t *testing.T) {
+func TestStepListsTheTreeACommandNames(t *testing.T) {
 	b := newBench(t, exports, nil)
 	f := b.facts(exports, nil)
 	b.trust(f)
@@ -297,7 +297,7 @@ const moves = `
 // A step of a machine made while running lists its input as a need, and
 // writes nothing and runs no process. Given the answer to that input, it
 // is the step taken here.
-func Test_controller_made_step_lists_its_input(t *testing.T) {
+func TestMadeStepListsItsInput(t *testing.T) {
 	b := newBench(t, moves, nil)
 	b.latest.State.Above.Made = true
 	f := b.facts(moves, nil)
@@ -349,7 +349,7 @@ func (b *bench) clientStart() (*arrival, *facts) {
 // A first step from a location names the copy of the location's file in
 // the run's record, and makes none. Given that the file is gone, the
 // client's start is refused.
-func Test_controller_first_step_names_the_copy_of_its_location_file(t *testing.T) {
+func TestFirstStepNamesTheCopyOfItsLocationFile(t *testing.T) {
 	b := newBench(t, bell, nil)
 	start, f := b.clientStart()
 	taken, lacks := b.firstStep(start, f)
@@ -372,7 +372,7 @@ func Test_controller_first_step_names_the_copy_of_its_location_file(t *testing.T
 // A client's start at a location needs, beside the file recorded there, its
 // input, its tree and the values set there, and then the definition the file
 // names. Given those, its first step starts the run from them.
-func Test_controller_first_step_lists_what_a_client_start_needs(t *testing.T) {
+func TestFirstStepListsWhatAClientStartNeeds(t *testing.T) {
 	b := newBench(t, bell, nil)
 	in := blob.Ref{At: store.Blob(b.on.ctl.Name, b.id, "input"), Type: "application/json"}
 	start := &arrival{name: store.Message(b.on.ctl.Name, "c1", "0001-start"), message: "0001-start", kind: identity.Client, sender: "c1", sent: benchTime,

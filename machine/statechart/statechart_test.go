@@ -600,7 +600,7 @@ states:
 	c.want(c.active(), "b")
 }
 
-func Test_statechart_timers_refused(t *testing.T) {
+func TestTimersRefused(t *testing.T) {
 	head := "statechart: bad\ninitial: a\nstates:\n\tb: { end: done }\n\ta:\n"
 	refused(t, head+"\t\ttimers: { late: \"25:00\" }\n\t\ton: { late: b }\n", "not a length of time or a time of day")
 	refused(t, head+"\t\ttimers: { late: 1h }\n", "nothing goes anywhere when the timer is due")

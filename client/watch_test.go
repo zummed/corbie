@@ -226,7 +226,7 @@ func TestBlobInAResult(t *testing.T) {
 }
 
 // A file named in several places is stored once in the run's record.
-func Test_client_file_named_twice_uploaded_once(t *testing.T) {
+func TestFileNamedTwiceUploadedOnce(t *testing.T) {
 	l := local(t)
 	r := runToEnd(t, l, `
 		flow: shared

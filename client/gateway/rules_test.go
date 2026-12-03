@@ -196,7 +196,7 @@ output: { report: "${stages.make.output.report}" }
 
 // A path shown in an entry of a run's stream is fetched as a path in its
 // result is.
-func Test_client_gateway_blob_in_stream_entry_can_be_fetched(t *testing.T) {
+func TestGatewayBlobInStreamEntryCanBeFetched(t *testing.T) {
 	_, c := served(t)
 	id := c.start(map[string]any{"definition": makes, "files": map[string]string{"./make.js": `
 		emit("draft", { early: blobs.make("an early draft", { type: "text/markdown" }) })
@@ -282,7 +282,7 @@ func Test_client_gateway_whole_output_blob_is_fetched_by_its_path(t *testing.T) 
 
 // An input of null in a start is no input: the machine sees what it sees
 // when nothing is sent.
-func Test_client_gateway_null_input_is_no_input(t *testing.T) {
+func TestGatewayNullInputIsNoInput(t *testing.T) {
 	_, c := served(t)
 	const sees = `
 statechart: sees
@@ -330,7 +330,7 @@ func quoted(text string) string {
 
 // Two gateways on one config answer alike for one run: each reads the
 // store afresh.
-func Test_client_gateway_two_copies_answer_alike(t *testing.T) {
+func TestGatewayTwoCopiesAnswerAlike(t *testing.T) {
 	local, one := served(t)
 	two := serve(t, client.New(local.ID, local.Client.Controller, local.Store))
 	id := one.start(map[string]any{"definition": door, "labels": map[string]string{"team": "ops"}})

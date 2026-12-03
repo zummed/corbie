@@ -114,7 +114,7 @@ func decide(t *testing.T, env delivery.Env, facts *delivery.Facts, a delivery.Se
 }
 
 // A send to a key goes to the run the key's file names.
-func Test_controller_send_to_a_key_goes_to_the_run_that_has_it(t *testing.T) {
+func TestSendToAKeyGoesToTheRunThatHasIt(t *testing.T) {
 	env := newEnv(t)
 	holder := "c1/20261010T110000.000Z-00000000aa"
 	facts := &delivery.Facts{Places: map[delivery.Place]*delivery.Target{
@@ -130,7 +130,7 @@ func Test_controller_send_to_a_key_goes_to_the_run_that_has_it(t *testing.T) {
 // client named from the step's time and the message: a second send of the
 // step to the key goes to it, and a send to a transient location starts
 // another. Each counts against limits: { runs }.
-func Test_controller_send_to_a_free_key_starts_a_run_the_step_names(t *testing.T) {
+func TestSendToAFreeKeyStartsARunTheStepNames(t *testing.T) {
 	env := newEnv(t)
 	room := &delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeKeyed, Runs: 2}
 	pad := &delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeTransient, Runs: 2}
@@ -172,7 +172,7 @@ func parse(t *testing.T, src string) *machine.Definition {
 // one wording for each reason. receive: is read from the definition the
 // receiving run started with, or from its location's file for a run the
 // send would start.
-func Test_controller_send_not_delivered_says_why(t *testing.T) {
+func TestSendNotDeliveredSaysWhy(t *testing.T) {
 	env := newEnv(t)
 	picky := parse(t, "statechart: picky\nreceive: [/t/other]\ninitial: a\nstates:\n  a: { timers: { ring: 1s }, on: { rang: a, ring: a } }\n")
 	open := parse(t, "statechart: open\ninitial: a\nstates:\n  a: { on: { rang: a, ring: a } }\n")
@@ -233,7 +233,7 @@ func Test_controller_send_not_delivered_says_why(t *testing.T) {
 // A send is measured as Carry writes it, with the blobs its event names
 // copied into the receiving run's record: one that fits only before they
 // are copied is too large.
-func Test_controller_send_is_measured_as_it_is_written(t *testing.T) {
+func TestSendIsMeasuredAsItIsWritten(t *testing.T) {
 	env := newEnv(t)
 	holder := "c2/20261010T110000.000Z-00000000aa"
 	facts := &delivery.Facts{Places: map[delivery.Place]*delivery.Target{{At: "/t/room", Key: "k1"}: {Holder: holder}}}
@@ -319,7 +319,7 @@ func running(t *testing.T, env delivery.Env, id string, st run.State) {
 // Read reads what each address needs, once: the key's file, the run that
 // has the key, the location's file and its definition, and how many key
 // files count against limits: { runs }.
-func Test_controller_read_gives_what_each_address_needs(t *testing.T) {
+func TestReadGivesWhatEachAddressNeeds(t *testing.T) {
 	env := newEnv(t)
 	holder, ended := "c2/20261010T100000.000Z-00000000aa", "c2/20261010T100000.000Z-00000000bb"
 	room := stored(t, env, holder, "statechart: room\ninitial: a\nstates:\n  a: { on: { said: a } }\n")
@@ -371,7 +371,7 @@ func opened(t *testing.T, env delivery.Env, name string) *run.Message {
 // writes the blob its event names into that run's record, then the message,
 // which starts that run one below the sender. Done again, they write
 // nothing more.
-func Test_controller_carry_writes_the_key_file_then_blobs_then_the_message(t *testing.T) {
+func TestCarryWritesTheKeyFileThenBlobsThenTheMessage(t *testing.T) {
 	env, written := noting(t)
 	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeKeyed})
 	file, err := blob.Write(ctx, env.Store, store.Blob("ctl", sender, blob.NewName()), "text/plain", blob.NewKey(), strings.NewReader("hello"))
@@ -409,7 +409,7 @@ func Test_controller_carry_writes_the_key_file_then_blobs_then_the_message(t *te
 
 // A send that is not delivered writes no message: the note that says why is
 // written to the sender's record.
-func Test_controller_carry_notes_a_send_not_delivered(t *testing.T) {
+func TestCarryNotesASendNotDelivered(t *testing.T) {
 	env, written := noting(t)
 	facts := read(t, env, key("/t/none", "k1"))
 	a := send("m.send", key("/t/none", "k1"), "said", nil)
@@ -432,7 +432,7 @@ func Test_controller_carry_notes_a_send_not_delivered(t *testing.T) {
 // A send that would start a run and is refused starts none: a later send of
 // the step to the key starts the run, and the refused one does not count
 // against limits: { runs }.
-func Test_controller_refused_start_is_not_counted(t *testing.T) {
+func TestRefusedStartIsNotCounted(t *testing.T) {
 	env := newEnv(t)
 	room := &delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeKeyed, Runs: 1}
 	picky := parse(t, "statechart: picky\nreceive: { said: [/t/other], rang: [\"**\"] }\ninitial: a\nstates:\n  a: { on: { said: a, rang: a } }\n")
@@ -449,7 +449,7 @@ func Test_controller_refused_start_is_not_counted(t *testing.T) {
 
 // A run the step starts is in the facts of every address read later in the
 // step: it has its key, and counts against limits: { runs }.
-func Test_controller_read_later_finds_the_runs_the_step_started(t *testing.T) {
+func TestReadLaterFindsTheRunsTheStepStarted(t *testing.T) {
 	env := newEnv(t)
 	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeKeyed, Runs: 1})
 	facts := read(t, env, key("/t/room", "k1"))
@@ -470,7 +470,7 @@ func Test_controller_read_later_finds_the_runs_the_step_started(t *testing.T) {
 // Each attempt at a step decides from one read of the facts, with a view
 // of its own: the second gives the answers the first gave, and counts none
 // of the runs the first started.
-func Test_controller_decide_answers_the_same_from_the_same_facts(t *testing.T) {
+func TestDecideAnswersTheSameFromTheSameFacts(t *testing.T) {
 	env := newEnv(t)
 	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeKeyed, Runs: 1})
 	put(t, env, store.LocationFile("ctl", "/t/pad"), delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeTransient, Runs: 1})
@@ -497,7 +497,7 @@ func Test_controller_decide_answers_the_same_from_the_same_facts(t *testing.T) {
 
 // The facts give the addresses not read yet, each once, and leave out
 // those Read does not read: a client's, and one that names no location.
-func Test_controller_facts_give_the_addresses_not_read(t *testing.T) {
+func TestFactsGiveTheAddressesNotRead(t *testing.T) {
 	env := newEnv(t)
 	facts := read(t, env, key("/t/room", "k1"), machine.Address{At: "/t/room", Run: sender})
 	to := []machine.Address{
@@ -520,7 +520,7 @@ func Test_controller_facts_give_the_addresses_not_read(t *testing.T) {
 // is, and Carry writes its start: the input, with its blobs copied into
 // that run's record, the job's timeout, a seed made from the sender's, and
 // the calling job, one below the sender. Done again, it writes nothing more.
-func Test_controller_call_of_a_transient_location_starts_a_run(t *testing.T) {
+func TestCallOfATransientLocationStartsARun(t *testing.T) {
 	env, written := noting(t)
 	def := stored(t, env, sender, "statechart: lookup\ninitial: a\nstates:\n  a: { end: done }\n")
 	put(t, env, store.LocationFile("ctl", "/t/lookup"), delivery.Location{Tree: "/t", Client: "c2", Definition: def, Lifetime: machine.LifetimeTransient})
@@ -559,7 +559,7 @@ func Test_controller_call_of_a_transient_location_starts_a_run(t *testing.T) {
 
 // A call of a key is the event call, its data the input, sent there: the
 // sender's address names the calling job.
-func Test_controller_call_of_a_key_is_the_event_call(t *testing.T) {
+func TestCallOfAKeyIsTheEventCall(t *testing.T) {
 	env := newEnv(t)
 	holder := "c2/20261010T110000.000Z-00000000aa"
 	facts := &delivery.Facts{Places: map[delivery.Place]*delivery.Target{{At: "/t/room", Key: "k1"}: {Holder: holder}}}
@@ -579,7 +579,7 @@ func Test_controller_call_of_a_key_is_the_event_call(t *testing.T) {
 
 // A call is checked against receive: as the event call, and a call that
 // starts a run of a flow is its start.
-func Test_controller_call_not_delivered_says_why(t *testing.T) {
+func TestCallNotDeliveredSaysWhy(t *testing.T) {
 	env := newEnv(t)
 	picky := parse(t, "statechart: picky\nreceive: [/t/other]\ninitial: a\nstates:\n  a: { on: { rang: a } }\n")
 	flow := parse(t, "flow: f\nstages:\n  a: { job: ./a.js }\n")
@@ -604,7 +604,7 @@ func Test_controller_call_not_delivered_says_why(t *testing.T) {
 // A send job or a call job that is not delivered fails, with the reason,
 // under the name of its message with .failed, and is not tried again. A
 // send job whose event is written ends done, after its event.
-func Test_controller_carry_fails_a_job_not_delivered(t *testing.T) {
+func TestCarryFailsAJobNotDelivered(t *testing.T) {
 	env, written := noting(t)
 	facts := &delivery.Facts{Places: map[delivery.Place]*delivery.Target{
 		{At: "/t/none", Key: "k1"}: {},
@@ -656,7 +656,7 @@ func submitted(seed string) delivery.Origin {
 // Start writes the key's file of a singleton's run, then the message that
 // starts it, a root of its location. Done again, it writes nothing more. Its
 // seed comes from the submit, and is the same each time it is written.
-func Test_controller_singleton_start_writes_the_key_file_then_the_start(t *testing.T) {
+func TestSingletonStartWritesTheKeyFileThenTheStart(t *testing.T) {
 	var seeds [][]byte
 	for _, seed := range []string{"submit", "submit", "other"} {
 		env, written := noting(t)
@@ -689,7 +689,7 @@ func Test_controller_singleton_start_writes_the_key_file_then_the_start(t *testi
 // A restart replaces the run that has the key, and waits for it: for a run
 // still waiting to begin, for the runs that run waits for as well. Any other
 // start leaves the key to that run.
-func Test_controller_singleton_restart_replaces_the_run_that_has_the_key(t *testing.T) {
+func TestSingletonRestartReplacesTheRunThatHasTheKey(t *testing.T) {
 	holder, waiting := "c2/20261010T100000.000Z-00000000aa", "c2/20261010T100000.000Z-00000000bb"
 	at := store.Key("ctl", "/t/one", "")
 	for _, c := range []struct {
@@ -736,7 +736,7 @@ func fromClient(message string, sent time.Time, to machine.Address, event string
 // A client's send to a free key starts a run at the top, named from the
 // message's sent time and name and seeded from its origin. Delivered again
 // from what the store holds then, it gives the same run and seed.
-func Test_controller_client_send_starts_the_same_run_each_time(t *testing.T) {
+func TestClientSendStartsTheSameRunEachTime(t *testing.T) {
 	env := newEnv(t)
 	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Lifetime: machine.LifetimeKeyed})
 	sent := time.Date(2026, 10, 10, 11, 30, 0, 0, time.UTC)
@@ -767,7 +767,7 @@ func Test_controller_client_send_starts_the_same_run_each_time(t *testing.T) {
 // A client's send that is not delivered writes no message: the client's
 // receipt refuses it with the reason, sealed to the client, and is good for
 // a day.
-func Test_controller_carry_refuses_a_client_send_in_its_receipt(t *testing.T) {
+func TestCarryRefusesAClientSendInItsReceipt(t *testing.T) {
 	env, written := noting(t)
 	c3, err := identity.New("c3", identity.Client)
 	if err != nil {
@@ -799,7 +799,7 @@ func Test_controller_carry_refuses_a_client_send_in_its_receipt(t *testing.T) {
 
 // A client names a run of its own by its ID alone, and any other address
 // by its location in full, from /.
-func Test_controller_client_names_its_own_run_by_its_id(t *testing.T) {
+func TestClientNamesItsOwnRunByItsID(t *testing.T) {
 	env := newEnv(t)
 	own, other := "c3/20261010T100000.000Z-00000000aa", "c2/20261010T100000.000Z-00000000bb"
 	def := stored(t, env, own, "statechart: room\ninitial: a\nstates:\n  a: { on: { said: a } }\n")
@@ -822,7 +822,7 @@ func Test_controller_client_names_its_own_run_by_its_id(t *testing.T) {
 // A client's call of a transient location starts a run at the top, which
 // answers the call's receipt, with the client's input and timeout. One
 // whose receive: does not list the client is not delivered.
-func Test_controller_client_call_starts_a_run_that_answers_its_receipt(t *testing.T) {
+func TestClientCallStartsARunThatAnswersItsReceipt(t *testing.T) {
 	env := newEnv(t)
 	def := stored(t, env, sender, "statechart: lookup\nreceive: [client:c3]\ninitial: a\nstates:\n  a: { end: done }\n")
 	picky := stored(t, env, sender, "statechart: picky\nreceive: [client:c4]\ninitial: a\nstates:\n  a: { end: done }\n")
@@ -949,7 +949,7 @@ func Test_controller_take_claims_a_key_and_free_lets_it_go(t *testing.T) {
 // A transient run its location counts takes a file under its own ID, and
 // one that would pass the location's limits: { runs } is refused. Its own
 // file, from a take done again, is not counted.
-func Test_controller_take_counts_a_transient_run_against_its_limit(t *testing.T) {
+func TestTakeCountsATransientRunAgainstItsLimit(t *testing.T) {
 	env := newEnv(t)
 	first, second := "c2/20261010T110000.000Z-00000000aa", "c2/20261010T110000.000Z-00000000bb"
 	claim := func(id string) *delivery.Claim {
@@ -979,7 +979,7 @@ func Test_controller_take_counts_a_transient_run_against_its_limit(t *testing.T)
 // message with .note; a call job, whether its event or the start of the
 // run it calls was refused, by its failure named with .failed; a client by
 // its receipt. The key's file of the run the message would start goes.
-func Test_controller_refuse_tells_each_kind_of_sender_one_way(t *testing.T) {
+func TestRefuseTellsEachKindOfSenderOneWay(t *testing.T) {
 	env := newEnv(t)
 	c3, err := identity.New("c3", identity.Client)
 	if err != nil {

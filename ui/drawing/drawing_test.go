@@ -344,11 +344,11 @@ func in() http.Handler {
 	return mux
 }
 
-func Test_ui_drawing_layout_in_the_browser(t *testing.T) {
+func TestLayoutInTheBrowser(t *testing.T) {
 	pagetest.Run(t, pagetest.Config{Handler: in(), Page: "/", Module: "drawing/layout_test.js", Fixtures: fixtures(t)})
 }
 
-func Test_ui_drawing_drawn_in_the_browser(t *testing.T) {
+func TestDrawnInTheBrowser(t *testing.T) {
 	pagetest.Run(t, pagetest.Config{Handler: in(), Page: "/", Module: "drawing/drawing_test.js", Fixtures: fixtures(t)})
 }
 
@@ -382,7 +382,7 @@ stages:
 
 // The graph a drawing is laid out from holds what each card says and how
 // the run marks it, and no place on the drawing: the browser lays it out.
-func Test_ui_drawing_scene_is_the_graph_and_its_marks(t *testing.T) {
+func TestSceneIsTheGraphAndItsMarks(t *testing.T) {
 	s := scene(t, definition(t, review, given), &Run{Steps: []Step{{Shown: states("drafting")}, {Shown: states("waiting"), Events: []string{"done"}}}})
 	marks := map[string]string{}
 	for _, st := range s.Chart.States {
@@ -461,7 +461,7 @@ func Test_ui_drawing_call_links_to_the_machine_it_calls(t *testing.T) {
 
 // Reading the graph of a big machine is quick; laying it out is tested in
 // the browser.
-func Test_ui_drawing_graph_of_a_big_machine_is_quick(t *testing.T) {
+func TestGraphOfABigMachineIsQuick(t *testing.T) {
 	flow, chart := big()
 	for _, src := range []string{flow, chart} {
 		def := definition(t, src, given)
@@ -473,7 +473,7 @@ func Test_ui_drawing_graph_of_a_big_machine_is_quick(t *testing.T) {
 	}
 }
 
-func Test_ui_drawing_files_are_served(t *testing.T) {
+func TestFilesAreServed(t *testing.T) {
 	for _, name := range []string{"/layout.js", "/drawing.js"} {
 		w := httptest.NewRecorder()
 		Files().ServeHTTP(w, httptest.NewRequest("GET", name, nil))

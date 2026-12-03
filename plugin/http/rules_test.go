@@ -210,7 +210,7 @@ func Test_plugin_connection_not_reused_across_destinations(t *testing.T) {
 	}
 }
 
-func Test_plugin_http_address_escaped_as_written(t *testing.T) {
+func TestHTTPAddressEscapedAsWritten(t *testing.T) {
 	w := onTheWire(t)
 	job := newJob(t, map[string]string{"KEY": "k é"}, "network", "secret:*@*")
 	line := func(address any, opt plugin.Options) string {
@@ -346,7 +346,7 @@ func Test_plugin_http_address_with_login_refused(t *testing.T) {
 	}
 }
 
-func Test_plugin_http_byte_order_mark_dropped(t *testing.T) {
+func TestHTTPByteOrderMarkDropped(t *testing.T) {
 	const mark = "\xEF\xBB\xBF"
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		_, _ = io.WriteString(w, mark+`{"a":1}`)

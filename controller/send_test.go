@@ -718,7 +718,7 @@ func Test_controller_client_send_stopped_after_every_write(t *testing.T) {
 // again within its life, starts one run, which takes the event once:
 // stopped between the key's file and the message, the send done again
 // writes the start itself.
-func Test_controller_client_send_done_again_after_a_stop_is_delivered(t *testing.T) {
+func TestClientSendDoneAgainAfterAStopIsDelivered(t *testing.T) {
 	for n := int64(0); ; n++ {
 		w := newWorld(t)
 		w.rooms(nil)

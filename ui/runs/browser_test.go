@@ -94,7 +94,7 @@ func newLab(t *testing.T) *lab {
 	return b
 }
 
-func Test_ui_runs_in_the_browser(t *testing.T) {
+func TestInTheBrowser(t *testing.T) {
 	b := newLab(t)
 	t.Run("list", func(t *testing.T) {
 		pagetest.Run(t, pagetest.Config{Handler: b.handler, Page: "/runs", Module: "runs/list_test.js"})

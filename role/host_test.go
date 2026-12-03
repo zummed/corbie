@@ -38,7 +38,7 @@ func (h *host) until(what string, holds func() bool) {
 	}
 }
 
-func Test_role_standin_host_freezes_kills_and_counts(t *testing.T) {
+func TestStandinHostFreezesKillsAndCounts(t *testing.T) {
 	h := newHost(t)
 	owner := h.mem.As(store.Party{Kind: store.Owner})
 	there := func(name string) bool {
@@ -237,7 +237,7 @@ func unbroken(t *testing.T) string {
 	return want
 }
 
-func Test_role_kill_controller_pass_at_every_write(t *testing.T) {
+func TestKillControllerPassAtEveryWrite(t *testing.T) {
 	want := unbroken(t)
 	// The copy that makes the k-th of all the controller's writes is killed
 	// there, and fresh copies carry on.
@@ -361,7 +361,7 @@ func Test_role_copy_frozen_at_every_write_and_thawed_harms_nothing(t *testing.T)
 	}
 }
 
-func Test_role_host_limit_at_every_point_kills_nothing(t *testing.T) {
+func TestHostLimitAtEveryPointKillsNothing(t *testing.T) {
 	want := unbroken(t)
 	// The time of the copy that makes the k-th of the controller's requests
 	// is up there. It finishes what it has in hand and answers; the calls
@@ -511,7 +511,7 @@ func ran(tally string) int {
 	return strings.Count(string(noted), "ran\n")
 }
 
-func Test_role_kill_runner_pass_at_every_write(t *testing.T) {
+func TestKillRunnerPassAtEveryWrite(t *testing.T) {
 	every(t, 3, func(k int) (bool, string) {
 		w, run, tally := oneJobSent(t, "1m")
 		// The runner's copy is killed at the k-th write of its pass.
@@ -556,7 +556,7 @@ func Test_role_kill_runner_pass_at_every_write(t *testing.T) {
 	})
 }
 
-func Test_role_runner_pass_waits_for_its_jobs(t *testing.T) {
+func TestRunnerPassWaitsForItsJobs(t *testing.T) {
 	w := newWorld(t)
 	run := w.submit(`
 		statechart: slow
@@ -583,7 +583,7 @@ func Test_role_runner_pass_waits_for_its_jobs(t *testing.T) {
 	}
 }
 
-func Test_role_runner_never_holds_a_job_at_the_host_limit(t *testing.T) {
+func TestRunnerNeverHoldsAJobAtTheHostLimit(t *testing.T) {
 	// A job whose script may run for twenty seconds, and a call that the
 	// host lets run for four seconds, for eight, and so on up to a minute.
 	const timeout = 20 * time.Second

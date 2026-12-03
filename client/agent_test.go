@@ -197,7 +197,7 @@ func agentRefused(t *testing.T, def, want string) string {
 	return err.Error()
 }
 
-func Test_agent_bad_model_is_reported_once(t *testing.T) {
+func TestBadModelIsReportedOnce(t *testing.T) {
 	got := agentRefused(t, `
 		agent: nomodel
 		model: { name: mystery-model, secret: KEY }
@@ -342,7 +342,7 @@ func Test_agent_cut_short_call_runs_nothing(t *testing.T) {
 	}
 }
 
-func Test_agent_failure_always_has_a_conversation(t *testing.T) {
+func TestFailureAlwaysHasAConversation(t *testing.T) {
 	m := newModel(t) // no replies: the first turn fails
 	l := local(t, "all")
 	r := runAgent(t, l, agentDef(m.URL, ""), scripts)
@@ -355,7 +355,7 @@ func Test_agent_failure_always_has_a_conversation(t *testing.T) {
 	}
 }
 
-func Test_agent_limit_reached_says_what_was_wrong_with_last_reply(t *testing.T) {
+func TestLimitReachedSaysWhatWasWrongWithLastReply(t *testing.T) {
 	m := newModel(t, says("not json"), says("still not json"))
 	l := local(t, "all")
 	r := runAgent(t, l, agentDef(m.URL, "limits: { turns: 2 }\n\t\treply: { answer: number }"), scripts)
@@ -853,7 +853,7 @@ func Test_agent_hook_reads_the_tool_of_each_call(t *testing.T) {
 
 // An agent's reply and its tools' arguments may have a shape that leads
 // back to itself.
-func Test_agent_tree_shaped_tools_and_reply(t *testing.T) {
+func TestTreeShapedToolsAndReply(t *testing.T) {
 	const tree = `{ type: object, properties: { name: { type: string }, kids: { type: array, items: { $ref: "#" } } }, required: [name] }`
 	def := func(address string) string {
 		return strings.ReplaceAll(strings.ReplaceAll(`

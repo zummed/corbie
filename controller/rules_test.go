@@ -238,7 +238,7 @@ func Test_controller_refusal_receipt_written_before_message_deleted(t *testing.T
 	}
 }
 
-func Test_controller_repeated_message_recognised_by_fresh_controller(t *testing.T) {
+func TestRepeatedMessageRecognisedByFreshController(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
@@ -329,7 +329,7 @@ func (c *counting) Write(ctx context.Context, name string, value []byte, how sto
 	return c.Store.Write(ctx, name, value, how)
 }
 
-func Test_controller_thousand_jobs_sent_in_bounded_batches(t *testing.T) {
+func TestThousandJobsSentInBoundedBatches(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -361,7 +361,7 @@ func Test_controller_thousand_jobs_sent_in_bounded_batches(t *testing.T) {
 	}
 }
 
-func Test_machine_undelivered_event_is_named_in_record(t *testing.T) {
+func TestUndeliveredEventIsNamedInRecord(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(`
 		statechart: lonely
@@ -795,7 +795,7 @@ func (m *meanwhile) Write(ctx context.Context, name string, value []byte, how st
 	return m.Store.Write(ctx, name, value, how)
 }
 
-func Test_controller_head_write_that_finds_a_change_reads_again(t *testing.T) {
+func TestHeadWriteThatFindsAChangeReadsAgain(t *testing.T) {
 	// One copy has written step 2 and is about to bring the head to it.
 	// Before its write lands, another copy brings the head to step 2 and
 	// then to step 3.

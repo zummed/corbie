@@ -239,7 +239,7 @@ const scripted = "flow: scripted\nstages:\n  a: { job: ./step.js }\n"
 // A step worked out more than once runs its process once: the first step
 // of a made machine whose job goes to a runner is worked out again for its
 // answer, and again for the runners.
-func Test_controller_made_step_runs_its_process_once(t *testing.T) {
+func TestMadeStepRunsItsProcessOnce(t *testing.T) {
 	w := newWorld(t)
 	id := w.startMade(scripted)
 	file := filepath.Join(t.TempDir(), "started")

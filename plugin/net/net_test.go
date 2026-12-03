@@ -107,7 +107,7 @@ func code(err error) string {
 	return ""
 }
 
-func Test_net_line_and_bytes_out_and_back(t *testing.T) {
+func TestLineAndBytesOutAndBack(t *testing.T) {
 	job := newJob(t, "all")
 	c := open(t, job, serve(t, echo), nil)
 	if _, err := call(job, c, "write", "hello\r\n", nil); err != nil {
@@ -135,7 +135,7 @@ func Test_net_line_and_bytes_out_and_back(t *testing.T) {
 	}
 }
 
-func Test_net_close(t *testing.T) {
+func TestClose(t *testing.T) {
 	job := newJob(t, "all")
 	closed := make(chan error, 1)
 	c := open(t, job, serve(t, func(conn gonet.Conn) {
@@ -153,7 +153,7 @@ func Test_net_close(t *testing.T) {
 	}
 }
 
-func Test_net_end_of_connection(t *testing.T) {
+func TestEndOfConnection(t *testing.T) {
 	job := newJob(t, "all")
 	c := open(t, job, serve(t, func(conn gonet.Conn) { _, _ = conn.Write([]byte("one\nlast")) }), nil)
 	for _, want := range []any{"one", "last", nil} {
@@ -166,7 +166,7 @@ func Test_net_end_of_connection(t *testing.T) {
 	}
 }
 
-func Test_net_unknown_option(t *testing.T) {
+func TestUnknownOption(t *testing.T) {
 	job := newJob(t, "all")
 	c := open(t, job, serve(t, echo), nil)
 	_, err := call(job, c, "read", map[string]any{"mx": 4.0}, nil)
@@ -180,7 +180,7 @@ func Test_net_unknown_option(t *testing.T) {
 	}
 }
 
-func Test_net_refused_without_permission(t *testing.T) {
+func TestRefusedWithoutPermission(t *testing.T) {
 	seen := make(chan bool, 1)
 	address := serve(t, func(gonet.Conn) { seen <- true })
 	job := newJob(t)
@@ -197,7 +197,7 @@ func Test_net_refused_without_permission(t *testing.T) {
 	}
 }
 
-func Test_net_encrypted_checks_the_name(t *testing.T) {
+func TestEncryptedChecksTheName(t *testing.T) {
 	right, rightPEM := certificate(t, "127.0.0.1")
 	wrong, wrongPEM := certificate(t, "other.example")
 	secure := func(cert tls.Certificate) string {
@@ -286,7 +286,7 @@ func Test_secret_encrypted_judged_when_the_value_goes(t *testing.T) {
 	}
 }
 
-func Test_net_start_tls(t *testing.T) {
+func TestStartTLS(t *testing.T) {
 	cert, certPEM := certificate(t, "127.0.0.1")
 	address := serve(t, func(conn gonet.Conn) {
 		_, _ = conn.Write([]byte("220 ready\r\n"))

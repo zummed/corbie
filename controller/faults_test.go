@@ -90,7 +90,7 @@ func TestWrongRunnersResultDoesNotCancelTheDueTime(t *testing.T) {
 
 // A result that has arrived wins over its own due time, however late the
 // controller is in looking.
-func Test_controller_waiting_result_beats_its_due_wake(t *testing.T) {
+func TestWaitingResultBeatsItsDueWake(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)

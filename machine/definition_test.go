@@ -237,7 +237,7 @@ func Test_machine_unknown_or_repeated_field_is_refused(t *testing.T) {
 	}
 }
 
-func Test_machine_problem_is_one_line(t *testing.T) {
+func TestProblemIsOneLine(t *testing.T) {
 	got := problems(t, "probe: p\nvalue: \"a long prompt\\nof several lines\\nthen ${input.a +} more\"\n", nil)
 	for _, line := range strings.Split(got, "\n") {
 		if !strings.Contains(line, "value") {
@@ -330,7 +330,7 @@ func Test_machine_definition_counted_as_stored(t *testing.T) {
 	}
 }
 
-func Test_machine_unquoted_expression_gets_quoting_hint(t *testing.T) {
+func TestUnquotedExpressionGetsQuotingHint(t *testing.T) {
 	if got := problems(t, "probe: p\nwork:\n  a: { script: ./a.js, input: { n: ${input.n} } }\n", nil); !strings.Contains(got, "put it in quotes") {
 		t.Fatalf("an unquoted expression: %s", got)
 	}
@@ -349,7 +349,7 @@ func Test_machine_date_like_value_stays_text(t *testing.T) {
 	}
 }
 
-func Test_machine_stored_expression_reads_back_as_written(t *testing.T) {
+func TestStoredExpressionReadsBackAsWritten(t *testing.T) {
 	draft, err := Parse([]byte("probe: p\nvalue: \"${input.a && input.b < 3 ? '<ok>' : 'no'}\"\n"), files(nil))
 	if err != nil {
 		t.Fatal(err)
@@ -486,7 +486,7 @@ work:
 	}
 }
 
-func Test_machine_step_taken_twice_makes_the_same_names(t *testing.T) {
+func TestStepTakenTwiceMakesTheSameNames(t *testing.T) {
 	draft, err := Parse([]byte("probe: p\nwork:\n  a: { script: ./a.js, input: { r: \"${Math.random()}\", at: \"${Date.now()}\" } }\n"), files(map[string]string{"a.js": ""}))
 	if err != nil {
 		t.Fatal(err)
@@ -522,7 +522,7 @@ func TestDurations(t *testing.T) {
 
 // A file that is not YAML names the line its problem is on, whether the
 // YAML reader's parser or its scanner found it.
-func Test_machine_not_yaml_names_its_line(t *testing.T) {
+func TestNotYAMLNamesItsLine(t *testing.T) {
 	for src, line := range map[string]string{
 		"probe: p\n# c\n# c\ninput: { days: number? }\n": "line 4:",
 		"probe: p\nmeta: [1, 2\n":                        "line 2:",

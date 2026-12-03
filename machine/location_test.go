@@ -91,7 +91,7 @@ func Test_machine_runs_limits_a_keyed_or_transient_file(t *testing.T) {
 }
 
 // A runs that is no whole number is reported once, as that.
-func Test_machine_runs_not_whole_reported_once(t *testing.T) {
+func TestRunsNotWholeReportedOnce(t *testing.T) {
 	got := problems(t, "listener: l\nlifetime: keyed\nlimits: { runs: 1.5 }\n", nil)
 	if !strings.Contains(got, "limits.runs: this should be a whole number") || strings.Contains(got, "at least 1") {
 		t.Errorf("runs: 1.5 gave:\n%s", got)

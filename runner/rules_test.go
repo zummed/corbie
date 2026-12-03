@@ -397,7 +397,7 @@ func Test_runner_result_stays_good_while_controller_is_away(t *testing.T) {
 	}
 }
 
-func Test_runner_cancel_reaches_the_copy_that_runs_the_job(t *testing.T) {
+func TestCancelReachesTheCopyThatRunsTheJob(t *testing.T) {
 	w := newWorld(t)
 	marker := filepath.Join(t.TempDir(), "running")
 	message := w.job(w.ctl, "long", running, func(j *run.Job) {
@@ -470,7 +470,7 @@ func Test_runner_cancel_stops_only_a_job_of_its_run(t *testing.T) {
 	}
 }
 
-func Test_runner_cancel_for_job_this_copy_finished_is_deleted(t *testing.T) {
+func TestCancelForJobThisCopyFinishedIsDeleted(t *testing.T) {
 	w := newWorld(t)
 	message := w.job(w.ctl, "quick", `return "ran"`, nil)
 	a, b := w.runner("all"), w.runner("all")

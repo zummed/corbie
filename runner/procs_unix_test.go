@@ -125,7 +125,7 @@ func Test_runner_job_ends_though_started_program_holds_its_output(t *testing.T) 
 	}
 }
 
-func Test_runner_unreadable_channel_stops_job_and_fails_it(t *testing.T) {
+func TestUnreadableChannelStopsJobAndFailsIt(t *testing.T) {
 	// Something that is not a piece at all, and a piece cut short.
 	for name, said := range map[string]string{"junk": "this is nothing a job says", "cut-short": `{"op":"result","result":{"status":"do`} {
 		w := newWorld(t)
@@ -145,7 +145,7 @@ func Test_runner_unreadable_channel_stops_job_and_fails_it(t *testing.T) {
 	}
 }
 
-func Test_runner_script_local_time_is_utc(t *testing.T) {
+func TestScriptLocalTimeIsUTC(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "clock", `const d = new Date(Date.UTC(2026, 6, 1, 12, 30))
 		return [d.getHours(), d.getMinutes(), d.getTimezoneOffset(), new Date(2026, 0, 1).getTime() === Date.UTC(2026, 0, 1)]`, nil)

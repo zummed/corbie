@@ -104,7 +104,7 @@ func Test_role_pass_bounded_side_by_side(t *testing.T) {
 	}
 }
 
-func Test_role_empty_pass_only_lists(t *testing.T) {
+func TestEmptyPassOnlyLists(t *testing.T) {
 	only := func(w *world, when string) {
 		t.Helper()
 		w.noted()

@@ -19,7 +19,7 @@ states:
 
 // run cancel /location#key cancels the running run of that key, and no
 // other; with no run of that key it fails.
-func Test_client_cancel_by_key(t *testing.T) {
+func TestCancelByKey(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := filepath.Join(t.TempDir(), "house")
 	if err := os.Mkdir(dir, 0o755); err != nil {
@@ -66,7 +66,7 @@ func shownAt(t *testing.T, m machine, at string) string {
 
 // run show and run cancel read an argument that starts with / as a
 // location, even when a directory of that name is on this computer.
-func Test_client_location_that_is_a_path_on_disk(t *testing.T) {
+func TestLocationThatIsAPathOnDisk(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := filepath.Join(t.TempDir(), "tmp")
 	if err := os.Mkdir(dir, 0o755); err != nil {
@@ -128,7 +128,7 @@ func Test_client_submit_problems_in_json(t *testing.T) {
 // started, and that run prints the caller's step as its cause; a reply to
 // a client names the client; and a note, written after the run ended or
 // not, is printed once, with the run's status once.
-func Test_client_record_names_calls_clients_and_notes(t *testing.T) {
+func TestRecordNamesCallsClientsAndNotes(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := filepath.Join(t.TempDir(), "t")
 	if err := os.Mkdir(dir, 0o755); err != nil {
@@ -184,7 +184,7 @@ func Test_client_record_names_calls_clients_and_notes(t *testing.T) {
 }
 
 // A value or secret is set at a location, which holds no *.
-func Test_client_value_at_a_pattern_refused(t *testing.T) {
+func TestValueAtAPatternRefused(t *testing.T) {
 	m, _ := working(t, "all")
 	for _, at := range []string{"/home/*", "/home/**"} {
 		if status, _, said := m.run("", "controller", "value", "set", "HUB", "x", "--at", at); status != 2 || !strings.Contains(said, "holds # or *") {
@@ -198,7 +198,7 @@ func Test_client_value_at_a_pattern_refused(t *testing.T) {
 
 // A run in a tree of another client is no run of this client's: show and
 // send say whose tree it is in, and fail with no usage line.
-func Test_client_run_of_another_tree_named(t *testing.T) {
+func TestRunOfAnotherTreeNamed(t *testing.T) {
 	m, _ := working(t, "all")
 	id := "another-client/" + time.Now().UTC().Format("20060102T150405.000Z") + "-0000000000"
 	for _, line := range [][]string{{"run", "show", id}, {"run", "show", id, "--record"}, {"run", "send", id, "ping"}} {

@@ -295,7 +295,7 @@ func Test_store_policy_limited_party_cannot_replace(t *testing.T) {
 
 // The patterns are what a bucket's policy is printed from: written from
 // the layout's makers, they are these strings.
-func Test_store_grants_give_each_partys_patterns(t *testing.T) {
+func TestGrantsGiveEachPartysPatterns(t *testing.T) {
 	all := ActRead | ActList | ActAdd | ActRewrite | ActDelete
 	want := map[Kind][]grant{
 		Owner:      {{all, "**"}},

@@ -50,7 +50,7 @@ func Test_runner_source_map_named_in_script_is_never_read(t *testing.T) {
 	}
 }
 
-func Test_runner_file_made_a_blob_is_read_in_place(t *testing.T) {
+func TestFileMadeABlobIsReadInPlace(t *testing.T) {
 	l := local(t, "all")
 	lies := filepath.Join(t.TempDir(), "large.txt")
 	if err := os.WriteFile(lies, []byte(strings.Repeat("0123456789", 100000)), 0o644); err != nil {

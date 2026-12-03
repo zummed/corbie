@@ -181,7 +181,7 @@ func TestDialAndRevealCheckASecretsDestinationAlike(t *testing.T) {
 	}
 }
 
-func Test_permission_program_refused_before_it_is_looked_for(t *testing.T) {
+func TestProgramRefusedBeforeItIsLookedFor(t *testing.T) {
 	const name = "no-such-program-anywhere"
 	j := allowed(t, []string{"exec:git"}, nil)
 	j.SearchPath = "/usr/bin:/bin"
@@ -259,7 +259,7 @@ func TestAWrongValueIsNamedAsAScriptWritesIt(t *testing.T) {
 
 // A port is matched as its number, however it is written: a denied port
 // written with a leading 0 or + is still denied.
-func Test_permission_port_is_matched_as_its_number(t *testing.T) {
+func TestPortIsMatchedAsItsNumber(t *testing.T) {
 	names(t, []string{"127.0.0.1"})
 	for _, port := range []string{"443", "0443", "+443"} {
 		j := allowed(t, []string{"network"}, []string{"net:svc.test:443"})

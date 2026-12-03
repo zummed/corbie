@@ -183,7 +183,7 @@ func Test_manual_no_example_is_skipped(t *testing.T) {
 // An example that reaches outside the machine reaches a stand-in: a job
 // has the examples' world in place of the network, and nothing it asks
 // for goes further.
-func Test_manual_examples_run_without_network(t *testing.T) {
+func TestExamplesRunWithoutNetwork(t *testing.T) {
 	if _, err := ran(); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestExampleIsDeniedWithoutAnyOneOfItsPermissions(t *testing.T) {
 
 // The kinds of permission a plugin's page says it needs are the kinds its
 // calls asked Corbie for when the examples ran, no more and no fewer.
-func Test_manual_plugin_kinds_match_what_calls_ask_for(t *testing.T) {
+func TestPluginKindsMatchWhatCallsAskFor(t *testing.T) {
 	if _, err := ran(); err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +636,7 @@ func TestPageGivesEveryCallItsOptionsAndWhatItGives(t *testing.T) {
 // Everything the binary holds has a page, in the part of the list where
 // such things are: each machine type, each plugin, each library and each
 // command. And a page that is not of an idea is of something it holds.
-func Test_manual_everything_held_has_a_page(t *testing.T) {
+func TestEverythingHeldHasAPage(t *testing.T) {
 	held := map[string]string{}
 	for _, kind := range machine.Types() {
 		held[kind] = "Machine types"
@@ -669,7 +669,7 @@ func Test_manual_everything_held_has_a_page(t *testing.T) {
 // type's page, and what every type takes, its limits, a job and what a job sends or calls, on the
 // page of definitions. What a definition is read by is the one account of its
 // fields, so a field added there and written on no page is found here.
-func Test_manual_every_field_is_on_its_page(t *testing.T) {
+func TestEveryFieldIsOnItsPage(t *testing.T) {
 	shared, _ := manual.Find("definitions")
 	seen := 0
 	for _, kind := range machine.Types() {
@@ -829,7 +829,7 @@ func nothingSetUp(t *testing.T) {
 // With nothing set up and nothing running, corbie manual lists every page
 // once, and prints each whole under the name it is listed by. A name that
 // is no page is a mistake, and no page is printed for it.
-func Test_manual_every_listed_page_prints(t *testing.T) {
+func TestEveryListedPagePrints(t *testing.T) {
 	nothingSetUp(t)
 	status, list, said := corbie("", "manual")
 	if status != 0 || said != "" {

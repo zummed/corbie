@@ -479,7 +479,7 @@ func Test_controller_client_call_is_refused(t *testing.T) {
 // What is at a location is not secret: a client whose ceiling allows it no
 // send there learns from a refused start whether a file is recorded, its
 // lifetime and the client whose tree it is in.
-func Test_controller_refused_start_says_what_is_at_a_location(t *testing.T) {
+func TestRefusedStartSaysWhatIsAtALocation(t *testing.T) {
 	w := newWorld(t)
 	tree := w.tree("/t", "/srv/t", map[string]string{
 		"/t/s": strings.Replace(lookup, "initial: a", "lifetime: singleton\n\treceive: [client:nobody]\n\tinitial: a", 1)}, nil)
@@ -668,7 +668,7 @@ func Test_controller_call_stopped_after_every_write(t *testing.T) {
 
 // A call job's restart: calls again when the called run fails, and each
 // attempt starts a run of its own.
-func Test_controller_call_restarts(t *testing.T) {
+func TestCallRestarts(t *testing.T) {
 	w := newWorld(t)
 	id := w.calls(map[string]string{
 		"/t/caller": strings.Replace(caller, `input: "${input}" }`, `input: "${input}", restart: { limit: 1 } }`, 1),
@@ -991,9 +991,9 @@ func Test_controller_call_is_answered_by_a_send_job(t *testing.T) {
 
 // A call that is refused or not delivered is not made again, whatever its
 // job's restart: says, at a transient location and at a keyed one alike. A
-// call whose run ran and failed is made again, as Test_controller_call_restarts
+// call whose run ran and failed is made again, as TestCallRestarts
 // has it.
-func Test_controller_refused_call_is_not_restarted(t *testing.T) {
+func TestRefusedCallIsNotRestarted(t *testing.T) {
 	for name, files := range map[string]map[string]string{
 		"a transient location": {
 			"/t/caller": strings.Replace(caller, `input: "${input}" }`, `input: "${input}", restart: { limit: 3 } }`, 1),
@@ -1030,7 +1030,7 @@ func Test_controller_refused_call_is_not_restarted(t *testing.T) {
 // A call whose run does not start, found once the call was sent, fails its
 // job one way: `the call to <address> was not delivered: <reason>`, under
 // the name of the call's message with .failed.
-func Test_controller_call_refused_after_it_was_sent_fails_one_way(t *testing.T) {
+func TestCallRefusedAfterItWasSentFailsOneWay(t *testing.T) {
 	w := newWorld(t)
 	if r := w.submitTree(w.client, w.tree("/t", "/srv/t", map[string]string{"/t/caller": caller, "/t/lookup": lookup}, nil)); !r.Taken {
 		t.Fatalf("the tree was refused: %s", r.Refused)

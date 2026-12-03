@@ -242,7 +242,7 @@ func Test_identity_signed_value_names_matched_exactly(t *testing.T) {
 	}
 }
 
-func Test_identity_fast_receiver_clock_does_not_drop_good_messages(t *testing.T) {
+func TestFastReceiverClockDoesNotDropGoodMessages(t *testing.T) {
 	c := party(t, "c1", Client)
 	data, _ := c.Write("ctl/inbox/c1/m", now, now.Add(time.Minute), note{})
 	v, _ := Parse(data)

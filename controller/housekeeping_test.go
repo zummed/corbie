@@ -370,7 +370,7 @@ const threeDeep = `
 	  over: { end: done }
 `
 
-func Test_run_removal_takes_children_first(t *testing.T) {
+func TestRemovalTakesChildrenFirst(t *testing.T) {
 	// Three machines, one below another, end from the bottom up. The one in
 	// the middle says it is kept a month, under a top kept a day.
 	w := newWorld(t)
@@ -825,7 +825,7 @@ func TestDueTimerDoesNotWaitBehindHousekeeping(t *testing.T) {
 
 // A receipt is aged from when it was written, whatever time its message's
 // name carries: one under a name a year old, written now, is kept a day.
-func Test_controller_receipt_is_aged_from_its_own_write(t *testing.T) {
+func TestReceiptIsAgedFromItsOwnWrite(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()

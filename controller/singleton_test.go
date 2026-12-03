@@ -68,7 +68,7 @@ func (w *world) set(id string, data any) {
 
 // A singleton started again is given no input, whatever the run it replaces
 // held.
-func Test_controller_singleton_started_again_is_given_no_input(t *testing.T) {
+func TestSingletonStartedAgainIsGivenNoInput(t *testing.T) {
 	w := newWorld(t)
 	first := w.deploy(tally)
 	w.set(first, map[string]any{"n": 1.0})

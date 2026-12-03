@@ -49,7 +49,7 @@ func (w *world) result(r *identity.Identity, id, job string, result run.Result) 
 	w.leave(r, store.Stamp(w.clock())+"-"+job, &run.Message{Kind: run.KindResult, Run: id, Result: &result})
 }
 
-func Test_controller_names_of_what_a_step_asks_for_fixed_by_entry(t *testing.T) {
+func TestNamesOfWhatAStepAsksForFixedByEntry(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -252,7 +252,7 @@ func Test_controller_cancel_good_until_jobs_due_time(t *testing.T) {
 	}
 }
 
-func Test_controller_blob_copied_up_before_parent_is_told(t *testing.T) {
+func TestBlobCopiedUpBeforeParentIsTold(t *testing.T) {
 	const handsUp = `
 		statechart: above
 		initial: working
@@ -446,7 +446,7 @@ func Test_controller_stopped_between_last_events_and_ending_parent_sees_events_f
 	}
 }
 
-func Test_controller_stopped_after_attempt_failed_next_attempt_still_made(t *testing.T) {
+func TestStoppedAfterAttemptFailedNextAttemptStillMade(t *testing.T) {
 	var id string
 	var r1 *identity.Identity
 	begin := func() *world {
@@ -587,7 +587,7 @@ func Test_controller_attempt_goes_to_one_runner_when_runners_change(t *testing.T
 	}
 }
 
-func Test_role_two_copies_send_one_job_to_one_runner(t *testing.T) {
+func TestTwoCopiesSendOneJobToOneRunner(t *testing.T) {
 	// Two copies take the same step at the same moment. The first read the
 	// runners when there was one; before its step is written, seven more
 	// are enrolled and the second copy takes the step and carries it out.
@@ -698,7 +698,7 @@ func TestEventTooLargeToSendFailsItsJob(t *testing.T) {
 // A child's result too large to be a message fails the parent's job that
 // the child is, with a reason, under the name of the result's message with
 // .failed.
-func Test_controller_result_too_large_to_send_fails_its_job(t *testing.T) {
+func TestResultTooLargeToSendFailsItsJob(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(`
 		statechart: parent
@@ -748,7 +748,7 @@ const onprem = `
 // A runner with a prefix is sent the jobs of runs under it that name its
 // tag, and never the jobs of runs elsewhere; the job carries its run's
 // location.
-func Test_controller_a_runner_is_sent_only_the_jobs_under_its_prefixes(t *testing.T) {
+func TestARunnerIsSentOnlyTheJobsUnderItsPrefixes(t *testing.T) {
 	w := newWorld(t)
 	files := map[string]string{"work.js": "return 1"}
 	tagged := strings.Replace(onprem, "TAGS", "tags: [onprem]", 1)

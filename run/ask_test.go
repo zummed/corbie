@@ -6,7 +6,7 @@ import (
 	"github.com/zummed/corbie/machine"
 )
 
-func Test_run_ask_run_sent_to_is_the_run_a_send_or_a_call_went_to_or_started(t *testing.T) {
+func TestAskRunSentToIsTheRunASendOrACallWentToOrStarted(t *testing.T) {
 	for _, c := range []struct {
 		ask  Ask
 		want string
@@ -29,7 +29,7 @@ func Test_run_ask_run_sent_to_is_the_run_a_send_or_a_call_went_to_or_started(t *
 	}
 }
 
-func Test_run_ask_address_is_where_a_send_or_a_call_was_sent(t *testing.T) {
+func TestAskAddressIsWhereASendOrACallWasSent(t *testing.T) {
 	key := "1"
 	for _, c := range []struct {
 		ask  Ask
@@ -49,7 +49,7 @@ func Test_run_ask_address_is_where_a_send_or_a_call_was_sent(t *testing.T) {
 	}
 }
 
-func Test_run_ask_starts_a_job_for_a_script_a_child_a_call_a_command_or_a_send_job(t *testing.T) {
+func TestAskStartsAJobForAScriptAChildACallACommandOrASendJob(t *testing.T) {
 	job := &machine.Job{Name: "j"}
 	for _, c := range []struct {
 		ask  Ask
@@ -74,7 +74,7 @@ func Test_run_ask_starts_a_job_for_a_script_a_child_a_call_a_command_or_a_send_j
 	}
 }
 
-func Test_run_ask_why_an_event_was_not_delivered(t *testing.T) {
+func TestAskWhyAnEventWasNotDelivered(t *testing.T) {
 	for _, c := range []struct {
 		ask  Ask
 		want string
@@ -91,7 +91,7 @@ func Test_run_ask_why_an_event_was_not_delivered(t *testing.T) {
 	}
 }
 
-func Test_run_timer_of_a_wake(t *testing.T) {
+func TestTimerOfAWake(t *testing.T) {
 	for _, c := range []struct {
 		wake, timer string
 		ok          bool

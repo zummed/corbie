@@ -192,7 +192,7 @@ func with(opt plugin.Options, changes plugin.Options) plugin.Options {
 	return out
 }
 
-func Test_ssh_runs_a_command(t *testing.T) {
+func TestRunsACommand(t *testing.T) {
 	signer, private := newKey(t)
 	m := &machine{key: signer.PublicKey()}
 	address := m.start(t)
@@ -230,7 +230,7 @@ func Test_ssh_runs_a_command(t *testing.T) {
 	}
 }
 
-func Test_ssh_refused_without_permission(t *testing.T) {
+func TestRefusedWithoutPermission(t *testing.T) {
 	signer, private := newKey(t)
 	m := &machine{key: signer.PublicKey()}
 	address := m.start(t)

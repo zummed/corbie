@@ -54,7 +54,7 @@ func code(err error) string {
 	return ""
 }
 
-func Test_compress_gzip_there_and_back(t *testing.T) {
+func TestGzipThereAndBack(t *testing.T) {
 	data := plugin.Bytes(strings.Repeat("bytes \x00\xff ", 1000))
 	packed := must(t, "gzip", data, nil).(plugin.Bytes)
 	if len(packed) >= len(data) {
@@ -73,7 +73,7 @@ func Test_compress_gzip_there_and_back(t *testing.T) {
 	}
 }
 
-func Test_compress_unpacks_what_the_usual_tool_packed(t *testing.T) {
+func TestUnpacksWhatTheUsualToolPacked(t *testing.T) {
 	// printf 'packed by the usual tool\n' | gzip -n -9
 	packed, _ := hex.DecodeString("1f8b08000000000002032b484cce4e4d5148aa5428c94855282d2e4dcc5128c9cfcfe1020004221d4b19000000")
 	if text := must(t, "gunzip", plugin.Bytes(packed), plugin.Options{"as": "text"}); text != "packed by the usual tool\n" {
@@ -84,7 +84,7 @@ func Test_compress_unpacks_what_the_usual_tool_packed(t *testing.T) {
 	}
 }
 
-func Test_compress_archive_list_and_read(t *testing.T) {
+func TestArchiveListAndRead(t *testing.T) {
 	files := map[string]any{"a.txt": "one", "notes/b.bin": plugin.Bytes{0, 1, 2, 3}}
 	want := []any{
 		map[string]any{"name": "a.txt", "size": 3.0},
@@ -113,7 +113,7 @@ func Test_compress_archive_list_and_read(t *testing.T) {
 	}
 }
 
-func Test_compress_entry_has_a_fixed_date_and_mode(t *testing.T) {
+func TestEntryHasAFixedDateAndMode(t *testing.T) {
 	zipped := must(t, "archive", map[string]any{"a.txt": "one"}, nil).(plugin.Bytes)
 	z, err := zip.NewReader(bytes.NewReader(zipped), int64(len(zipped)))
 	if err != nil {
@@ -129,7 +129,7 @@ func Test_compress_entry_has_a_fixed_date_and_mode(t *testing.T) {
 	}
 }
 
-func Test_compress_one_entry_read_without_the_rest(t *testing.T) {
+func TestOneEntryReadWithoutTheRest(t *testing.T) {
 	// The second file's contents are broken; the first is still read.
 	var out bytes.Buffer
 	z := zip.NewWriter(&out)
@@ -202,7 +202,7 @@ func Test_blob_archive_item_name_cannot_leave_its_directory(t *testing.T) {
 	must(t, "archive", map[string]any{"notes..txt": "x", "a/..b/c": "y"}, nil)
 }
 
-func Test_compress_only_files_are_entries(t *testing.T) {
+func TestOnlyFilesAreEntries(t *testing.T) {
 	var out bytes.Buffer
 	tw := tar.NewWriter(&out)
 	if err := tw.WriteHeader(&tar.Header{Name: "directory/", Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
@@ -229,7 +229,7 @@ func Test_compress_only_files_are_entries(t *testing.T) {
 	}
 }
 
-func Test_compress_unknown_option(t *testing.T) {
+func TestUnknownOption(t *testing.T) {
 	_, err := call(t, "gzip", "x", plugin.Options{"levle": 9.0})
 	if code(err) != plugin.BadInput || !strings.Contains(err.Error(), `"levle"`) {
 		t.Fatalf("an unknown option gave %v", err)

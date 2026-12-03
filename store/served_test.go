@@ -678,7 +678,7 @@ func (l *locked) Write(p []byte) (int, error) {
 // A connection that ends before it proves a key asked nothing of the store,
 // and the server prints nothing of it: a computer that only looks whether
 // the server is there makes one.
-func Test_store_served_a_connection_that_proves_no_key_is_not_logged(t *testing.T) {
+func TestServedAConnectionThatProvesNoKeyIsNotLogged(t *testing.T) {
 	was, logged := log.Writer(), &locked{}
 	log.SetOutput(logged)
 	t.Cleanup(func() { log.SetOutput(was) })

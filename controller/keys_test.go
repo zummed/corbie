@@ -417,7 +417,7 @@ func Test_store_a_key_is_in_no_name(t *testing.T) {
 
 // One key at two locations is two runs, and a send names the run of the
 // location it is sent to.
-func Test_controller_a_key_names_runs_of_one_location(t *testing.T) {
+func TestAKeyNamesRunsOfOneLocation(t *testing.T) {
 	w := newWorld(t)
 	other := strings.Replace(router, "at: room", "at: hall", 1)
 	sender := w.rooms(map[string]string{"/t/hall": talk, "/t/other": other})
@@ -601,7 +601,7 @@ func Test_controller_two_senders_race_for_one_key(t *testing.T) {
 
 // A run that loses its key to another as it starts writes no step, and
 // leaves nothing in its record: the copy of its definition is deleted.
-func Test_controller_run_that_loses_its_key_leaves_no_definition(t *testing.T) {
+func TestRunThatLosesItsKeyLeavesNoDefinition(t *testing.T) {
 	w := newWorld(t)
 	first := w.rooms(nil)
 	second := w.router()
@@ -1727,7 +1727,7 @@ func (w *world) keyedMessage() (string, []byte) {
 // A carry-out done again, long after the run it started has ended and has
 // forgotten its sender, writes the message that started it. That is dropped:
 // it does not start the run again, and it holds up nothing the sender sends.
-func Test_controller_start_written_again_after_its_run_ended_holds_up_nothing(t *testing.T) {
+func TestStartWrittenAgainAfterItsRunEndedHoldsUpNothing(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(nil)
 	w.say(sender, "say", 1, "one")
@@ -1791,7 +1791,7 @@ func (s *moving) Delete(ctx context.Context, name string, how store.How) (bool, 
 
 // An event another copy has moved on stays, and the sender's record does not
 // say it was lost.
-func Test_controller_event_another_copy_moved_on_is_not_noted_as_lost(t *testing.T) {
+func TestEventAnotherCopyMovedOnIsNotNotedAsLost(t *testing.T) {
 	w := newWorld(t)
 	sender := w.rooms(map[string]string{"/t/bell": `
 		statechart: bell

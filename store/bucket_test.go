@@ -496,7 +496,7 @@ func (w watched) Read(p []byte) (int, error) {
 	return w.r.Read(p)
 }
 
-func Test_store_bucket_value_in_parts_appears_whole(t *testing.T) {
+func TestBucketValueInPartsAppearsWhole(t *testing.T) {
 	f := newFakeS3(t)
 	b := f.open(owner)
 	b.part = 1000

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func Test_ui_page_when_gives_the_date_on_any_other_day(t *testing.T) {
+func TestWhenGivesTheDateOnAnyOtherDay(t *testing.T) {
 	now := time.Date(2026, 11, 4, 9, 30, 0, 0, time.Local)
 	for at, want := range map[time.Time]string{
 		time.Date(2026, 11, 4, 0, 5, 0, 0, time.Local):   "00:05",
@@ -19,7 +19,7 @@ func Test_ui_page_when_gives_the_date_on_any_other_day(t *testing.T) {
 	}
 }
 
-func Test_ui_page_clock_gives_the_second_and_the_date_on_another_day(t *testing.T) {
+func TestClockGivesTheSecondAndTheDateOnAnotherDay(t *testing.T) {
 	day := time.Date(2026, 11, 3, 20, 29, 12, 0, time.Local)
 	for at, want := range map[time.Time]string{
 		time.Date(2026, 11, 3, 20, 29, 11, 0, time.Local): "20:29:11",

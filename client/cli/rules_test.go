@@ -540,7 +540,7 @@ func Test_client_secret_value_never_on_command_line(t *testing.T) {
 
 // A value is given on the command line and set at a location, by default
 // "/". The list gives each value, where it is set and its text.
-func Test_client_value_set_at_a_location(t *testing.T) {
+func TestValueSetAtALocation(t *testing.T) {
 	m := machine{t, filepath.Join(t.TempDir(), "config")}
 	m.ok("", "init", "--store", filepath.Join(t.TempDir(), "store"), "--name", "box")
 	m.ok("", "controller", "value", "set", "HUB", "hub.lan")
@@ -577,7 +577,7 @@ func Test_client_value_set_at_a_location(t *testing.T) {
 
 // A refusal is printed once: with the run it reached, and not again by its
 // error's text or for each job it came from.
-func Test_client_same_refusal_printed_once(t *testing.T) {
+func TestSameRefusalPrintedOnce(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{
 		"reads.js": `return fs.read("/etc/hostname")`,
@@ -692,7 +692,7 @@ func Test_client_saved_file_names_checked_first(t *testing.T) {
 
 // A time limit and a memory limit given with a script file are the limits
 // of the stage it is wrapped in.
-func Test_client_script_limits_reach_wrapped_stage(t *testing.T) {
+func TestScriptLimitsReachWrappedStage(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{"quick.js": `return 1`, "spins.js": `for (;;) {}`})
 	out := m.ok("", "test", filepath.Join(dir, "quick.js"), "--timeout", "7s", "--memory", "64MB", "--watch", "--json")
@@ -720,7 +720,7 @@ func Test_client_script_limits_reach_wrapped_stage(t *testing.T) {
 
 // A refusal met by a submitted script is followed by what to add to the
 // command line; one met by a definition's job is not.
-func Test_client_wrapped_script_refusal_names_the_flag(t *testing.T) {
+func TestWrappedScriptRefusalNamesTheFlag(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{"reads.js": `return fs.read("/etc/hostname")`,
 		"reads.yaml": "flow: reads\nstages:\n  it: { job: { script: ./reads.js } }\n"})
@@ -873,7 +873,7 @@ states:
 
 // A waiting or following command given an ID that is no run ends, and at
 // once, whatever the ID looks like.
-func Test_client_wait_and_watch_end_for_unknown_run(t *testing.T) {
+func TestWaitAndWatchEndForUnknownRun(t *testing.T) {
 	m := machine{t, filepath.Join(t.TempDir(), "config")}
 	m.ok("", "init", "--store", filepath.Join(t.TempDir(), "store"), "--name", "box")
 	stamp := func(at time.Time) string { return at.UTC().Format("20060102T150405.000Z") }
@@ -993,7 +993,7 @@ func Test_client_allowed_name_and_command_from_one_reading(t *testing.T) {
 
 // A server started with no --allow gives a model every command of corbie's,
 // and no program's.
-func Test_client_model_runs_every_command_by_default(t *testing.T) {
+func TestModelRunsEveryCommandByDefault(t *testing.T) {
 	m, _ := working(t, "all")
 	standIn(t, "frob", `echo "the program ran"`)
 	dir := files(t, map[string]string{"double.js": `return input.n * 2`})
@@ -1165,7 +1165,7 @@ esac`)
 
 // A pipe's writing end is the model's host; closing it is the host closing
 // the connection.
-func Test_client_model_server_finishes_calls_when_input_ends(t *testing.T) {
+func TestModelServerFinishesCallsWhenInputEnds(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	marker := filepath.Join(t.TempDir(), "started")
 	dir := files(t, map[string]string{"slow.js": `
@@ -1406,7 +1406,7 @@ func Test_client_model_told_which_commands_stay(t *testing.T) {
 // corbie test sets each --value, --secret and --secret-env at / of the
 // controller it runs in, so every run there reads them. The job sends the
 // secret to a server, which says whether it is the value set.
-func Test_client_test_sets_values_and_secrets_at_the_top(t *testing.T) {
+func TestATestSetsValuesAndSecretsAtTheTop(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "the token" {
 			_, _ = io.WriteString(w, "matched")

@@ -245,7 +245,7 @@ func Test_ui_serve_run_that_leaves_the_store_leaves_the_list(t *testing.T) {
 }
 
 // corbie ui answers help and mistakes as Corbie's commands do.
-func Test_ui_serve_keeps_corbies_command_line(t *testing.T) {
+func TestKeepsCorbiesCommandLine(t *testing.T) {
 	line := "corbie ui " + Commands[0].Usage
 	for _, args := range [][]string{{"--help"}, {"-h"}, {"client", "-h"}} {
 		if status, out, said := ui0(Commands, args...); status != 0 || !strings.HasPrefix(out, line+"\n\nserve the UI") || said != "" {
@@ -344,7 +344,7 @@ func Test_ui_serve_each_party_opens_its_pages(t *testing.T) {
 
 // The UI needs the store: with none it refuses to start, whatever it is
 // started as, and says why.
-func Test_ui_serve_refuses_to_start_without_the_store(t *testing.T) {
+func TestRefusesToStartWithoutTheStore(t *testing.T) {
 	config := filepath.Join(t.TempDir(), "no-such-config")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

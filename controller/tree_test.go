@@ -312,7 +312,7 @@ func Test_controller_singleton_restart_has_no_overlap(t *testing.T) {
 
 // A file whose machine is the same, written on other lines, is recorded
 // with its new lines and leaves its runs as they were.
-func Test_controller_a_moved_line_is_recorded(t *testing.T) {
+func TestAMovedLineIsRecorded(t *testing.T) {
 	w := newWorld(t)
 	transient := strings.Replace(waiting, "lifetime: singleton", "update: restart", 1)
 	w.submitTree(w.client, w.tree("/m", "", map[string]string{"/m": transient}, nil))

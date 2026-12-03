@@ -49,7 +49,7 @@ func Test_secret_mask_knows_every_form(t *testing.T) {
 	}
 }
 
-func Test_secret_escaped_at_most_twice(t *testing.T) {
+func TestEscapedAtMostTwice(t *testing.T) {
 	value := "s3cr3t/value+with=odd&chars \"and\\more"
 	ways := []string{"base64", "url", "json"}
 	for _, first := range ways {
@@ -124,7 +124,7 @@ func Test_secret_mask_longest_form_first(t *testing.T) {
 	}
 }
 
-func Test_secret_mask_each_line_of_a_value_of_several(t *testing.T) {
+func TestMaskEachLineOfAValueOfSeveral(t *testing.T) {
 	key := "-----BEGIN KEY-----\nAAAABBBBCCCCDDDDEEEE\nFFFFGGGGHHHHIIII\n-----END KEY-----"
 	j := job(map[string]string{"KEY": key})
 	if got := j.Mask("error near line: FFFFGGGGHHHHIIII"); strings.Contains(got, "FFFFGGGG") {

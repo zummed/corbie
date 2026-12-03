@@ -60,7 +60,7 @@ func outward(t *testing.T, root string) []string {
 	return found
 }
 
-func Test_core_imports_no_client_cmd_or_ui(t *testing.T) {
+func TestImportsNoClientCmdOrUI(t *testing.T) {
 	// A core package written to import the client is found.
 	bad := t.TempDir()
 	write := func(path, source string) {

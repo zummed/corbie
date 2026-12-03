@@ -205,7 +205,7 @@ func (f *Facts) Callable(at string, sender machine.Address) (*Location, *machine
 		return nil, nil, fmt.Sprintf("the file at %s cannot be read", at)
 	}
 	start := &run.Message{Kind: run.KindStart, Sender: &sender}
-	if why := (&Receiver{Location: at, Tree: t.File.Tree, Definition: t.Definition}).refuses(start); why != "" {
+	if why := (&Receiver{Location: at, Tree: t.File.Tree, Definition: t.Definition}).Refuses(start); why != "" {
 		return nil, nil, why
 	}
 	return t.File, t.Definition, ""
@@ -285,7 +285,7 @@ func decide(ctl *identity.Identity, now time.Time, f *Facts, a Sending, ask *run
 // names copied into a directory. It gives "" where it may be written.
 func admits(ctl *identity.Identity, now time.Time, r *Receiver, name string, data any, dir string, msg func(data any) *run.Message) (string, error) {
 	if r != nil {
-		if why := r.refuses(msg(data)); why != "" {
+		if why := r.Refuses(msg(data)); why != "" {
 			return why, nil
 		}
 	}
@@ -447,12 +447,12 @@ type Receiver struct {
 	Definition *machine.Definition
 }
 
-// refuses says why the receiver does not take an event sent to it by its
+// Refuses says why the receiver does not take an event sent to it by its
 // address, or "": it is at another location, its type takes no sent event,
 // the event has a name of Corbie's or of its own, or its receive: does not
 // list the sender. The tree's own client names a run of its own by its ID
 // alone, and is always listed.
-func (r *Receiver) refuses(msg *run.Message) string {
+func (r *Receiver) Refuses(msg *run.Message) string {
 	own := msg.Sender != nil && msg.Sender.Client != "" && msg.Sender.Client == store.RunClient(r.ID)
 	if msg.Kind == run.KindStart {
 		// A call that starts a run of a transient location.

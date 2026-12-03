@@ -176,6 +176,38 @@ func Test_controller_send_to_a_run_not_at_its_address_is_undelivered(t *testing.
 	}
 }
 
+// A send to a run by its ID is checked also where the run has not taken its
+// first step: the sends are written before the run's start is taken up, and
+// the run takes only the one its receive: lists, at its own location.
+func Test_controller_send_to_a_run_before_its_first_step_is_checked(t *testing.T) {
+	w := newWorld(t)
+	desk := strings.Replace(talk, "lifetime: keyed", "receive: { said: [router], stop: [client:panel] }", 1)
+	w.rooms(map[string]string{"/t/desk": desk})
+	panel := w.other("panel", "send:/t/**")
+	id := w.startAt(w.client, "/t/desk", client.Start{})
+	send := func(at, event string) client.Sent {
+		t.Helper()
+		sent, err := panel.Send(ctx, machine.Address{At: at, Run: id}, event, map[string]any{"text": "from panel"}, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sent
+	}
+	unlisted, elsewhere, listed := send("/t/desk", "said"), send("/t/router", "stop"), send("/t/desk", "stop")
+	w.settle()
+	for sent, why := range map[*client.Sent]string{&unlisted: "does not receive said", &elsewhere: "is not at /t/router"} {
+		if r, err := sent.Receipt(ctx); err != nil || r == nil || r.Taken || !strings.Contains(r.Refused, why) {
+			t.Errorf("a send the run does not take, for %q, got %+v: %v", why, r, err)
+		}
+	}
+	if r, err := listed.Receipt(ctx); err != nil || r == nil || !r.Taken {
+		t.Errorf("the send the run's receive: lists got %+v: %v", r, err)
+	}
+	if got := w.told(id); len(got) != 0 {
+		t.Fatalf("the run was told %v", got)
+	}
+}
+
 // A send that a layer of the sender does not allow fails the chart as
 // denied, naming the layer and the line that allows it. The runner's ceiling
 // takes no part.

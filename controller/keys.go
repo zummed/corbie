@@ -321,6 +321,15 @@ func (b *build) sent(a *arrival) {
 		b.give(machine.Event{Name: a.msg.Event.Name, Data: a.msg.Event.Data, Sender: a.msg.Sender}, a)
 		return
 	}
+	if a.class == sendToRun {
+		// A run named by its ID had no step to be checked against, where
+		// the send was answered before the run's first step.
+		r := delivery.Receiver{ID: b.id, Location: b.st.Location, Tree: b.st.Tree, Definition: b.def}
+		if why := r.Refuses(a.msg); why != "" {
+			b.undeliver(a, why)
+			return
+		}
+	}
 	b.took(a.msg.Sender)
 	b.give(machine.Event{Name: a.msg.Event.Name, Data: a.msg.Event.Data, Sender: a.msg.Sender}, a)
 }

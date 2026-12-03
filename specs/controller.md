@@ -269,7 +269,7 @@ Addresses and `receive:` are written as machine.md says.
 3. When it carries out the step, it writes the key's file of a run the send starts, then the blobs the event names into the receiving run's record, then the message.
 4. The controller writes the sender into `event.from`: `{ at, run }`, with `key` for a keyed run and `job` for a call, or `{ client }`, whatever a client wrote.
 
-`receive:` lists every location and the client of the receiver's own tree by default. A running receiver is checked against the definition it started with, and a run the send starts against its location's file.
+`receive:` lists every location and the client of the receiver's own tree by default. A running receiver is checked against the definition it started with, and a run the send starts against its location's file. A run named by its ID that has no step yet is checked as it takes the event.
 
 The sender's record names the run the step named, or the run the send started, and the receiving run's record names the sender.
 

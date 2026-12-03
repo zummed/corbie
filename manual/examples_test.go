@@ -90,121 +90,86 @@ func (ex example) where() string {
 	return fmt.Sprintf("the page %q, the example at line %d", ex.page, ex.line)
 }
 
-var names = regexp.MustCompile(`^(?:#|//) ([\w./-]+\.(?:yaml|js))(?::.*)?$`)
-
 // examplesOf reads the examples of a page.
 func examplesOf(page manual.Page) []example {
-	found, _ := split(page)
-	return found
-}
-
-// split reads a page as its examples and the lines that are of none.
-func split(page manual.Page) (found []example, rest []string) {
-	var block []string
-	start := 0
-	flush := func() {
-		for len(block) > 0 && strings.TrimSpace(block[len(block)-1]) == "" {
-			block = block[:len(block)-1]
-		}
-		if len(block) == 0 {
-			return
-		}
-		ex, err := read(block)
-		ex.page, ex.line = page.Name, start
+	var found []example
+	for _, shown := range page.Examples() {
+		ex, err := read(shown.Parts())
+		ex.page, ex.line = page.Name, shown.Line
 		if err != nil {
 			ex.fault = err.Error()
 		}
-		block = nil
 		found = append(found, ex)
 	}
-	// A line set in by four spaces is of an example, unless it only
-	// carries on the line above it in a list: the second line of an entry
-	// that is set in by less.
-	list := false // the last line was of a list
-	for i, line := range strings.Split(page.Text, "\n") {
-		switch {
-		case strings.TrimSpace(line) == "":
-			list = false
-			if len(block) > 0 {
-				block = append(block, "")
-			}
-		case strings.HasPrefix(line, "    ") && !list:
-			if len(block) == 0 {
-				start = i + 1
-			}
-			block = append(block, line[4:])
-		default:
-			list = strings.HasPrefix(line, " ")
-			rest = append(rest, line)
-			flush()
-		}
-	}
-	flush()
-	return found, rest
+	return found
 }
 
-// read splits an example's lines into its files and its commands.
-func read(lines []string) (example, error) {
+// prose gives a page's lines that are of no example, with no blank line.
+func prose(page manual.Page) []string {
+	var rest []string
+	lines := strings.Split(page.Text, "\n")
+	of := make([]bool, len(lines)) // the line is of an example
+	for _, ex := range page.Examples() {
+		for n := range ex.Lines {
+			of[ex.Line-1+n] = true
+		}
+	}
+	for i, line := range lines {
+		if !of[i] && strings.TrimSpace(line) != "" {
+			rest = append(rest, line)
+		}
+	}
+	return rest
+}
+
+// read gives an example's files and commands, as they are run.
+func read(parts []manual.Part) (example, error) {
 	var ex example
-	var into *file        // the file being read
-	var allow []string    // the lines of an allow list being read
-	var printing *command // the command whose printed lines are being read
-	endAllow := func() error {
-		if allow == nil {
-			return nil
-		}
-		var list struct{ Allow []string }
-		if err := yaml.Unmarshal([]byte(strings.Join(allow, "\n")), &list); err != nil || len(list.Allow) == 0 {
-			return fmt.Errorf("its allow list cannot be read: %w", err)
-		}
-		ex.allow, allow = list.Allow, nil
-		return nil
-	}
-	for _, line := range lines {
-		blank := strings.TrimSpace(line) == ""
-		switch {
-		case allow != nil && !blank:
-			allow = append(allow, line)
-		case allow != nil:
-			if err := endAllow(); err != nil {
-				return ex, err
-			}
-		case names.MatchString(line):
-			into, printing = &file{name: names.FindStringSubmatch(line)[1], text: line + "\n"}, nil
-			ex.files = append(ex.files, into)
-		case strings.HasPrefix(line, "corbie "):
-			into, printing = nil, &command{text: line}
-			ex.commands = append(ex.commands, printing)
-		case printing != nil && strings.HasPrefix(line, " ") && !blank:
-			printing.shown = append(printing.shown, strings.TrimSpace(line))
-		case blank:
-			printing = nil
-			if into != nil {
-				into.text += "\n"
-			}
-		case into == nil && strings.HasPrefix(line, "allow:") && len(ex.files) == 0 && len(ex.commands) == 0:
-			allow = []string{line}
-		default:
-			if into == nil {
-				// A file with no line that names it: a definition is named
-				// by its own first line, and anything else is a script.
-				into = &file{name: "example.js"}
-				for _, kind := range machine.Types() {
-					if name, ok := strings.CutPrefix(line, kind+": "); ok {
-						into.name = strings.TrimSpace(name) + ".yaml"
-					}
+	for i, part := range parts {
+		if part.Command != "" {
+			c := &command{text: part.Command}
+			for _, line := range part.Lines {
+				if strings.TrimSpace(line) != "" {
+					c.shown = append(c.shown, strings.TrimSpace(line))
 				}
-				ex.files = append(ex.files, into)
 			}
-			printing = nil
-			into.text += line + "\n"
+			ex.commands = append(ex.commands, c)
+			continue
 		}
-	}
-	if err := endAllow(); err != nil {
-		return ex, err
-	}
-	for _, f := range ex.files {
-		f.text = strings.TrimRight(f.text, "\n") + "\n"
+		lines := part.Lines
+		if i == 0 && part.Named == "" && len(lines) > 0 && strings.HasPrefix(lines[0], "allow:") {
+			// A first part that is an allow list, up to a blank line.
+			end := slices.Index(lines, "")
+			if end < 0 {
+				end = len(lines)
+			}
+			var list struct{ Allow []string }
+			if err := yaml.Unmarshal([]byte(strings.Join(lines[:end], "\n")), &list); err != nil || len(list.Allow) == 0 {
+				return ex, fmt.Errorf("its allow list cannot be read: %w", err)
+			}
+			ex.allow, lines = list.Allow, lines[end:]
+			for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+				lines = lines[1:]
+			}
+			if len(lines) == 0 {
+				continue
+			}
+		}
+		f := &file{}
+		if _, f.name = part.Name(); f.name != "" {
+			f.text = part.Named + "\n"
+		} else {
+			// A file with no line that names it: a definition is named
+			// by its own first line, and anything else is a script.
+			f.name = "example.js"
+			for _, kind := range machine.Types() {
+				if name, ok := strings.CutPrefix(lines[0], kind+": "); ok {
+					f.name = strings.TrimSpace(name) + ".yaml"
+				}
+			}
+		}
+		f.text = strings.TrimRight(f.text+strings.Join(lines, "\n"), "\n") + "\n"
+		ex.files = append(ex.files, f)
 	}
 	if len(ex.files) == 0 && len(ex.commands) == 0 {
 		return ex, fmt.Errorf("it holds nothing to run")

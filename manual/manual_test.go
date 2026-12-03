@@ -183,6 +183,23 @@ func Test_manual_no_example_is_skipped(t *testing.T) {
 // An example that reaches outside the machine reaches a stand-in: a job
 // has the examples' world in place of the network, and nothing it asks
 // for goes further.
+// An example's parts are the same for the browser and the tests: a named
+// file goes to the next command, and a command's printed lines go on past a
+// blank line between them.
+func TestExampleIsReadAsItsFilesAndCommands(t *testing.T) {
+	page := manual.Page{Name: "made up", Text: "Prose.\n\n    # hello.yaml: the first\n    flow: hello\n\n" +
+		"    corbie run submit\n      started\n\n      and done\n    return 1\n"}
+	examples := page.Examples()
+	if len(examples) != 1 || examples[0].Line != 3 {
+		t.Fatalf("the page has the examples %+v", examples)
+	}
+	parts := examples[0].Parts()
+	if _, name := parts[0].Name(); len(parts) != 3 || name != "hello.yaml" || parts[1].Command != "corbie run submit" ||
+		len(parts[1].Lines) != 3 || parts[2].Lines[0] != "return 1" {
+		t.Fatalf("the example's parts are %+v", parts)
+	}
+}
+
 func TestExamplesRunWithoutNetwork(t *testing.T) {
 	if _, err := ran(); err != nil {
 		t.Fatal(err)
@@ -380,7 +397,7 @@ func namesIn(list string) []string {
 // own, those on what its calls leave open, and the options the page's
 // "Options:" paragraphs list.
 func writtenCalls(page manual.Page) (own, open map[string]*written, listed []string) {
-	_, lines := split(page)
+	lines := prose(page)
 	inOptions := false
 	for _, line := range strings.Split(page.Text, "\n") {
 		if m := anOption.FindStringSubmatch(line); inOptions && m != nil {

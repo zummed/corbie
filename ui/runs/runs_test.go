@@ -1335,6 +1335,50 @@ states:
 	}
 }
 
+func Test_ui_runs_a_send_shows_the_timer_its_step_set(t *testing.T) {
+	l, viewer, _ := local(t)
+	ctx := context.Background()
+	submit(t, l, "/house", map[string]string{
+		"room.yaml": `statechart: room
+lifetime: keyed
+initial: open
+states:
+  open:
+    on: { knock: waiting }
+  waiting:
+    timers: { bell: 1s }
+    on: { bell: closed }
+  closed: { end: done }
+`,
+		"desk.yaml": `statechart: desk
+allow: [send:room]
+initial: first
+states:
+  first:
+    entry:
+      send:
+        - { to: { at: room, key: "1" }, event: knock }
+    timers: { pause: 1s }
+    on: { pause: last }
+  last: { end: done }
+`})
+	desk, err := l.Start(ctx, client.Start{At: "/house/desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished(t, l.Client, desk)
+	waitFor(t, viewer, func(r *client.Run) bool { return r.Location == "/house/room" && r.HasEnded() })
+
+	h := New(Config{List: &listed{from: viewer}, Lister: viewer, Client: l.Client, Interval: time.Second, Shell: page.Shell{}})
+	knocked := rowsAnswered(t, h, groupOf(t, get(t, h, "/run/"+desk), "knock to /house/room#1 · started room"))
+	_, set := saying(knocked, "timer bell set", "bell")
+	_, fired := saying(knocked, "timer bell fired", "bell")
+	_, closed := saying(knocked, "entered closed", "closed")
+	if !set || !fired || !closed {
+		t.Errorf("the knock's group does not hold the steps of the timer its step set: %+v", knocked)
+	}
+}
+
 func Test_ui_runs_a_call_shows_the_run_it_called(t *testing.T) {
 	l, viewer, _ := local(t)
 	ctx := context.Background()

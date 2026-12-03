@@ -405,7 +405,7 @@ func message(o Origin, ask *run.Ask, data any) *run.Message {
 	if ask.Kind == run.AskCall {
 		sender.Job = ask.Name
 	}
-	msg := &run.Message{Kind: run.KindSend, Run: ask.To, From: o.From.Run, To: addressOf(ask), Sender: &sender, Cause: &cause,
+	msg := &run.Message{Kind: run.KindSend, Run: ask.To, From: o.From.Run, To: ask.Address(), Sender: &sender, Cause: &cause,
 		Event: &machine.Event{Name: ask.Event.Name, Data: data}}
 	if !ask.Direct && (ask.Key != "" || ask.Run != "") {
 		msg.Start = &run.Start{Location: ask.Location, Key: ask.Key, Run: ask.Run, Seed: seed(o, "send", ask.Message), Above: &run.Above{Depth: o.below()}}

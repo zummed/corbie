@@ -65,15 +65,6 @@ func senderOf(ev machine.Event) string {
 	return from.At
 }
 
-// sentTo gives the address a send went to: its location, with #key where it
-// went to a key.
-func sentTo(a *run.Ask) string {
-	if a.Key != "" {
-		return a.Location + "#" + a.Key
-	}
-	return a.Location
-}
-
 // A stepRow is one thing that happened in a run, as Steps lists it: when,
 // which run, and what, in words. A row that started a child holds the
 // child's rows, and a send links to the run it reached. A send or a call to
@@ -403,7 +394,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 					}
 				}
 				for _, a := range e.Asks {
-					if r.Job == "" && (a.Kind == run.AskScript || a.Kind == run.AskChild) && slices.Contains(entered, jobOf(a.Name)) {
+					if r.Job == "" && a.StartsJob() && slices.Contains(entered, jobOf(a.Name)) {
 						r.Job, r.Full = jobOf(a.Name), a.Name
 					}
 				}
@@ -437,10 +428,10 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 		}
 		for k := range e.Asks {
 			a := &e.Asks[k]
-			if a.Name != "" && (a.Kind == run.AskScript || a.Kind == run.AskChild || a.Kind == run.AskHold || a.Kind == run.AskCall || a.Kind == run.AskCommand) {
+			if a.StartsJob() || a.Kind == run.AskHold {
 				jobs[named(a.Name)] = a
 			}
-			if a.Name != "" && (a.Kind == run.AskScript || a.Kind == run.AskChild || a.Kind == run.AskCall || a.Kind == run.AskCommand) {
+			if a.StartsJob() {
 				began[named(a.Name)] = e.Time
 			}
 			switch a.Kind {
@@ -472,7 +463,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 				r.Group = g
 				add(r)
 			case run.AskCall:
-				called := linkOf(callee(*a), b.byID)
+				called := linkOf(a.Reached(), b.byID)
 				r := stepRow{Kind: "send", What: say("⇢ called ", bold(a.Location), " · ", linked(&called)),
 					Facts: append(jobFacts(a, b.byID), fact{Name: "location", Text: a.Location}), Out: b.resultOf(own[i+1:], a.Name, false), Job: jobOf(a.Name), Full: a.Name, Cards: []string{jobOf(a.Name)}}
 				if a.Job != nil {
@@ -486,7 +477,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 					add(stepRow{What: say("turn "+turn+" to ", bold(model)), Facts: []fact{{Name: "turn", Text: turn}, {Name: "model", Text: model}, {Name: "runner", Text: a.Runner}}})
 				}
 			case run.AskWake:
-				if name, ok := strings.CutPrefix(a.What, "timer."); ok {
+				if name, ok := run.TimerOf(a.What); ok {
 					name = jobOf(name)
 					add(stepRow{What: say("timer ", bold(name), " set, due "+page.When(a.At, b.now)), Facts: []fact{{Name: "timer", Text: name}, {Name: "due", Text: page.When(a.At, b.now)}}})
 				}
@@ -592,7 +583,7 @@ func (b *rowBuilder) sendOf(a *run.Ask) stepRow {
 	note := b.notes[a.Message]
 	undelivered := a.Undelivered || note.undelivered != ""
 	var to *link
-	if id := cmp.Or(a.Run, a.To); id != "" {
+	if id := a.Reached(); id != "" {
 		if note.movedTo != "" {
 			id = id[:strings.LastIndexByte(id, '/')+1] + note.movedTo
 		}
@@ -601,7 +592,7 @@ func (b *rowBuilder) sendOf(a *run.Ask) stepRow {
 	}
 	switch {
 	case a.Location != "":
-		address := sentTo(a)
+		address := client.SentTo(a)
 		if h := b.byID[a.To]; a.Key == "" && h != nil && h.Key != "" && h.Location == a.Location {
 			address += "#" + h.Key
 		}
@@ -642,7 +633,7 @@ func (b *rowBuilder) sendOf(a *run.Ask) stepRow {
 	if undelivered {
 		r.Kind = strings.TrimSpace(r.Kind + " undelivered")
 		r.What = append(r.What, word{Text: " · undelivered"})
-		r.Facts = append(r.Facts, fact{Name: "undelivered", Text: cmp.Or(a.Text, note.undelivered, "it is not running")})
+		r.Facts = append(r.Facts, fact{Name: "undelivered", Text: cmp.Or(a.Why(), note.undelivered)})
 	}
 	return r
 }
@@ -720,9 +711,9 @@ func causedBy(cause run.Cause, id string, entries []client.Entry, byID map[strin
 			case run.AskChild:
 				asked["job "+a.Name], asked["run "+a.Child] = e.Step, e.Step
 			case run.AskCall:
-				asked["job "+a.Name], asked["run "+callee(a)] = e.Step, e.Step
+				asked["job "+a.Name], asked["run "+a.Reached()] = e.Step, e.Step
 			case run.AskWake:
-				if name, ok := strings.CutPrefix(a.What, "timer."); ok {
+				if name, ok := run.TimerOf(a.What); ok {
 					asked["timer "+name] = e.Step
 				}
 			}
@@ -773,7 +764,7 @@ func jobFacts(a *run.Ask, byID map[string]*client.Run) []fact {
 	if a.Runner != "" {
 		facts = append(facts, fact{Name: "runner", Text: a.Runner})
 	}
-	if id := cmp.Or(a.Child, callee(*a)); id != "" {
+	if id := cmp.Or(a.Child, a.Reached()); id != "" {
 		child := linkOf(id, byID)
 		facts = append(facts, fact{Name: "run", Text: id + statusOf(byID[id]), Run: &child})
 	}

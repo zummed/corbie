@@ -18,9 +18,10 @@ Serve the directory
 `corbie start store --timeout 5m` closes a connection that sends nothing for
 five minutes. The default is one minute.
 
-`--listen` takes an address that every other computer connects to, and so no
-IPv6 link-local address, `fe80::…`. In `--store`, the `%` before a network
-interface's name is written `%25`.
+`--listen` takes an address that every other computer connects to. It refuses
+an IPv6 link-local address, `fe80::…`, which only a computer on the same link
+connects to. In `--store`, the `%` before a network interface's name is
+written `%25`.
 
 `corbie manual one-computer` has the systemd unit and the backup.
 
@@ -70,18 +71,15 @@ When desk is off
   its process is restarted   safe during jobs: the other computers retry for about ten seconds
   it is off for longer       a finished job cannot write its result, and times out
 
-With one computer the store has no second copy. A store that must outlive a
-computer is a bucket: `corbie manual bucket`.
+The store has no second copy. A store that must outlive a computer is a
+bucket: `corbie manual bucket`.
 
-- A runner or a client stops waiting for `desk` when it sends nothing for
-  three seconds, as a computer that lost power does, and sends the request
-  again where sending it twice does no harm.
+- A runner or a client stops waiting for `desk` when `desk` sends nothing for
+  three seconds, as a computer that lost power does. The runner or the client
+  sends the request again where twice is the same as once.
 - A job sent to a runner on a computer that is off waits for the job's
   timeout. Give each computer's runner a tag, and a job the tag of a runner
   that is on.
-- A runner or a client is known by its name and its key. On a computer that
-  replaces another under the same names, `corbie controller enrol` takes
-  `--replace` for each new card.
 
 A network share cannot replace a served directory: it does not reliably
 provide the file locks and hard links that a directory store needs.

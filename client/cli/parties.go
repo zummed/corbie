@@ -115,33 +115,32 @@ const storeListen = ":8372"
 
 // sharing reads the line of a command that sets the store's server up: the
 // flags registered on e.Flags, wherever they are written, and store with
-// its --listen after it. It says whether store is named, and where its server
-// is to listen where --listen is written: nothing where it is written
-// empty, which stops the directory being served.
-func sharing(e *Env, args []string) (listen string, set setting, shared bool, err error) {
+// its --listen after it. It says whether store is named, and gives what
+// store's flags set.
+func sharing(e *Env, args []string) (set setting, shared bool, err error) {
 	mine, named, err := items(e, args)
 	if err != nil {
-		return "", set, false, err
+		return set, false, err
 	}
 	if _, err := e.Parse(mine); err != nil {
-		return "", set, false, err
+		return set, false, err
 	}
 	for _, it := range named {
 		if it.name != "store" {
-			return "", set, false, Mistake("%q is not set up here: only the store's server is, as store [--listen host:port]", it.name)
+			return set, false, Mistake("%q is not set up here: only the store's server is, as store [--listen host:port]", it.name)
 		}
 		if set, err = settings(it); err != nil {
-			return "", set, false, err
+			return set, false, err
 		}
-		shared, listen = true, set.listen
+		shared = true
 	}
-	return listen, set, shared, nil
+	return set, shared, nil
 }
 
 // initStore is corbie init store: it sets up the store's server alone, on a
-// config whose controller it proves the key of, or with no address stops the
-// directory being served.
-func initStore(e *Env, listen string, set setting) error {
+// config whose controller it proves the key of, or with --listen written
+// empty stops the directory being served.
+func initStore(e *Env, set setting) error {
 	for _, flag := range []string{"ceiling", "deny", "name", "identity"} {
 		if e.Given(flag) {
 			return Mistake("--%s sets up the controller, the runner and the client, and store sets up only the store's server: run corbie init and corbie init store as two commands", flag)
@@ -160,6 +159,7 @@ func initStore(e *Env, listen string, set setting) error {
 	if err != nil {
 		return err
 	}
+	listen := set.listen
 	if !set.listened {
 		listen = cmp.Or(saved, storeListen)
 	}
@@ -230,12 +230,12 @@ func cmdInit(e *Env, args []string) error {
 	e.Flags.StringVar(&ceilingText, "ceiling", "", "")
 	e.Flags.Var(&deny, "deny", "")
 	e.Flags.StringVar(&name, "name", hostName(), "")
-	listen, set, shared, err := sharing(e, args)
+	set, shared, err := sharing(e, args)
 	if err != nil {
 		return err
 	}
 	if shared {
-		return initStore(e, listen, set)
+		return initStore(e, set)
 	}
 	cfg, err := e.Config()
 	if err != nil {

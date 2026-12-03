@@ -282,6 +282,18 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 	}
 	var running []role.Role
 	var programs []program
+	// The store's server starts first: its line prints first, and a port
+	// in use fails before anything else listens.
+	for i, it := range named {
+		if it.name != "store" {
+			continue
+		}
+		stop, err := e.serve(sets[i].listen, sets[i].timeout)
+		if err != nil {
+			return err
+		}
+		defer stop()
+	}
 	for i, it := range named {
 		name, set := it.name, sets[i]
 		switch name {
@@ -382,11 +394,6 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 			}
 			defer gateway()
 		case "store":
-			stop, err := e.serve(set.listen, set.timeout)
-			if err != nil {
-				return err
-			}
-			defer stop()
 		default:
 			programs = append(programs, found[i])
 		}

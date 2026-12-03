@@ -726,18 +726,20 @@ func quiet(t *testing.T) {
 }
 
 // muteFirst is a listener that takes its first connection and sends nothing
-// on it.
+// on it, until the test ends.
 type muteFirst struct {
 	net.Listener
-	muted net.Conn
+	t     *testing.T
+	muted bool
 }
 
 func (l *muteFirst) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
-	if err != nil || l.muted != nil {
+	if err != nil || l.muted {
 		return conn, err
 	}
-	l.muted = conn // held open and never answered
+	l.muted = true
+	l.t.Cleanup(func() { _ = conn.Close() })
 	return l.Listener.Accept()
 }
 
@@ -768,13 +770,7 @@ func Test_store_served_directory_a_silent_server_is_passed_over(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mute := &muteFirst{Listener: l}
-	f.listen(mute)
-	t.Cleanup(func() {
-		if mute.muted != nil {
-			_ = mute.muted.Close()
-		}
-	})
+	f.listen(&muteFirst{Listener: l, t: t})
 	s := f.opened(ServedScheme+l.Addr().String(), "cli", held.key, keyOf(f.keeper))
 	began := time.Now()
 	if done, err := s.Write(ctx, "ctl/inbox/cli/m1", []byte("start"), OnlyIfNew); !done || err != nil {

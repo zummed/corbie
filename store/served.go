@@ -27,7 +27,7 @@ const ServedScheme = "corbie://"
 func IsServed(address string) bool { return strings.HasPrefix(address, ServedScheme) }
 
 // served is a directory another computer serves, as one party sees it. Every
-// connection to it is made with the party's own key, and only to the machine
+// connection to it is made with the party's own key, and only to the computer
 // that proves it holds the keeper's.
 type served struct {
 	party  string
@@ -39,14 +39,14 @@ type served struct {
 // servedSilence.
 var errSilent = errors.New("the server sent nothing after the request")
 
-// errKeeper is a machine that answers at a served directory's address and does
-// not hold the key of the store's keeper.
+// errKeeper is a computer that answers at a served directory's address and
+// does not hold the key of the store's keeper.
 var errKeeper = errors.New("store: the computer at this address does not hold the key of this store's controller")
 
 // A request that got no answer is sent again, a little later each time,
 // where sending it twice is the same as sending it once, and whatever it is
 // where it was never sent at all. The tries go on for about as long as the
-// serving machine's process takes to be stopped and started again, so that
+// serving computer's process takes to be stopped and started again, so that
 // a restart there loses nothing that was in flight elsewhere.
 var (
 	servedPatience = 10 * time.Second
@@ -63,7 +63,7 @@ var (
 var servedSilence = 3 * time.Second
 
 // OpenServed opens the directory served at an address as a party: proof is the
-// party's own, and keeper is the key of the controller whose machine serves
+// party's own, and keeper is the key of the controller whose computer serves
 // the directory.
 func OpenServed(address, party string, proof tls.Certificate, keeper ed25519.PublicKey) (Store, error) {
 	host, err := servedHost(address)
@@ -381,7 +381,7 @@ func (s *served) list(ctx context.Context, under string, q url.Values) ([]Listed
 
 // Notice asks the server, again and again, to say when a name under the
 // path is written: a party on another computer is told as one on the
-// serving machine is, without looking at intervals.
+// serving computer is, without looking at intervals.
 func (s *served) Notice(under string) (<-chan struct{}, func()) {
 	ch := make(chan struct{}, 1)
 	ctx, stop := context.WithCancel(context.Background())

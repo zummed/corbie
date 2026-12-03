@@ -33,8 +33,8 @@ import (
 //	GET  /list?under=&first=            the names, one to a line, each with a tab and its mark
 //	GET  /wait?under=                   answers when a name there is written
 //
-// A connection is made by a party with its own identity key, to the machine
-// that holds the key of the store's keeper, the controller whose machine
+// A connection is made by a party with its own identity key, to the computer
+// that holds the key of the store's keeper, the controller whose computer
 // serves the directory. Each end proves its key as the connection is made, so
 // what passes is private to the two and nobody between them can write,
 // change what is asked, send it again, or answer.
@@ -284,7 +284,7 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 		return notParty(name)
 	}
 
-	held := held{s.Directory, party}
+	limited := held{s.Directory, party}
 	q := r.URL.Query()
 	how := Overwrite
 	switch q.Get("how") {
@@ -297,7 +297,7 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 	var done bool
 	switch r.Method + " " + r.URL.Path {
 	case "GET /read":
-		a.body, a.mark, err = held.Read(ctx, q.Get("name"))
+		a.body, a.mark, err = limited.Read(ctx, q.Get("name"))
 		if err == nil && a.mark == None {
 			return said(http.StatusNotFound, "nothing is there")
 		}
@@ -307,10 +307,10 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 		if from < 0 || length < 0 || length > servedValue {
 			return said(http.StatusUnprocessableEntity, "no such part")
 		}
-		a.body, err = held.ReadPart(ctx, q.Get("name"), from, length)
+		a.body, err = limited.ReadPart(ctx, q.Get("name"), from, length)
 	case "POST /write":
 		if how == OnlyIfNew {
-			done, err = held.WriteFrom(ctx, q.Get("name"), r.Body)
+			done, err = limited.WriteFrom(ctx, q.Get("name"), r.Body)
 			break
 		}
 		var value []byte
@@ -318,12 +318,12 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 			if len(value) > servedValue {
 				return said(http.StatusRequestEntityTooLarge, "a value that replaces another holds at most %d bytes", servedValue)
 			}
-			done, err = held.Write(ctx, q.Get("name"), value, how)
+			done, err = limited.Write(ctx, q.Get("name"), value, how)
 		}
 	case "POST /copy":
-		done, err = held.Copy(ctx, q.Get("from"), q.Get("to"))
+		done, err = limited.Copy(ctx, q.Get("from"), q.Get("to"))
 	case "POST /delete":
-		done, err = held.Delete(ctx, q.Get("name"), how)
+		done, err = limited.Delete(ctx, q.Get("name"), how)
 	case "GET /list":
 		var listed []Listed
 		if first := q.Get("first"); first != "" {
@@ -331,9 +331,9 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 			if nerr != nil || n < 0 {
 				return said(http.StatusUnprocessableEntity, "no such number of names")
 			}
-			listed, err = held.First(ctx, q.Get("under"), n)
+			listed, err = limited.First(ctx, q.Get("under"), n)
 		} else {
-			listed, err = held.List(ctx, q.Get("under"))
+			listed, err = limited.List(ctx, q.Get("under"))
 		}
 		lines := make([]string, len(listed))
 		for i, l := range listed {

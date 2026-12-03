@@ -172,7 +172,7 @@ A computer that loses power, or its network link, sends nothing, and the operati
 
 A party sends a request again for about ten seconds. A request that takes the server long is waited for, however long.
 
-Off for longer, a job that finished meanwhile cannot write its result, and is a timeout when its time is up. A store that must outlive a computer is a bucket. A served directory copies into a bucket unchanged.
+Off for longer, a job that finished meanwhile cannot write its result, and is a timeout when its time is up. A store that must outlive a computer is a bucket. A served directory's files are copied into a bucket unchanged.
 
 Only a computer that holds the controller's identity serves, and only a directory. Someone with no identity is not shown a served directory's heads; a watcher there is a client.
 

@@ -154,8 +154,15 @@ func (e *Env) serve(listen string, timeout time.Duration) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	ctl, directory, err := e.Controller()
+	ctl, err := cfg.Load(e.ctx, identity.Controller)
 	if err != nil {
+		return nil, err
+	}
+	directory, err := store.Open(address)
+	if err != nil {
+		return nil, err
+	}
+	if err := store.Check(e.ctx, directory); err != nil {
 		return nil, err
 	}
 	// By default it listens where the config says.

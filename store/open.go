@@ -87,7 +87,7 @@ func DirectoryAt(address string) (string, error) {
 
 // SetUp writes the layout's version into a store that has none.
 func SetUp(ctx context.Context, s Store) error {
-	if _, err := s.Write(ctx, VersionName, []byte(strconv.Itoa(Version)+"\n"), OnlyIfNew); err != nil {
+	if _, err := s.Write(ctx, VersionName, strings.NewReader(strconv.Itoa(Version)+"\n"), OnlyIfNew); err != nil {
 		return err
 	}
 	return Check(ctx, s)

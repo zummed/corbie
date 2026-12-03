@@ -308,23 +308,24 @@ func in(q url.Values, how How) url.Values {
 	return q
 }
 
-func (s *served) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
+// Write sends a value that ends within its first piece as it is held, and
+// sends it again where it may. A longer value is sent as it is read, and is
+// sent again only where none of it was read.
+func (s *served) Write(ctx context.Context, name string, value io.Reader, how How) (bool, error) {
 	if err := checkName(name); err != nil {
 		return false, err
 	}
-	return s.change(ctx, call{method: http.MethodPost, route: "/write", query: in(named(name), how),
-		body: func() io.Reader { return bytes.NewReader(value) }, twice: how.kind == overwrite})
-}
-
-// WriteFrom sends the value as it is read. It is written only-if-new, and
-// is sent again only where none of it was read.
-func (s *served) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := checkName(name); err != nil {
+	head, more, err := begin(value, piece)
+	if err != nil {
 		return false, err
 	}
-	value := &readOnce{from: r}
-	return s.change(ctx, call{method: http.MethodPost, route: "/write", query: in(named(name), OnlyIfNew),
-		body: func() io.Reader { return value }, read: value.begun.Load})
+	c := call{method: http.MethodPost, route: "/write", query: in(named(name), how), twice: how.kind == overwrite,
+		body: func() io.Reader { return bytes.NewReader(head) }}
+	if more {
+		sent := &readOnce{from: io.MultiReader(bytes.NewReader(head), value)}
+		c.body, c.read = func() io.Reader { return sent }, sent.begun.Load
+	}
+	return s.change(ctx, c)
 }
 
 // readOnce is a value that is read as it is sent, and notes that it was.
@@ -359,18 +360,15 @@ func (s *served) change(ctx context.Context, c call) (bool, error) {
 	return err == nil && a.done == "true", err
 }
 
-func (s *served) List(ctx context.Context, under string) ([]Listed, error) {
-	return s.list(ctx, under, url.Values{"under": {under}})
-}
-
-func (s *served) First(ctx context.Context, under string, n int) ([]Listed, error) {
-	return s.list(ctx, under, url.Values{"under": {under}, "first": {strconv.Itoa(max(min(n, firstMost), 0))}})
-}
-
-func (s *served) list(ctx context.Context, under string, q url.Values) ([]Listed, error) {
+func (s *served) List(ctx context.Context, under string, most int) ([]Listed, error) {
 	if err := checkUnder(under); err != nil {
 		return nil, err
 	}
+	most = min(most, listMost)
+	if most < 0 {
+		return nil, nil
+	}
+	q := url.Values{"under": {under}, "most": {strconv.Itoa(most)}}
 	a, err := s.send(ctx, call{method: http.MethodGet, route: "/list", query: q, twice: true})
 	if err != nil || len(a.body) == 0 {
 		return nil, err

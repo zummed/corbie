@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"slices"
 	"strings"
@@ -173,7 +174,7 @@ func Test_controller_wake_for_something_no_longer_waited_on_does_nothing(t *test
 	w.settle()
 	// Wakes nobody set: for a timer, a job and an attempt it never had.
 	for _, what := range []string{"timer.0.waiting~1", "due.work~1", "again.work~1", "nonsense"} {
-		if _, err := w.owner.Write(ctx, store.Wake("ctl", w.clock().Add(-time.Second), id, what), []byte("\n"), store.OnlyIfNew); err != nil {
+		if _, err := w.owner.Write(ctx, store.Wake("ctl", w.clock().Add(-time.Second), id, what), strings.NewReader("\n"), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -193,7 +194,7 @@ func Test_controller_message_for_removed_run_dropped(t *testing.T) {
 	w.enrol(r1, permission.Layer{}, nil)
 	w.leave(r1, "20261010T120000.000000Z-late", &run.Message{Kind: run.KindResult, Run: gone,
 		Result: &run.Result{Job: "x", Status: run.Done}})
-	if _, err := w.owner.Write(ctx, store.Wake("ctl", w.clock().Add(-time.Second), gone, "timer.x~1"), []byte("\n"), store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, store.Wake("ctl", w.clock().Add(-time.Second), gone, "timer.x~1"), strings.NewReader("\n"), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	message, _ := w.client.Send(ctx, machine.Address{At: "/nowhere", Run: gone}, "tick", nil, 0)
@@ -267,11 +268,11 @@ type failingLists struct {
 	fail atomic.Bool
 }
 
-func (f *failingLists) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (f *failingLists) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	if f.fail.Load() && strings.HasSuffix(under, "/trust") {
 		return nil, fmt.Errorf("%w: turned away", store.ErrUnreachable)
 	}
-	return f.Store.List(ctx, under)
+	return f.Store.List(ctx, under, most)
 }
 
 func Test_controller_unreadable_runner_ends_pass_not_run(t *testing.T) {
@@ -316,7 +317,7 @@ type counting struct {
 	open, most atomic.Int64
 }
 
-func (c *counting) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (c *counting) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	n := c.open.Add(1)
 	defer c.open.Add(-1)
 	for {
@@ -767,7 +768,7 @@ func Test_controller_wake_time_fixed_by_entry(t *testing.T) {
 	if len(due) != 1 || len(next) != 1 || next[0] == due[0] {
 		t.Fatalf("the wake for its history was %v and after a day is %v", due, next)
 	}
-	if _, err := w.owner.Write(ctx, due[0], []byte("\n"), store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, due[0], strings.NewReader("\n"), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	} // as if stopped before it was deleted
 	w.tick(3 * time.Hour)
@@ -788,7 +789,7 @@ type meanwhile struct {
 	once sync.Once
 }
 
-func (m *meanwhile) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (m *meanwhile) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	if m.at(name, how) {
 		m.once.Do(m.then)
 	}

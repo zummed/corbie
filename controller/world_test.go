@@ -304,7 +304,7 @@ func (w *world) steps(id string) []*run.Step {
 }
 
 func (w *world) list(under string) []string {
-	names, err := store.Names(w.owner.List(ctx, under))
+	names, err := store.Names(w.owner.List(ctx, under, 0))
 	if err != nil {
 		w.t.Fatal(err)
 	}

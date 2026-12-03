@@ -1,6 +1,7 @@
 package role_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -162,7 +163,7 @@ func (w *world) noted() []store.Op {
 
 func (w *world) list(under string) []string {
 	w.t.Helper()
-	names, err := store.Names(w.owner.List(ctx, under))
+	names, err := store.Names(w.owner.List(ctx, under, 0))
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -226,7 +227,7 @@ func (w *world) play() {
 			if err != nil {
 				w.t.Fatal(err)
 			}
-			if _, err := w.owner.Write(ctx, at, signed, store.OnlyIfNew); err != nil {
+			if _, err := w.owner.Write(ctx, at, bytes.NewReader(signed), store.OnlyIfNew); err != nil {
 				w.t.Fatal(err)
 			}
 			if _, err := w.owner.Delete(ctx, name, store.Overwrite); err != nil {

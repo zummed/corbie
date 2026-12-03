@@ -1,6 +1,7 @@
 package client_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"path"
@@ -62,24 +63,17 @@ func (h *hooked) Read(ctx context.Context, name string) ([]byte, store.Mark, err
 	return h.Store.Read(ctx, name)
 }
 
-func (h *hooked) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (h *hooked) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	if err := h.look("list", under); err != nil {
 		return nil, err
 	}
-	listed, err := h.Store.List(ctx, under)
+	listed, err := h.Store.List(ctx, under, most)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err == nil && h.listed != nil {
 		listed = h.listed(under, listed)
 	}
 	return listed, err
-}
-
-func (h *hooked) First(ctx context.Context, under string, n int) ([]store.Listed, error) {
-	if err := h.look("list", under); err != nil {
-		return nil, err
-	}
-	return h.Store.First(ctx, under, n)
 }
 
 func (h *hooked) Notice(under string) (<-chan struct{}, func()) {
@@ -122,7 +116,7 @@ func (a *arranged) named(tail string) string {
 // controller's inbox: a client's names sort in the order it sent them.
 func (a *arranged) lastSent() string {
 	a.t.Helper()
-	names, err := store.Names(a.owner.List(ctx, store.Inbox("controller")))
+	names, err := store.Names(a.owner.List(ctx, store.Inbox("controller"), 0))
 	if err != nil || len(names) == 0 {
 		a.t.Fatalf("the controller's inbox holds %v: %v", names, err)
 	}
@@ -134,7 +128,7 @@ func (a *arranged) put(name string, value []byte, err error) {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	if _, err := a.owner.Write(ctx, name, value, store.Overwrite); err != nil {
+	if _, err := a.owner.Write(ctx, name, bytes.NewReader(value), store.Overwrite); err != nil {
 		a.t.Fatal(err)
 	}
 }

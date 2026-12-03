@@ -216,7 +216,7 @@ func TestBlobInAResult(t *testing.T) {
 	}
 	// The raw store shows no key and none of the text.
 	owner := l.Memory.As(store.Party{Kind: store.Owner})
-	names, _ := store.Names(owner.List(ctx, "controller"))
+	names, _ := store.Names(owner.List(ctx, "controller", 0))
 	for _, name := range names {
 		raw, _, _ := owner.Read(ctx, name)
 		if strings.Contains(string(raw), "the report's text") {
@@ -238,7 +238,7 @@ func TestFileNamedTwiceUploadedOnce(t *testing.T) {
 	if r.Status != "done" {
 		t.Fatal(r.Error)
 	}
-	blobs, _ := store.Names(l.Memory.As(store.Party{Kind: store.Owner}).List(ctx, "controller/records/"+r.ID+"/blobs"))
+	blobs, _ := store.Names(l.Memory.As(store.Party{Kind: store.Owner}).List(ctx, "controller/records/"+r.ID+"/blobs", 0))
 	if len(blobs) != 3 { // the script, the definition, and the one the client wrote with the start
 		t.Fatalf("a script used by three stages left %d blobs in the record", len(blobs))
 	}
@@ -375,7 +375,7 @@ func Test_blob_reference_to_nothing_handed_up_opens_nothing(t *testing.T) {
 		t.Fatalf("the file beside them reads %q", text)
 	}
 	// Nothing but blobs was copied anywhere.
-	names, _ := store.Names(l.Memory.As(store.Party{Kind: store.Owner}).List(ctx, store.Records("controller")))
+	names, _ := store.Names(l.Memory.As(store.Party{Kind: store.Owner}).List(ctx, store.Records("controller"), 0))
 	for _, name := range names {
 		if strings.HasSuffix(name, "/"+path.Base(trust)) || strings.HasSuffix(name, "/passwd") {
 			t.Errorf("%s was copied as if it were a blob", name)

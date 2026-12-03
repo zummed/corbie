@@ -5,6 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -32,12 +35,14 @@ func kinds(t *testing.T) map[string]Store {
 	t.Setenv("AWS_ACCESS_KEY_ID", key.id)
 	t.Setenv("AWS_SECRET_ACCESS_KEY", key.secret)
 	t.Setenv("AWS_SESSION_TOKEN", "")
-	bucket, err := Open(fake.address(), Proof{})
+	inBucket, err := Open(fake.address(), Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Values from a few kilobytes on go in parts, as the largest do.
+	inBucket.(*bucket).part = 64 << 10
 	served := newServedDirectory(t).as(Party{Kind: Owner, Name: "owner"})
-	return map[string]Store{"directory": directory, "memory": memory, "bucket": bucket, "served": served}
+	return map[string]Store{"directory": directory, "memory": memory, "bucket": inBucket, "served": served}
 }
 
 func must[T any](t *testing.T) func(T, error) T {
@@ -75,17 +80,17 @@ func checkNamedValues(t *testing.T, s Store) {
 	}
 
 	// Overwrite writes whatever is there.
-	ok(s.Write(ctx, "a/x", []byte("one"), Overwrite))
-	ok(s.Write(ctx, "a/x", []byte("two"), Overwrite))
+	ok(s.Write(ctx, "a/x", strings.NewReader("one"), Overwrite))
+	ok(s.Write(ctx, "a/x", strings.NewReader("two"), Overwrite))
 	if v, _ := read(t, s, "a/x"); v != "two" {
 		t.Fatalf("overwrite left %q", v)
 	}
 
 	// Only-if-new leaves what is there and says so.
-	if !ok(s.Write(ctx, "a/new", []byte("first"), OnlyIfNew)) {
+	if !ok(s.Write(ctx, "a/new", strings.NewReader("first"), OnlyIfNew)) {
 		t.Fatal("only-if-new on a free name did not write")
 	}
-	if ok(s.Write(ctx, "a/new", []byte("second"), OnlyIfNew)) {
+	if ok(s.Write(ctx, "a/new", strings.NewReader("second"), OnlyIfNew)) {
 		t.Fatal("only-if-new wrote over a value")
 	}
 	if v, _ := read(t, s, "a/new"); v != "first" {
@@ -94,10 +99,10 @@ func checkNamedValues(t *testing.T, s Store) {
 
 	// Only-if-unchanged: of two writers that read one value, one writes.
 	_, mark := read(t, s, "a/x")
-	if !ok(s.Write(ctx, "a/x", []byte("three"), OnlyIfUnchanged(mark))) {
+	if !ok(s.Write(ctx, "a/x", strings.NewReader("three"), OnlyIfUnchanged(mark))) {
 		t.Fatal("only-if-unchanged did not write an unchanged value")
 	}
-	if ok(s.Write(ctx, "a/x", []byte("four"), OnlyIfUnchanged(mark))) {
+	if ok(s.Write(ctx, "a/x", strings.NewReader("four"), OnlyIfUnchanged(mark))) {
 		t.Fatal("only-if-unchanged wrote over a changed value")
 	}
 	if v, _ := read(t, s, "a/x"); v != "three" {
@@ -106,7 +111,7 @@ func checkNamedValues(t *testing.T, s Store) {
 	// A writer whose value was deleted after it read is told "changed".
 	_, mark = read(t, s, "a/x")
 	ok(s.Delete(ctx, "a/x", Overwrite))
-	if ok(s.Write(ctx, "a/x", []byte("five"), OnlyIfUnchanged(mark))) {
+	if ok(s.Write(ctx, "a/x", strings.NewReader("five"), OnlyIfUnchanged(mark))) {
 		t.Fatal("only-if-unchanged wrote a deleted value back")
 	}
 
@@ -117,9 +122,9 @@ func checkNamedValues(t *testing.T, s Store) {
 	if !ok(s.Delete(ctx, "a/x", Overwrite)) {
 		t.Fatal("deleting nothing is not done")
 	}
-	ok(s.Write(ctx, "a/y", []byte("old"), Overwrite))
+	ok(s.Write(ctx, "a/y", strings.NewReader("old"), Overwrite))
 	_, mark = read(t, s, "a/y")
-	ok(s.Write(ctx, "a/y", []byte("newer"), Overwrite))
+	ok(s.Write(ctx, "a/y", strings.NewReader("newer"), Overwrite))
 	if ok(s.Delete(ctx, "a/y", OnlyIfUnchanged(mark))) {
 		t.Fatal("deleted a changed value only-if-unchanged")
 	}
@@ -131,64 +136,81 @@ func checkNamedValues(t *testing.T, s Store) {
 
 	// Listing: every name under a path, in order, and nothing else.
 	for _, name := range []string{"p/b", "q/a", "p/c/d", "p/a", "pp/a"} {
-		ok(s.Write(ctx, name, []byte(name), OnlyIfNew))
+		ok(s.Write(ctx, name, strings.NewReader(name), OnlyIfNew))
 	}
-	names := must[[]string](t)(Names(s.List(ctx, "p")))
+	names := must[[]string](t)(Names(s.List(ctx, "p", 0)))
 	if want := []string{"p/a", "p/b", "p/c/d"}; !slices.Equal(names, want) {
 		t.Fatalf("listing gave %v, want %v", names, want)
 	}
 	// Each name is listed with the mark a read of it gives, which an
 	// only-if-unchanged write takes, and which is another once the value is
 	// rewritten.
-	listed := must[[]Listed](t)(s.List(ctx, "p"))
+	listed := must[[]Listed](t)(s.List(ctx, "p", 0))
 	for _, l := range listed {
 		if _, mark := read(t, s, l.Name); l.Mark != mark {
 			t.Fatalf("%s is listed with the mark %q and read with %q", l.Name, l.Mark, mark)
 		}
 	}
-	if first := must[[]Listed](t)(s.First(ctx, "p", 1)); len(first) != 1 || first[0] != listed[0] {
+	if first := must[[]Listed](t)(s.List(ctx, "p", 1)); len(first) != 1 || first[0] != listed[0] {
 		t.Fatalf("the first under p is %v, and the listing gave %v", first, listed[0])
 	}
-	if !ok(s.Write(ctx, "p/a", []byte("p/a again"), OnlyIfUnchanged(listed[0].Mark))) {
+	if !ok(s.Write(ctx, "p/a", strings.NewReader("p/a again"), OnlyIfUnchanged(listed[0].Mark))) {
 		t.Fatal("only-if-unchanged with the mark a listing gave did not write")
 	}
-	again := must[[]Listed](t)(s.List(ctx, "p"))
+	again := must[[]Listed](t)(s.List(ctx, "p", 0))
 	if _, mark := read(t, s, "p/a"); again[0].Mark != mark || mark == listed[0].Mark || !slices.Equal(again[1:], listed[1:]) {
 		t.Fatalf("with p/a rewritten the listing gave %v, and before %v", again, listed)
 	}
 	// The first names under a path, in order, and no more than asked for.
 	for _, name := range []string{"w/20261010T120000.000Z/c/i/a", "w/20261010T110000.000Z/c/i/b", "w/20261010T110000.000Z/c/i/a", "w/20261011T090000.000Z/c/i/a"} {
-		ok(s.Write(ctx, name, []byte("\n"), OnlyIfNew))
+		ok(s.Write(ctx, name, strings.NewReader("\n"), OnlyIfNew))
 	}
-	if got := must[[]string](t)(Names(s.First(ctx, "w", 2))); !slices.Equal(got, []string{"w/20261010T110000.000Z/c/i/a", "w/20261010T110000.000Z/c/i/b"}) {
+	if got := must[[]string](t)(Names(s.List(ctx, "w", 2))); !slices.Equal(got, []string{"w/20261010T110000.000Z/c/i/a", "w/20261010T110000.000Z/c/i/b"}) {
 		t.Fatalf("the first two names are %v", got)
 	}
-	if got := must[[]string](t)(Names(s.First(ctx, "w", 100))); len(got) != 4 || !slices.IsSorted(got) {
+	if got := must[[]string](t)(Names(s.List(ctx, "w", 100))); len(got) != 4 || !slices.IsSorted(got) {
 		t.Fatalf("the first hundred names are %v", got)
 	}
-	if got := must[[]string](t)(Names(s.First(ctx, "nothing/here", 5))); len(got) != 0 {
+	if got := must[[]string](t)(Names(s.List(ctx, "nothing/here", 5))); len(got) != 0 {
 		t.Fatalf("the first names of an empty path are %v", got)
 	}
-	if names := must[[]string](t)(Names(s.List(ctx, "nothing/here"))); len(names) != 0 {
+	if names := must[[]string](t)(Names(s.List(ctx, "nothing/here", 0))); len(names) != 0 {
 		t.Fatalf("listing an empty path gave %v", names)
 	}
 
-	// A part of a value, a value from a reader, and a copy.
-	big := bytes.Repeat([]byte("0123456789"), 1000)
-	if !ok(s.WriteFrom(ctx, "b/big", bytes.NewReader(big))) {
-		t.Fatal("a value from a reader was not written")
+	// A value longer than a store writes at once, in each way of writing.
+	big := bytes.Repeat([]byte("0123456789"), 30000)
+	other := bytes.Repeat([]byte("9876543210"), 30000)
+	if !ok(s.Write(ctx, "b/big", bytes.NewReader(big), OnlyIfNew)) {
+		t.Fatal("a long value was not written only-if-new")
 	}
-	if ok(s.WriteFrom(ctx, "b/big", strings.NewReader("other"))) {
-		t.Fatal("a value from a reader replaced one")
+	if ok(s.Write(ctx, "b/big", bytes.NewReader(other), OnlyIfNew)) {
+		t.Fatal("a long value replaced one only-if-new")
 	}
+	_, mark = read(t, s, "b/big")
+	if !ok(s.Write(ctx, "b/big", bytes.NewReader(other), OnlyIfUnchanged(mark))) {
+		t.Fatal("a long value did not replace an unchanged one")
+	}
+	if ok(s.Write(ctx, "b/big", bytes.NewReader(big), OnlyIfUnchanged(mark))) {
+		t.Fatal("a long value replaced a changed one")
+	}
+	if v, _ := read(t, s, "b/big"); v != string(other) {
+		t.Fatal("only-if-unchanged left another long value")
+	}
+	ok(s.Write(ctx, "b/big", bytes.NewReader(big), Overwrite))
+	if v, _ := read(t, s, "b/big"); v != string(big) {
+		t.Fatal("an overwrite left another long value")
+	}
+
+	// A part of a value, and a copy.
 	part := must[[]byte](t)(s.ReadPart(ctx, "b/big", 15, 10))
 	if string(part) != "5678901234" {
 		t.Fatalf("a part read %q", part)
 	}
-	if part := must[[]byte](t)(s.ReadPart(ctx, "b/big", 9995, 10)); string(part) != "56789" {
+	if part := must[[]byte](t)(s.ReadPart(ctx, "b/big", 299995, 10)); string(part) != "56789" {
 		t.Fatalf("a part at the end read %q", part)
 	}
-	for _, from := range []int64{10000, 20000} {
+	for _, from := range []int64{300000, 600000} {
 		if part := must[[]byte](t)(s.ReadPart(ctx, "b/big", from, 10)); len(part) != 0 {
 			t.Fatalf("a part past the end read %q", part)
 		}
@@ -216,7 +238,7 @@ func TestOnlyIfNewRace(t *testing.T) {
 			wins := make(chan int, 20)
 			for i := range 20 {
 				wg.Go(func() {
-					done, err := s.Write(ctx, "race/name", fmt.Append(nil, i), OnlyIfNew)
+					done, err := s.Write(ctx, "race/name", bytes.NewReader(fmt.Append(nil, i)), OnlyIfNew)
 					if err != nil {
 						t.Error(err)
 					}
@@ -245,7 +267,7 @@ func TestOnlyIfNewRace(t *testing.T) {
 func TestOnlyIfUnchangedRace(t *testing.T) {
 	for kind, s := range kinds(t) {
 		t.Run(kind, func(t *testing.T) {
-			must[bool](t)(s.Write(ctx, "n/count", []byte("0"), OnlyIfNew))
+			must[bool](t)(s.Write(ctx, "n/count", strings.NewReader("0"), OnlyIfNew))
 			var wg sync.WaitGroup
 			for range 8 {
 				wg.Go(func() {
@@ -260,7 +282,7 @@ func TestOnlyIfUnchangedRace(t *testing.T) {
 							if _, err := fmt.Sscan(string(value), &n); err != nil {
 								t.Error(err)
 							}
-							done, err := s.Write(ctx, "n/count", fmt.Append(nil, n+1), OnlyIfUnchanged(mark))
+							done, err := s.Write(ctx, "n/count", bytes.NewReader(fmt.Append(nil, n+1)), OnlyIfUnchanged(mark))
 							if err != nil {
 								t.Error(err)
 								return
@@ -284,7 +306,7 @@ func Test_store_name_part_cannot_leave_its_place(t *testing.T) {
 	for kind, s := range kinds(t) {
 		t.Run(kind, func(t *testing.T) {
 			for _, name := range []string{"", "a//b", "a/../b", "../x", "a/.", "/a", "a/", "a/.hidden", "a/b\nc"} {
-				if _, err := s.Write(ctx, name, []byte("x"), Overwrite); !errors.Is(err, ErrName) {
+				if _, err := s.Write(ctx, name, strings.NewReader("x"), Overwrite); !errors.Is(err, ErrName) {
 					t.Errorf("write %q: %v", name, err)
 				}
 				if _, _, err := s.Read(ctx, name); !errors.Is(err, ErrName) {
@@ -294,7 +316,7 @@ func Test_store_name_part_cannot_leave_its_place(t *testing.T) {
 					t.Errorf("delete %q: %v", name, err)
 				}
 			}
-			if _, err := Names(s.List(ctx, "a/../..")); !errors.Is(err, ErrName) {
+			if _, err := Names(s.List(ctx, "a/../..", 0)); !errors.Is(err, ErrName) {
 				t.Errorf("list: %v", err)
 			}
 		})
@@ -340,7 +362,7 @@ func TestNotice(t *testing.T) {
 			}
 			told := false
 			for i := 0; i < writes && !told; i++ {
-				must[bool](t)(s.Write(ctx, fmt.Sprintf("ctl/inbox/c1/m%d", i), []byte("x"), OnlyIfNew))
+				must[bool](t)(s.Write(ctx, fmt.Sprintf("ctl/inbox/c1/m%d", i), strings.NewReader("x"), OnlyIfNew))
 				told = got(in)
 			}
 			if !told {
@@ -365,14 +387,95 @@ func TestVersion(t *testing.T) {
 			if err := SetUp(ctx, s); err != nil {
 				t.Fatal("setting up twice:", err)
 			}
-			must[bool](t)(s.Write(ctx, VersionName, []byte("1\n"), Overwrite))
+			must[bool](t)(s.Write(ctx, VersionName, strings.NewReader("1\n"), Overwrite))
 			if err := Check(ctx, s); err == nil || !strings.Contains(err.Error(), "does not know") || !strings.Contains(err.Error(), "older Corbie") {
 				t.Fatalf("an older version: %v", err)
 			}
-			must[bool](t)(s.Write(ctx, VersionName, []byte("999\n"), Overwrite))
+			must[bool](t)(s.Write(ctx, VersionName, strings.NewReader("999\n"), Overwrite))
 			if err := Check(ctx, s); err == nil || !strings.Contains(err.Error(), "does not know") {
 				t.Fatalf("an unknown version: %v", err)
 			}
 		})
 	}
+}
+
+// A long value is written as it is read, in each way of writing: a bucket
+// and a served directory hold its first bytes before its last are read.
+func TestLongValueIsWrittenAsItIsRead(t *testing.T) {
+	const size = 48 << 20
+	f := newFakeS3(t)
+	bucket := f.open(owner)
+	bucket.part = 1 << 20
+	sd := newServedDirectory(t)
+	arrived := map[string]func() int64{
+		// The parts of an upload under way.
+		"bucket": func() (n int64) {
+			f.set(func() {
+				for _, up := range f.uploads {
+					for _, part := range up.parts {
+						n += int64(len(part))
+					}
+				}
+			})
+			return n
+		},
+		// The temporary file the value goes into on the serving computer.
+		"served": func() (n int64) {
+			tmps, _ := filepath.Glob(filepath.Join(sd.directory.(*directory).root, "l", tmpPrefix+"*"))
+			for _, tmp := range tmps {
+				if info, err := os.Stat(tmp); err == nil {
+					n += info.Size()
+				}
+			}
+			return n
+		},
+	}
+	for kind, s := range map[string]Store{"bucket": bucket, "served": sd.as(Party{Kind: Owner, Name: "owner"})} {
+		t.Run(kind, func(t *testing.T) {
+			for i, how := range []How{OnlyIfNew, OnlyIfUnchanged(None), Overwrite} {
+				if how.kind == onlyIfUnchanged {
+					how = OnlyIfUnchanged(must[[]Listed](t)(s.List(ctx, "l", 1))[0].Mark)
+				}
+				seen := int64(-1)
+				value := &halfway{r: io.LimitReader(repeating('a'+byte(i)), size), at: size / 2,
+					then: func() { seen = arrived[kind]() }}
+				if done, err := s.Write(ctx, "l/long", value, how); !done || err != nil {
+					t.Fatalf("%s: %v %v", how, done, err)
+				}
+				if seen <= 0 {
+					t.Errorf("%s: half the value was read and none of it had arrived", how)
+				}
+				if end := must[[]byte](t)(s.ReadPart(ctx, "l/long", size-3, 10)); string(end) != strings.Repeat(string(rune('a'+i)), 3) {
+					t.Errorf("%s: the value ends %q", how, end)
+				}
+			}
+		})
+	}
+}
+
+// repeating gives one byte without end.
+type repeating byte
+
+func (r repeating) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = byte(r)
+	}
+	return len(p), nil
+}
+
+// halfway reads r, and calls then once at bytes have been read.
+type halfway struct {
+	r     io.Reader
+	given int64
+	at    int64
+	then  func()
+}
+
+func (h *halfway) Read(p []byte) (int, error) {
+	n, err := h.r.Read(p)
+	if h.given += int64(n); h.given >= h.at && h.then != nil {
+		h.then()
+		h.then = nil
+	}
+	return n, err
 }

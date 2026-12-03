@@ -117,7 +117,7 @@ func TestNoByteBeforeItsPieceIsChecked(t *testing.T) {
 
 	check := func(what string, changed []byte, off int64, want error) {
 		t.Helper()
-		if _, err := s.Write(ctx, at, changed, store.Overwrite); err != nil {
+		if _, err := s.Write(ctx, at, bytes.NewReader(changed), store.Overwrite); err != nil {
 			t.Fatal(err)
 		}
 		r, _ := Open(ctx, s, ref)
@@ -145,7 +145,7 @@ func TestNoByteBeforeItsPieceIsChecked(t *testing.T) {
 	copy(foreign[:stored], otherRaw[:stored])
 	check("a piece of another blob", foreign, 10, ErrAltered)
 	// The untouched piece still reads.
-	if _, err := s.Write(ctx, at, one, store.Overwrite); err != nil {
+	if _, err := s.Write(ctx, at, bytes.NewReader(one), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	r, _ := Open(ctx, s, ref)
@@ -162,7 +162,7 @@ func Test_blob_whole_pieces_removed_from_end_refused(t *testing.T) {
 	ref := write(t, s, at, contents)
 	raw, _, _ := s.Read(ctx, at)
 	for _, keep := range []int{2 * (pieceSize + tagSize), 2*(pieceSize+tagSize) + 500, pieceSize + tagSize, 0} {
-		if _, err := s.Write(ctx, at, raw[:keep], store.Overwrite); err != nil {
+		if _, err := s.Write(ctx, at, bytes.NewReader(raw[:keep]), store.Overwrite); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := ReadAll(ctx, s, ref, 1<<30); err == nil || got != nil {
@@ -173,7 +173,7 @@ func Test_blob_whole_pieces_removed_from_end_refused(t *testing.T) {
 	}
 	// And a reference that claims fewer pieces than were written is refused
 	// too: the piece it takes for the last is not marked as the last.
-	if _, err := s.Write(ctx, at, raw, store.Overwrite); err != nil {
+	if _, err := s.Write(ctx, at, bytes.NewReader(raw), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	short := ref
@@ -257,7 +257,7 @@ func Test_blob_copy_up_takes_blobs_referred_to_inside_blobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The child's record goes.
-	names, _ := store.Names(s.List(ctx, store.Record("ctl", child)))
+	names, _ := store.Names(s.List(ctx, store.Record("ctl", child), 0))
 	for _, name := range names {
 		if _, err := s.Delete(ctx, name, store.Overwrite); err != nil {
 			t.Fatal(err)
@@ -282,11 +282,11 @@ func Test_blob_copy_up_takes_blobs_referred_to_inside_blobs(t *testing.T) {
 		}
 	}
 	// Done twice, it is done once.
-	before, _ := store.Names(s.List(ctx, "ctl"))
+	before, _ := store.Names(s.List(ctx, "ctl", 0))
 	if _, err := copyAll(s, up, parent); err != nil {
 		t.Fatal(err)
 	}
-	if after, _ := store.Names(s.List(ctx, "ctl")); len(after) != len(before) {
+	if after, _ := store.Names(s.List(ctx, "ctl", 0)); len(after) != len(before) {
 		t.Fatal("a second copy wrote more blobs")
 	}
 }
@@ -331,14 +331,14 @@ func TestBlobsAreCopiedBetweenAreas(t *testing.T) {
 		t.Error("a copy tells the wrong record it lives in")
 	}
 	// Done twice, it is done once.
-	before, _ := store.Names(s.List(ctx, "ctl"))
+	before, _ := store.Names(s.List(ctx, "ctl", 0))
 	if again, err := CopyWhole(ctx, s, copies[0], "ctl", store.LocationBlobs("ctl", "/home/.work/boiler")); err != nil || again != copies[0] {
 		t.Fatalf("a copy into where it is: %v", err)
 	}
 	if again, err := CopyWhole(ctx, s, uploaded, "ctl", store.LocationBlobs("ctl", "/home/.work/boiler")); err != nil || again != copies[0] {
 		t.Fatalf("a copy into another area, done again: %v, %v", again, err)
 	}
-	if after, _ := store.Names(s.List(ctx, "ctl")); len(after) != len(before) {
+	if after, _ := store.Names(s.List(ctx, "ctl", 0)); len(after) != len(before) {
 		t.Fatal("a second copy wrote more blobs")
 	}
 	// A blob at the root location is copied.
@@ -356,7 +356,7 @@ func TestBlobsAreCopiedBetweenAreas(t *testing.T) {
 		"ctl/receipts/c2/m2/blobs", "ctl/elsewhere/c1/m1/x", "ctl/running/c1/20261010T120000.000Z-run/blobs/x",
 		"ctl/locations/#a/+/blobs/x",
 	} {
-		if _, err := s.Write(ctx, at, []byte("sealed"), store.Overwrite); err != nil {
+		if _, err := s.Write(ctx, at, strings.NewReader("sealed"), store.Overwrite); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := Copy(ctx, s, Ref{At: at, Size: 6, Key: NewKey()}, "ctl", store.Blobs("ctl", run)); !errors.Is(err, ErrGone) {
@@ -404,7 +404,7 @@ func TestFaultsOfABlobAreItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Write(ctx, "ctl/locations/+/secrets/KEY", []byte("sealed"), store.OnlyIfNew); err != nil {
+	if _, err := s.Write(ctx, "ctl/locations/+/secrets/KEY", strings.NewReader("sealed"), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	for what, ref := range map[string]Ref{
@@ -420,7 +420,7 @@ func TestFaultsOfABlobAreItsOwn(t *testing.T) {
 			t.Errorf("%s: copying gives %v", what, err)
 		}
 	}
-	if names, _ := store.Names(s.List(ctx, "ctl/records/c1/i2")); len(names) != 0 {
+	if names, _ := store.Names(s.List(ctx, "ctl/records/c1/i2", 0)); len(names) != 0 {
 		t.Errorf("copied all the same: %v", names)
 	}
 	if Unusable(store.ErrUnreachable) || Unusable(nil) {

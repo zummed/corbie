@@ -49,7 +49,7 @@ func TestStandinHostFreezesKillsAndCounts(t *testing.T) {
 		return mark != store.None
 	}
 	write := func(s store.Store, name string) error {
-		_, err := s.Write(context.Background(), name, []byte("x"), store.OnlyIfNew)
+		_, err := s.Write(context.Background(), name, strings.NewReader("x"), store.OnlyIfNew)
 		return err
 	}
 
@@ -129,7 +129,7 @@ func TestStandinHostFreezesKillsAndCounts(t *testing.T) {
 		}
 	}
 	c = h.call("heedless", heedless)
-	wrote, _ := store.Names(owner.List(ctx, "heedless"))
+	wrote, _ := store.Names(owner.List(ctx, "heedless", 0))
 	if !c.killed || h.killed() != 1 || len(wrote) != 5+grace || told == nil {
 		t.Fatalf("a copy that went on after its time was up: killed: %v, having written %d values; its pass was told: %v", c.killed, len(wrote), told)
 	}
@@ -146,7 +146,7 @@ func TestStandinHostFreezesKillsAndCounts(t *testing.T) {
 		}
 	}
 	c = h.call("heeds", heeds)
-	wrote, _ = store.Names(owner.List(ctx, "heeds"))
+	wrote, _ = store.Names(owner.List(ctx, "heeds", 0))
 	if c.killed || h.killed() != 1 || len(wrote) != 5 {
 		t.Fatalf("a copy that stopped when its time was up: killed: %v, having written %d values", c.killed, len(wrote))
 	}
@@ -161,7 +161,7 @@ func TestStandinHostFreezesKillsAndCounts(t *testing.T) {
 	if !c.killed || there("heedless/"+fmt.Sprintf("%03d", 5+grace+1)) {
 		t.Fatal("a copy the host killed went on")
 	}
-	wrote, _ = store.Names(owner.List(ctx, "heedless"))
+	wrote, _ = store.Names(owner.List(ctx, "heedless", 0))
 	if len(wrote) != 5+grace {
 		t.Fatalf("a copy killed at a write that finds its values already there: %d values", len(wrote))
 	}
@@ -679,11 +679,11 @@ type away struct {
 	out atomic.Bool
 }
 
-func (a *away) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (a *away) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	if a.out.Load() {
 		return nil, fmt.Errorf("%w: no answer", store.ErrUnreachable)
 	}
-	return a.Store.List(ctx, under)
+	return a.Store.List(ctx, under, most)
 }
 
 func Test_role_loop_survives_store_out_of_reach(t *testing.T) {

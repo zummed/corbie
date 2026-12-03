@@ -5,6 +5,7 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -145,7 +146,7 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 
 	// The inbox is read before any wake is acted on: a result that has
 	// arrived wins over its own due time.
-	names, err := store.Names(p.store.List(ctx, store.Inbox(p.ctl)))
+	names, err := store.Names(p.store.List(ctx, store.Inbox(p.ctl), 0))
 	if err != nil {
 		return next, err
 	}
@@ -156,12 +157,12 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 	var wakes []string
 	for n := wakeFirst; ; n *= wakeGrows {
 		if n > wakeBatch {
-			if wakes, err = store.Names(p.store.List(ctx, store.Wakes(p.ctl))); err != nil {
+			if wakes, err = store.Names(p.store.List(ctx, store.Wakes(p.ctl), 0)); err != nil {
 				return next, err
 			}
 			break
 		}
-		if wakes, err = store.Names(p.store.First(ctx, store.Wakes(p.ctl), n)); err != nil {
+		if wakes, err = store.Names(p.store.List(ctx, store.Wakes(p.ctl), n)); err != nil {
 			return next, err
 		}
 		if len(wakes) < n {
@@ -284,11 +285,11 @@ func (c *Controller) Timed(ctx context.Context) (bool, error) {
 // restart's delay, not yet due, asks for.
 func (c *Controller) resting(ctx context.Context, timed bool) (bool, error) {
 	ctl := c.ID.Name
-	inbox, err := store.Names(c.Store.List(ctx, store.Inbox(ctl)))
+	inbox, err := store.Names(c.Store.List(ctx, store.Inbox(ctl), 0))
 	if err != nil || len(inbox) > 0 {
 		return false, err
 	}
-	wakes, err := store.Names(c.Store.List(ctx, store.Wakes(ctl)))
+	wakes, err := store.Names(c.Store.List(ctx, store.Wakes(ctl), 0))
 	if err != nil {
 		return false, err
 	}
@@ -524,7 +525,7 @@ func (p *pass) write(name string, until time.Time, body any, to ...identity.Card
 	if err != nil {
 		return false, err
 	}
-	return p.store.Write(p.ctx, name, data, store.OnlyIfNew)
+	return p.store.Write(p.ctx, name, bytes.NewReader(data), store.OnlyIfNew)
 }
 
 func failf(format string, args ...any) *machine.Error {

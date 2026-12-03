@@ -110,7 +110,7 @@ func (w *writer) free(id string, at slot) error {
 // keys gives the names of a location's key files, each of which counts
 // against its limits: { runs }.
 func keys(ctx context.Context, env Env, at string) ([]string, error) {
-	return store.Names(env.Store.List(ctx, store.Keys(env.ID.Name, at)))
+	return store.Names(env.Store.List(ctx, store.Keys(env.ID.Name, at), 0))
 }
 
 // claim writes a key's file for a run, with the runs its start waits for.

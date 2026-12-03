@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -114,7 +115,7 @@ func Test_controller_remove_names_no_file(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.client.Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.client.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -210,7 +211,7 @@ func (w *world) ownerRemoves(prefix string) string {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err := w.ctrl.Store.Write(ctx, name, data, store.OnlyIfNew); err != nil {
+	if _, err := w.ctrl.Store.Write(ctx, name, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		w.t.Fatal(err)
 	}
 	return name
@@ -256,7 +257,7 @@ func Test_controller_owner_removes_any_tree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.ctrl.Store.Write(ctx, name, data, store.OnlyIfNew); err != nil {
+	if _, err := w.ctrl.Store.Write(ctx, name, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()

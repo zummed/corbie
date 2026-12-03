@@ -204,7 +204,7 @@ func Write(ctx context.Context, s store.Store, at, typ, key string, r io.Reader)
 		return Ref{}, err
 	}
 	enc := &encrypter{src: r, aead: aead}
-	if _, err := s.WriteFrom(ctx, at, enc); err != nil {
+	if _, err := s.Write(ctx, at, enc, store.OnlyIfNew); err != nil {
 		return Ref{}, err
 	}
 	if !enc.done {

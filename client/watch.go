@@ -185,7 +185,7 @@ func (c *Client) lists(head *run.Head) bool { return c.ID == nil || c.reads(head
 
 // listHeads lists the heads in a place.
 func (c *Client) listHeads(ctx context.Context, place string) ([]store.Listed, error) {
-	listed, err := c.Store.List(ctx, place)
+	listed, err := c.Store.List(ctx, place, 0)
 	if errors.Is(err, store.ErrRefused) {
 		return nil, fmt.Errorf("the store gave this client nothing to read")
 	}
@@ -540,7 +540,7 @@ func (c *Client) read(ctx context.Context, name string, all map[string]*followed
 	if len(f.jobs) == 0 {
 		return nil
 	}
-	names, err := store.Names(c.Store.List(ctx, store.Emits(c.ctl(), name)))
+	names, err := store.Names(c.Store.List(ctx, store.Emits(c.ctl(), name), 0))
 	if err != nil {
 		f.listed = false
 		return err
@@ -616,7 +616,7 @@ func (c *Client) steps(ctx context.Context, name string, all map[string]*followe
 	if f.listed || f.ended {
 		return true, nil
 	}
-	listed, err := store.Names(c.Store.List(ctx, store.Steps(c.ctl(), name)))
+	listed, err := store.Names(c.Store.List(ctx, store.Steps(c.ctl(), name), 0))
 	if err != nil {
 		return true, err
 	}

@@ -4,6 +4,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -246,11 +247,11 @@ type waiting struct {
 // few jobs and not all of them.
 func (r *Runner) look(ctx context.Context) error {
 	for _, s := range r.Serves {
-		names, err := store.Names(s.Store.List(ctx, store.Inbox(r.ID.Name)))
+		names, err := store.Names(s.Store.List(ctx, store.Inbox(r.ID.Name), 0))
 		if err != nil {
 			return err
 		}
-		marks, err := store.Names(s.Store.List(ctx, store.TakenList(r.ID.Name)))
+		marks, err := store.Names(s.Store.List(ctx, store.TakenList(r.ID.Name), 0))
 		if err != nil {
 			return err
 		}
@@ -431,7 +432,7 @@ func (r *Runner) mark(ctx context.Context, s Served, job string, due time.Time) 
 	if err != nil {
 		return false, err
 	}
-	written, err := s.Store.Write(ctx, at, data, store.OnlyIfNew)
+	written, err := s.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew)
 	if written {
 		return true, nil
 	}
@@ -558,7 +559,7 @@ func (r *Runner) answer(ctx context.Context, s Served, w *waiting, result *run.R
 func add(ctx context.Context, s store.Store, name string, value []byte) error {
 	var err error
 	for range lostTries {
-		if _, err = s.Write(ctx, name, value, store.OnlyIfNew); !errors.Is(err, store.ErrUnknown) {
+		if _, err = s.Write(ctx, name, bytes.NewReader(value), store.OnlyIfNew); !errors.Is(err, store.ErrUnknown) {
 			break
 		}
 	}
@@ -578,7 +579,7 @@ const maxResult = 256 << 10
 func (r *Runner) sweep(ctx context.Context) error {
 	now := r.Now()
 	for _, s := range r.Serves {
-		names, err := store.Names(s.Store.List(ctx, store.TakenList(r.ID.Name)))
+		names, err := store.Names(s.Store.List(ctx, store.TakenList(r.ID.Name), 0))
 		if err != nil {
 			return err
 		}

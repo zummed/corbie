@@ -49,32 +49,18 @@ func (s *stopping) Read(ctx context.Context, name string) ([]byte, store.Mark, e
 	return s.Store.Read(ctx, name)
 }
 
-func (s *stopping) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (s *stopping) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	return s.Store.List(ctx, under)
+	return s.Store.List(ctx, under, most)
 }
 
-func (s *stopping) First(ctx context.Context, under string, n int) ([]store.Listed, error) {
-	if err := s.check(); err != nil {
-		return nil, err
-	}
-	return s.Store.First(ctx, under, n)
-}
-
-func (s *stopping) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (s *stopping) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	if err := s.spend(); err != nil {
 		return false, err
 	}
 	return s.Store.Write(ctx, name, value, how)
-}
-
-func (s *stopping) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := s.spend(); err != nil {
-		return false, err
-	}
-	return s.Store.WriteFrom(ctx, name, r)
 }
 
 func (s *stopping) Copy(ctx context.Context, from, to string) (bool, error) {
@@ -254,7 +240,7 @@ func (s *cutShort) spend() {
 	}
 }
 
-func (s *cutShort) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (s *cutShort) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	s.spend()
 	return s.Store.Write(ctx, name, value, how)
 }
@@ -433,7 +419,7 @@ func (e *early) Read(ctx context.Context, name string) ([]byte, store.Mark, erro
 	return data, mk, err
 }
 
-func (e *early) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (e *early) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	// The controller's own hourly wake is not part of any step.
 	if strings.Contains(name, "/house/") {
 		return e.Store.Write(ctx, name, value, how)
@@ -441,11 +427,6 @@ func (e *early) Write(ctx context.Context, name string, value []byte, how store.
 	e.names.Store("write "+name, true)
 	e.writes.Add(1)
 	return e.Store.Write(ctx, name, value, how)
-}
-
-func (e *early) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	e.writes.Add(1)
-	return e.Store.WriteFrom(ctx, name, r)
 }
 
 func (e *early) Copy(ctx context.Context, from, to string) (bool, error) {

@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"path"
@@ -186,7 +187,7 @@ func (w *writer) move(m Sent, msg *run.Message, starts bool) error {
 	if err != nil {
 		return err
 	}
-	written, err := w.env.Store.Write(w.ctx, m.Name, signed, store.OnlyIfUnchanged(m.Mark))
+	written, err := w.env.Store.Write(w.ctx, m.Name, bytes.NewReader(signed), store.OnlyIfUnchanged(m.Mark))
 	if err != nil || !written {
 		return err
 	}

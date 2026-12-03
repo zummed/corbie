@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -165,7 +166,7 @@ func (c Config) Make(ctx context.Context, kind Kind, name string) (*Identity, er
 	}
 	// Only-if-new: of two that make it at once, one writes and the other
 	// reads what the first wrote.
-	written, err := s.Write(ctx, Kept(kind), data, store.OnlyIfNew)
+	written, err := s.Write(ctx, Kept(kind), bytes.NewReader(data), store.OnlyIfNew)
 	if err != nil || written {
 		return id, err
 	}
@@ -189,7 +190,7 @@ func (c Config) SetUp(ctx context.Context, s store.Store, address, name, identit
 	// is made here under a name that is taken there.
 	ctlName := name + "-controller"
 	if !c.Has(Controller) {
-		held, err := store.Names(s.First(ctx, store.TrustList(ctlName), 1))
+		held, err := store.Names(s.List(ctx, store.TrustList(ctlName), 1))
 		if err != nil {
 			return nil, nil, nil, err
 		}

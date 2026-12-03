@@ -1,6 +1,7 @@
 package runner_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -129,7 +130,7 @@ func (w *world) leave(as *identity.Identity, name, script string, change func(*r
 	if err != nil {
 		return "", err
 	}
-	_, err = w.owner.Write(ctx, at, data, store.OnlyIfNew)
+	_, err = w.owner.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew)
 	return message, err
 }
 
@@ -137,7 +138,7 @@ func (w *world) leave(as *identity.Identity, name, script string, change func(*r
 func (w *world) results() map[string]*run.Result {
 	w.t.Helper()
 	out := map[string]*run.Result{}
-	names, _ := store.Names(w.owner.List(ctx, store.Inbox(w.ctl.Name)))
+	names, _ := store.Names(w.owner.List(ctx, store.Inbox(w.ctl.Name), 0))
 	for _, name := range names {
 		data, _, _ := w.owner.Read(ctx, name)
 		var msg run.Message
@@ -167,7 +168,7 @@ func TestJobIsRunAndAnswered(t *testing.T) {
 		t.Fatalf("the result is %+v", got)
 	}
 	// The job is gone from the inbox only once its result is written.
-	if left, _ := store.Names(w.owner.List(ctx, store.Inbox("r1"))); len(left) != 0 {
+	if left, _ := store.Names(w.owner.List(ctx, store.Inbox("r1"), 0)); len(left) != 0 {
 		t.Fatalf("the job is still in the inbox: %v", left)
 	}
 	resultAt, deleteAt := -1, -1
@@ -186,7 +187,7 @@ func TestJobIsRunAndAnswered(t *testing.T) {
 		t.Fatalf("result at %d, delete at %d", resultAt, deleteAt)
 	}
 	// The mark stays until the job's due time has passed.
-	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"))); len(marks) != 1 {
+	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"), 0)); len(marks) != 1 {
 		t.Fatalf("the marks are %v", marks)
 	}
 }
@@ -291,7 +292,7 @@ func TestTwoCopiesRunAJobOnce(t *testing.T) {
 		t.Fatalf("%d results came for six jobs", len(got))
 	}
 	// Each job emitted once: one entry under its name.
-	emits, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", id)))
+	emits, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", id), 0))
 	if len(emits) != 6 {
 		t.Fatalf("six jobs left %d emit entries: a job ran more than once", len(emits))
 	}
@@ -323,8 +324,8 @@ func Test_runner_copy_at_its_limit_leaves_jobs_unmarked(t *testing.T) {
 			}
 			return
 		default:
-			marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1")))
-			inbox, _ := store.Names(w.owner.List(ctx, store.Inbox("r1")))
+			marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"), 0))
+			inbox, _ := store.Names(w.owner.List(ctx, store.Inbox("r1"), 0))
 			// A mark is written only for a job this copy has room for.
 			if held := len(marks) - (4 - len(inbox)); held > most {
 				most = held
@@ -341,7 +342,7 @@ func TestOverdueJobIsNotStarted(t *testing.T) {
 	if got := w.results(); len(got) != 0 {
 		t.Fatalf("an overdue job was answered: %+v", got["late"])
 	}
-	if emits, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", id))); len(emits) != 0 {
+	if emits, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", id), 0)); len(emits) != 0 {
 		t.Fatal("an overdue job was run")
 	}
 }
@@ -353,13 +354,13 @@ func Test_identity_refused_message_removed_from_inbox(t *testing.T) {
 	w.job(stranger, "forged", `emit("ran", 1); return 1`, nil)
 	// Junk, a message under another sender's name, and a kind a runner
 	// does not act on.
-	if _, err := w.owner.Write(ctx, store.Message("r1", "ctl", "junk"), []byte("not a message at all"), store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, store.Message("r1", "ctl", "junk"), strings.NewReader("not a message at all"), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	w.job(other, "foreign", `return 1`, nil)
 	start := store.Message("r1", "ctl", "a-start")
 	data, _ := w.ctl.Write(start, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindStart, Run: id}, w.run.Card)
-	if _, err := w.owner.Write(ctx, start, data, store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, start, bytes.NewReader(data), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	w.job(w.ctl, "good", `return "ran"`, nil) // what comes after is not held up
@@ -368,7 +369,7 @@ func Test_identity_refused_message_removed_from_inbox(t *testing.T) {
 	if len(got) != 1 || got["good"] == nil || got["good"].Output != "ran" {
 		t.Fatalf("the results are %v", got)
 	}
-	if left, _ := store.Names(w.owner.List(ctx, store.Inbox("r1"))); len(left) != 0 {
+	if left, _ := store.Names(w.owner.List(ctx, store.Inbox("r1"), 0)); len(left) != 0 {
 		t.Fatalf("what the runner does not accept was left in its inbox: %v", left)
 	}
 }
@@ -403,7 +404,7 @@ func Test_runner_job_with_cancel_waiting_is_not_started(t *testing.T) {
 	message := w.job(w.ctl, "unwanted", `emit("ran", 1); return 1`, nil)
 	at := store.Message("r1", "ctl", message+".cancel")
 	data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindCancel, Run: id, Cancel: message}, w.run.Card)
-	if _, err := w.owner.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	pass(t, w.runner("all"))
@@ -411,10 +412,10 @@ func Test_runner_job_with_cancel_waiting_is_not_started(t *testing.T) {
 	if got == nil || got.Status != machine.StatusCancelled {
 		t.Fatalf("a job whose cancel was waiting: %+v", got)
 	}
-	if emits, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", id))); len(emits) != 0 {
+	if emits, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", id), 0)); len(emits) != 0 {
 		t.Fatal("a job whose cancel was waiting was started")
 	}
-	if left, _ := store.Names(w.owner.List(ctx, store.Inbox("r1"))); len(left) != 0 {
+	if left, _ := store.Names(w.owner.List(ctx, store.Inbox("r1"), 0)); len(left) != 0 {
 		t.Fatalf("left in the inbox: %v", left)
 	}
 }
@@ -476,7 +477,7 @@ func Test_runner_cancel_stops_script_waiting_in_a_call(t *testing.T) {
 	}
 	at := store.Message("r1", "ctl", message+".cancel")
 	data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindCancel, Run: id, Cancel: message}, w.run.Card)
-	if _, err := w.owner.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	<-over
@@ -554,7 +555,7 @@ func Test_store_altered_script_is_not_run(t *testing.T) {
 	w.job(w.ctl, "spoilt", `return "ran"`, func(j *run.Job) { at = j.Script.At })
 	raw, _, _ := w.owner.Read(ctx, at)
 	raw[len(raw)/2] ^= 1
-	if _, err := w.owner.Write(ctx, at, raw, store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(raw), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	pass(t, w.runner("all"))
@@ -568,18 +569,18 @@ func TestMarkGoesOnceTheDueTimeHasPassed(t *testing.T) {
 	w.job(w.ctl, "quick", `return 1`, func(j *run.Job) { j.Due = time.Now().Add(2 * time.Second) })
 	r := w.runner("all")
 	pass(t, r)
-	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"))); len(marks) != 1 {
+	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"), 0)); len(marks) != 1 {
 		t.Fatalf("after the job the marks are %v", marks)
 	}
 	// Five minutes past the due time, by the runner's own clock.
 	r.Now = func() time.Time { return time.Now().Add(4 * time.Minute) }
 	pass(t, r)
-	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"))); len(marks) != 1 {
+	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"), 0)); len(marks) != 1 {
 		t.Fatal("the mark went before the allowance for clocks had passed")
 	}
 	r.Now = func() time.Time { return time.Now().Add(6 * time.Minute) }
 	pass(t, r)
-	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"))); len(marks) != 0 {
+	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"), 0)); len(marks) != 0 {
 		t.Fatalf("the mark is still there: %v", marks)
 	}
 }

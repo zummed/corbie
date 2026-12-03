@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"slices"
@@ -79,7 +80,7 @@ func WriteTrust(ctx context.Context, s store.Store, ctl *Identity, t Trust) erro
 	if err != nil {
 		return err
 	}
-	_, err = s.Write(ctx, name, data, store.Overwrite)
+	_, err = s.Write(ctx, name, bytes.NewReader(data), store.Overwrite)
 	return err
 }
 
@@ -111,7 +112,7 @@ func TrustOwn(ctx context.Context, s store.Store, ctl *Identity, runner, client 
 
 // ListTrust reads everything a controller holds about other parties.
 func ListTrust(ctx context.Context, s store.Store, ctl Card) ([]Trust, error) {
-	listed, err := s.List(ctx, store.TrustList(ctl.Name))
+	listed, err := s.List(ctx, store.TrustList(ctl.Name), 0)
 	if err != nil {
 		return nil, err
 	}

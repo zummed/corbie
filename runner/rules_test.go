@@ -1,8 +1,10 @@
 package runner_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -50,7 +52,7 @@ func (b *between) ReadPart(ctx context.Context, name string, from, length int64)
 	return b.Store.ReadPart(ctx, name, from, length)
 }
 
-func (b *between) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (b *between) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	written, err := b.Store.Write(ctx, name, value, how)
 	if b.written != nil {
 		return b.written(name, written, err)
@@ -58,11 +60,11 @@ func (b *between) Write(ctx context.Context, name string, value []byte, how stor
 	return written, err
 }
 
-func (b *between) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (b *between) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	if b.listing != nil {
 		b.listing(under)
 	}
-	return b.Store.List(ctx, under)
+	return b.Store.List(ctx, under, most)
 }
 
 func (b *between) Notice(under string) (<-chan struct{}, func()) {
@@ -87,7 +89,7 @@ func (w *world) cancel(message string) string {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err := w.owner.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		w.t.Fatal(err)
 	}
 	return at
@@ -97,7 +99,7 @@ func (w *world) cancel(message string) string {
 func (w *world) emitted(job string) []*run.Emit {
 	w.t.Helper()
 	var entries []*run.Emit
-	names, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", id)+fmt.Sprintf("/%08d", w.number(job))))
+	names, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", id)+fmt.Sprintf("/%08d", w.number(job)), 0))
 	for _, name := range names {
 		data, _, _ := w.owner.Read(ctx, name)
 		var entry run.Emit
@@ -111,7 +113,7 @@ func (w *world) emitted(job string) []*run.Emit {
 
 // inbox lists what is waiting for the runner.
 func (w *world) inbox() []string {
-	names, _ := store.Names(w.owner.List(ctx, store.Inbox("r1")))
+	names, _ := store.Names(w.owner.List(ctx, store.Inbox("r1"), 0))
 	return names
 }
 
@@ -197,7 +199,7 @@ func Test_runner_mark_whose_answer_was_lost_is_known_as_own(t *testing.T) {
 	taken := w.job(w.ctl, "taken", `return "ran"`, nil)
 	at := store.Taken("r1", time.Now().Add(time.Minute), taken)
 	theirs, _ := w.run.Write(at, time.Now(), time.Time{}, map[string]any{"copy": "another", "due": time.Now().Add(time.Minute)})
-	if _, err := w.owner.Write(ctx, at, theirs, store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(theirs), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	pass(t, r)
@@ -281,7 +283,7 @@ func Test_runner_job_taken_only_if_limit_fits_time_left(t *testing.T) {
 	if left := w.inbox(); len(left) != 1 || !strings.HasSuffix(left[0], "/"+long) {
 		t.Fatalf("the inbox holds %v", left)
 	}
-	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"))); len(marks) != 1 || strings.HasSuffix(marks[0], "/"+long) {
+	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"), 0)); len(marks) != 1 || strings.HasSuffix(marks[0], "/"+long) {
 		t.Fatalf("the marks are %v", marks)
 	}
 	// With no limit from its host, the copy takes it.
@@ -378,7 +380,7 @@ func Test_runner_result_stays_good_while_controller_is_away(t *testing.T) {
 	w.job(w.ctl, "work", `emit("n", 1); return "done"`, func(j *run.Job) { j.Wants = []string{"n"} })
 	pass(t, w.runner("all"))
 	later := time.Now().AddDate(1, 0, 0)
-	names, _ := store.Names(w.owner.List(ctx, store.Inbox("ctl")))
+	names, _ := store.Names(w.owner.List(ctx, store.Inbox("ctl"), 0))
 	kinds := map[string]int{}
 	for _, name := range names {
 		data, _, _ := w.owner.Read(ctx, name)
@@ -444,7 +446,7 @@ func Test_runner_cancel_stops_only_a_job_of_its_run(t *testing.T) {
 		at := store.Message("r1", "ctl", message+".cancel")
 		data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute),
 			&run.Message{Kind: run.KindCancel, Run: "c1/20260101T000000.000Z-aa", Cancel: message}, w.run.Card)
-		if _, err := w.owner.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+		if _, err := w.owner.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -539,7 +541,7 @@ func Test_runner_long_inbox_read_only_where_a_job_can_be_taken(t *testing.T) {
 	for _, job := range jobs[1:] {
 		at := store.Taken("r1", time.Now().Add(time.Minute), job)
 		theirs, _ := w.run.Write(at, time.Now(), time.Time{}, map[string]any{"copy": "another"})
-		if _, err := w.owner.Write(ctx, at, theirs, store.OnlyIfNew); err != nil {
+		if _, err := w.owner.Write(ctx, at, bytes.NewReader(theirs), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -638,7 +638,7 @@ func (c *Client) send(ctx context.Context, name string, life time.Duration, msg 
 	if err != nil {
 		return err
 	}
-	_, err = c.Store.Write(ctx, at, data, store.OnlyIfNew)
+	_, err = c.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew)
 	return err
 }
 

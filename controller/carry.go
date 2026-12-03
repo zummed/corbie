@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"fmt"
@@ -191,7 +192,7 @@ func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
 
 // carryWake writes a wake.
 func (p *pass) carryWake(id string, ask *run.Ask) error {
-	_, err := p.store.Write(p.ctx, store.Wake(p.ctl, ask.At, id, ask.What), []byte("\n"), store.OnlyIfNew)
+	_, err := p.store.Write(p.ctx, store.Wake(p.ctl, ask.At, id, ask.What), strings.NewReader("\n"), store.OnlyIfNew)
 	p.due(ask.At)
 	return err
 }
@@ -381,7 +382,7 @@ func (p *pass) send(name string, until time.Time, msg *run.Message, to identity.
 	if why := delivery.TooLarge(len(data)); why != "" {
 		return &machine.Error{Status: machine.StatusError, Error: why}, nil
 	}
-	written, err := p.store.Write(p.ctx, name, data, store.OnlyIfNew)
+	written, err := p.store.Write(p.ctx, name, bytes.NewReader(data), store.OnlyIfNew)
 	if err != nil || written || to.Name != p.ctl {
 		return nil, err
 	}

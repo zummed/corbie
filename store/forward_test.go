@@ -1,9 +1,12 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -21,10 +24,10 @@ func (b *between) Read(ctx context.Context, name string) ([]byte, Mark, error) {
 	return b.Store.Read(ctx, name)
 }
 
-func (b *between) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
+func (b *between) Write(ctx context.Context, name string, value io.Reader, how How) (bool, error) {
 	if !b.done && b.value != nil {
 		b.done = true
-		if _, err := b.Store.Write(ctx, name, b.value, Overwrite); err != nil {
+		if _, err := b.Store.Write(ctx, name, bytes.NewReader(b.value), Overwrite); err != nil {
 			return false, err
 		}
 	}
@@ -58,7 +61,7 @@ func TestWriteForward(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := &between{Store: NewMemory().As(Party{Kind: Owner})}
 			if c.there != "" {
-				if _, err := s.Store.Write(ctx, "n", []byte(c.there), Overwrite); err != nil {
+				if _, err := s.Store.Write(ctx, "n", strings.NewReader(c.there), Overwrite); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -85,7 +88,7 @@ func TestWriteForward(t *testing.T) {
 
 func TestWriteForwardGivesKeepsError(t *testing.T) {
 	s := NewMemory().As(Party{Kind: Owner})
-	if _, err := s.Write(ctx, "n", []byte("not a number"), Overwrite); err != nil {
+	if _, err := s.Write(ctx, "n", strings.NewReader("not a number"), Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	_, err := WriteForward(ctx, s, "n", []byte("2"), keepFrom(2))

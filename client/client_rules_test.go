@@ -327,7 +327,15 @@ type uploads struct {
 	messages, refused atomic.Int64
 }
 
-func (u *uploads) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
+func (u *uploads) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
+	if strings.HasPrefix(name, store.Inbox("controller")+"/") {
+		u.messages.Add(1)
+		u.openAt.Store(u.open.Load())
+		u.madeAt.Store(u.made.Load())
+	}
+	if !strings.Contains(name, "/blobs/") && !strings.Contains(name, "/uploads/") {
+		return u.Store.Write(ctx, name, value, how)
+	}
 	n := u.open.Add(1)
 	defer u.open.Add(-1)
 	for {
@@ -341,20 +349,11 @@ func (u *uploads) WriteFrom(ctx context.Context, name string, r io.Reader) (bool
 		u.refused.Add(1)
 		return false, u.fail
 	}
-	done, err := u.Store.WriteFrom(ctx, name, r)
+	done, err := u.Store.Write(ctx, name, value, how)
 	if err == nil {
 		u.made.Add(1)
 	}
 	return done, err
-}
-
-func (u *uploads) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
-	if strings.HasPrefix(name, store.Inbox("controller")+"/") {
-		u.messages.Add(1)
-		u.openAt.Store(u.open.Load())
-		u.madeAt.Store(u.made.Load())
-	}
-	return u.Store.Write(ctx, name, value, how)
 }
 
 // A submit's uploads, the definition and its files, are made side by side, a
@@ -396,7 +395,7 @@ func Test_client_start_uploads_side_by_side(t *testing.T) {
 	if u.messages.Load() != 1 || u.openAt.Load() != 0 || u.madeAt.Load() != definitions {
 		t.Fatalf("the submit was sent with %d blob writes open and %d of %d made", u.openAt.Load(), u.madeAt.Load(), definitions)
 	}
-	if names, err := a.owner.List(ctx, store.Uploaded("controller", "client", a.lastSent())); err != nil || len(names) != definitions {
+	if names, err := a.owner.List(ctx, store.Uploaded("controller", "client", a.lastSent()), 0); err != nil || len(names) != definitions {
 		t.Fatalf("the submit's uploads are %d blobs, %v", len(names), err)
 	}
 	u = &uploads{Store: a.hooked}
@@ -411,7 +410,7 @@ func Test_client_start_uploads_side_by_side(t *testing.T) {
 	if u.messages.Load() != 1 || u.openAt.Load() != 0 || u.madeAt.Load() != inputs {
 		t.Fatalf("the start was sent with %d blob writes open and %d of %d made", u.openAt.Load(), u.madeAt.Load(), inputs)
 	}
-	if names, err := a.owner.List(ctx, store.Blobs("controller", id.Run)); err != nil || len(names) != inputs {
+	if names, err := a.owner.List(ctx, store.Blobs("controller", id.Run), 0); err != nil || len(names) != inputs {
 		t.Fatalf("the run's record holds %d blobs, %v", len(names), err)
 	}
 

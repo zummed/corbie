@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"slices"
@@ -74,8 +75,12 @@ func (s memoryAs) ReadPart(ctx context.Context, name string, from, length int64)
 	return value[from:min(from+length, int64(len(value)))], nil
 }
 
-func (s memoryAs) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
+func (s memoryAs) Write(ctx context.Context, name string, r io.Reader, how How) (bool, error) {
 	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	value, err := io.ReadAll(r)
+	if err != nil {
 		return false, err
 	}
 	act := actOf(how, false)
@@ -97,14 +102,6 @@ func (s memoryAs) Write(ctx context.Context, name string, value []byte, how How)
 	return done, nil
 }
 
-func (s memoryAs) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	value, err := io.ReadAll(r)
-	if err != nil {
-		return false, err
-	}
-	return s.Write(ctx, name, value, OnlyIfNew)
-}
-
 func (s memoryAs) Copy(ctx context.Context, from, to string) (bool, error) {
 	value, mark, err := s.Read(ctx, from)
 	if err != nil {
@@ -113,7 +110,7 @@ func (s memoryAs) Copy(ctx context.Context, from, to string) (bool, error) {
 	if mark == None {
 		return false, notThere(from)
 	}
-	return s.Write(ctx, to, value, OnlyIfNew)
+	return s.Write(ctx, to, bytes.NewReader(value), OnlyIfNew)
 }
 
 func (s memoryAs) Delete(ctx context.Context, name string, how How) (bool, error) {
@@ -135,7 +132,7 @@ func (s memoryAs) Delete(ctx context.Context, name string, how How) (bool, error
 	return done, nil
 }
 
-func (s memoryAs) List(ctx context.Context, under string) ([]Listed, error) {
+func (s memoryAs) List(ctx context.Context, under string, most int) ([]Listed, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -149,12 +146,10 @@ func (s memoryAs) List(ctx context.Context, under string) ([]Listed, error) {
 	}
 	slices.SortFunc(listed, func(a, b Listed) int { return strings.Compare(a.Name, b.Name) })
 	s.m.note(Op{Party: s.p, Act: ActList, Name: under, Done: true})
+	if most != 0 {
+		listed = listed[:max(min(len(listed), most, listMost), 0)]
+	}
 	return listed, nil
-}
-
-func (s memoryAs) First(ctx context.Context, under string, n int) ([]Listed, error) {
-	listed, err := s.List(ctx, under)
-	return listed[:max(min(len(listed), n, firstMost), 0)], err
 }
 
 func (s memoryAs) Notice(under string) (<-chan struct{}, func()) {

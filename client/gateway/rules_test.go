@@ -565,12 +565,12 @@ type failing struct {
 	fail chan struct{}
 }
 
-func (f failing) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (f failing) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	select {
 	case <-f.fail:
 		return nil, io.ErrUnexpectedEOF
 	default:
-		return f.Store.List(ctx, under)
+		return f.Store.List(ctx, under, most)
 	}
 }
 

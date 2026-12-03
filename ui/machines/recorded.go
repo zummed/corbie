@@ -34,7 +34,7 @@ type location struct {
 
 // trees reads every tree the controller recorded, by prefix.
 func trees(ctx context.Context, s store.Store, ctl *identity.Identity) ([]tree, error) {
-	names, err := store.Names(s.List(ctx, store.Locations(ctl.Name)))
+	names, err := store.Names(s.List(ctx, store.Locations(ctl.Name), 0))
 	if err != nil {
 		return nil, err
 	}

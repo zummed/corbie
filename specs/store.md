@@ -167,7 +167,7 @@ A computer that loses power, or its network link, sends nothing, and the operati
 ```
   while the connection is made      the request was not sent, and is sent again
   while each end proves its key     the request was not sent, and is sent again
-  after the request is sent         a read, a listing or an overwrite is sent again; the outcome of any other change is reported as not known
+  after the request is sent         a read, a listing or an overwrite shorter than 256 KiB is sent again; the outcome of any other change is reported as not known
 ```
 
 A party sends a request again for about ten seconds. A request that takes the server long is waited for, however long.

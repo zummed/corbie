@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
@@ -35,7 +36,7 @@ func (w *world) export(c *client.Client, id *identity.Identity, prefix, director
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err := c.Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := c.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		w.t.Fatal(err)
 	}
 	w.settle()
@@ -209,7 +210,7 @@ func Test_controller_submit_keeps_only_files_among_its_uploads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.client.Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+		if _, err := w.client.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 		w.settle()

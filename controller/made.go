@@ -223,7 +223,7 @@ func (p *pass) try(id string, step int) (take, lost bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	took, err := p.store.Write(p.ctx, at, signed, how)
+	took, err := p.store.Write(p.ctx, at, bytes.NewReader(signed), how)
 	return took, false, err
 }
 

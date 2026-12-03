@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -137,13 +138,13 @@ func Test_identity_identity_in_bucket_never_replaced(t *testing.T) {
 	}
 	data, _ := late.encode()
 	s, _ := second.bucket(Controller)
-	if written, err := s.Write(ctx, Kept(Controller), data, store.OnlyIfNew); err != nil || !written {
+	if written, err := s.Write(ctx, Kept(Controller), bytes.NewReader(data), store.OnlyIfNew); err != nil || !written {
 		t.Fatalf("writing where nothing is: %v", err)
 	}
 	k.mu.Lock()
 	k.objects["/keys/billing/controller/identity"] = raced
 	k.mu.Unlock()
-	if written, _ := s.Write(ctx, Kept(Controller), data, store.OnlyIfNew); written {
+	if written, _ := s.Write(ctx, Kept(Controller), bytes.NewReader(data), store.OnlyIfNew); written {
 		t.Fatal("a write replaced the identity the bucket held")
 	}
 	if k.plain != 0 {

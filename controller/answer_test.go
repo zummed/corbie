@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -461,7 +462,7 @@ func Test_controller_answer_says_nothing_of_what_a_step_used(t *testing.T) {
 	owner := w.submit(family, nil, nil)
 	w.settle()
 	secret := store.Secret("ctl", "/", "token")
-	if _, err := w.owner.Write(ctx, secret, []byte("sealed"), store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, secret, strings.NewReader("sealed"), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	wakes := w.wakes()
@@ -1293,9 +1294,9 @@ type lagging struct {
 	lag  time.Duration
 }
 
-func (s *lagging) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (s *lagging) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	s.once.Do(func() { time.Sleep(s.lag) })
-	return s.Store.List(ctx, under)
+	return s.Store.List(ctx, under, most)
 }
 
 // A step that would not finish in the time the host has left waits for the
@@ -1363,9 +1364,9 @@ type taking struct {
 	value []byte
 }
 
-func (s *taking) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (s *taking) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	if name == s.at {
-		if _, err := s.Store.Write(ctx, name, s.value, store.OnlyIfNew); err != nil {
+		if _, err := s.Store.Write(ctx, name, bytes.NewReader(s.value), store.OnlyIfNew); err != nil {
 			return false, err
 		}
 	}

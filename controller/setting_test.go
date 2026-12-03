@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 	"testing"
@@ -142,7 +143,7 @@ func Test_controller_setting_taken_again_gives_the_same_answer(t *testing.T) {
 		first = w.sentReceipt(message)
 		// The message is in the inbox again, as after a stop before it was
 		// deleted.
-		if _, err := w.owner.Write(ctx, name, data, store.Overwrite); err != nil {
+		if _, err := w.owner.Write(ctx, name, bytes.NewReader(data), store.Overwrite); err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
@@ -181,7 +182,7 @@ func Test_controller_setting_taken_again_gives_the_same_answer(t *testing.T) {
 	if err := secret.RemoveValue(ctx, w.ctrl.Store, w.ctl, "/x", "V"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.owner.Write(ctx, name, data, store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, name, bytes.NewReader(data), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -226,7 +227,7 @@ func (w *world) sendAs(id *identity.Identity, name string, set run.Setting) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err := w.clientOf(id).Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.clientOf(id).Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		w.t.Fatal(err)
 	}
 	w.settle()

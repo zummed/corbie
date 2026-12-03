@@ -211,18 +211,11 @@ func (h held) ReadPart(ctx context.Context, name string, from, length int64) ([]
 	return h.s.ReadPart(ctx, name, from, length)
 }
 
-func (h held) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
+func (h held) Write(ctx context.Context, name string, value io.Reader, how How) (bool, error) {
 	if err := h.may(actOf(how, false), name); err != nil {
 		return false, err
 	}
 	return h.s.Write(ctx, name, value, how)
-}
-
-func (h held) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := h.may(ActAdd, name); err != nil {
-		return false, err
-	}
-	return h.s.WriteFrom(ctx, name, r)
 }
 
 func (h held) Copy(ctx context.Context, from, to string) (bool, error) {
@@ -245,24 +238,14 @@ func (h held) Delete(ctx context.Context, name string, how How) (bool, error) {
 	return h.s.Delete(ctx, name, how)
 }
 
-func (h held) List(ctx context.Context, under string) ([]Listed, error) {
+func (h held) List(ctx context.Context, under string, most int) ([]Listed, error) {
 	if err := checkUnder(under); err != nil {
 		return nil, err
 	}
 	if err := h.p.check(ActList, under); err != nil {
 		return nil, err
 	}
-	return h.s.List(ctx, under)
-}
-
-func (h held) First(ctx context.Context, under string, n int) ([]Listed, error) {
-	if err := checkUnder(under); err != nil {
-		return nil, err
-	}
-	if err := h.p.check(ActList, under); err != nil {
-		return nil, err
-	}
-	return h.s.First(ctx, under, n)
+	return h.s.List(ctx, under, most)
 }
 
 // may says whether the party may do act to name, a name no store takes

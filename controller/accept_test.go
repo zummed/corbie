@@ -35,7 +35,7 @@ func (w *world) put(by *identity.Identity, message string, msg *run.Message, to 
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err := w.owner.Write(ctx, at, data, store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(data), store.Overwrite); err != nil {
 		w.t.Fatal(err)
 	}
 	return at
@@ -81,7 +81,7 @@ func Test_identity_message_checked_before_contents_read(t *testing.T) {
 	raw, _, _ := w.owner.Read(ctx, at)
 	lines := bytes.Split(raw, []byte("\n"))
 	lines[1][len(lines[1])/2] ^= 1
-	if _, err := w.owner.Write(ctx, at, bytes.Join(lines, []byte("\n")), store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(bytes.Join(lines, []byte("\n"))), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	add("altered after it was signed", id, at)
@@ -93,7 +93,7 @@ func Test_identity_message_checked_before_contents_read(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved := store.Message("ctl", "c1", "g-start")
-	if _, err := w.owner.Write(ctx, moved, raw, store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, moved, bytes.NewReader(raw), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	add("moved to another name", id, moved)
@@ -142,7 +142,7 @@ func Test_identity_message_checked_before_contents_read(t *testing.T) {
 	_, _ = w.client.Send(ctx, w.to(id), "tick", nil, 0)
 	event := w.inboxed(w.c1)
 	raw, _, _ = w.owner.Read(ctx, store.Message("ctl", "c1", event))
-	if _, err := w.owner.Write(ctx, store.Message("ctl", "c1", event+"-again"), raw, store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, store.Message("ctl", "c1", event+"-again"), bytes.NewReader(raw), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -270,8 +270,8 @@ type unread struct {
 	after func()
 }
 
-func (u *unread) List(ctx context.Context, under string) ([]store.Listed, error) {
-	names, err := u.Store.List(ctx, under)
+func (u *unread) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
+	names, err := u.Store.List(ctx, under, most)
 	if under == store.Inbox("ctl") && u.after != nil {
 		u.after()
 	}

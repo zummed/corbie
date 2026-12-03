@@ -178,11 +178,20 @@ func (b *bucket) ReadPart(ctx context.Context, name string, from, length int64) 
 	return nil, a.unexpected()
 }
 
-func (b *bucket) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
+// Write sends a value shorter than one part as one write, and a longer one
+// in parts that the bucket puts under the name together at the end.
+func (b *bucket) Write(ctx context.Context, name string, value io.Reader, how How) (bool, error) {
 	if err := checkName(name); err != nil {
 		return false, err
 	}
-	return b.change(ctx, request{method: http.MethodPut, name: name, body: value}, how)
+	first, more, err := begin(value, b.part)
+	if err != nil {
+		return false, err
+	}
+	if !more {
+		return b.change(ctx, request{method: http.MethodPut, name: name, body: first}, how)
+	}
+	return b.writeParts(ctx, name, first, value, how)
 }
 
 func (b *bucket) Delete(ctx context.Context, name string, how How) (bool, error) {
@@ -248,27 +257,11 @@ func (b *bucket) change(ctx context.Context, r request, how How) (bool, error) {
 	return false, a.unexpected()
 }
 
-// WriteFrom sends a value shorter than one part as one write, and a longer
-// one in parts that the bucket puts under the name together at the end.
-func (b *bucket) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := checkName(name); err != nil {
-		return false, err
-	}
-	first, err := io.ReadAll(io.LimitReader(r, b.part))
-	if err != nil {
-		return false, err
-	}
-	if int64(len(first)) < b.part {
-		return b.Write(ctx, name, first, OnlyIfNew)
-	}
-	return b.writeParts(ctx, name, first, r)
-}
-
 // writeParts sends a value in parts, the first of which is already read.
 // Only the last request puts anything under the name, and it carries the
-// condition. An upload that does not get that far is given up, which leaves
-// no value.
-func (b *bucket) writeParts(ctx context.Context, name string, part []byte, rest io.Reader) (done bool, err error) {
+// condition how gives. An upload that does not get that far is given up,
+// which leaves no value.
+func (b *bucket) writeParts(ctx context.Context, name string, part []byte, rest io.Reader, how How) (done bool, err error) {
 	a, err := b.step(ctx, request{method: http.MethodPost, name: name, query: url.Values{"uploads": {""}}})
 	if err != nil {
 		return false, err
@@ -306,7 +299,7 @@ func (b *bucket) writeParts(ctx context.Context, name string, part []byte, rest 
 	if err != nil {
 		return false, err
 	}
-	return b.change(ctx, request{method: http.MethodPost, name: name, query: url.Values{"uploadId": id}, body: body}, OnlyIfNew)
+	return b.change(ctx, request{method: http.MethodPost, name: name, query: url.Values{"uploadId": id}, body: body}, how)
 }
 
 type uploadedPart struct {
@@ -332,23 +325,15 @@ func (b *bucket) step(ctx context.Context, r request) (answer, error) {
 
 // List reads the listing to its end: a bucket gives at most a thousand
 // names at a time, in the order they sort, each with its ETag, which is the
-// mark a read gives.
-func (b *bucket) List(ctx context.Context, under string) ([]Listed, error) {
-	return b.list(ctx, under, 0)
-}
-
-// First asks for one page of a listing, of the number of names wanted.
-func (b *bucket) First(ctx context.Context, under string, n int) ([]Listed, error) {
-	if n = min(n, firstMost); n < 1 {
-		return nil, checkUnder(under)
-	}
-	return b.list(ctx, under, n)
-}
-
-// list reads a listing to its end, or its first names when a number is given.
-func (b *bucket) list(ctx context.Context, under string, first int) ([]Listed, error) {
+// mark a read gives. For the first names it asks for one page, of the
+// number of names wanted.
+func (b *bucket) List(ctx context.Context, under string, most int) ([]Listed, error) {
 	if err := checkUnder(under); err != nil {
 		return nil, err
+	}
+	first := min(most, listMost)
+	if first < 0 {
+		return nil, nil
 	}
 	prefix := b.prefix
 	if under != "" {

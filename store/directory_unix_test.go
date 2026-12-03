@@ -17,9 +17,9 @@ func Test_store_directory_list_when_read_only(t *testing.T) {
 	}
 	for _, withLocks := range []bool{false, true} {
 		s, dir := newDirectory(t)
-		must[bool](t)(s.Write(ctx, "r/a", []byte("x"), OnlyIfNew))
+		must[bool](t)(s.Write(ctx, "r/a", strings.NewReader("x"), OnlyIfNew))
 		if withLocks {
-			must[bool](t)(s.Write(ctx, "r/b", []byte("x"), Overwrite))
+			must[bool](t)(s.Write(ctx, "r/b", strings.NewReader("x"), Overwrite))
 			if _, err := s.Delete(ctx, "r/b", Overwrite); err != nil {
 				t.Fatal(err)
 			}
@@ -49,7 +49,7 @@ func Test_store_directory_list_when_read_only(t *testing.T) {
 				}
 			}
 		})
-		names, err := Names(s.List(ctx, "r"))
+		names, err := Names(s.List(ctx, "r", 0))
 		if err != nil || !slices.Equal(names, []string{"r/a"}) {
 			t.Fatalf("listing a directory that can only be read: %v %v", names, err)
 		}

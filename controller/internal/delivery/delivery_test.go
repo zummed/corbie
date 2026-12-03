@@ -1,6 +1,7 @@
 package delivery_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -269,7 +270,7 @@ func put(t *testing.T, env delivery.Env, at string, value any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Store.Write(ctx, at, data, store.Overwrite); err != nil {
+	if _, err := env.Store.Write(ctx, at, bytes.NewReader(data), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -871,7 +872,7 @@ func Test_controller_move_writes_the_key_file_then_the_message(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Store.Write(ctx, name, data, store.Overwrite); err != nil {
+	if _, err := env.Store.Write(ctx, name, bytes.NewReader(data), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	_, mark, err := env.Store.Read(ctx, name)

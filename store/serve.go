@@ -30,7 +30,7 @@ import (
 //	POST /write?name=&how=&mark=        the body is the value
 //	POST /copy?from=&to=
 //	POST /delete?name=&how=&mark=
-//	GET  /list?under=&first=            the names, one to a line, each with a tab and its mark
+//	GET  /list?under=&most=             the names, one to a line, each with a tab and its mark
 //	GET  /wait?under=                   answers when a name there is written
 //
 // A connection is made by a party with its own identity key, to the computer
@@ -51,9 +51,9 @@ const (
 	// servedWait is how long a wait is held before it answers that nothing
 	// was written.
 	servedWait = 25 * time.Second
-	// servedValue is the most a value that replaces another may hold. A
-	// value written only-if-new is of any size, and goes straight to disk.
-	servedValue = 64 << 20
+	// servedPart is the most a part of a value that is asked for may hold.
+	// A value written is of any size, and goes straight to disk.
+	servedPart = 64 << 20
 )
 
 // servedWord is how often the server tells a party that its request has no
@@ -304,37 +304,23 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 	case "GET /part":
 		from, _ := strconv.ParseInt(q.Get("from"), 10, 64)
 		length, _ := strconv.ParseInt(q.Get("length"), 10, 64)
-		if from < 0 || length < 0 || length > servedValue {
+		if from < 0 || length < 0 || length > servedPart {
 			return said(http.StatusUnprocessableEntity, "no such part")
 		}
 		a.body, err = limited.ReadPart(ctx, q.Get("name"), from, length)
 	case "POST /write":
-		if how == OnlyIfNew {
-			done, err = limited.WriteFrom(ctx, q.Get("name"), r.Body)
-			break
-		}
-		var value []byte
-		if value, err = io.ReadAll(io.LimitReader(r.Body, servedValue+1)); err == nil {
-			if len(value) > servedValue {
-				return said(http.StatusRequestEntityTooLarge, "a value that replaces another holds at most %d bytes", servedValue)
-			}
-			done, err = limited.Write(ctx, q.Get("name"), value, how)
-		}
+		done, err = limited.Write(ctx, q.Get("name"), r.Body, how)
 	case "POST /copy":
 		done, err = limited.Copy(ctx, q.Get("from"), q.Get("to"))
 	case "POST /delete":
 		done, err = limited.Delete(ctx, q.Get("name"), how)
 	case "GET /list":
-		var listed []Listed
-		if first := q.Get("first"); first != "" {
-			n, nerr := strconv.Atoi(first)
-			if nerr != nil || n < 0 {
-				return said(http.StatusUnprocessableEntity, "no such number of names")
-			}
-			listed, err = limited.First(ctx, q.Get("under"), n)
-		} else {
-			listed, err = limited.List(ctx, q.Get("under"))
+		most, merr := strconv.Atoi(q.Get("most"))
+		if merr != nil || most < 0 {
+			return said(http.StatusUnprocessableEntity, "no such number of names")
 		}
+		var listed []Listed
+		listed, err = limited.List(ctx, q.Get("under"), most)
 		lines := make([]string, len(listed))
 		for i, l := range listed {
 			lines[i] = l.Name + "\t" + string(l.Mark)

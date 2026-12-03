@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"io"
@@ -1223,7 +1224,7 @@ func (e *Env) sendOwn(ctl *identity.Identity, s store.Store, msg *run.Message) e
 	if err != nil {
 		return err
 	}
-	_, err = s.Write(e.ctx, name, data, store.OnlyIfNew)
+	_, err = s.Write(e.ctx, name, bytes.NewReader(data), store.OnlyIfNew)
 	return err
 }
 

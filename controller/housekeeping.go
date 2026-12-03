@@ -83,7 +83,7 @@ func (p *pass) keep(a *arrival) error {
 		// The next is a keep after this one, whenever this one is acted on:
 		// acted on twice, it sets one wake.
 		next := a.at.Add(keep)
-		if _, err := p.store.Write(p.ctx, store.Wake(p.ctl, next, a.id, wakeTrim), []byte("\n"), store.OnlyIfNew); err != nil {
+		if _, err := p.store.Write(p.ctx, store.Wake(p.ctl, next, a.id, wakeTrim), strings.NewReader("\n"), store.OnlyIfNew); err != nil {
 			return err
 		}
 		p.due(next)
@@ -98,7 +98,7 @@ func (p *pass) keep(a *arrival) error {
 // cancelled one names it. A machine whose step has been trimmed away ended
 // before this one did, and its own wake came due before this one's.
 func (p *pass) remove(id string) error {
-	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, id)))
+	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, id), 0))
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func (p *pass) frame(name string) (sent, until time.Time, err error) {
 // The definition and its scripts always stay.
 func (p *pass) trim(id string, latest *run.Step, keep time.Duration) error {
 	before := p.now.Add(-keep)
-	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, id)))
+	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, id), 0))
 	if err != nil {
 		return err
 	}
@@ -307,7 +307,7 @@ func (p *pass) hourly(wakes []string, busy bool) error {
 		if len(wakes) > 0 || !busy {
 			return nil
 		}
-		_, err := p.store.Write(p.ctx, next, []byte("\n"), store.OnlyIfNew)
+		_, err := p.store.Write(p.ctx, next, strings.NewReader("\n"), store.OnlyIfNew)
 		p.due(p.now.Truncate(time.Hour).Add(time.Hour))
 		return err
 	}
@@ -322,7 +322,7 @@ func (p *pass) hourly(wakes []string, busy bool) error {
 	gone = append(gone, beside...)
 	// An upload for a run that has not started within a day: a record that
 	// holds blobs and no step, under a name older than a day.
-	records, err := store.Names(p.store.List(p.ctx, store.Records(p.ctl)))
+	records, err := store.Names(p.store.List(p.ctx, store.Records(p.ctl), 0))
 	if err != nil {
 		return err
 	}
@@ -358,7 +358,7 @@ func (p *pass) hourly(wakes []string, busy bool) error {
 	}
 	// The next wake is set before the one that was due is removed, so a
 	// controller stopped between the two still has one.
-	if _, err := p.store.Write(p.ctx, next, []byte("\n"), store.OnlyIfNew); err != nil {
+	if _, err := p.store.Write(p.ctx, next, strings.NewReader("\n"), store.OnlyIfNew); err != nil {
 		return err
 	}
 	p.due(p.now.Truncate(time.Hour).Add(time.Hour))
@@ -388,7 +388,7 @@ func (p *pass) pastReceipts() (beside, receipts []string, more bool, err error) 
 			continue
 		}
 		client := party.Card.Name
-		names, err := store.Names(p.store.List(p.ctx, store.Receipts(p.ctl, client)))
+		names, err := store.Names(p.store.List(p.ctx, store.Receipts(p.ctl, client), 0))
 		if err != nil {
 			return nil, nil, false, err
 		}
@@ -460,7 +460,7 @@ func (p *pass) past(at time.Time) bool {
 // name carries the time it was sent; where it does not, an upload's name
 // says when it was made.
 func (p *pass) pastUploads() ([]string, error) {
-	names, err := store.Names(p.store.List(p.ctx, store.Uploads(p.ctl)))
+	names, err := store.Names(p.store.List(p.ctx, store.Uploads(p.ctl), 0))
 	if err != nil {
 		return nil, err
 	}

@@ -34,7 +34,7 @@ const (
 	fCopy            = "copy only-if-new"
 	fStart           = "upload start"
 	fPart            = "upload part"
-	fEnd             = "upload end only-if-new"
+	fEnd             = "upload end"
 	fGiveUp          = "upload given up"
 )
 
@@ -200,7 +200,7 @@ func (f *fakeS3) kind(r *http.Request) string {
 		return fPart
 	case post && only("uploads"):
 		return fStart
-	case post && only("uploadId") && ifNew:
+	case post && only("uploadId"):
 		return fEnd
 	case del && only("uploadId"):
 		return fGiveUp
@@ -321,8 +321,13 @@ func (f *fakeS3) allowed(p Party, kind string, r *http.Request, key string) bool
 	case fList:
 		under := strings.TrimPrefix(r.URL.Query().Get("prefix"), f.prefix)
 		return p.Allows(ActList, strings.TrimSuffix(under, "/"))
-	case fNew, fEnd:
+	case fNew:
 		return p.Allows(ActAdd, name)
+	case fEnd:
+		if r.Header.Get("If-None-Match") == "*" {
+			return p.Allows(ActAdd, name)
+		}
+		return p.Allows(ActRewrite, name)
 	case fCopy:
 		return p.Allows(ActAdd, name) && p.Allows(ActRead, strings.TrimPrefix(f.source(r), f.prefix))
 	case fOverwrite, fUnchanged:
@@ -453,7 +458,12 @@ func (f *fakeS3) act(kind string, r *http.Request, key string, body []byte) repl
 			}
 			value = append(value, sent...)
 		}
-		if there {
+		switch {
+		case r.Header.Get("If-None-Match") == "*" && there:
+			return fail(http.StatusPreconditionFailed, "PreconditionFailed")
+		case match != "" && !there:
+			return fail(http.StatusNotFound, "NoSuchKey")
+		case match != "" && etag(old) != match:
 			return fail(http.StatusPreconditionFailed, "PreconditionFailed")
 		}
 		delete(f.uploads, id)

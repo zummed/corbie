@@ -1,10 +1,12 @@
 package controller_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -167,7 +169,7 @@ func (w *world) writeEntry(location, key, id, start string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err := w.owner.Write(ctx, at, data, store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(data), store.Overwrite); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -953,8 +955,8 @@ type hiding struct {
 	hide func(name string) bool
 }
 
-func (h *hiding) List(ctx context.Context, under string) ([]store.Listed, error) {
-	names, err := h.Store.List(ctx, under)
+func (h *hiding) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
+	names, err := h.Store.List(ctx, under, most)
 	if under != store.Inbox("ctl") {
 		return names, err
 	}
@@ -1364,7 +1366,7 @@ func (w *world) sentAgain(ops []store.Op) int {
 	again := 0
 	for _, op := range ops {
 		if op.Act == store.ActAdd && op.Done && strings.HasPrefix(op.Name, store.Inbox("ctl")+"/ctl/") && strings.HasSuffix(op.Name, ".send") {
-			if _, err := w.owner.Write(ctx, op.Name, op.Value, store.OnlyIfNew); err != nil {
+			if _, err := w.owner.Write(ctx, op.Name, bytes.NewReader(op.Value), store.OnlyIfNew); err != nil {
 				w.t.Fatal(err)
 			}
 			again++
@@ -1745,7 +1747,7 @@ func TestStartWrittenAgainAfterItsRunEndedHoldsUpNothing(t *testing.T) {
 		w.say(other, "say", 1, fmt.Sprint(i))
 	}
 	w.settle()
-	if _, err := w.owner.Write(ctx, name, data, store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, name, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -1757,7 +1759,7 @@ func TestStartWrittenAgainAfterItsRunEndedHoldsUpNothing(t *testing.T) {
 	if w.head(first).Status != run.Done {
 		t.Fatalf("the run is %s", w.head(first).Status)
 	}
-	if _, err := w.owner.Write(ctx, name, data, store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, name, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -1782,7 +1784,7 @@ type moving struct {
 func (s *moving) Delete(ctx context.Context, name string, how store.How) (bool, error) {
 	if name == s.name {
 		s.name = ""
-		if _, err := s.Store.Write(ctx, name, s.with, store.Overwrite); err != nil {
+		if _, err := s.Store.Write(ctx, name, bytes.NewReader(s.with), store.Overwrite); err != nil {
 			return false, err
 		}
 	}
@@ -1825,7 +1827,7 @@ func TestEventAnotherCopyMovedOnIsNotNotedAsLost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.owner.Write(ctx, name, data, store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, name, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	inner := w.ctrl.Store
@@ -1844,10 +1846,10 @@ type emptying struct {
 	done        atomic.Bool
 }
 
-func (e *emptying) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (e *emptying) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	written, err := e.Store.Write(ctx, name, value, how)
 	if err == nil && strings.HasPrefix(name, e.when) && !e.done.Swap(true) {
-		names, err := store.Names(e.Store.List(ctx, e.under))
+		names, err := store.Names(e.Store.List(ctx, e.under, 0))
 		if err != nil {
 			return false, err
 		}

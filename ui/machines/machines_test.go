@@ -513,7 +513,7 @@ func Test_ui_machines_pages_only_read(t *testing.T) {
 	b := recordedAt(t, "/docs", reviewing)
 	ctx, s, ctl := context.Background(), b.l.Controller.Store, b.l.Controller.ID
 	held := func() []string {
-		names, err := store.Names(s.List(ctx, ctl.Name))
+		names, err := store.Names(s.List(ctx, ctl.Name, 0))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -43,14 +43,9 @@ func (o *open) ReadPart(ctx context.Context, name string, from, length int64) ([
 	return o.Store.ReadPart(ctx, name, from, length)
 }
 
-func (o *open) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (o *open) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	defer o.begin()()
 	return o.Store.Write(ctx, name, value, how)
-}
-
-func (o *open) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	defer o.begin()()
-	return o.Store.WriteFrom(ctx, name, r)
 }
 
 func (o *open) Copy(ctx context.Context, from, to string) (bool, error) {
@@ -63,14 +58,9 @@ func (o *open) Delete(ctx context.Context, name string, how store.How) (bool, er
 	return o.Store.Delete(ctx, name, how)
 }
 
-func (o *open) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (o *open) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	defer o.begin()()
-	return o.Store.List(ctx, under)
-}
-
-func (o *open) First(ctx context.Context, under string, n int) ([]store.Listed, error) {
-	defer o.begin()()
-	return o.Store.First(ctx, under, n)
+	return o.Store.List(ctx, under, most)
 }
 
 // wide is a chart whose first step asks for a number of jobs at once.

@@ -59,7 +59,7 @@ func TestBucketNamesOfAnyCharacters(t *testing.T) {
 	b := f.open(owner)
 	names := []string{"odd/a b+c&d=e%f", "odd/é~*'()!", "odd/q?x#y", "odd/sub dir/a:b@c$d,e;f"}
 	for _, name := range names {
-		if done, err := b.Write(ctx, name, []byte(name), OnlyIfNew); err != nil || !done {
+		if done, err := b.Write(ctx, name, strings.NewReader(name), OnlyIfNew); err != nil || !done {
 			t.Fatalf("write %q: %v %v", name, done, err)
 		}
 		if v, _ := read(t, b, name); v != name {
@@ -75,7 +75,7 @@ func TestBucketNamesOfAnyCharacters(t *testing.T) {
 	}
 	slices.Sort(names)
 	f.set(func() { f.page = 1 })
-	if got := must[[]string](t)(Names(b.List(ctx, "odd"))); !slices.Equal(got, names) {
+	if got := must[[]string](t)(Names(b.List(ctx, "odd", 0))); !slices.Equal(got, names) {
 		t.Errorf("listed %q, want %q", got, names)
 	}
 }
@@ -86,12 +86,12 @@ func TestBucketErrorInsideAnAnswer(t *testing.T) {
 	f := newFakeS3(t)
 	b := f.open(owner)
 	b.part = 4
-	must[bool](t)(b.Write(ctx, "a/x", []byte("x"), OnlyIfNew))
+	must[bool](t)(b.Write(ctx, "a/x", strings.NewReader("x"), OnlyIfNew))
 	f.set(func() { f.sour = 2 })
 	if done, err := b.Copy(ctx, "a/x", "a/copy"); done || err == nil {
 		t.Errorf("a copy that failed inside its answer: %v %v", done, err)
 	}
-	if done, err := b.WriteFrom(ctx, "a/parts", strings.NewReader("in parts")); done || err == nil {
+	if done, err := b.Write(ctx, "a/parts", strings.NewReader("in parts"), OnlyIfNew); done || err == nil {
 		t.Errorf("an upload that failed inside its answer: %v %v", done, err)
 	}
 	for _, name := range []string{"a/copy", "a/parts"} {
@@ -121,16 +121,16 @@ func Test_store_list_follows_pages(t *testing.T) {
 		}
 
 		// A bucket gives a thousand names at a time.
-		if got := must[[]string](t)(Names(b.List(ctx, "p"))); !slices.Equal(got, want) {
+		if got := must[[]string](t)(Names(b.List(ctx, "p", 0))); !slices.Equal(got, want) {
 			t.Fatalf("listed %d names, want %d", len(got), len(want))
 		}
 		f.sees("a listing of 2500 names", map[string]int{fList: 3})
 
 		f.set(func() { f.page = 300 })
-		if got := must[[]string](t)(Names(b.List(ctx, "p"))); !slices.Equal(got, want) {
+		if got := must[[]string](t)(Names(b.List(ctx, "p", 0))); !slices.Equal(got, want) {
 			t.Fatalf("listed %d names three hundred at a time, want %d", len(got), len(want))
 		}
-		if got := must[[]string](t)(Names(b.List(ctx, ""))); !slices.Equal(got, append(want, "q/other")) {
+		if got := must[[]string](t)(Names(b.List(ctx, "", 0))); !slices.Equal(got, append(want, "q/other")) {
 			t.Fatalf("the whole store lists %d names", len(got))
 		}
 	}
@@ -139,7 +139,7 @@ func Test_store_list_follows_pages(t *testing.T) {
 func Test_store_unreachable_is_never_an_answer(t *testing.T) {
 	f := newFakeS3(t)
 	b := f.open(owner)
-	must[bool](t)(b.Write(ctx, "a/there", []byte("x"), Overwrite))
+	must[bool](t)(b.Write(ctx, "a/there", strings.NewReader("x"), Overwrite))
 	_, mark := read(t, b, "a/there")
 
 	// calls makes every kind of call; each must end in an error that says
@@ -158,17 +158,17 @@ func Test_store_unreachable_is_never_an_answer(t *testing.T) {
 		check("read of nothing", m != None, err)
 		part, err := b.ReadPart(ctx, "a/there", 0, 1)
 		check("read part", part != nil, err)
-		names, err := Names(b.List(ctx, "a"))
+		names, err := Names(b.List(ctx, "a", 0))
 		check("list", names != nil, err)
-		done, err := b.Write(ctx, "a/there", []byte("y"), Overwrite)
+		done, err := b.Write(ctx, "a/there", strings.NewReader("y"), Overwrite)
 		check("overwrite", done, err)
-		done, err = b.Write(ctx, "a/there", []byte("y"), OnlyIfNew)
+		done, err = b.Write(ctx, "a/there", strings.NewReader("y"), OnlyIfNew)
 		check("only-if-new over a value", done, err)
-		done, err = b.Write(ctx, "a/free", []byte("y"), OnlyIfNew)
+		done, err = b.Write(ctx, "a/free", strings.NewReader("y"), OnlyIfNew)
 		check("only-if-new", done, err)
-		done, err = b.Write(ctx, "a/there", []byte("y"), OnlyIfUnchanged(mark))
+		done, err = b.Write(ctx, "a/there", strings.NewReader("y"), OnlyIfUnchanged(mark))
 		check("only-if-unchanged", done, err)
-		done, err = b.Write(ctx, "a/there", []byte("y"), OnlyIfUnchanged("stale"))
+		done, err = b.Write(ctx, "a/there", strings.NewReader("y"), OnlyIfUnchanged("stale"))
 		check("only-if-unchanged of a changed value", done, err)
 		done, err = b.Delete(ctx, "a/there", Overwrite)
 		check("delete", done, err)
@@ -176,7 +176,7 @@ func Test_store_unreachable_is_never_an_answer(t *testing.T) {
 		check("delete only-if-unchanged", done, err)
 		done, err = b.Copy(ctx, "a/there", "a/copy")
 		check("copy", done, err)
-		done, err = b.WriteFrom(ctx, "a/there", strings.NewReader("y"))
+		done, err = b.Write(ctx, "a/there", strings.NewReader("y"), OnlyIfNew)
 		check("write from a reader", done, err)
 	}
 
@@ -214,15 +214,15 @@ func Test_store_bucket_conditional_write_is_one_request(t *testing.T) {
 	b := f.open(owner)
 	ok := must[bool](t)
 
-	if !ok(b.Write(ctx, "a/x", []byte("one"), OnlyIfNew)) {
+	if !ok(b.Write(ctx, "a/x", strings.NewReader("one"), OnlyIfNew)) {
 		t.Fatal("only-if-new on a free name did not write")
 	}
 	f.sees("only-if-new", map[string]int{fNew: 1})
-	if ok(b.Write(ctx, "a/x", []byte("two"), OnlyIfNew)) {
+	if ok(b.Write(ctx, "a/x", strings.NewReader("two"), OnlyIfNew)) {
 		t.Fatal("only-if-new wrote over a value")
 	}
 	f.sees("only-if-new over a value", map[string]int{fNew: 1})
-	if !ok(b.WriteFrom(ctx, "a/from", strings.NewReader("one"))) {
+	if !ok(b.Write(ctx, "a/from", strings.NewReader("one"), OnlyIfNew)) {
 		t.Fatal("a value from a reader was not written")
 	}
 	f.sees("a value from a reader", map[string]int{fNew: 1})
@@ -233,11 +233,11 @@ func Test_store_bucket_conditional_write_is_one_request(t *testing.T) {
 
 	_, mark := read(t, b, "a/x")
 	f.took()
-	if !ok(b.Write(ctx, "a/x", []byte("two"), OnlyIfUnchanged(mark))) {
+	if !ok(b.Write(ctx, "a/x", strings.NewReader("two"), OnlyIfUnchanged(mark))) {
 		t.Fatal("only-if-unchanged did not write an unchanged value")
 	}
 	f.sees("only-if-unchanged", map[string]int{fUnchanged: 1})
-	if ok(b.Write(ctx, "a/x", []byte("three"), OnlyIfUnchanged(mark))) {
+	if ok(b.Write(ctx, "a/x", strings.NewReader("three"), OnlyIfUnchanged(mark))) {
 		t.Fatal("only-if-unchanged wrote over a changed value")
 	}
 	f.sees("only-if-unchanged of a changed value", map[string]int{fUnchanged: 1})
@@ -248,22 +248,22 @@ func Test_store_bucket_conditional_write_is_one_request(t *testing.T) {
 
 	// A mark that names no value is not sent as a condition: the bucket
 	// would take it for none, and overwrite.
-	if ok(b.Write(ctx, "a/x", []byte("four"), OnlyIfUnchanged(None))) || ok(b.Write(ctx, "a/none", []byte("four"), OnlyIfUnchanged(None))) {
+	if ok(b.Write(ctx, "a/x", strings.NewReader("four"), OnlyIfUnchanged(None))) || ok(b.Write(ctx, "a/none", strings.NewReader("four"), OnlyIfUnchanged(None))) {
 		t.Fatal("only-if-unchanged wrote with the mark of nothing")
 	}
 	f.sees("only-if-unchanged with the mark of nothing", map[string]int{})
 
-	ok(b.Write(ctx, "a/x", []byte("five"), Overwrite))
+	ok(b.Write(ctx, "a/x", strings.NewReader("five"), Overwrite))
 	ok(b.Delete(ctx, "a/x", Overwrite))
 	f.sees("an overwrite and a delete", map[string]int{fOverwrite: 1, fDelete: 1})
 
 	// A party that may add to a place it may not read is not refused a
 	// look, since none is taken: it is told whether the name was free.
 	r1 := f.open(Party{Kind: Runner, Name: "r1", Controller: "ctl"})
-	if !ok(r1.Write(ctx, "ctl/inbox/r1/m1", []byte("result"), OnlyIfNew)) {
+	if !ok(r1.Write(ctx, "ctl/inbox/r1/m1", strings.NewReader("result"), OnlyIfNew)) {
 		t.Fatal("a runner's result was not written")
 	}
-	if ok(r1.Write(ctx, "ctl/inbox/r1/m1", []byte("again"), OnlyIfNew)) {
+	if ok(r1.Write(ctx, "ctl/inbox/r1/m1", strings.NewReader("again"), OnlyIfNew)) {
 		t.Fatal("a runner's result was written twice")
 	}
 	if _, mark := read(t, r1, "ctl/inbox/r1/m1"); mark != None {
@@ -276,17 +276,19 @@ func Test_store_bucket_conditional_write_is_one_request(t *testing.T) {
 // different from the first, each with the name it is to change.
 func conditional(t *testing.T, f *fakeS3, b *bucket) map[string]func() (bool, error) {
 	for _, name := range []string{"c/unchanged", "c/delete", "c/source"} {
-		must[bool](t)(b.Write(ctx, name, []byte("was"), Overwrite))
+		must[bool](t)(b.Write(ctx, name, strings.NewReader("was"), Overwrite))
 	}
 	_, mark := read(t, b, "c/unchanged")
 	b.part = 4
 	f.took()
 	return map[string]func() (bool, error){
-		fNew:             func() (bool, error) { return b.Write(ctx, "c/new", []byte("new"), OnlyIfNew) },
-		fUnchanged:       func() (bool, error) { return b.Write(ctx, "c/unchanged", []byte("new"), OnlyIfUnchanged(mark)) },
+		fNew: func() (bool, error) { return b.Write(ctx, "c/new", strings.NewReader("new"), OnlyIfNew) },
+		fUnchanged: func() (bool, error) {
+			return b.Write(ctx, "c/unchanged", strings.NewReader("new"), OnlyIfUnchanged(mark))
+		},
 		fDeleteUnchanged: func() (bool, error) { return b.Delete(ctx, "c/delete", OnlyIfUnchanged(mark)) },
 		fCopy:            func() (bool, error) { return b.Copy(ctx, "c/source", "c/copy") },
-		fEnd:             func() (bool, error) { return b.WriteFrom(ctx, "c/parts", strings.NewReader("in parts")) },
+		fEnd:             func() (bool, error) { return b.Write(ctx, "c/parts", strings.NewReader("in parts"), OnlyIfNew) },
 	}
 }
 
@@ -339,8 +341,9 @@ func Test_store_bucket_resends_only_what_is_safe_twice(t *testing.T) {
 	wentIn(t, f)
 
 	// Its answer lost, a request is sent again only where twice is the same
-	// as once.
-	must[bool](t)(b.Write(ctx, "s/x", []byte("0123456789"), Overwrite))
+	// as once. A value from here on is sent as one write.
+	b.part = bucketPart
+	must[bool](t)(b.Write(ctx, "s/x", strings.NewReader("0123456789"), Overwrite))
 	safe := map[string]func() error{
 		fRead: func() error {
 			v, _, err := b.Read(ctx, "s/x")
@@ -351,11 +354,11 @@ func Test_store_bucket_resends_only_what_is_safe_twice(t *testing.T) {
 			return errors.Join(err, same(string(v), "234"))
 		},
 		fList: func() error {
-			names, err := Names(b.List(ctx, "s"))
+			names, err := Names(b.List(ctx, "s", 0))
 			return errors.Join(err, same(fmt.Sprint(names), "[s/x]"))
 		},
 		fOverwrite: func() error {
-			done, err := b.Write(ctx, "s/x", []byte("0123456789"), Overwrite)
+			done, err := b.Write(ctx, "s/x", strings.NewReader("0123456789"), Overwrite)
 			return errors.Join(err, same(done, true))
 		},
 		fDelete: func() error {
@@ -372,7 +375,7 @@ func Test_store_bucket_resends_only_what_is_safe_twice(t *testing.T) {
 		f.sees(kind+" with its answer lost", map[string]int{kind: 2})
 	}
 	f.set(func() { f.lose[fNew] = 1 })
-	if done, err := b.Write(ctx, "s/new", []byte("new"), OnlyIfNew); done || !errors.Is(err, ErrUnknown) {
+	if done, err := b.Write(ctx, "s/new", strings.NewReader("new"), OnlyIfNew); done || !errors.Is(err, ErrUnknown) {
 		t.Errorf("only-if-new with its answer lost: %v %v", done, err)
 	}
 	f.sees("only-if-new with its answer lost", map[string]int{fNew: 1})
@@ -400,7 +403,7 @@ func Test_store_bucket_retries_outlast_a_burst(t *testing.T) {
 	b := f.open(owner)
 	b.wait = 2 * time.Millisecond
 	f.set(func() { f.turnAway = bucketTries - 1 })
-	if done, err := b.Write(ctx, "a/x", []byte("x"), OnlyIfNew); err != nil || !done {
+	if done, err := b.Write(ctx, "a/x", strings.NewReader("x"), OnlyIfNew); err != nil || !done {
 		t.Fatalf("a write through a burst: %v %v", done, err)
 	}
 	f.set(func() {
@@ -418,7 +421,7 @@ func Test_store_bucket_retries_outlast_a_burst(t *testing.T) {
 	// tries stop.
 	f.took()
 	f.set(func() { f.turnAway = bucketTries })
-	if done, err := b.Write(ctx, "a/y", []byte("x"), OnlyIfNew); done || !errors.Is(err, ErrUnreachable) {
+	if done, err := b.Write(ctx, "a/y", strings.NewReader("x"), OnlyIfNew); done || !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("a write through a longer burst: %v %v", done, err)
 	}
 	f.sees("a write through a longer burst", map[string]int{fNew: bucketTries})
@@ -458,7 +461,7 @@ func Test_store_bucket_idle_connection_not_reused(t *testing.T) {
 	}
 	// After a pause it is not used again, for a conditional write either.
 	time.Sleep(3 * transport.IdleConnTimeout)
-	if done, err := b.Write(ctx, "a/x", []byte("x"), OnlyIfNew); err != nil || !done {
+	if done, err := b.Write(ctx, "a/x", strings.NewReader("x"), OnlyIfNew); err != nil || !done {
 		t.Fatalf("a write after a pause: %v %v", done, err)
 	}
 	if n := conns(); n != 2 {
@@ -469,7 +472,7 @@ func Test_store_bucket_idle_connection_not_reused(t *testing.T) {
 func Test_store_bucket_never_copies_a_value_onto_itself(t *testing.T) {
 	f := newFakeS3(t)
 	b := f.open(owner)
-	must[bool](t)(b.Write(ctx, "ctl/records/c1/i1/blobs/b1", []byte("blob"), OnlyIfNew))
+	must[bool](t)(b.Write(ctx, "ctl/records/c1/i1/blobs/b1", strings.NewReader("blob"), OnlyIfNew))
 	_, mark := read(t, b, "ctl/records/c1/i1/blobs/b1")
 	f.took()
 
@@ -514,7 +517,7 @@ func TestBucketValueInPartsAppearsWhole(t *testing.T) {
 		}
 		seen = max(seen, uploads())
 	}}
-	if done, err := b.WriteFrom(ctx, "b/big", absent); err != nil || !done {
+	if done, err := b.Write(ctx, "b/big", absent, OnlyIfNew); err != nil || !done {
 		t.Fatalf("a value in parts: %v %v", done, err)
 	}
 	if seen != 1 {
@@ -525,7 +528,7 @@ func TestBucketValueInPartsAppearsWhole(t *testing.T) {
 		t.Fatalf("the value reads %d bytes, want %d", len(v), len(big))
 	}
 	// One of exactly a part's length, too.
-	if done, err := b.WriteFrom(ctx, "b/one", bytes.NewReader(big[:1000])); err != nil || !done {
+	if done, err := b.Write(ctx, "b/one", bytes.NewReader(big[:1000]), OnlyIfNew); err != nil || !done {
 		t.Fatalf("a value of one part: %v %v", done, err)
 	}
 	if v, _ := read(t, b, "b/one"); v != string(big[:1000]) {
@@ -534,7 +537,7 @@ func TestBucketValueInPartsAppearsWhole(t *testing.T) {
 	f.took()
 
 	// Only-if-new still: a second is told "already there", and its parts go.
-	if done, err := b.WriteFrom(ctx, "b/big", bytes.NewReader(bytes.ToUpper(big))); err != nil || done {
+	if done, err := b.Write(ctx, "b/big", bytes.NewReader(bytes.ToUpper(big)), OnlyIfNew); err != nil || done {
 		t.Fatalf("a second value in parts: %v %v", done, err)
 	}
 	if got := f.took(); got[fEnd] != 1 || got[fGiveUp] != 1 || uploads() != 0 {
@@ -551,21 +554,21 @@ func TestBucketValueInPartsAppearsWhole(t *testing.T) {
 	gone, cancel := context.WithCancel(ctx)
 	for why, write := range map[string]func() (bool, error){
 		"the reader failing": func() (bool, error) {
-			return b.WriteFrom(ctx, "b/part", io.MultiReader(bytes.NewReader(big[:3500]), iotest.ErrReader(broken)))
+			return b.Write(ctx, "b/part", io.MultiReader(bytes.NewReader(big[:3500]), iotest.ErrReader(broken)), OnlyIfNew)
 		},
 		"the caller going": func() (bool, error) {
-			return b.WriteFrom(gone, "b/part", watched{bytes.NewReader(big), func() {
+			return b.Write(gone, "b/part", watched{bytes.NewReader(big), func() {
 				if uploads() == 1 {
 					cancel()
 				}
-			}})
+			}}, OnlyIfNew)
 		},
 		"a part turned away": func() (bool, error) {
-			return b.WriteFrom(ctx, "b/part", watched{bytes.NewReader(big), func() {
+			return b.Write(ctx, "b/part", watched{bytes.NewReader(big), func() {
 				if uploads() == 1 {
 					f.set(func() { f.turnAway = bucketTries })
 				}
-			}})
+			}}, OnlyIfNew)
 		},
 	} {
 		f.took()
@@ -587,10 +590,10 @@ func TestBucketValueInPartsAppearsWhole(t *testing.T) {
 	// A party that may only add sends a large blob the same way.
 	c1 := f.open(Party{Kind: Client, Name: "c1", Controller: "ctl"})
 	c1.part = 1000
-	if done, err := c1.WriteFrom(ctx, "ctl/records/c1/i1/blobs/up", bytes.NewReader(big)); err != nil || !done {
+	if done, err := c1.Write(ctx, "ctl/records/c1/i1/blobs/up", bytes.NewReader(big), OnlyIfNew); err != nil || !done {
 		t.Fatalf("a client's large blob: %v %v", done, err)
 	}
-	if done, err := c1.WriteFrom(ctx, "ctl/records/c2/i2/blobs/up", bytes.NewReader(big)); done || !errors.Is(err, ErrRefused) {
+	if done, err := c1.Write(ctx, "ctl/records/c2/i2/blobs/up", bytes.NewReader(big), OnlyIfNew); done || !errors.Is(err, ErrRefused) {
 		t.Fatalf("a client's large blob in another's record: %v %v", done, err)
 	}
 	if _, there := f.value("ctl/records/c2/i2/blobs/up"); there || uploads() != 0 {
@@ -606,11 +609,11 @@ func Test_store_bucket_listing_reads_no_value(t *testing.T) {
 	b := f.open(owner)
 	f.set(func() { f.page = 2 })
 	for _, name := range []string{"l/a", "l/b", "l/c"} {
-		must[bool](t)(b.Write(ctx, name, []byte("the value of "+name), Overwrite))
+		must[bool](t)(b.Write(ctx, name, strings.NewReader("the value of "+name), Overwrite))
 	}
 	f.took()
-	listed := must[[]Listed](t)(b.List(ctx, "l"))
-	first := must[[]Listed](t)(b.First(ctx, "l", 1))
+	listed := must[[]Listed](t)(b.List(ctx, "l", 0))
+	first := must[[]Listed](t)(b.List(ctx, "l", 1))
 	f.sees("a listing of two pages and the first name", map[string]int{fList: 3})
 	if len(listed) != 3 || len(first) != 1 || first[0] != listed[0] {
 		t.Fatalf("the listing gave %v and the first %v", listed, first)
@@ -624,7 +627,7 @@ func Test_store_bucket_listing_reads_no_value(t *testing.T) {
 		}
 	}
 	f.took()
-	if !must[bool](t)(b.Write(ctx, "l/b", []byte("another"), OnlyIfUnchanged(listed[1].Mark))) {
+	if !must[bool](t)(b.Write(ctx, "l/b", strings.NewReader("another"), OnlyIfUnchanged(listed[1].Mark))) {
 		t.Fatal("only-if-unchanged with the ETag a listing gave did not write")
 	}
 	f.sees("only-if-unchanged with a listed ETag", map[string]int{fUnchanged: 1})
@@ -645,7 +648,7 @@ func Test_store_bucket_reads_bounded_at_once(t *testing.T) {
 
 	// A caller reads every name a listing gave, all at once.
 	var wg sync.WaitGroup
-	for _, name := range must[[]string](t)(Names(b.List(ctx, "many"))) {
+	for _, name := range must[[]string](t)(Names(b.List(ctx, "many", 0))) {
 		wg.Go(func() {
 			if value, _, err := b.Read(ctx, name); err != nil || string(value) != name {
 				t.Errorf("read %s: %q %v", name, value, err)
@@ -693,20 +696,20 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 	}
 
 	// Refused, out of reach, not known, and an answer that makes no sense.
-	_, err := s.Write(ctx, "ctl/running/c1/i1", []byte("x"), Overwrite)
+	_, err := s.Write(ctx, "ctl/running/c1/i1", strings.NewReader("x"), Overwrite)
 	say(err)
 	_, err = s.Delete(ctx, "ctl/running/c1/i1", Overwrite)
 	say(err)
-	_, err = Names(s.List(ctx, "ctl/trust"))
+	_, err = Names(s.List(ctx, "ctl/trust", 0))
 	say(err)
 	f.set(func() { f.turnAway = bucketTries })
 	_, _, err = s.Read(ctx, "ctl/running/c1/i1")
 	say(err)
 	f.set(func() { f.turnAway, f.status = 1, http.StatusBadGateway })
-	_, err = s.Write(ctx, "ctl/running/c1/x", []byte("x"), OnlyIfNew)
+	_, err = s.Write(ctx, "ctl/running/c1/x", strings.NewReader("x"), OnlyIfNew)
 	say(err)
 	f.set(func() { f.turnAway, f.status = 1, http.StatusTeapot })
-	_, err = Names(s.List(ctx, "ctl/running"))
+	_, err = Names(s.List(ctx, "ctl/running", 0))
 	say(err)
 	f.set(func() { f.lose[fRead] = 1 << 30 })
 	_, _, err = s.Read(ctx, "ctl/running/c1/i1")
@@ -716,9 +719,9 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 	// A key the bucket does not know: it quotes the key in its answer.
 	t.Setenv("AWS_ACCESS_KEY_ID", "AKIDUNKNOWN")
 	unknown := must[Store](t)(Open(address, Proof{}))
-	_, err = unknown.Write(ctx, "a/x", []byte("x"), OnlyIfNew)
+	_, err = unknown.Write(ctx, "a/x", strings.NewReader("x"), OnlyIfNew)
 	say(err)
-	_, err = Names(unknown.List(ctx, "a"))
+	_, err = Names(unknown.List(ctx, "a", 0))
 	say(err)
 	secrets = append(secrets, "AKIDUNKNOWN")
 
@@ -726,7 +729,7 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 	const nowhereAt = "http://127.0.0.1:1"
 	nowhere := must[Store](t)(Open("s3://"+fakeBucket+"?region="+fakeRegion+"&endpoint="+nowhereAt, Proof{}))
 	nowhere.(*bucket).wait = time.Millisecond / 4
-	_, err = Names(nowhere.List(ctx, "a"))
+	_, err = Names(nowhere.List(ctx, "a", 0))
 	say(err)
 
 	// An address that wrongly has a key in it is not opened, nor repeated.
@@ -766,12 +769,12 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 	if v, _ := read(t, byDefault, "ctl/running/c1/i1"); v != "head" {
 		t.Fatal("the default profile's key did not open the store")
 	}
-	if _, err := byDefault.Write(ctx, "ctl/running/c1/x", []byte("x"), OnlyIfNew); !errors.Is(err, ErrRefused) {
+	if _, err := byDefault.Write(ctx, "ctl/running/c1/x", strings.NewReader("x"), OnlyIfNew); !errors.Is(err, ErrRefused) {
 		t.Fatalf("the default profile's key is the viewer's: %v", err)
 	}
 	t.Setenv("AWS_PROFILE", "other")
 	byName := must[Store](t)(Open(address, Proof{}))
-	if done, err := byName.Write(ctx, "ctl/running/c1/x", []byte("x"), OnlyIfNew); err != nil || !done {
+	if done, err := byName.Write(ctx, "ctl/running/c1/x", strings.NewReader("x"), OnlyIfNew); err != nil || !done {
 		t.Fatalf("the named profile's key is the owner's: %v %v", done, err)
 	}
 	for _, profile := range []string{"empty", "missing"} {

@@ -139,7 +139,7 @@ func Test_store_served_directory_holds_each_party_to_its_row(t *testing.T) {
 	other := f.as(Party{Kind: Client, Name: "other", Controller: "ctl"})
 	put := func(name, value string) {
 		t.Helper()
-		if _, err := f.directory.Write(ctx, name, []byte(value), Overwrite); err != nil {
+		if _, err := f.directory.Write(ctx, name, strings.NewReader(value), Overwrite); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -157,7 +157,7 @@ func Test_store_served_directory_holds_each_party_to_its_row(t *testing.T) {
 	if v, _ := read(t, other, "ctl/running/cli/i1"); v != "head" {
 		t.Errorf("a client read another client's head as %q", v)
 	}
-	if names, err := Names(other.List(ctx, "ctl/records/cli")); err != nil || len(names) != 1 {
+	if names, err := Names(other.List(ctx, "ctl/records/cli", 0)); err != nil || len(names) != 1 {
 		t.Errorf("a client listed another client's records: %v %v", names, err)
 	}
 	if v, mark := read(t, other, "ctl/receipts/cli/m1/receipt"); v != "" || mark != None {
@@ -167,16 +167,16 @@ func Test_store_served_directory_holds_each_party_to_its_row(t *testing.T) {
 		t.Errorf("a client read a secret: %q", v)
 	}
 	// A client sends a message, and can neither change nor remove it.
-	if done, err := client.Write(ctx, "ctl/inbox/cli/m1", []byte("start"), OnlyIfNew); !done || err != nil {
+	if done, err := client.Write(ctx, "ctl/inbox/cli/m1", strings.NewReader("start"), OnlyIfNew); !done || err != nil {
 		t.Fatalf("a client's message: %v %v", done, err)
 	}
-	if _, err := client.Write(ctx, "ctl/inbox/cli/m1", []byte("other"), Overwrite); !errors.Is(err, ErrRefused) {
+	if _, err := client.Write(ctx, "ctl/inbox/cli/m1", strings.NewReader("other"), Overwrite); !errors.Is(err, ErrRefused) {
 		t.Errorf("a client replaced a message: %v", err)
 	}
 	if _, err := client.Delete(ctx, "ctl/inbox/cli/m1", Overwrite); !errors.Is(err, ErrRefused) {
 		t.Errorf("a client removed a message: %v", err)
 	}
-	if _, err := client.Write(ctx, "ctl/inbox/other/m1", []byte("start"), OnlyIfNew); !errors.Is(err, ErrRefused) {
+	if _, err := client.Write(ctx, "ctl/inbox/other/m1", strings.NewReader("start"), OnlyIfNew); !errors.Is(err, ErrRefused) {
 		t.Errorf("a client wrote as another: %v", err)
 	}
 	// A runner takes its jobs, marks them and removes them, and adds to a
@@ -184,24 +184,24 @@ func Test_store_served_directory_holds_each_party_to_its_row(t *testing.T) {
 	if v, _ := read(t, runner, "run/inbox/ctl/job1"); v != "job" {
 		t.Errorf("a runner read its job as %q", v)
 	}
-	if done, err := runner.Write(ctx, "run/taken/t/job1", nil, OnlyIfNew); !done || err != nil {
+	if done, err := runner.Write(ctx, "run/taken/t/job1", strings.NewReader(""), OnlyIfNew); !done || err != nil {
 		t.Errorf("a runner's mark: %v %v", done, err)
 	}
 	if done, err := runner.Delete(ctx, "run/inbox/ctl/job1", Overwrite); !done || err != nil {
 		t.Errorf("a runner removing its job: %v %v", done, err)
 	}
-	if done, err := runner.Write(ctx, "ctl/records/cli/i1/emits/00000001/00000001", []byte("emit"), OnlyIfNew); !done || err != nil {
+	if done, err := runner.Write(ctx, "ctl/records/cli/i1/emits/00000001/00000001", strings.NewReader("emit"), OnlyIfNew); !done || err != nil {
 		t.Errorf("a runner's emit: %v %v", done, err)
 	}
 	if v, _ := read(t, runner, "ctl/records/cli/i1/steps/1"); v != "" {
 		t.Errorf("a runner read a step: %q", v)
 	}
-	if _, err := runner.Write(ctx, "ctl/records/cli/i1/steps/2", []byte("step"), OnlyIfNew); !errors.Is(err, ErrRefused) {
+	if _, err := runner.Write(ctx, "ctl/records/cli/i1/steps/2", strings.NewReader("step"), OnlyIfNew); !errors.Is(err, ErrRefused) {
 		t.Errorf("a runner wrote a step: %v", err)
 	}
 	// "Any one part of a name" is held exactly: nothing goes in deeper
 	// than the layout draws.
-	if _, err := client.Write(ctx, "ctl/inbox/cli/deeper/m2", []byte("x"), OnlyIfNew); !errors.Is(err, ErrRefused) {
+	if _, err := client.Write(ctx, "ctl/inbox/cli/deeper/m2", strings.NewReader("x"), OnlyIfNew); !errors.Is(err, ErrRefused) {
 		t.Errorf("a client wrote a name deeper than the layout draws: %v", err)
 	}
 	// A name that is no party is turned away whatever it asks.
@@ -224,7 +224,7 @@ func Test_store_served_directory_holds_each_party_to_its_row(t *testing.T) {
 func Test_store_served_directory_speaks_only_to_its_parties(t *testing.T) {
 	f := newServedDirectory(t)
 	client := f.as(Party{Kind: Client, Name: "cli", Controller: "ctl"})
-	if _, err := f.directory.Write(ctx, "ctl/running/cli/i1", []byte("head"), Overwrite); err != nil {
+	if _, err := f.directory.Write(ctx, "ctl/running/cli/i1", strings.NewReader("head"), Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	var asked atomic.Int32
@@ -243,7 +243,7 @@ func Test_store_served_directory_speaks_only_to_its_parties(t *testing.T) {
 	// write is known not to have been sent.
 	_, another, _ := ed25519.GenerateKey(rand.Reader)
 	misled := f.opened(f.address, "cli", f.parties["cli"].key, keyOf(another))
-	if done, err := misled.Write(ctx, "ctl/inbox/cli/m1", []byte("start"), OnlyIfNew); done || !errors.Is(err, ErrUnreachable) {
+	if done, err := misled.Write(ctx, "ctl/inbox/cli/m1", strings.NewReader("start"), OnlyIfNew); done || !errors.Is(err, ErrUnreachable) {
 		t.Errorf("a write to a machine that does not hold the controller's key: %v %v", done, err)
 	}
 	// A request that comes by no such connection is not the store's to
@@ -295,7 +295,7 @@ func Test_store_served_directory_tells_a_waiting_party(t *testing.T) {
 	// A job is written each moment until the runner is told: the first may
 	// be written before its asking has reached the server.
 	for i, end := 0, time.After(5*time.Second); ; i++ {
-		if _, err := f.directory.Write(ctx, fmt.Sprintf("run/inbox/ctl/job%d", i), []byte("job"), OnlyIfNew); err != nil {
+		if _, err := f.directory.Write(ctx, fmt.Sprintf("run/inbox/ctl/job%d", i), strings.NewReader("job"), OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -340,7 +340,7 @@ func Test_store_served_directory_tries_outlast_a_restart(t *testing.T) {
 		}
 		f.listen(l)
 	}()
-	if done, err := s.Write(ctx, "ctl/inbox/cli/m1", []byte("start"), OnlyIfNew); !done || err != nil {
+	if done, err := s.Write(ctx, "ctl/inbox/cli/m1", strings.NewReader("start"), OnlyIfNew); !done || err != nil {
 		t.Fatalf("an only-if-new write made while the server was away: %v %v", done, err)
 	}
 	if v, _ := read(t, client, "ctl/receipts/cli/none"); v != "" {
@@ -376,7 +376,7 @@ func Test_store_served_directory_half_sent_is_not_sent(t *testing.T) {
 		})
 	}
 	value := bytes.Repeat([]byte("v"), 32<<20)
-	if done, err := s.Write(ctx, "ctl/uploads/cli/a/big", value, OnlyIfNew); !done || err != nil {
+	if done, err := s.Write(ctx, "ctl/uploads/cli/a/big", bytes.NewReader(value), OnlyIfNew); !done || err != nil {
 		t.Fatalf("an only-if-new write cut off as it was sent: %v %v", done, err)
 	}
 	if got, _, err := f.directory.Read(ctx, "ctl/uploads/cli/a/big"); err != nil || !bytes.Equal(got, value) {
@@ -409,14 +409,14 @@ func Test_store_served_directory_failure_names_nothing_of_the_machine(t *testing
 	}
 	// A write that may have been part done is not known to have been, or
 	// not.
-	if _, err := client.Write(ctx, "ctl/inbox/cli/m1", []byte("x"), OnlyIfNew); !errors.Is(err, ErrUnknown) {
+	if _, err := client.Write(ctx, "ctl/inbox/cli/m1", strings.NewReader("x"), OnlyIfNew); !errors.Is(err, ErrUnknown) {
 		t.Errorf("an only-if-new write the server failed at: %v", err)
 	}
 	f.server.Who = who
 
 	// A number of names that is no number drops no connection.
 	for kind, s := range map[string]Store{"served": f.as(Party{Kind: Owner, Name: "owner"}), "directory": f.directory} {
-		if names, err := Names(s.First(ctx, "ctl", -1)); err != nil || len(names) != 0 {
+		if names, err := Names(s.List(ctx, "ctl", -1)); err != nil || len(names) != 0 {
 			t.Errorf("%s: the first -1 names: %v %v", kind, names, err)
 		}
 	}
@@ -512,7 +512,7 @@ func Test_store_served_directory_slow_value_holds_up_no_other_write(t *testing.T
 	}
 	within, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if done, err := f.directory.Write(within, "ctl/running/cli/i1", []byte("head"), Overwrite); !done || err != nil {
+	if done, err := f.directory.Write(within, "ctl/running/cli/i1", strings.NewReader("head"), Overwrite); !done || err != nil {
 		t.Fatalf("with values half sent, the directory's holder could not write: %v, %v", done, err)
 	}
 	// A value that is then finished is written whole.
@@ -604,18 +604,18 @@ func Test_store_served_directory_cuts_off_a_silent_party(t *testing.T) {
 func TestServedPartIsNoLargerThanTheFile(t *testing.T) {
 	f := newServedDirectory(t)
 	client := f.as(Party{Kind: Client, Name: "cli", Controller: "ctl"})
-	if _, err := f.directory.Write(ctx, "ctl/running/cli/i1", []byte("head"), Overwrite); err != nil {
+	if _, err := f.directory.Write(ctx, "ctl/running/cli/i1", strings.NewReader("head"), Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	for range 8 {
-		if part, err := client.ReadPart(ctx, "ctl/running/cli/i1", 1, servedValue); string(part) != "ead" || err != nil {
+		if part, err := client.ReadPart(ctx, "ctl/running/cli/i1", 1, servedPart); string(part) != "ead" || err != nil {
 			t.Fatalf("a part was read as %q: %v", part, err)
 		}
 	}
 	runtime.ReadMemStats(&after)
-	if used := after.TotalAlloc - before.TotalAlloc; used > servedValue {
+	if used := after.TotalAlloc - before.TotalAlloc; used > servedPart {
 		t.Errorf("eight parts of a file of four bytes took %d MiB", used>>20)
 	}
 }
@@ -751,7 +751,7 @@ func Test_store_served_directory_a_silent_server_is_passed_over(t *testing.T) {
 	f := newServedDirectory(t)
 	client := f.as(Party{Kind: Client, Name: "cli", Controller: "ctl"})
 	held := f.parties["cli"]
-	if _, err := f.directory.Write(ctx, "ctl/receipts/cli/r1", []byte("receipt"), OnlyIfNew); err != nil {
+	if _, err := f.directory.Write(ctx, "ctl/receipts/cli/r1", strings.NewReader("receipt"), OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	within := func(what string, began time.Time) {
@@ -770,7 +770,7 @@ func Test_store_served_directory_a_silent_server_is_passed_over(t *testing.T) {
 	f.listen(&muteFirst{Listener: l, t: t})
 	s := f.opened(ServedScheme+l.Addr().String(), "cli", held.key, keyOf(f.controller))
 	began := time.Now()
-	if done, err := s.Write(ctx, "ctl/inbox/cli/m1", []byte("start"), OnlyIfNew); !done || err != nil {
+	if done, err := s.Write(ctx, "ctl/inbox/cli/m1", strings.NewReader("start"), OnlyIfNew); !done || err != nil {
 		t.Fatalf("a write only-if-new past a connection that proves no key: %v %v", done, err)
 	}
 	within("a write past a connection that proves no key", began)
@@ -795,7 +795,7 @@ func Test_store_served_directory_a_silent_server_is_passed_over(t *testing.T) {
 	}
 	within("a read past a request that got no response", began)
 	stuck.Store(true)
-	if done, err := client.Write(ctx, "ctl/inbox/cli/m2", []byte("start"), OnlyIfNew); done || !errors.Is(err, ErrUnknown) {
+	if done, err := client.Write(ctx, "ctl/inbox/cli/m2", strings.NewReader("start"), OnlyIfNew); done || !errors.Is(err, ErrUnknown) {
 		t.Fatalf("a write only-if-new that got no response: %v %v", done, err)
 	}
 

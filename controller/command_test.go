@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"fmt"
 	"strings"
@@ -432,7 +433,7 @@ func Test_controller_job_submit_taken_late_records_nothing(t *testing.T) {
 					t.Fatal(err)
 				}
 				w.settle()
-				if _, err := w.owner.Write(ctx, message, data, store.OnlyIfNew); err != nil {
+				if _, err := w.owner.Write(ctx, message, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 					t.Fatal(err)
 				}
 				w.settle()

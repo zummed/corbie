@@ -33,16 +33,8 @@ type noting struct {
 	changes atomic.Int64
 }
 
-func (n *noting) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (n *noting) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	done, err := n.Store.Write(ctx, name, value, how)
-	if done {
-		n.changes.Add(1)
-	}
-	return done, err
-}
-
-func (n *noting) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	done, err := n.Store.WriteFrom(ctx, name, r)
 	if done {
 		n.changes.Add(1)
 	}
@@ -149,7 +141,7 @@ func (k *kept) start(id, src string, files map[string]string) {
 
 func (k *kept) blobs(id string) []string {
 	k.t.Helper()
-	names, err := store.Names(k.st.List(ctx, store.Blobs("ctl", id)))
+	names, err := store.Names(k.st.List(ctx, store.Blobs("ctl", id), 0))
 	if err != nil {
 		k.t.Fatal(err)
 	}
@@ -210,7 +202,7 @@ func Test_blob_trim_follows_references_inside_blobs(t *testing.T) {
 	if slices.Contains(after, loose.At) {
 		t.Fatal("after two days and a half with a keep of a day, a blob nothing refers to is still there: nothing was trimmed")
 	}
-	if steps, _ := store.Names(k.st.List(ctx, store.Steps("ctl", id))); len(steps) > 4 {
+	if steps, _ := store.Names(k.st.List(ctx, store.Steps("ctl", id), 0)); len(steps) > 4 {
 		t.Fatalf("%d steps remain", len(steps))
 	}
 	// What the state refers to only through the stored definition is all

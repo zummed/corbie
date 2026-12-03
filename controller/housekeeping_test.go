@@ -1,10 +1,12 @@
 package controller_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -178,7 +180,7 @@ func (s *cutAfter) spend() {
 	}
 }
 
-func (s *cutAfter) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (s *cutAfter) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	s.spend()
 	return s.Store.Write(ctx, name, value, how)
 }
@@ -710,7 +712,7 @@ func TestEmitEntriesAreTrimmedEachByItsOwnAge(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := w.owner.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+			if _, err := w.owner.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -793,7 +795,7 @@ func TestDueTimerDoesNotWaitBehindHousekeeping(t *testing.T) {
 	const owed = 1100
 	for range owed {
 		name := store.Wake("ctl", soonest, store.NewRun("c1", w.clock()), "remove")
-		if _, err := w.owner.Write(ctx, name, []byte("\n"), store.OnlyIfNew); err != nil {
+		if _, err := w.owner.Write(ctx, name, strings.NewReader("\n"), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -860,7 +862,7 @@ func Test_controller_receipts_past_keeping_behind_running_calls_go(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.owner.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+		if _, err := w.owner.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -899,14 +901,9 @@ func (a *wakeReads) note(under string, n int) {
 	}
 }
 
-func (a *wakeReads) List(ctx context.Context, under string) ([]store.Listed, error) {
-	a.note(under, 0)
-	return a.Store.List(ctx, under)
-}
-
-func (a *wakeReads) First(ctx context.Context, under string, n int) ([]store.Listed, error) {
-	a.note(under, n)
-	return a.Store.First(ctx, under, n)
+func (a *wakeReads) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
+	a.note(under, most)
+	return a.Store.List(ctx, under, most)
 }
 
 // A pass reads the wakes as far as what is due and no further, so a store
@@ -919,7 +916,7 @@ func TestPassReadsWakesAsFarAsWhatIsDue(t *testing.T) {
 	set := func(n int, at time.Time) {
 		for i := range n {
 			name := store.Wake("ctl", at.Add(time.Duration(i)*time.Second), fmt.Sprintf("c1/gone-%d", i), "remove")
-			if _, err := w.owner.Write(ctx, name, []byte("\n"), store.OnlyIfNew); err != nil {
+			if _, err := w.owner.Write(ctx, name, strings.NewReader("\n"), store.OnlyIfNew); err != nil {
 				t.Fatal(err)
 			}
 		}

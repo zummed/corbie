@@ -2,6 +2,7 @@ package role_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -198,13 +199,13 @@ func Test_role_fresh_process_every_pass_same_store(t *testing.T) {
 		// is shown a job that an earlier pass of its own has answered.
 		again := start()
 		pass("controller")
-		jobs, err := store.Names(s.List(ctx, store.Inbox("r1")))
+		jobs, err := store.Names(s.List(ctx, store.Inbox("r1"), 0))
 		if err != nil || len(jobs) != 1 {
 			t.Fatalf("the jobs sent are %v (%v)", jobs, err)
 		}
 		job, _, _ := s.Read(ctx, jobs[0])
 		pass("runner")
-		if _, err := s.Write(ctx, jobs[0], job, store.OnlyIfNew); err != nil {
+		if _, err := s.Write(ctx, jobs[0], bytes.NewReader(job), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 		pass("runner")
@@ -228,7 +229,7 @@ func Test_role_fresh_process_every_pass_same_store(t *testing.T) {
 		}
 		pass("controller")
 		var told []string
-		names, err := store.Names(s.List(ctx, ""))
+		names, err := store.Names(s.List(ctx, "", 0))
 		if err != nil {
 			t.Fatal(err)
 		}

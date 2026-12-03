@@ -303,7 +303,7 @@ func Test_identity_removed_name_stays_reserved(t *testing.T) {
 	}
 	// A trust value someone altered is refused.
 	raw, _, _ := s.Read(ctx, store.Trust("ctl", "laptop"))
-	if _, err := s.Write(ctx, store.Trust("ctl", "laptop"), bytes.Replace(raw, []byte("gpu"), []byte("cpu"), 1), store.Overwrite); err != nil {
+	if _, err := s.Write(ctx, store.Trust("ctl", "laptop"), bytes.NewReader(bytes.Replace(raw, []byte("gpu"), []byte("cpu"), 1)), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ReadTrust(ctx, s, ctl.Card, "laptop"); !errors.Is(err, ErrAltered) {

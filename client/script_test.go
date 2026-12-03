@@ -495,7 +495,7 @@ func Test_runner_emit_entries_numbered_from_one_without_gaps(t *testing.T) {
 		}
 	}
 	// Written a few at a time, numbered from one with none left out.
-	entries, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, "controller/records/"+id+"/emits"))
+	entries, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, "controller/records/"+id+"/emits", 0))
 	if len(entries) < 2 || len(entries) > 20 {
 		t.Fatalf("102 emits were written as %d entries", len(entries))
 	}
@@ -534,7 +534,7 @@ func Test_store_record_names_say_nothing_chosen(t *testing.T) {
 	if !slices.Contains(jobs, "zebrastage zebranote") {
 		t.Fatalf("the follow gave the emits as %v", jobs)
 	}
-	names, err := store.Names(l.Memory.As(ownerOf()).List(ctx, "controller/records"))
+	names, err := store.Names(l.Memory.As(ownerOf()).List(ctx, "controller/records", 0))
 	if err != nil || len(names) == 0 {
 		t.Fatal(err)
 	}

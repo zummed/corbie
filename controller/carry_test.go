@@ -3,6 +3,7 @@ package controller_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"path"
 	"slices"
 	"strings"
@@ -524,7 +525,7 @@ func Test_controller_job_that_cannot_be_sent_fails_though_controller_stops(t *te
 // out of reach.
 type unsent struct{ store.Store }
 
-func (u unsent) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (u unsent) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	if !strings.HasPrefix(name, "ctl/") && strings.Contains(name, "/inbox/") {
 		return false, fmt.Errorf("%w: %s", store.ErrUnreachable, name)
 	}

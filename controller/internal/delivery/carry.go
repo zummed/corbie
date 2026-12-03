@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"bytes"
 	"context"
 	"path"
 	"time"
@@ -209,7 +210,7 @@ func (w *writer) receipt(o Origin, why string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.Write(w.ctx, name, data, store.OnlyIfNew)
+	_, err = s.Write(w.ctx, name, bytes.NewReader(data), store.OnlyIfNew)
 	return err
 }
 
@@ -236,7 +237,7 @@ func (w *writer) write(name string, msg *run.Message) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	written, err := s.Write(w.ctx, name, data, store.OnlyIfNew)
+	written, err := s.Write(w.ctx, name, bytes.NewReader(data), store.OnlyIfNew)
 	if err != nil || written {
 		return "", err
 	}

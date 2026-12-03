@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -230,7 +231,7 @@ func (p *pass) submit(a *arrival) error {
 	if err != nil {
 		return err
 	}
-	written, err := p.store.Write(p.ctx, at, data, how)
+	written, err := p.store.Write(p.ctx, at, bytes.NewReader(data), how)
 	if err != nil || !written {
 		// Another copy wrote the entry first: the next pass reads it.
 		p.later()
@@ -470,7 +471,7 @@ func (p *pass) refusePrefix(sender, prefix string) (string, error) {
 			return fmt.Sprintf("%s is inside the tree %s, and trees do not nest", prefix, above), nil
 		}
 	}
-	below, err := store.Names(p.store.List(p.ctx, strings.TrimSuffix(store.LocationDir(p.ctl, prefix), "/+")))
+	below, err := store.Names(p.store.List(p.ctx, strings.TrimSuffix(store.LocationDir(p.ctl, prefix), "/+"), 0))
 	if err != nil {
 		return "", err
 	}
@@ -803,7 +804,7 @@ func (p *pass) record(tree, client, location string, file run.SubmitFile, kept t
 		if err != nil {
 			return err
 		}
-		if _, err := p.store.Write(p.ctx, at, data, store.Overwrite); err != nil {
+		if _, err := p.store.Write(p.ctx, at, bytes.NewReader(data), store.Overwrite); err != nil {
 			return err
 		}
 	}
@@ -820,7 +821,7 @@ func (p *pass) record(tree, client, location string, file run.SubmitFile, kept t
 
 // deleteAll deletes the names under a path that gone says are to go.
 func (p *pass) deleteAll(under string, gone func(name string) bool) error {
-	names, err := store.Names(p.store.List(p.ctx, under))
+	names, err := store.Names(p.store.List(p.ctx, under, 0))
 	if err != nil {
 		return err
 	}
@@ -834,7 +835,7 @@ func (p *pass) deleteAll(under string, gone func(name string) bool) error {
 // readRunningHeads gives the heads of a client's runs that are listed as
 // running, a child's included. One that cannot be read is nil.
 func (p *pass) readRunningHeads(client string) ([]*run.Head, error) {
-	names, err := store.Names(p.store.List(p.ctx, store.Running(p.ctl)+"/"+client))
+	names, err := store.Names(p.store.List(p.ctx, store.Running(p.ctl)+"/"+client, 0))
 	if err != nil {
 		return nil, err
 	}

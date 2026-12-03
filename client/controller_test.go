@@ -232,7 +232,7 @@ func TestCancelReachesEverythingBelow(t *testing.T) {
 	}
 	// The job is stopped long before its thirty seconds.
 	waitFor(t, l, func([]*client.Run) string {
-		names, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, "runner/inbox"))
+		names, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, "runner/inbox", 0))
 		if len(names) == 0 {
 			return "empty"
 		}

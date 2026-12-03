@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"slices"
 	"sort"
@@ -153,7 +154,7 @@ func Test_controller_submit_is_refused_naming_the_tree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.owner.Write(ctx, store.Tree("ctl", "/Home"), data, store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, store.Tree("ctl", "/Home"), bytes.NewReader(data), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	if r := w.submitTree(w.client, at("/Home")); r.Taken || !strings.Contains(r.Refused, "the tree /home is kept in the same file as /Home") {
@@ -176,7 +177,7 @@ func Test_controller_submit_is_refused_naming_the_tree(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle()
-	if _, err := w.owner.Write(ctx, messages[0], earlier, store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, messages[0], bytes.NewReader(earlier), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -657,7 +658,7 @@ func Test_controller_submit_reads_only_its_own_uploads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.client.Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.client.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -685,7 +686,7 @@ func Test_controller_submit_reads_only_its_own_uploads(t *testing.T) {
 	if data, err = w.c1.Write(at, w.clock(), w.clock().Add(time.Minute), msg, w.ctl.Card); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.client.Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.client.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -701,7 +702,7 @@ type stopAfter struct {
 	name string
 }
 
-func (s *stopAfter) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (s *stopAfter) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	done, err := s.stopping.Write(ctx, name, value, how)
 	if name == s.name {
 		s.stopped.Store(true)
@@ -979,7 +980,7 @@ func Test_controller_singleton_restart_stopped_between_its_key_file_and_its_star
 // a singleton's start.
 type stopAtStart struct{ stopping }
 
-func (s *stopAtStart) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (s *stopAtStart) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	if strings.HasPrefix(name, store.Inbox("ctl")) && strings.HasSuffix(name, ".start") {
 		s.stopped.Store(true)
 	}

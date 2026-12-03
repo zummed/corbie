@@ -158,30 +158,39 @@ func startChange(ctx context.Context) (func(), error) {
 	}
 }
 
-func (f *directory) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
+func (f *directory) Write(ctx context.Context, name string, value io.Reader, how How) (bool, error) {
 	if err := checkName(name); err != nil {
 		return false, err
 	}
-	end, err := startChange(ctx)
+	head, more, err := begin(value, piece)
 	if err != nil {
 		return false, err
 	}
-	defer end()
+	var rest io.Reader
+	if more {
+		rest = value
+	}
 	path := f.path(name)
 	var done bool
 	// The temporary file can go before it is moved: a listing clears old
-	// ones, and a write can wait a long time for the lock.
+	// ones, and a write can wait a long time for the lock. A value held
+	// whole is written again.
 	for range 3 {
-		var tmp string
-		if tmp, err = writeTemp(filepath.Dir(path), func(w io.Writer) error {
-			_, err := w.Write(value)
-			return err
-		}); err != nil {
+		var end func()
+		if end, err = startChange(ctx); err != nil {
 			return false, err
 		}
-		tempWritten(tmp)
-		done, err = f.place(ctx, tmp, path, how)
-		if !gone(err) {
+		var tmp string
+		tmp, err = writeTemp(filepath.Dir(path), func(w io.Writer) (err error) {
+			end, err = fill(ctx, w, head, rest, end)
+			return err
+		})
+		if err == nil {
+			tempWritten(tmp)
+			done, err = f.place(ctx, tmp, path, how)
+		}
+		end()
+		if !gone(err) || more {
 			break
 		}
 	}
@@ -191,46 +200,31 @@ func (f *directory) Write(ctx context.Context, name string, value []byte, how Ho
 	return done, err
 }
 
-func (f *directory) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := checkName(name); err != nil {
-		return false, err
+// fill writes head into w, and then the rest of the value, which r gives,
+// a piece at a time. It is called with a turn to change a directory, which
+// end ends. The turn is given back while each further piece is read: the
+// value can come from another computer, which sends it as slowly as it
+// likes. It gives the func that ends the turn it holds at the end, which is
+// kept until the value is placed.
+func fill(ctx context.Context, w io.Writer, head []byte, r io.Reader, end func()) (func(), error) {
+	if _, err := w.Write(head); err != nil || r == nil {
+		return end, err
 	}
-	// A turn is taken for each piece written and given back while the next
-	// is read: the value can come from another computer, which sends it as
-	// slowly as it likes. The last turn is kept until the name is placed.
-	end := func() {}
-	defer func() { end() }()
-	path := f.path(name)
-	tmp, err := writeTemp(filepath.Dir(path), func(w io.Writer) error {
-		piece := make([]byte, 256<<10)
-		for {
-			n, rerr := r.Read(piece)
-			if rerr != nil && rerr != io.EOF {
-				return rerr
-			}
-			turn, err := startChange(ctx)
-			if err != nil {
-				return err
-			}
-			_, err = w.Write(piece[:n])
-			if rerr == io.EOF {
-				end = turn
-				return err
-			}
-			turn()
-			if err != nil {
-				return err
-			}
+	buf := make([]byte, piece)
+	for {
+		end()
+		n, rerr := io.ReadFull(r, buf)
+		if rerr != nil && rerr != io.EOF && rerr != io.ErrUnexpectedEOF {
+			return func() {}, rerr
 		}
-	})
-	if err != nil {
-		return false, err
+		var err error
+		if end, err = startChange(ctx); err != nil {
+			return func() {}, err
+		}
+		if _, err = w.Write(buf[:n]); rerr != nil || err != nil {
+			return end, err
+		}
 	}
-	done, err := f.place(ctx, tmp, path, OnlyIfNew)
-	if done {
-		f.wrote(name)
-	}
-	return done, err
 }
 
 // place puts the temporary file onto path in the way how says and leaves no
@@ -377,9 +371,19 @@ func (f *directory) Delete(ctx context.Context, name string, how How) (bool, err
 }
 
 // List reads each file it lists, after the listing and without its lock,
-// for the mark a read gives.
-func (f *directory) List(ctx context.Context, under string) ([]Listed, error) {
-	names, err := f.names(ctx, under)
+// for the mark a read gives. For the first names it reads the directories
+// under the path one at a time, in order, and stops once it has enough: so
+// a path whose first parts are times, as the wakes are, is read only as far
+// as is needed. It gives fewer where a file goes between the walk and the
+// read for its mark.
+func (f *directory) List(ctx context.Context, under string, most int) ([]Listed, error) {
+	var names []string
+	var err error
+	if most == 0 {
+		names, err = f.names(ctx, under)
+	} else {
+		names, err = f.first(ctx, under, max(min(most, listMost), 0))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -465,24 +469,11 @@ func (f *directory) walk(under string) ([]string, error) {
 	return slices.Compact(names), nil
 }
 
-// First reads the directories under the path one at a time, in order, and
-// stops once it has enough names: so a path whose first parts are times,
-// as the wakes are, is read only as far as is needed. It gives fewer than n
-// where a file goes between the walk and the read for its mark.
-func (f *directory) First(ctx context.Context, under string, n int) ([]Listed, error) {
+// first gives the first n names under the path, in order, under one lock.
+func (f *directory) first(ctx context.Context, under string, n int) ([]string, error) {
 	if err := checkUnder(under); err != nil {
 		return nil, err
 	}
-	n = max(min(n, firstMost), 0)
-	names, err := f.first(ctx, under, n)
-	if err != nil {
-		return nil, err
-	}
-	return f.marked(ctx, names[:min(len(names), n)])
-}
-
-// first gives the names First reads for their marks, under one lock.
-func (f *directory) first(ctx context.Context, under string, n int) ([]string, error) {
 	unlock, err := f.lock(ctx, false)
 	if err != nil {
 		return nil, err
@@ -515,7 +506,7 @@ func (f *directory) first(ctx context.Context, under string, n int) ([]string, e
 		names = append(names, below...)
 	}
 	slices.Sort(names)
-	return names, nil
+	return names[:min(len(names), n)], nil
 }
 
 func (f *directory) Notice(under string) (<-chan struct{}, func()) {

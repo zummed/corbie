@@ -57,7 +57,7 @@ func Test_controller_submit_carried_on_only_as_entered_and_allowed(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := cl.Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+		if _, err := cl.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 		w.tick(10 * time.Minute)

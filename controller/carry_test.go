@@ -695,6 +695,43 @@ func TestEventTooLargeToSendFailsItsJob(t *testing.T) {
 	}
 }
 
+// A child's result too large to be a message fails the parent's job that
+// the child is, with a reason, under the name of the result's message with
+// .failed.
+func Test_controller_result_too_large_to_send_fails_its_job(t *testing.T) {
+	w := newWorld(t)
+	id := w.submit(`
+		statechart: parent
+		initial: s
+		states:
+		  s:
+		    job:
+		      machine:
+		        statechart: kid
+		        initial: k
+		        states:
+		          k: { end: done, output: "${'x'.repeat(300000)}" }
+	`, nil, nil)
+	w.settle()
+	var end *run.Ask
+	for _, ask := range w.latest(w.below(id)).Asks {
+		if ask.Kind == run.AskEnd {
+			end = &ask
+		}
+	}
+	if end == nil {
+		t.Fatal("the child asked for no end")
+	}
+	text, source := w.failedBy(id, "s")
+	if !strings.HasPrefix(text, "the result could not be given to its parent: it is too large") ||
+		source != store.Message("ctl", "ctl", end.Message+".failed") {
+		t.Fatalf("the job failed with %q, from %s", text, source)
+	}
+	if head := w.head(id); head.Status != run.Failed {
+		t.Fatalf("the parent is %s", head.Status)
+	}
+}
+
 // onprem is a statechart whose one job names the tag onprem, or with TAGS
 // replaced none, and which ends with the job's error where it failed.
 const onprem = `

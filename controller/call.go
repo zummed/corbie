@@ -178,23 +178,16 @@ func (p *pass) giveAnswer(id string, step *run.Step, ask *run.Ask) error {
 		msg = &run.Message{Kind: run.KindResult, Run: ask.To, From: id, Cause: asked(id, step),
 			Result: &run.Result{Job: ask.Answer, Status: run.Done, Output: output}}
 	}
-	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
-	if err != nil {
+	f := failing{to: ask.To, from: id, job: ask.Answer, cause: asked(id, step), message: ask.Message + ".failed"}
+	if _, err := p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the answer could not be given to the call: "); err != nil {
 		return err
-	}
-	if failure != nil {
-		failure.Error, failure.Status = "the answer could not be given to the call: "+failure.Error, machine.StatusError
-		msg = jobFailed(ask.To, id, ask.Answer, asked(id, step), failure, true)
-		if _, err := p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, msg, p.c.ID.Card); err != nil {
-			return err
-		}
 	}
 	if ask.Job == nil {
 		return nil
 	}
 	done := &run.Message{Kind: run.KindResult, Run: id, From: id,
 		Result: &run.Result{Job: ask.Name, Status: run.Done, Final: true}}
-	_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".done"), noEnd, done, p.c.ID.Card)
+	_, err := p.send(store.Message(p.ctl, p.ctl, ask.Message+".done"), noEnd, done, p.c.ID.Card)
 	return err
 }
 

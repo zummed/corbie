@@ -183,17 +183,13 @@ func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
 		if err != nil {
 			return err
 		}
-		if failure == nil {
-			failure, err = p.send(store.Message(ask.Runner, p.ctl, ask.Message), ask.At, msg, to)
-			if err != nil {
-				return err
-			}
-			if failure != nil {
-				failure.Error = "the job could not be sent: " + failure.Error
-			}
-		}
+		f := own(id, ask.Name, ask.Message+".failed")
 		if failure != nil {
-			return p.failJob(id, ask.Name, ask.Message+".failed", failure)
+			return p.failJob(f, failure)
+		}
+		sent, err := p.sendOrFail(ask.Message, ask.At, msg, to, f, "the job could not be sent: ")
+		if err != nil || !sent {
+			return err
 		}
 		// The wake for the job's due time is written after the job.
 		_, err = p.store.Write(p.ctx, store.Wake(p.ctl, ask.At, id, ask.What), []byte("\n"), store.OnlyIfNew)
@@ -201,19 +197,13 @@ func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
 		return err
 
 	case run.AskFail:
-		return p.failJob(id, ask.Name, ask.Message, ask.Error)
+		return p.failJob(own(id, ask.Name, ask.Message), ask.Error)
 
 	case run.AskChild:
 		msg := &run.Message{Kind: run.KindStart, Run: ask.Child, From: id, Cause: asked(id, step), Start: p.child(id, step, ask)}
-		failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
-		if err != nil {
-			return err
-		}
-		if failure != nil {
-			failure.Error = "the machine could not be started: " + failure.Error
-			return p.failJob(id, ask.Name, ask.Message+".failed", failure)
-		}
-		return nil
+		f := own(id, ask.Name, ask.Message+".failed")
+		_, err := p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the machine could not be started: ")
+		return err
 
 	case run.AskCancel:
 		if ask.Runner != "" {
@@ -275,16 +265,12 @@ func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
 			msg = &run.Message{Kind: run.KindEmit, Run: ask.To, From: id, Cause: asked(id, step),
 				Emit: &run.EmitNote{Job: st.Above.Job, Name: ask.Event.Name, Index: ask.Attempt, Data: data}}
 		}
-		failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
-		if err != nil || failure == nil {
-			return err
-		}
 		// An event that cannot be delivered fails the job it belongs to: the
 		// parent is given the failure in the event's place, and the child is
 		// cancelled as its parent would cancel it.
-		failure.Error = fmt.Sprintf("the event %s could not be sent: %s", ask.Event.Name, failure.Error)
-		msg = jobFailed(parent, child, job, asked(id, step), failure, true)
-		if _, err := p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, msg, p.c.ID.Card); err != nil {
+		f := failing{to: parent, from: child, job: job, cause: asked(id, step), message: ask.Message + ".failed"}
+		sent, err := p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the event "+ask.Event.Name+" could not be sent: ")
+		if err != nil || sent {
 			return err
 		}
 		msg = &run.Message{Kind: run.KindCancel, Run: child, From: parent, Cause: asked(id, step)}
@@ -309,14 +295,9 @@ func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
 			result.Status, result.Error = e.Status, &e
 		}
 		msg := &run.Message{Kind: run.KindResult, Run: ask.To, From: id, Cause: asked(id, step), Result: result}
-		failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
-		if err != nil || failure == nil {
-			return err
-		}
 		// A result that cannot be delivered fails the job it belongs to.
-		failure.Error = "the result could not be given to its parent: " + failure.Error
-		failure.Status = machine.StatusError
-		_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, jobFailed(ask.To, id, ask.Name, asked(id, step), failure, true), p.c.ID.Card)
+		f := failing{to: ask.To, from: id, job: ask.Name, cause: asked(id, step), message: ask.Message + ".failed"}
+		_, err = p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the result could not be given to its parent: ")
 		return err
 
 	case run.AskReceipt:
@@ -399,12 +380,40 @@ func (p *pass) same(name string, msg *run.Message) (bool, error) {
 	return there.Kind == msg.Kind && there.From == msg.From && (there.Run == msg.Run || msg.Kind == run.KindSend), nil
 }
 
-// failJob fails a job before anything was sent for it. The failure reaches
-// the machine as a result does: as a message in the controller's own
-// inbox, under a name the entry gives.
-func (p *pass) failJob(id, job, message string, failure *machine.Error) error {
-	_, err := p.send(store.Message(p.ctl, p.ctl, message), noEnd, jobFailed(id, id, job, nil, failure, true), p.c.ID.Card)
+// failing is a job to fail: the job of the run to, failed in from's name
+// with the cause of the step that asked, by a message in the controller's
+// own inbox under the name message.
+type failing struct {
+	to, from, job string
+	cause         *run.Cause
+	message       string
+}
+
+// own is a run's own job to fail. Its failure has no cause.
+func own(id, job, message string) failing {
+	return failing{to: id, from: id, job: job, message: message}
+}
+
+// failJob fails a job. The failure reaches the machine as a result does.
+func (p *pass) failJob(f failing, failure *machine.Error) error {
+	msg := jobFailed(f.to, f.from, f.job, f.cause, failure, true)
+	_, err := p.send(store.Message(p.ctl, p.ctl, f.message), noEnd, msg, p.c.ID.Card)
 	return err
+}
+
+// sendOrFail writes a message into the inbox of to, as send does. A message
+// that cannot be written fails the job f instead, with the wording why
+// before the reason. It says whether the message was written.
+func (p *pass) sendOrFail(message string, until time.Time, msg *run.Message, to identity.Card, f failing, why string) (bool, error) {
+	failure, err := p.send(store.Message(to.Name, p.ctl, message), until, msg, to)
+	if err != nil {
+		return false, err
+	}
+	if failure == nil {
+		return true, nil
+	}
+	failure.Error = why + failure.Error
+	return false, p.failJob(f, failure)
 }
 
 // jobFailed is the result that fails a job of the run to, written by the

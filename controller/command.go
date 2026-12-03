@@ -154,6 +154,7 @@ func (b *build) command(job *run.Going) {
 // for ls and show, the job's result.
 func (p *pass) carryCommand(id string, step *run.Step, ask *run.Ask) error {
 	var tree *run.Submit
+	f := own(id, ask.Name, ask.Message+".failed")
 	switch ask.Job.Command {
 	case machine.CommandExport:
 		tree = &run.Submit{Prefix: commandInput(ask.Job, "at"), Export: true}
@@ -163,7 +164,7 @@ func (p *pass) carryCommand(id string, step *run.Step, ask *run.Ask) error {
 			return err
 		}
 		if failure != nil {
-			return p.failJob(id, ask.Name, ask.Message+".failed", failure)
+			return p.failJob(f, failure)
 		}
 		tree = built
 	default:
@@ -177,12 +178,8 @@ func (p *pass) carryCommand(id string, step *run.Step, ask *run.Ask) error {
 	msg := &run.Message{Kind: run.KindSubmit, From: id, Cause: asked(id, step), Submit: tree}
 	// The message is good until the job's result is due, as a client's is
 	// good for a time: one taken later is refused.
-	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), ask.At, msg, p.c.ID.Card)
-	if err != nil || failure == nil {
-		return err
-	}
-	failure.Error = "the tree " + tree.Prefix + " could not be submitted: " + failure.Error
-	return p.failJob(id, ask.Name, ask.Message+".failed", failure)
+	_, err := p.sendOrFail(ask.Message, ask.At, msg, p.c.ID.Card, f, "the tree "+tree.Prefix+" could not be submitted: ")
+	return err
 }
 
 // built reads the tree a job's process built, which the job submits. Nothing
@@ -292,7 +289,7 @@ func plainValue(v any) (any, error) {
 // job, with the reason.
 func (p *pass) commandResult(id, job, message string, output any, failure *machine.Error) error {
 	if failure != nil {
-		return p.failJob(id, job, message+".result", failure)
+		return p.failJob(own(id, job, message+".result"), failure)
 	}
 	plain, err := plainValue(output)
 	if err != nil {
@@ -300,12 +297,9 @@ func (p *pass) commandResult(id, job, message string, output any, failure *machi
 	}
 	msg := &run.Message{Kind: run.KindResult, Run: id, From: id,
 		Result: &run.Result{Job: job, Status: run.Done, Output: plain, Final: true}}
-	large, err := p.send(store.Message(p.ctl, p.ctl, message+".result"), noEnd, msg, p.c.ID.Card)
-	if err != nil || large == nil {
-		return err
-	}
-	large.Error = "the result of the command could not be given to the job: " + large.Error
-	return p.failJob(id, job, message+".failed", large)
+	f := own(id, job, message+".failed")
+	_, err = p.sendOrFail(message+".result", noEnd, msg, p.c.ID.Card, f, "the result of the command could not be given to the job: ")
+	return err
 }
 
 // What differs for a submit or an export a job's step asked for

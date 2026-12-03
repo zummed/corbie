@@ -87,7 +87,7 @@ func newTrouble(t *testing.T) *troubled {
 	}
 
 	h := newHandler(Config{List: &listed{from: viewer}, Lister: viewer, Client: l.Client, Interval: time.Second, Shell: page.Shell{Offered: []string{"Runs"}, Parties: []string{l.Client.ID.Name}},
-		Command: func(ctx context.Context, c page.Call) page.Answer { return page.Answer{Out: `{"taken": true}`} },
+		Command: func(ctx context.Context, c page.Call) page.Answer { return page.Answer{Out: "taken\n"} },
 		Differs: differs})
 	mux := http.NewServeMux()
 	mux.Handle("GET /assets/", http.StripPrefix("/assets", page.Assets()))

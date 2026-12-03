@@ -5,12 +5,14 @@ package page
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -87,16 +89,22 @@ type Answer struct {
 	Said   string
 }
 
-// Error is the command's error, as it printed it, or nothing when it
-// succeeded.
-func (a Answer) Error() string {
-	if a.Status == 0 {
-		return ""
+// Text is what the command printed: what it said, then its output.
+func (a Answer) Text() string {
+	return strings.TrimSpace(strings.TrimSpace(a.Said) + "\n" + strings.TrimSpace(a.Out))
+}
+
+// Show writes what an action's command printed, for the page to show
+// untouched: with 409 Conflict where the command failed, and "done" for a
+// command that succeeded and printed nothing.
+func Show(w http.ResponseWriter, a Answer) {
+	text := a.Text()
+	if a.Status != 0 {
+		Error(w, http.StatusConflict, text)
+		return
 	}
-	if said := strings.TrimSpace(a.Said); said != "" {
-		return said
-	}
-	return strings.TrimSpace(a.Out)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = io.WriteString(w, cmp.Or(text, "done"))
 }
 
 // A Command runs a call in the UI's process.

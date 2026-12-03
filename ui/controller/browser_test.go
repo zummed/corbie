@@ -21,7 +21,7 @@ func TestInTheBrowser(t *testing.T) {
 	config, ctl, s := labbed(t)
 	changed := &signal{}
 	command := func(ctx context.Context, c page.Call) page.Answer {
-		args := append(append(append(append([]string{}, c.Words...), c.Args...), c.Flags...), "--json", "--config", config)
+		args := append(append(append(append([]string{}, c.Words...), c.Args...), c.Flags...), "--config", config)
 		var out, said bytes.Buffer
 		status := cli.Run(ctx, cli.Commands, args, strings.NewReader(c.Stdin), false, &out, &said)
 		changed.poke()

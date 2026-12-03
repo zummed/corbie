@@ -8,15 +8,11 @@ import (
 	"cmp"
 	"context"
 	"embed"
-	"encoding/json/v2"
-	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/zummed/corbie/client/cli"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
@@ -216,72 +212,6 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request) {
 		page.Error(w, http.StatusNotFound, "there is no such action")
 		return
 	}
-	answer := h.Command(r.Context(), call)
-	if r.PathValue("act") == "check" {
-		if text, ok := checked(answer); ok {
-			status := http.StatusOK
-			if answer.Status != 0 {
-				status = http.StatusConflict
-			}
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			w.WriteHeader(status)
-			_, _ = io.WriteString(w, text)
-			return
-		}
-	}
-	if answer.Status != 0 {
-		page.Error(w, http.StatusConflict, answer.Error())
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = io.WriteString(w, said(answer))
+	page.Show(w, h.Command(r.Context(), call))
 }
 
-// legSays is what each leg of `corbie check` is, in Corbie's words for it:
-// a copy of legSays in Corbie's client/cli/check.go, which Corbie keeps to
-// itself.
-var legSays = map[string]string{
-	"start":  "the controller took the start",
-	"job":    "a runner took the job",
-	"result": "the controller took the result",
-	"timer":  "the timer fired",
-}
-
-// checked gives what `corbie check` printed, one line for each part of the
-// setup it checked: what it is, whether it responded (ok, late or never),
-// how long it took, and why where it did not. It says whether the check
-// printed what it checked; one that could not start printed none.
-func checked(a page.Answer) (string, bool) {
-	var c cli.Checked
-	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &c) != nil || len(c.Legs) == 0 {
-		return "", false
-	}
-	var b strings.Builder
-	for _, l := range c.Legs {
-		took := fmt.Sprintf("%.1fs", l.Seconds)
-		if l.Status == "never" {
-			took = ""
-		}
-		fmt.Fprintf(&b, "%-32s %-6s %s\n", cmp.Or(legSays[l.Leg], l.Leg), l.Status, took)
-		if l.Why != "" {
-			fmt.Fprintf(&b, "  %s\n", l.Why)
-		}
-	}
-	return strings.TrimRight(b.String(), "\n"), true
-}
-
-// said is what an action's command printed back: for an enrol, the
-// controller's card and the store's address, which the other side trusts.
-func said(a page.Answer) string {
-	var printed struct {
-		Card  string `json:"card"`
-		Store string `json:"store"`
-	}
-	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &printed) == nil && printed.Card != "" {
-		return strings.TrimSpace(a.Said) + "\n" + printed.Card + "\n" + printed.Store
-	}
-	if text := strings.TrimSpace(a.Said); text != "" {
-		return text
-	}
-	return "done"
-}

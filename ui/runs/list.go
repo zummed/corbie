@@ -603,12 +603,11 @@ func (h *handler) atAct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := h.Command(r.Context(), call)
-	if answer.Status != 0 {
-		page.Error(w, http.StatusConflict, refusal(answer))
-		return
+	if r.PathValue("act") == "start" && answer.Status == 0 {
+		// corbie run start prints the ID alone, which the page links.
+		answer.Out = "started " + strings.TrimSpace(answer.Out)
 	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = fmt.Fprint(w, receipt(answer))
+	page.Show(w, answer)
 }
 
 // Steps keeps the latest step read of each run, by the step of its head it

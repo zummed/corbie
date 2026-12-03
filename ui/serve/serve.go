@@ -242,9 +242,8 @@ func start(ctx context.Context, e *cli.Env, o options) (*ui, error) {
 	return u, nil
 }
 
-// commandOf runs a call in this process, as corbie mcp runs one: a command
-// of Corbie's, with --json, and with the config and the store the UI was
-// given. A value from a page that begins with "-" is refused, since the
+// commandOf runs a call in this process: a command of Corbie's, printing
+// words, with the config and the store the UI was given. A value from a page that begins with "-" is refused, since the
 // command line would read it as a flag.
 func commandOf(ctx context.Context, o options, c page.Call) page.Answer {
 	for _, a := range c.Args {

@@ -84,7 +84,7 @@ func newLab(t *testing.T) *lab {
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			b.commands = append(b.commands, c.String())
-			return page.Answer{Out: `{"taken": true}`}
+			return page.Answer{Out: "taken\n"}
 		}})
 	mux := http.NewServeMux()
 	mux.Handle("GET /assets/", http.StripPrefix("/assets", page.Assets()))

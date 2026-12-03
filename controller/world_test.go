@@ -41,7 +41,7 @@ type world struct {
 	mu     sync.Mutex
 	now    time.Time
 	writes int
-	ops    []store.Op
+	ops    []store.Noted
 	// placed counts the trees submitted, so that each has a prefix of its own.
 	placed int
 	// located gives the location of each run a test started.
@@ -50,7 +50,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	w := &world{t: t, mem: store.NewMemory(), now: time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)}
-	w.mem.Note = func(op store.Op) {
+	w.mem.Note = func(op store.Noted) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if op.Access != store.AccessRead && op.Access != store.AccessList && op.Done {
@@ -409,7 +409,7 @@ func (w *world) afresh(s store.Store) {
 
 // noted gives what has been done to the store since it was last asked, or
 // since the world began.
-func (w *world) noted() []store.Op {
+func (w *world) noted() []store.Noted {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	ops := w.ops

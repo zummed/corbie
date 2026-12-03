@@ -114,7 +114,7 @@ func Test_machine_what_every_run_keeps_to(t *testing.T) {
 		}
 	}
 	for _, name := range []string{store.Secret("ctl", "/", "K"), store.Value("ctl", "/home/.work", "V")} {
-		if !slices.ContainsFunc(ops, func(op store.Op) bool { return op.Name == name && op.Access == store.AccessRewrite }) {
+		if !slices.ContainsFunc(ops, func(op store.Noted) bool { return op.Name == name && op.Access == store.AccessRewrite }) {
 			t.Errorf("%s was not set again", name)
 		}
 	}

@@ -19,11 +19,11 @@ type Memory struct {
 
 	// Note, when set, is told of everything done to the store. What a party
 	// was refused was not done, and is not told.
-	Note func(Op)
+	Note func(Noted)
 }
 
-// An Op is one thing a party did to a memory store.
-type Op struct {
+// A Noted is one thing a party did to a memory store.
+type Noted struct {
 	Party  Party
 	Access Access
 	Name   string
@@ -47,9 +47,9 @@ type memoryAs struct {
 	p Party
 }
 
-func (m *Memory) note(op Op) {
+func (m *Memory) note(n Noted) {
 	if m.Note != nil {
-		m.Note(op)
+		m.Note(n)
 	}
 }
 
@@ -60,7 +60,7 @@ func (s memoryAs) Read(ctx context.Context, name string) ([]byte, Mark, error) {
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
 	value, ok := s.m.values[name]
-	s.m.note(Op{Party: s.p, Access: AccessRead, Name: name, Value: value, Done: ok})
+	s.m.note(Noted{Party: s.p, Access: AccessRead, Name: name, Value: value, Done: ok})
 	if !ok {
 		return nil, None, nil
 	}
@@ -98,7 +98,7 @@ func (s memoryAs) Write(ctx context.Context, name string, r io.Reader, how How) 
 		s.m.values[name] = slices.Clone(value)
 		s.m.wrote(name)
 	}
-	s.m.note(Op{Party: s.p, Access: access, Name: name, How: how, Value: value, Done: done})
+	s.m.note(Noted{Party: s.p, Access: access, Name: name, How: how, Value: value, Done: done})
 	return done, nil
 }
 
@@ -128,7 +128,7 @@ func (s memoryAs) Delete(ctx context.Context, name string, how How) (bool, error
 		delete(s.m.values, name)
 		s.m.wrote(name)
 	}
-	s.m.note(Op{Party: s.p, Access: AccessDelete, Name: name, How: how, Done: done})
+	s.m.note(Noted{Party: s.p, Access: AccessDelete, Name: name, How: how, Done: done})
 	return done, nil
 }
 
@@ -145,7 +145,7 @@ func (s memoryAs) List(ctx context.Context, under string, most int) ([]Listed, e
 		}
 	}
 	slices.SortFunc(listed, func(a, b Listed) int { return strings.Compare(a.Name, b.Name) })
-	s.m.note(Op{Party: s.p, Access: AccessList, Name: under, Done: true})
+	s.m.note(Noted{Party: s.p, Access: AccessList, Name: under, Done: true})
 	if first := wanted(most); first > 0 {
 		listed = listed[:min(len(listed), first)]
 	}

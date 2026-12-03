@@ -52,7 +52,7 @@ type world struct {
 	c1    *identity.Identity
 	run   *identity.Identity
 	mu    sync.Mutex
-	ops   []store.Op
+	ops   []store.Noted
 	// numbers are the numbers the jobs sent are given, by name.
 	numbers map[string]int
 }
@@ -72,7 +72,7 @@ func (w *world) number(name string) int {
 
 func newWorld(t *testing.T) *world {
 	w := &world{t: t, mem: store.NewMemory()}
-	w.mem.Note = func(op store.Op) {
+	w.mem.Note = func(op store.Noted) {
 		w.mu.Lock()
 		w.ops = append(w.ops, op)
 		w.mu.Unlock()

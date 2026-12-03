@@ -41,7 +41,7 @@ type world struct {
 
 	mu      sync.Mutex
 	changes int
-	ops     []store.Op
+	ops     []store.Noted
 	// answered are the jobs the test has answered in the runner's place.
 	answered map[string]bool
 	// placed counts the trees submitted, each at a prefix of its own.
@@ -50,7 +50,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	w := &world{t: t, h: newHost(t), answered: map[string]bool{}}
-	w.h.mem.Note = func(op store.Op) {
+	w.h.mem.Note = func(op store.Noted) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if op.Access != store.AccessRead && op.Access != store.AccessList && op.Done {
@@ -151,7 +151,7 @@ func (w *world) changed() int {
 }
 
 // noted gives what has been done to the store since it was last asked.
-func (w *world) noted() []store.Op {
+func (w *world) noted() []store.Noted {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	ops := w.ops

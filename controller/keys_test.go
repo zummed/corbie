@@ -1361,7 +1361,7 @@ func Test_controller_keyed_events_arrive_once_in_order(t *testing.T) {
 // sentAgain writes again the messages of events sent to addresses that were
 // written since the store was last asked, as a carry-out done again writes
 // them, and gives how many.
-func (w *world) sentAgain(ops []store.Op) int {
+func (w *world) sentAgain(ops []store.Noted) int {
 	w.t.Helper()
 	again := 0
 	for _, op := range ops {

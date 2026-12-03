@@ -305,7 +305,7 @@ func Test_controller_housekeeping_gets_through_all_across_fresh_starts(t *testin
 
 // goesFirst says whether everything of one run was deleted before
 // anything of another's record was.
-func goesFirst(ops []store.Op, first, then string) error {
+func goesFirst(ops []store.Noted, first, then string) error {
 	lastOfFirst, firstOfThen := -1, -1
 	for i, op := range ops {
 		if !op.Done || op.Access != store.AccessDelete {

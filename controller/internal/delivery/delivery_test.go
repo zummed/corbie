@@ -50,7 +50,7 @@ func noting(t *testing.T) (delivery.Env, *[]string) {
 	mem := store.NewMemory()
 	var mu sync.Mutex
 	var written []string
-	mem.Note = func(op store.Op) {
+	mem.Note = func(op store.Noted) {
 		mu.Lock()
 		defer mu.Unlock()
 		if op.Done && (op.Access == store.AccessAdd || op.Access == store.AccessRewrite) {

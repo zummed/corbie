@@ -5,6 +5,12 @@ Each section lists what changed after one release, the newest first.
 compatible before version 1: a file or a command written the old way is
 refused.
 
+After 0.51.0
+------------
+
+A Go program that watches a memory store renames `store.Op` to `store.Noted`,
+the type `Memory.Note` is given.
+
 After 0.50.0
 ------------
 

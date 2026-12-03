@@ -167,7 +167,7 @@ func (e *Env) serve(listen string, timeout time.Duration) (func(), error) {
 	}
 	// By default it listens where the config says.
 	listen = cmp.Or(listen, saved)
-	proof, err := ctl.Certificate()
+	certificate, err := ctl.Certificate()
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,7 @@ func (e *Env) serve(listen string, timeout time.Duration) (func(), error) {
 		Failed: func(err error) { e.Say("store: %s", e.clean(err.Error())) }}
 	server := served.HTTP()
 	go func() {
-		if err := server.Serve(store.ServedListener(listener, proof)); !errors.Is(err, http.ErrServerClosed) {
+		if err := server.Serve(store.ServedListener(listener, certificate)); !errors.Is(err, http.ErrServerClosed) {
 			e.Say("store: %s", e.clean(err.Error()))
 		}
 	}()

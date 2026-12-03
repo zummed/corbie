@@ -134,10 +134,10 @@ func newBucket(address string, key bucketKey) (*bucket, error) {
 	return b, nil
 }
 
-// noVersion says a bucket gives no version both where it is not a store and
-// where this key may not read it: it answers a refused read as it answers a
-// name that holds nothing.
-func (b *bucket) noVersion() error {
+// whyNoVersion says a bucket gives no version both where it is not a store
+// and where this key may not read it: it answers a refused read as it
+// answers a name that holds nothing.
+func (b *bucket) whyNoVersion() error {
 	return fmt.Errorf("store: this is not a Corbie store, or this key may not read it: the bucket gave no %s (corbie init sets a store up)", VersionName)
 }
 

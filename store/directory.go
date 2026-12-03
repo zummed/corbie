@@ -63,9 +63,9 @@ func openDirectory(dir string) (Store, error) {
 	return &directory{root: root, notices: n.(*notices)}, nil
 }
 
-// noVersion says a directory that is not there is that, and a version this
-// user may not read is that.
-func (f *directory) noVersion() error {
+// whyNoVersion says a directory that is not there is that, and a version
+// this user may not read is that.
+func (f *directory) whyNoVersion() error {
 	if _, err := os.Stat(f.root); gone(err) {
 		return fmt.Errorf("store: the directory %q is not there (corbie init sets a store up)", f.root)
 	}

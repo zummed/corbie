@@ -280,7 +280,7 @@ func cmdInit(e *Env, args []string) error {
 	}
 	address := e.store
 	if store.KindOf(address) == store.DirectoryAddress {
-		if address, err = filepath.Abs(strings.TrimPrefix(address, "file://")); err != nil {
+		if address, err = store.DirectoryAt(address); err != nil {
 			return err
 		}
 	}

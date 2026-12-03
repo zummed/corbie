@@ -28,7 +28,7 @@ func TestOpen(t *testing.T) {
 	t.Setenv("AWS_SESSION_TOKEN", "")
 	served := newServedDirectory(t)
 	owner := served.as(Party{Kind: Owner, Name: "owner"})
-	proof := Proof{Party: "owner", Cert: proofOf(t, served.parties["owner"].key), Keeper: keyOf(served.keeper)}
+	proof := Proof{Party: "owner", Cert: certificateOf(t, served.parties["owner"].key), Controller: keyOf(served.controller)}
 	for _, address := range []string{t.TempDir(), "file://" + t.TempDir(), "memory:", fake.address(), served.address} {
 		s, err := Open(address, proof)
 		if err != nil {
@@ -41,9 +41,11 @@ func TestOpen(t *testing.T) {
 	if err := Check(ctx, owner); err != nil {
 		t.Fatalf("the served directory set up through Open: %v", err)
 	}
-	_, err := Open(served.address, Proof{})
-	if want := "store: a served directory is opened by a controller, a runner or a client, with its identity, and there is none here"; err == nil || err.Error() != want {
-		t.Fatalf("a served directory opened with no proof gave %v", err)
+	none := "store: a served directory is opened by a controller, a runner or a client, with its identity, and there is none here"
+	for what, p := range map[string]Proof{"no proof": {}, "no controller's key": {Party: "owner", Cert: proof.Cert}} {
+		if _, err := Open(served.address, p); err == nil || err.Error() != none {
+			t.Errorf("a served directory opened with %s gave %v", what, err)
+		}
 	}
 	if _, err := Open("", Proof{}); err == nil {
 		t.Fatal("an empty address was opened")

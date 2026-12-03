@@ -25,7 +25,7 @@ const ServedScheme = "corbie://"
 
 // served is a directory another computer serves, as one party sees it. Every
 // connection to it is made with the party's own key, and only to the computer
-// that proves it holds the keeper's.
+// that proves it holds the controller's.
 type served struct {
 	party  string
 	origin string
@@ -36,9 +36,9 @@ type served struct {
 // servedSilence.
 var errSilent = errors.New("the server sent nothing after the request")
 
-// errKeeper is a computer that answers at a served directory's address and
-// does not hold the key of the store's keeper.
-var errKeeper = errors.New("store: the computer at this address does not hold the key of this store's controller")
+// errNotController is a computer that answers at a served directory's address
+// and does not hold the key of the store's controller.
+var errNotController = errors.New("store: the computer at this address does not hold the key of this store's controller")
 
 // A request that got no answer is sent again, a little later each time,
 // where sending it twice is the same as sending it once, and whatever it is
@@ -63,10 +63,13 @@ var servedSilence = 3 * time.Second
 // certificate, and the key of the controller whose computer serves the
 // directory, which that computer proves. Its zero value proves nothing.
 type Proof struct {
-	Party  string
-	Cert   tls.Certificate
-	Keeper ed25519.PublicKey
+	Party      string
+	Cert       tls.Certificate
+	Controller ed25519.PublicKey
 }
+
+// none says whether the proof lacks the certificate or the controller's key.
+func (p Proof) none() bool { return len(p.Cert.Certificate) == 0 || len(p.Controller) == 0 }
 
 // openServed opens the directory served at an address as the party p names.
 func openServed(address string, p Proof) (Store, error) {
@@ -83,8 +86,8 @@ func openServed(address string, p Proof) (Store, error) {
 				// name, no date and no one's word for it.
 				InsecureSkipVerify: true,
 				VerifyConnection: func(c tls.ConnectionState) error {
-					if !p.Keeper.Equal(proven(&c)) {
-						return errKeeper
+					if !p.Controller.Equal(proven(&c)) {
+						return errNotController
 					}
 					return nil
 				},

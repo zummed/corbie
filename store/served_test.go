@@ -25,12 +25,12 @@ import (
 // A servedDirectory is a directory served in this process, with the parties it
 // knows.
 type servedDirectory struct {
-	t         *testing.T
-	directory Store
-	server    *Server
-	address   string
-	keeper    ed25519.PrivateKey
-	parties   map[string]servedParty
+	t          *testing.T
+	directory  Store
+	server     *Server
+	address    string
+	controller ed25519.PrivateKey
+	parties    map[string]servedParty
 	// between, when set, stands between the wire and the server.
 	between func(http.Handler) http.Handler
 }
@@ -40,13 +40,13 @@ type servedParty struct {
 	key ed25519.PrivateKey
 }
 
-func proofOf(t *testing.T, key ed25519.PrivateKey) tls.Certificate {
+func certificateOf(t *testing.T, key ed25519.PrivateKey) tls.Certificate {
 	t.Helper()
-	proof, err := Certificate(key)
+	certificate, err := Certificate(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return proof
+	return certificate
 }
 
 func keyOf(key ed25519.PrivateKey) ed25519.PublicKey { return key.Public().(ed25519.PublicKey) }
@@ -57,8 +57,8 @@ func newServedDirectory(t *testing.T) *servedDirectory {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, keeper, _ := ed25519.GenerateKey(rand.Reader)
-	f := &servedDirectory{t: t, directory: directory, keeper: keeper, parties: map[string]servedParty{}}
+	_, controller, _ := ed25519.GenerateKey(rand.Reader)
+	f := &servedDirectory{t: t, directory: directory, controller: controller, parties: map[string]servedParty{}}
 	f.server = &Server{Directory: directory,
 		Who: func(_ context.Context, name string) (Party, ed25519.PublicKey, error) {
 			p, ok := f.parties[name]
@@ -88,7 +88,7 @@ func (f *servedDirectory) listen(l net.Listener) {
 		h.ServeHTTP(w, r)
 	})
 	f.t.Cleanup(func() { _ = listening.Close() })
-	serving, listened := listening.Serve, ServedListener(l, proofOf(f.t, f.keeper))
+	serving, listened := listening.Serve, ServedListener(l, certificateOf(f.t, f.controller))
 	go func() { _ = serving(listened) }()
 }
 
@@ -101,14 +101,14 @@ func (f *servedDirectory) as(p Party) Store {
 		held = servedParty{p, key}
 		f.parties[p.Name] = held
 	}
-	return f.opened(f.address, p.Name, held.key, keyOf(f.keeper))
+	return f.opened(f.address, p.Name, held.key, keyOf(f.controller))
 }
 
 // opened opens a served directory at an address under a name, with a key of
-// the party's and the key it takes to be the keeper's.
-func (f *servedDirectory) opened(address, name string, key ed25519.PrivateKey, keeper ed25519.PublicKey) Store {
+// the party's and the key it takes to be the controller's.
+func (f *servedDirectory) opened(address, name string, key ed25519.PrivateKey, controller ed25519.PublicKey) Store {
 	f.t.Helper()
-	s, err := Open(address, Proof{Party: name, Cert: proofOf(f.t, key), Keeper: keeper})
+	s, err := Open(address, Proof{Party: name, Cert: certificateOf(f.t, key), Controller: controller})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -206,14 +206,14 @@ func Test_store_served_directory_holds_each_party_to_its_row(t *testing.T) {
 	}
 	// A name that is no party is turned away whatever it asks.
 	_, unknown, _ := ed25519.GenerateKey(rand.Reader)
-	stranger := f.opened(f.address, "stranger", unknown, keyOf(f.keeper))
+	stranger := f.opened(f.address, "stranger", unknown, keyOf(f.controller))
 	if _, _, err := stranger.Read(ctx, VersionName); !errors.Is(err, ErrRefused) {
 		t.Errorf("a name that is no party read the version: %v", err)
 	}
 	// A party's name with another's key is turned away too, a party's own
 	// key among them.
 	for who, key := range map[string]ed25519.PrivateKey{"a stranger": unknown, "another party": f.parties["other"].key} {
-		if _, _, err := f.opened(f.address, "cli", key, keyOf(f.keeper)).Read(ctx, "ctl/running/cli/i1"); !errors.Is(err, ErrRefused) {
+		if _, _, err := f.opened(f.address, "cli", key, keyOf(f.controller)).Read(ctx, "ctl/running/cli/i1"); !errors.Is(err, ErrRefused) {
 			t.Errorf("%s was answered as cli: %v", who, err)
 		}
 	}
@@ -329,7 +329,7 @@ func Test_store_served_directory_tries_outlast_a_restart(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := f.parties["cli"]
-	s := f.opened(ServedScheme+away.Addr().String(), "cli", held.key, keyOf(f.keeper))
+	s := f.opened(ServedScheme+away.Addr().String(), "cli", held.key, keyOf(f.controller))
 	// It comes back, at the same address, a moment later.
 	go func() {
 		time.Sleep(700 * time.Millisecond)
@@ -349,7 +349,7 @@ func Test_store_served_directory_tries_outlast_a_restart(t *testing.T) {
 	// A machine that stays away is reported as out of reach, in the end.
 	defer func(patience time.Duration) { servedPatience = patience }(servedPatience)
 	servedPatience = 300 * time.Millisecond
-	never := f.opened(ServedScheme+"127.0.0.1:1", "cli", held.key, keyOf(f.keeper))
+	never := f.opened(ServedScheme+"127.0.0.1:1", "cli", held.key, keyOf(f.controller))
 	if _, _, err := never.Read(ctx, VersionName); !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("a served directory that never answers: %v", err)
 	}
@@ -467,7 +467,7 @@ func Test_store_served_directory_stopping_answers_what_it_has_in_hand(t *testing
 func (f *servedDirectory) sending(party, name string) (io.WriteCloser, <-chan int) {
 	f.t.Helper()
 	wire := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
-		Certificates: []tls.Certificate{proofOf(f.t, f.parties[party].key)}, InsecureSkipVerify: true}}}
+		Certificates: []tls.Certificate{certificateOf(f.t, f.parties[party].key)}, InsecureSkipVerify: true}}}
 	f.t.Cleanup(wire.CloseIdleConnections)
 	value, to := io.Pipe()
 	ended := make(chan struct{})
@@ -583,7 +583,7 @@ func Test_store_served_directory_cuts_off_a_silent_party(t *testing.T) {
 
 	// Silent between two requests: the connection is closed.
 	conn, err := tls.Dial("tcp", l.Addr().String(), &tls.Config{
-		Certificates: []tls.Certificate{proofOf(t, f.parties["cli"].key)}, InsecureSkipVerify: true})
+		Certificates: []tls.Certificate{certificateOf(t, f.parties["cli"].key)}, InsecureSkipVerify: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -627,7 +627,7 @@ func TestServedRefusalNamesNoParty(t *testing.T) {
 	f.as(Party{Kind: Client, Name: "cli", Controller: "ctl"})
 	_, unknown, _ := ed25519.GenerateKey(rand.Reader)
 	said := func(name string) string {
-		_, _, err := f.opened(f.address, name, unknown, keyOf(f.keeper)).Read(ctx, VersionName)
+		_, _, err := f.opened(f.address, name, unknown, keyOf(f.controller)).Read(ctx, VersionName)
 		if !errors.Is(err, ErrRefused) {
 			t.Fatalf("%s with a stranger's key: %v", name, err)
 		}
@@ -682,7 +682,7 @@ func Test_store_served_a_connection_that_proves_no_key_is_not_logged(t *testing.
 	was, logged := log.Writer(), &locked{}
 	log.SetOutput(logged)
 	t.Cleanup(func() { log.SetOutput(was) })
-	_, keeper, _ := ed25519.GenerateKey(rand.Reader)
+	_, controller, _ := ed25519.GenerateKey(rand.Reader)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -693,7 +693,7 @@ func Test_store_served_a_connection_that_proves_no_key_is_not_logged(t *testing.
 		t.Fatal(err)
 	}
 	server := (&Server{Directory: directory}).HTTP()
-	serving, listened := server.Serve, ServedListener(listener, proofOf(t, keeper))
+	serving, listened := server.Serve, ServedListener(listener, certificateOf(t, controller))
 	go func() { _ = serving(listened) }()
 	t.Cleanup(func() { _ = server.Close() })
 	conn, err := net.Dial("tcp", l.Addr().String())
@@ -768,7 +768,7 @@ func Test_store_served_directory_a_silent_server_is_passed_over(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.listen(&muteFirst{Listener: l, t: t})
-	s := f.opened(ServedScheme+l.Addr().String(), "cli", held.key, keyOf(f.keeper))
+	s := f.opened(ServedScheme+l.Addr().String(), "cli", held.key, keyOf(f.controller))
 	began := time.Now()
 	if done, err := s.Write(ctx, "ctl/inbox/cli/m1", []byte("start"), OnlyIfNew); !done || err != nil {
 		t.Fatalf("a write only-if-new past a connection that proves no key: %v %v", done, err)

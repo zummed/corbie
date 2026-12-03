@@ -34,8 +34,8 @@ import (
 //	GET  /wait?under=                   answers when a name there is written
 //
 // A connection is made by a party with its own identity key, to the computer
-// that holds the key of the store's keeper, the controller whose computer
-// serves the directory. Each end proves its key as the connection is made, so
+// that holds the key of the store's controller, whose computer serves the
+// directory. Each end proves its key as the connection is made, so
 // what passes is private to the two and nobody between them can write,
 // change what is asked, send it again, or answer.
 
@@ -81,13 +81,13 @@ func proven(c *tls.ConnectionState) crypto.PublicKey {
 	return c.PeerCertificates[0].PublicKey
 }
 
-// ServedListener takes the connections to a served directory: the keeper proves
-// its key to each, and each has to prove a key of its own. Whose key that is
+// ServedListener takes the connections to a served directory: the controller
+// proves its key to each with its certificate, and each has to prove a key of its own. Whose key that is
 // the server asks at every request. No connection is taken up again from an
 // earlier one, so nothing of a connection outlives it.
-func ServedListener(l net.Listener, keeper tls.Certificate) net.Listener {
+func ServedListener(l net.Listener, certificate tls.Certificate) net.Listener {
 	return tls.NewListener(l, &tls.Config{
-		Certificates:           []tls.Certificate{keeper},
+		Certificates:           []tls.Certificate{certificate},
 		ClientAuth:             tls.RequireAnyClientCert,
 		MinVersion:             tls.VersionTLS13,
 		SessionTicketsDisabled: true,

@@ -27,12 +27,12 @@ func Open(address string, p Proof) (Store, error) {
 	case BucketAddress:
 		return openBucket(address)
 	case ServedAddress:
-		if len(p.Cert.Certificate) == 0 {
+		if p.none() {
 			return nil, fmt.Errorf("store: a served directory is opened by a controller, a runner or a client, with its identity, and there is none here")
 		}
 		return openServed(address, p)
 	}
-	dir, err := directoryAt(address)
+	dir, err := DirectoryAt(address)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +54,8 @@ const (
 	MemoryAddress
 )
 
-// KindOf gives the kind of store an address names.
+// KindOf gives the kind of store an address names. "" counts as a directory,
+// which Open refuses.
 func KindOf(address string) AddressKind {
 	switch {
 	case address == "memory:":
@@ -67,8 +68,12 @@ func KindOf(address string) AddressKind {
 	return DirectoryAddress
 }
 
-// directoryAt gives the directory a directory's address names.
-func directoryAt(address string) (string, error) {
+// DirectoryAt gives the directory a directory's address names: a path,
+// file://… or ~/…, made absolute.
+func DirectoryAt(address string) (string, error) {
+	if KindOf(address) != DirectoryAddress {
+		return "", fmt.Errorf("store: %q is not a directory", address)
+	}
 	dir := strings.TrimPrefix(address, "file://")
 	if dir == "~" || strings.HasPrefix(dir, "~/") {
 		home, err := os.UserHomeDir()
@@ -88,14 +93,14 @@ func SetUp(ctx context.Context, s Store) error {
 	return Check(ctx, s)
 }
 
-// An explained store says why it gives no version, where "not a Corbie
+// A store with a reason says why it gives no version, where "not a Corbie
 // store" would mislead. A read the store refuses counts as "not there", so a
 // directory this user may not read and a bucket this key may not read give
 // no version either.
-type explained interface {
-	// noVersion gives why the store gives no version, or nil where it
+type withReason interface {
+	// whyNoVersion gives why the store gives no version, or nil where it
 	// knows no more than that.
-	noVersion() error
+	whyNoVersion() error
 }
 
 // Check refuses a store whose layout this Corbie does not know.
@@ -105,8 +110,8 @@ func Check(ctx context.Context, s Store) error {
 		return err
 	}
 	if mark == None {
-		if m, ok := s.(explained); ok {
-			if err := m.noVersion(); err != nil {
+		if m, ok := s.(withReason); ok {
+			if err := m.whyNoVersion(); err != nil {
 				return err
 			}
 		}

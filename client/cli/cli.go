@@ -605,7 +605,7 @@ func (e *Env) Open(p identity.Party) (store.Store, error) {
 		if err != nil {
 			return nil, err
 		}
-		proof = store.Proof{Party: p.ID.Name, Cert: cert, Keeper: p.Controller.SignKey()}
+		proof = store.Proof{Party: p.ID.Name, Cert: cert, Controller: p.Controller.SignKey()}
 	}
 	s, err := store.Open(address, proof)
 	if err != nil {

@@ -16,8 +16,8 @@ import (
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
-	"github.com/zummed/corbie/plugin/plugintest"
 	_ "github.com/zummed/corbie/plugin/bundled"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Job {

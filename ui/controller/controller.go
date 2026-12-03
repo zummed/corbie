@@ -214,4 +214,3 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request) {
 	}
 	page.Show(w, h.Command(r.Context(), call))
 }
-

@@ -20,8 +20,8 @@ import (
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
-	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 

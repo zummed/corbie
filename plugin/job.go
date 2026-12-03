@@ -611,4 +611,3 @@ func (j *Job) Key(value any) ([]byte, error) {
 	text, err := j.reveal(value, "*", false)
 	return []byte(text), err
 }
-

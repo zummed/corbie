@@ -20,9 +20,9 @@ import (
 
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
-	"github.com/zummed/corbie/plugin/plugintest"
 	_ "github.com/zummed/corbie/plugin/bundled"
 	"github.com/zummed/corbie/plugin/mcp/standin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 // A test's own binary is the server a program is started as: told so, it

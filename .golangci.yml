@@ -11,3 +11,7 @@ linters:
       # golangci-lint's default checks, without the quick fixes (QF), which
       # are refactorings an editor offers and not faults.
       checks: ["all", "-ST1000", "-ST1003", "-ST1016", "-ST1020", "-ST1021", "-ST1022", "-QF*"]
+
+formatters:
+  enable:
+    - gofmt

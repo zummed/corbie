@@ -76,6 +76,10 @@ run = "go vet ./..."
 description = "Lint the module with golangci-lint: errcheck, errorlint and staticcheck, as .golangci.yml sets"
 run = "golangci-lint run --allow-serial-runners ./..."
 
+[tasks.fmt]
+description = "Format the module as lint checks it, with golangci-lint's gofmt"
+run = "golangci-lint fmt ./..."
+
 [tasks.check]
 description = "Vet, lint and test"
 depends = ["vet", "lint", "test"]

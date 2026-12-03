@@ -4,10 +4,10 @@ The rules of how a gateway is set up were in the command line: reading the token
 
 | Name | What it gives |
 |---|---|
-| `gateway.Settings` | the clients, the token file's text, the OIDC issuer and its claims, the location `--serve` names, and whether the host is serverless |
+| `gateway.Settings` | the clients, the token file's path, the OIDC issuer and its claims, the location `--serve` names, and whether the host is serverless |
 | `gateway.New` | a `Started`: the handler that answers requests, the lines it says, what it acts as, and its first token |
 
-- The command line opens the clients' configs, checks how the flags are written, reads the token file, calls `New`, prints its lines, and listens.
+- The command line opens the clients' configs, checks how the flags are written, calls `New`, prints its lines, and listens.
 - A check of how the flags are written stays in the command line, with its words and its exit status: `--oidc-issuer` without `--oidc-audience`, and `--serve` with two `--client`, a `--token-file`, an issuer, or no location.
 - The tests of tokens, an issuer and `--serve` call `New` and send requests to its handler.
 

@@ -30,7 +30,7 @@ func (m machine) second(name, ceiling string) machine {
 }
 
 // A gateway acts as the clients of the configs --client names, and takes
-// the tokens of its file: it says what the file gave each client, prints no
+// the tokens of its file: it prints what the file gave each client and no
 // token, and answers a token as its line's client and principal. A file the
 // gateway cannot act on stops it from starting, naming the file and the
 // line.
@@ -39,7 +39,9 @@ func Test_client_gateway_token_file(t *testing.T) {
 	viewer, editor := m.second("viewer", "network"), m.second("editor", "at:/**")
 	dir := files(t, map[string]string{"door.yaml": "statechart: door\ninitial: closed\nstates:\n  closed:\n    on: { open: opened }\n  opened: { end: done }\n",
 		"tokens": "the-viewers-token viewer\nalices-own-token-1 editor alice@example.com\nbobs-own-token-12 editor Bob Smith\n",
-		"twice":  "the-first-token-1 viewer\nthe-second-token- editor\nthe-first-token-1 editor\n"})
+		"twice":  "the-first-token-1 viewer\nthe-second-token- editor\nthe-first-token-1 editor\n",
+		"nobody": "the-first-token-1 viewer\nthe-second-token- nobody\n",
+		"none":   "the-first-token-1 viewer\nthe-second-token-\n"})
 	args := []string{"start", "gateway", "--listen", "127.0.0.1:0", "--client", viewer.config, "--client", editor.config, "--token-file"}
 	listening := regexp.MustCompile(`listening on (http://\S+)`)
 	_, saying := m.staying(append(args, filepath.Join(dir, "tokens"))...)
@@ -67,9 +69,16 @@ func Test_client_gateway_token_file(t *testing.T) {
 		t.Errorf("run show printed %s", shown)
 	}
 
-	twice := filepath.Join(dir, "twice")
-	if status, _, said := m.runFor(10*time.Second, "", append(args, twice)...); status != 1 || !strings.Contains(said, twice+": line 3 has the token of line 1") || strings.Contains(said, "listening") {
-		t.Errorf("a token on two lines ended %d and said %s", status, said)
+	// A file the gateway cannot act on.
+	for name, want := range map[string]string{
+		"twice":  "line 3 has the token of line 1",
+		"nobody": "line 2 names the client nobody, and the gateway's clients are: viewer, editor",
+		"none":   "line 2 names no client, and the gateway has several: viewer, editor",
+	} {
+		file := filepath.Join(dir, name)
+		if status, _, said := m.runFor(10*time.Second, "", append(args, file)...); status != 1 || !strings.Contains(said, file+": "+want) || strings.Contains(said, "listening") {
+			t.Errorf("the token file %s ended %d and said %s", name, status, said)
+		}
 	}
 }
 
@@ -224,8 +233,9 @@ func Test_client_commands_through_a_gateway(t *testing.T) {
 }
 
 // A gateway given an OIDC issuer and an audience takes the issuer's tokens:
-// it says which issuer, audience, clients and claims, prints no token, and
-// a command sent with the issuer's token is taken. The issuer without the
+// it prints the issuer, the audience, the clients and the claims, and no
+// token, and a command sent with the issuer's token is taken. By default the
+// principal is the token's sub. The issuer without the
 // audience, or the audience without the issuer, stops it from starting.
 func Test_client_gateway_oidc_flags(t *testing.T) {
 	m, _ := working(t, "all")
@@ -267,6 +277,13 @@ func Test_client_gateway_oidc_flags(t *testing.T) {
 	t.Setenv("CORBIE_GATEWAY_TOKEN", signed+"."+b64(signature))
 	if status, out, said := bare.run("", "client", "show", "--gateway", listening.FindStringSubmatch(saying.String())[1]); status != 0 || out != "client     editor\nprincipal  \"alice@example.com\"\n" {
 		t.Errorf("client show with the issuer's token ended %d: %s%s", status, out, said)
+	}
+
+	// By default the principal is the token's sub.
+	_, saying = m.staying(append(gateway, "--oidc-issuer", idp.URL, "--oidc-audience", "api://corbie")...)
+	until(t, "the gateway", func() bool { return listening.MatchString(saying.String()) })
+	if !strings.Contains(saying.String(), "that its claim roles names, for the principal in its claim sub\n") {
+		t.Errorf("the gateway said %s", saying.String())
 	}
 
 	// What stops the gateway from starting.

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -56,33 +55,28 @@ func (e *Env) gateway(set setting) (func(), error) {
 	}
 	// How the flags are written.
 	o := set.oidc
-	switch {
-	case set.served && len(clients) > 1:
-		return nil, Mistake("gateway --serve starts each run as one client, and --client is written %d times", len(clients))
-	case set.served && (set.tokenFile != "" || o.issuer != "" || o.audience != ""):
-		return nil, Mistake("gateway --serve reads no token, and takes no --token-file and no OIDC issuer")
-	case set.served && store.CheckLocation(set.serve) != nil:
-		return nil, Mistake("gateway --serve names a location: %v", store.CheckLocation(set.serve))
-	case (o.issuer == "") != (o.audience == ""):
+	if set.served {
+		switch err := store.CheckLocation(set.serve); {
+		case len(clients) > 1:
+			return nil, Mistake("gateway --serve starts each run as one client, and --client is written %d times", len(clients))
+		case set.tokenFile != "" || o.issuer != "" || o.audience != "":
+			return nil, Mistake("gateway --serve reads no token, and takes no --token-file and no OIDC issuer")
+		case err != nil:
+			return nil, Mistake("gateway --serve names a location: %v", err)
+		}
+	}
+	if (o.issuer == "") != (o.audience == "") {
 		return nil, fmt.Errorf("--oidc-issuer and --oidc-audience are given together: the issuer, and who its tokens must be for")
 	}
-	settings := gateway.Settings{Clients: clients, Issuer: o.issuer, Audience: o.audience, ClientClaim: o.client, PrincipalClaim: o.principal,
-		Serve: set.serve, Serverless: role.Serverless()}
-	if set.tokenFile != "" {
-		data, err := os.ReadFile(set.tokenFile)
-		if err != nil {
-			return nil, err
-		}
-		settings.Tokens = string(data)
+	settings := gateway.Settings{Clients: clients, TokenFile: set.tokenFile, Serve: set.serve, Serverless: role.Serverless()}
+	if o.issuer != "" {
+		settings.Issuer = &gateway.Issuer{Address: o.issuer, Audience: o.audience, ClientClaim: o.client, PrincipalClaim: o.principal}
 	}
 	started, err := gateway.New(e.ctx, settings)
-	switch {
-	case errors.As(err, new(gateway.TokensError)):
-		return nil, fmt.Errorf("%s: %w", set.tokenFile, err)
-	case err != nil:
+	if err != nil {
 		return nil, err
 	}
-	for _, line := range started.Said {
+	for _, line := range started.Lines {
 		e.Say("%s", line)
 	}
 	at, where, stop, err := e.answer(set.listen, started.Handler)
@@ -92,7 +86,7 @@ func (e *Env) gateway(set setting) (func(), error) {
 	if at != "" && !set.served {
 		e.gatewayAt, e.gatewayToken = at, started.Token
 	}
-	e.Say("%s, %s", started.As, where)
+	e.Say("%s, %s", started.Acting, where)
 	return stop, nil
 }
 

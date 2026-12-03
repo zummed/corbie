@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 
@@ -17,14 +18,14 @@ import (
 type Settings struct {
 	// Clients are the clients the gateway acts as.
 	Clients []*client.Client
-	// Tokens is the text of the token file, "" for none.
-	Tokens string
-	// Issuer is the address of the OIDC issuer whose tokens the gateway
-	// takes, "" for none. The other three are as an Issuer's.
-	Issuer, Audience, ClientClaim, PrincipalClaim string
+	// TokenFile is the path of the token file, "" for none.
+	TokenFile string
+	// Issuer is the OIDC issuer whose tokens the gateway takes, nil for
+	// none. New sets its Clients and opens it.
+	Issuer *Issuer
 	// Serve is the location every request is a page of, "" for none.
 	Serve string
-	// Serverless says that the host calls the gateway for each request.
+	// Serverless is true when the host calls the gateway for each request.
 	Serverless bool
 }
 
@@ -32,70 +33,77 @@ type Settings struct {
 type Started struct {
 	// Handler answers the gateway's requests.
 	Handler http.Handler
-	// Said are the lines the gateway says when it starts, and As what it
-	// acts as.
-	Said []string
-	As   string
+	// Lines are printed when the gateway starts.
+	Lines []string
+	// Acting is what the gateway acts as, printed after Lines with where it
+	// answers.
+	Acting string
 	// Token is the first of its tokens, for the programs started beside it.
 	Token string
 }
-
-// A TokensError is what is wrong with the text of a gateway's tokens.
-type TokensError struct{ Err error }
-
-func (e TokensError) Error() string { return e.Err.Error() }
-func (e TokensError) Unwrap() error { return e.Err }
 
 // New builds a gateway from its settings. With Serve it answers every
 // request as a page of that location, as its one client, and reads no
 // token. Otherwise it takes the tokens of the file and of the issuer, and
 // with neither makes a token for each client.
 func New(ctx context.Context, s Settings) (Started, error) {
-	var names []string
-	for _, c := range s.Clients {
-		names = append(names, c.ID.Name)
-	}
+	names := namesOf(s.Clients)
 	if s.Serve != "" {
-		as := fmt.Sprintf("gateway serves the location %s as the client %s, reading no token", s.Serve, names[0])
-		return Started{Handler: &Site{Client: s.Clients[0], At: s.Serve}, As: as}, nil
+		acting := fmt.Sprintf("gateway serves the location %s as the client %s, reading no token", s.Serve, names[0])
+		return Started{Handler: &Site{Client: s.Clients[0], At: s.Serve}, Acting: acting}, nil
 	}
-	started := Started{As: "gateway for the client " + names[0]}
+	started := Started{Acting: "gateway for the client " + names[0]}
 	if len(names) > 1 {
-		started.As = "gateway for the clients " + strings.Join(names, ", ")
+		started.Acting = "gateway for the clients " + strings.Join(names, ", ")
 	}
-	callers, first, err := callersOf(s.Tokens, s.Clients)
-	if err != nil {
-		return Started{}, TokensError{err}
-	}
-	if len(callers) > 0 {
-		started.Said = tokensOf(callers, s.Clients)
-	}
-	var issuer *Issuer
-	if s.Issuer != "" {
-		issuer = &Issuer{Address: s.Issuer, Audience: s.Audience, ClientClaim: s.ClientClaim, PrincipalClaim: s.PrincipalClaim, Clients: s.Clients}
-		if err := issuer.Open(ctx); err != nil {
+	var callers map[string]*client.Client
+	if s.TokenFile != "" {
+		data, err := os.ReadFile(s.TokenFile)
+		if err != nil {
 			return Started{}, err
 		}
-		started.Said = append(started.Said,
-			fmt.Sprintf("gateway takes the tokens of the OIDC issuer %s for the audience %s", issuer.Address, issuer.Audience),
-			fmt.Sprintf("gateway takes a token as the first of the clients %s that its claim %s names, for the principal in its claim %s", strings.Join(names, ", "), issuer.ClientClaim, issuer.PrincipalClaim))
+		if callers, started.Token, err = callersOf(string(data), s.Clients); err != nil {
+			return Started{}, fmt.Errorf("%s: %w", s.TokenFile, err)
+		}
 	}
-	if len(callers) == 0 && issuer == nil {
+	if len(callers) > 0 {
+		started.Lines = tokenLines(callers, s.Clients)
+	}
+	if i := s.Issuer; i != nil {
+		i.Clients = s.Clients
+		if err := i.Open(ctx); err != nil {
+			return Started{}, err
+		}
+		started.Lines = append(started.Lines,
+			fmt.Sprintf("gateway takes the tokens of the OIDC issuer %s for the audience %s", i.Address, i.Audience),
+			fmt.Sprintf("gateway takes a token as the first of the clients %s that its claim %s names, for the principal in its claim %s", strings.Join(names, ", "), i.ClientClaim, i.PrincipalClaim))
+	}
+	if len(callers) == 0 && s.Issuer == nil {
 		if s.Serverless {
 			return Started{}, errors.New("a gateway on a serverless host takes the tokens of --token-file or of an OIDC issuer: with neither, each copy of the function would make a token of its own")
 		}
-		var said []string
-		callers, first, said = made(s.Clients)
-		started.Said = append(started.Said, said...)
+		var lines []string
+		callers, started.Token, lines = newTokens(s.Clients)
+		started.Lines = append(started.Lines, lines...)
 	}
-	started.Handler, started.Token = &Gateway{Callers: callers, Issuer: issuer}, first
+	started.Handler = &Gateway{Callers: callers, Issuer: s.Issuer}
 	return started, nil
 }
 
-// tokensOf says what a token file gave each client, so that a line read
-// otherwise than it was meant shows when the gateway starts.
-func tokensOf(callers map[string]*client.Client, clients []*client.Client) []string {
-	var said []string
+// namesOf gives the names of the clients, in their order.
+func namesOf(clients []*client.Client) []string {
+	var names []string
+	for _, c := range clients {
+		names = append(names, c.ID.Name)
+	}
+	return names
+}
+
+// tokenLines gives a line for what a token file gave each client, so that
+// a line of the file read otherwise than it was meant shows when the
+// gateway starts.
+func tokenLines(callers map[string]*client.Client, clients []*client.Client) []string {
+	var lines []string
 	for _, c := range clients {
 		var principals []string
 		tokens := 0
@@ -113,14 +121,14 @@ func tokensOf(callers map[string]*client.Client, clients []*client.Client) []str
 		if len(principals) > 0 {
 			line += ", for " + strings.Join(principals, ", ")
 		}
-		said = append(said, line)
+		lines = append(lines, line)
 	}
-	return said
+	return lines
 }
 
-// made makes a new token for each client, and gives the first and the line
-// that prints each.
-func made(clients []*client.Client) (callers map[string]*client.Client, first string, said []string) {
+// newTokens makes a new token for each client, and gives the first and the
+// line that prints each.
+func newTokens(clients []*client.Client) (callers map[string]*client.Client, first string, lines []string) {
 	callers = map[string]*client.Client{}
 	for _, c := range clients {
 		random := make([]byte, 24)
@@ -131,12 +139,12 @@ func made(clients []*client.Client) (callers map[string]*client.Client, first st
 			first = token
 		}
 		if len(clients) == 1 {
-			said = append(said, "gateway token (callers send it as Authorization: Bearer …): "+token)
+			lines = append(lines, "gateway token (callers send it as Authorization: Bearer …): "+token)
 		} else {
-			said = append(said, fmt.Sprintf("gateway token for the client %s (callers send it as Authorization: Bearer …): %s", c.ID.Name, token))
+			lines = append(lines, fmt.Sprintf("gateway token for the client %s (callers send it as Authorization: Bearer …): %s", c.ID.Name, token))
 		}
 	}
-	return callers, first, said
+	return callers, first, lines
 }
 
 // callersOf reads a gateway's token file: a line for each token, which
@@ -145,10 +153,7 @@ func made(clients []*client.Client) (callers map[string]*client.Client, first st
 // gives each token's client, sending for the line's principal, and the first
 // token.
 func callersOf(text string, clients []*client.Client) (callers map[string]*client.Client, first string, err error) {
-	var names []string
-	for _, c := range clients {
-		names = append(names, c.ID.Name)
-	}
+	names := namesOf(clients)
 	callers, lines := map[string]*client.Client{}, map[string]int{}
 	for i, line := range strings.Split(text, "\n") {
 		fields := strings.Fields(line)

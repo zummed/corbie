@@ -14,4 +14,4 @@
 ## Considered options
 
 - One function that runs a definition from its start to its stop. A test case sends, answers and moves the clock between its start and its stop, so it would use only the stop.
-- `Local.Idle` that goes on while a run waits on a ticket. Nothing in a test's process answers a ticket, so the run would wait until the person stops it.
+- A rule that goes on while a run waits on a ticket, as `Local.Still` did. Nothing in a test's process answers a ticket, so the run would wait until the person stops it.

@@ -139,7 +139,8 @@ func Test_identity_message_checked_before_contents_read(t *testing.T) {
 	// name, is not a second message.
 	id = w.submit(kept, nil, nil)
 	w.settle()
-	event, _ := w.client.Send(ctx, w.to(id), "tick", nil, 0)
+	_, _ = w.client.Send(ctx, w.to(id), "tick", nil, 0)
+	event := w.inboxed(w.c1)
 	raw, _, _ = w.owner.Read(ctx, store.Message("ctl", "c1", event))
 	if _, err := w.owner.Write(ctx, store.Message("ctl", "c1", event+"-again"), raw, store.Overwrite); err != nil {
 		t.Fatal(err)

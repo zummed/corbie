@@ -184,14 +184,14 @@ func Test_role_fresh_process_every_pass_same_store(t *testing.T) {
 				t.Fatal(err)
 			}
 			pass("controller")
-			if r, err := c.Receipt(ctx, message); err != nil || r == nil || !r.Taken {
+			if r, err := message.Receipt(ctx); err != nil || r == nil || !r.Taken {
 				t.Fatalf("the submit has the receipt %+v: %v", r, err)
 			}
 			started, err := c.Start(ctx, client.Start{At: at})
 			if err != nil {
 				t.Fatal(err)
 			}
-			return started
+			return started.Run
 		}
 		// A run whose job is done, and whose job then arrives a second time,
 		// as it does when a controller carries out a step again: the runner

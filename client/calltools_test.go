@@ -105,7 +105,7 @@ func Test_agent_tool_calls_a_machine_of_the_tree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" {
+	if r := wait(t, l, id.Run); r.Status != "done" {
 		t.Fatalf("the agent ended %s: %s", r.Status, r.Error)
 	}
 	if shown := strings.ReplaceAll(jsonOf(m.Calls[0]), `\`, ""); !strings.Contains(shown, `{"description":"Orders and refunds.","name":"kit"}`) {
@@ -156,7 +156,7 @@ func Test_agent_call_tool_arguments_are_closed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" {
+	if r := wait(t, l, id.Run); r.Status != "done" {
 		t.Fatalf("the agent ended %s: %s", r.Status, r.Error)
 	}
 	shown := lastShown(m.Calls[1])
@@ -194,7 +194,7 @@ func Test_agent_tool_calls_an_agent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" {
+	if r := wait(t, l, id.Run); r.Status != "done" {
 		t.Fatalf("the agent ended %s: %s", r.Status, r.Error)
 	}
 	if shown := lastShown(m.Calls[2]); !strings.Contains(shown, `"content":"like this"`) || strings.Contains(shown, "conversation") {

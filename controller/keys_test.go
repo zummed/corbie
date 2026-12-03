@@ -1663,7 +1663,7 @@ func Test_machine_no_event_takes_a_name_of_corbies(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.settle()
-		if r := w.receipt(message); r == nil || r.Taken || !strings.Contains(r.Refused, "no event can be sent") {
+		if r := w.sentReceipt(message); r == nil || r.Taken || !strings.Contains(r.Refused, "no event can be sent") {
 			t.Fatalf("%s: the receipt is %+v", name, r)
 		}
 		if st := w.latest(sender).State; st.Status != run.Running || len(w.steps(sender)) != 1 {

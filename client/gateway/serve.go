@@ -61,21 +61,22 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		interval = time.Second
 	}
 	ctx := r.Context()
-	id, err := s.Client.Start(ctx, client.Start{At: s.At, Input: input})
+	sent, err := s.Client.Start(ctx, client.Start{At: s.At, Input: input})
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	receipt, err := s.Client.WaitReceipt(ctx, client.StartMessage(id), 0, interval)
+	id := sent.Run
+	_, err = sent.Wait(ctx)
 	switch {
 	case ctx.Err() != nil || errors.Is(err, client.ErrNotTaken):
 		w.WriteHeader(http.StatusGatewayTimeout)
 		return
+	case errors.Is(err, client.ErrRefused):
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
 	case err != nil:
 		w.WriteHeader(http.StatusInternalServerError)
-		return
-	case !receipt.Taken:
-		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	shown, err := s.Client.Wait(ctx, id, interval)

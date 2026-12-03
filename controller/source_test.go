@@ -39,9 +39,9 @@ func (w *world) export(c *client.Client, id *identity.Identity, prefix, director
 		w.t.Fatal(err)
 	}
 	w.settle()
-	r, err := c.Receipt(ctx, name)
-	if err != nil || r == nil {
-		w.t.Fatalf("the export has no receipt: %v", err)
+	r := w.receiptOf(id, name)
+	if r == nil {
+		w.t.Fatal("the export has no receipt")
 	}
 	files := map[string]string{}
 	if r.Tree != nil {
@@ -101,7 +101,7 @@ func Test_controller_submit_keeps_the_trees_files(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle()
-	if r := w.receipt(message); r == nil || !r.Taken {
+	if r := w.sentReceipt(message); r == nil || !r.Taken {
 		t.Fatalf("the removal gave %+v", r)
 	}
 	if left := w.list(store.Source("ctl", "/x")); len(left) != 0 {

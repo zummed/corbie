@@ -103,7 +103,7 @@ func newHouse(t *testing.T, interval time.Duration) *house {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if receipt, err := l.WaitReceipt(ctx, message, 0, client.LocalInterval); err != nil || !receipt.Taken {
+	if receipt, err := message.Wait(ctx); err != nil || !receipt.Taken {
 		t.Fatalf("the submit was not taken: %+v %v", receipt, err)
 	}
 	h := &house{dir: dir, l: l, list: &poked{from: l.Client}}

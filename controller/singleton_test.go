@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/run"
@@ -53,7 +54,7 @@ func (w *world) submitted(src string) string {
 		w.settle()
 		w.tick(time.Second)
 	}
-	return w.receipt(message).Tree.Locations[0].Run
+	return w.sentReceipt(message).Tree.Locations[0].Run
 }
 
 // set sends a run set with some data, and runs the controller.
@@ -88,7 +89,7 @@ func Test_controller_start_taken_in_place_of_one_not_yet_taken(t *testing.T) {
 	// No start is taken for a while.
 	inner := w.ctrl.Store
 	w.afresh(&hiding{Store: inner, hide: func(name string) bool { return strings.HasSuffix(name, ".start") }})
-	var messages []string
+	var messages []client.Sent
 	for _, title := range []string{"two", "three"} {
 		message, err := w.client.Submit(ctx, w.tree("/s", "", map[string]string{"/s": titled(tally, title)}, nil), 0)
 		if err != nil {
@@ -100,7 +101,7 @@ func Test_controller_start_taken_in_place_of_one_not_yet_taken(t *testing.T) {
 			w.tick(time.Second)
 		}
 	}
-	left, third := w.receipt(messages[0]).Tree.Locations[0].Run, w.receipt(messages[1]).Tree.Locations[0].Run
+	left, third := w.sentReceipt(messages[0]).Tree.Locations[0].Run, w.sentReceipt(messages[1]).Tree.Locations[0].Run
 	if w.head(first).Status != run.Cancelled || w.head(left) != nil || w.head(third) != nil {
 		t.Fatalf("with no start taken the runs at /s are %v", w.at("/s"))
 	}
@@ -139,8 +140,8 @@ func Test_controller_client_start_replaces_no_run(t *testing.T) {
 	if w.head(id) != nil {
 		t.Fatalf("a client's start naming %s was taken: %+v", first, w.latest(id).State.Input)
 	}
-	r, err := w.clientOf(c2id).Receipt(ctx, "x-start")
-	if err != nil || r == nil || !strings.Contains(r.Refused, "a client's start replaces no run") {
-		t.Fatalf("the start's receipt is %+v, %v", r, err)
+	r := w.receiptOf(c2id, "x-start")
+	if r == nil || !strings.Contains(r.Refused, "a client's start replaces no run") {
+		t.Fatalf("the start's receipt is %+v", r)
 	}
 }

@@ -62,7 +62,7 @@ func recorded(t *testing.T, l *client.Local, d *machine.Draft) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if receipt, err := l.WaitReceipt(ctx, message, 0, 10*time.Millisecond); err != nil || !receipt.Taken {
+	if receipt, err := message.Wait(ctx); err != nil || !receipt.Taken {
 		t.Fatalf("the submit of %s gave %+v, %v", at, receipt, err)
 	}
 	return at

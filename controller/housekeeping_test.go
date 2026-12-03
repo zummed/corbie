@@ -112,12 +112,12 @@ func TestReceiptsAndUploadsNeverStartedGo(t *testing.T) {
 	}
 	w.tick(23 * time.Hour)
 	w.settle()
-	if w.receipt(message) == nil || w.receipt("a-name-of-the-clients-own") == nil || len(w.list(store.Record("ctl", orphan))) != 1 || len(w.list(store.Uploads("ctl", "c1"))) != 1 {
+	if w.sentReceipt(message) == nil || w.receipt("a-name-of-the-clients-own") == nil || len(w.list(store.Record("ctl", orphan))) != 1 || len(w.list(store.Uploads("ctl", "c1"))) != 1 {
 		t.Fatal("a receipt or an upload went within the day")
 	}
 	w.tick(2 * time.Hour)
 	w.settle()
-	if w.receipt(message) != nil || w.receipt("a-name-of-the-clients-own") != nil {
+	if w.sentReceipt(message) != nil || w.receipt("a-name-of-the-clients-own") != nil {
 		t.Fatal("a receipt is still there after a day")
 	}
 	if got := w.list(store.Record("ctl", orphan)); len(got) != 0 {

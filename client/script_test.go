@@ -200,7 +200,7 @@ func Test_client_show_follows_a_thrown_error_to_the_run_that_threw(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r := wait(t, l, id); r.Status != "failed" || r.Error != "it: book: no car" || r.Thrown != place {
+		if r := wait(t, l, id.Run); r.Status != "failed" || r.Error != "it: book: no car" || r.Thrown != place {
 			t.Errorf("the run at %s ended %s with %q, thrown at %q; want it thrown at %q", at, r.Status, r.Error, r.Thrown, place)
 		}
 	}

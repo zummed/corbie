@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -15,7 +13,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/zummed/corbie/machine"
@@ -27,18 +24,12 @@ import (
 // the token names. It holds no key and reads no store: each thing the
 // package does is one request to the gateway, which does it.
 func Remote(address, token string) *Client {
-	return &Client{Now: time.Now, remote: &remote{address: strings.TrimSuffix(address, "/"), token: token, receipts: map[string]*run.Receipt{}}}
+	return &Client{Now: time.Now, remote: &remote{address: strings.TrimSuffix(address, "/"), token: token}}
 }
 
 // A remote is a gateway a client sends to.
 type remote struct {
 	address, token string
-
-	// receipts are the answers the gateway gave to what was sent, each
-	// until WaitReceipt takes it: the gateway answers a message with its
-	// receipt, where a store gives the two apart.
-	mu       sync.Mutex
-	receipts map[string]*run.Receipt
 }
 
 // refused is a request the gateway refused, in the gateway's words. Is says
@@ -115,37 +106,14 @@ func (r *remote) post(ctx context.Context, path string, body, into any) error {
 	return json.UnmarshalRead(resp.Body, into)
 }
 
-// sent keeps the receipt the gateway answered a message with, and gives the
-// name WaitReceipt takes it by.
-func (r *remote) sent(receipt *run.Receipt) string {
-	random := make([]byte, 8)
-	rand.Read(random)
-	name := "gateway-" + hex.EncodeToString(random)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.receipts[name] = receipt
-	return name
-}
-
-// send posts a message to a route, which answers with its receipt.
-func (r *remote) send(ctx context.Context, path string, body any) (string, error) {
+// send posts a message that names a run, or none, to a route, which
+// answers with its receipt.
+func (r *remote) send(ctx context.Context, c *Client, id, path string, body any) (Sent, error) {
 	var receipt run.Receipt
 	if err := r.post(ctx, path, body, &receipt); err != nil {
-		return "", err
+		return Sent{}, err
 	}
-	return r.sent(&receipt), nil
-}
-
-// receipt takes the receipt of a message this client sent.
-func (r *remote) receipt(message string) (*run.Receipt, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	receipt, has := r.receipts[message]
-	if !has {
-		return nil, fmt.Errorf("%s is no message this client sent to the gateway", message)
-	}
-	delete(r.receipts, message)
-	return receipt, nil
+	return Sent{Run: id, c: c, answer: &receipt}, nil
 }
 
 // lived gives a request's fields with the life a message is sent with,
@@ -215,9 +183,9 @@ func formFiles(v any, at string, plain bool, files map[string]io.Reader) (any, e
 	return v, nil
 }
 
-func (r *remote) start(ctx context.Context, start Start) (string, error) {
+func (r *remote) start(ctx context.Context, c *Client, start Start) (Sent, error) {
 	if start.Run != "" {
-		return "", fmt.Errorf("%w: a gateway names the run it starts", ErrStart)
+		return Sent{}, fmt.Errorf("%w: a gateway names the run it starts", ErrStart)
 	}
 	request := map[string]any{"at": start.At}
 	files := map[string]io.Reader{}
@@ -225,7 +193,7 @@ func (r *remote) start(ctx context.Context, start Start) (string, error) {
 	if named, ok := input.(map[string]any); ok {
 		var err error
 		if input, err = formFiles(named, "", true, files); err != nil {
-			return "", err
+			return Sent{}, err
 		}
 	}
 	if input != nil {
@@ -248,31 +216,27 @@ func (r *remote) start(ctx context.Context, start Start) (string, error) {
 	kind, body, err := form("start", lived(request, start.Life), files)
 	if err != nil {
 		// A file anywhere else in the input cannot be written as JSON.
-		return "", err
+		return Sent{}, err
 	}
 	resp, err := r.do(ctx, http.MethodPost, "/runs", kind, body)
 	if err != nil {
-		return "", err
+		return Sent{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	// The gateway answers with the start's receipt, which WaitReceipt takes
-	// by the start's name.
+	// The gateway answers with the start's receipt and the run's name.
 	var started struct {
 		run.Receipt
 		ID string `json:"id"`
 	}
 	if err := json.UnmarshalRead(resp.Body, &started); err != nil {
-		return "", err
+		return Sent{}, err
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.receipts[StartMessage(started.ID)] = &started.Receipt
-	return started.ID, nil
+	return Sent{Run: started.ID, c: c, answer: &started.Receipt}, nil
 }
 
-func (r *remote) submit(ctx context.Context, tree *Tree, life time.Duration) (string, error) {
+func (r *remote) submit(ctx context.Context, c *Client, tree *Tree, life time.Duration) (Sent, error) {
 	if tree.Files == nil {
-		return "", errors.New("a tree sent to a gateway is one ReadTree or ReadFile read: the gateway is sent the files")
+		return Sent{}, errors.New("a tree sent to a gateway is one ReadTree or ReadFile read: the gateway is sent the files")
 	}
 	request := map[string]any{"at": tree.Prefix, "directory": tree.Directory}
 	if tree.File != "" {
@@ -287,11 +251,11 @@ func (r *remote) submit(ctx context.Context, tree *Tree, life time.Duration) (st
 	}
 	kind, body, err := form("submit", lived(request, life), files)
 	if err != nil {
-		return "", err
+		return Sent{}, err
 	}
 	resp, err := r.do(ctx, http.MethodPost, "/trees", kind, body)
 	if err != nil {
-		return "", err
+		return Sent{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var answer struct {
@@ -301,36 +265,36 @@ func (r *remote) submit(ctx context.Context, tree *Tree, life time.Duration) (st
 		Problems map[string]string `json:"problems"`
 	}
 	if err := json.UnmarshalRead(resp.Body, &answer); err != nil {
-		return "", err
+		return Sent{}, err
 	}
 	answer.Receipt.Problems = nil
-	return r.sent(&answer.Receipt), nil
+	return Sent{c: c, answer: &answer.Receipt}, nil
 }
 
-func (r *remote) sendTo(ctx context.Context, to machine.Address, event string, data any, life time.Duration) (string, error) {
+func (r *remote) sendTo(ctx context.Context, c *Client, to machine.Address, event string, data any, life time.Duration) (Sent, error) {
 	body := map[string]any{"event": event}
 	if data != nil {
 		body["data"] = data
 	}
 	lived(body, life)
 	if to.Run != "" {
-		return r.send(ctx, "/runs/"+to.Run+"/events", body)
+		return r.send(ctx, c, to.Run, "/runs/"+to.Run+"/events", body)
 	}
 	body["to"] = to.At
 	if to.Key != nil {
 		body["to"] = to.At + "#" + *to.Key
 	}
-	return r.send(ctx, "/events", body)
+	return r.send(ctx, c, "", "/events", body)
 }
 
-func (r *remote) setting(ctx context.Context, life time.Duration, set run.Setting) (string, error) {
+func (r *remote) setting(ctx context.Context, c *Client, life time.Duration, set run.Setting) (Sent, error) {
 	body := lived(map[string]any{"act": set.Act}, life)
 	for name, value := range map[string]string{"at": set.At, "name": set.Name, "value": set.Value} {
 		if value != "" {
 			body[name] = value
 		}
 	}
-	return r.send(ctx, "/"+set.Of+"s", body)
+	return r.send(ctx, c, "", "/"+set.Of+"s", body)
 }
 
 // query writes a filter as a listing's parameters.

@@ -145,13 +145,13 @@ func (w *world) place(c *client.Client, src string, files map[string]string) (at
 	prefix := fmt.Sprintf("/%s-%d", name, w.placed)
 	w.mu.Unlock()
 	at = prefix + "/" + name
-	message, err := c.Submit(ctx, &client.Tree{Prefix: prefix, Machines: []*client.Machine{{Path: name + ".yaml", Location: at, Draft: draft}}}, 0)
+	sent, err := c.Submit(ctx, &client.Tree{Prefix: prefix, Machines: []*client.Machine{{Path: name + ".yaml", Location: at, Draft: draft}}}, 0)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	for range 10 {
 		w.pass()
-		r, err := c.Receipt(ctx, message)
+		r, err := sent.Receipt(ctx)
 		switch {
 		case err != nil:
 			w.t.Fatal(err)
@@ -174,12 +174,12 @@ func (w *world) place(c *client.Client, src string, files map[string]string) (at
 func (w *world) startAt(c *client.Client, at string, start client.Start) string {
 	w.t.Helper()
 	start.At = at
-	id, err := c.Start(ctx, start)
+	sent, err := c.Start(ctx, start)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.locate(id, at)
-	return id
+	w.locate(sent.Run, at)
+	return sent.Run
 }
 
 // locate notes the location of a run a test started.
@@ -311,13 +311,59 @@ func (w *world) list(under string) []string {
 	return names
 }
 
+// receipt reads the receipt c1 was given for a message by its name, as
+// the store holds it: nil while there is none.
 func (w *world) receipt(message string) *run.Receipt {
 	w.t.Helper()
-	r, err := w.client.Receipt(ctx, message)
+	return w.receiptOf(w.c1, message)
+}
+
+// receiptOf reads the receipt a client was given for a message by its
+// name: nil while there is none. A start's name is its run's ID after the
+// client's name.
+func (w *world) receiptOf(as *identity.Identity, message string) *run.Receipt {
+	w.t.Helper()
+	at := store.Receipt("ctl", as.Name, message)
+	data, mark, err := w.owner.Read(ctx, at)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if mark == store.None {
+		return nil
+	}
+	var r run.Receipt
+	if _, err := identity.Read(data, at, w.ctl.Card, as, &r); err != nil {
+		w.t.Fatal(err)
+	}
+	return &r
+}
+
+// sentReceipt reads the receipt of a message a client sent: nil while there is
+// none.
+func (w *world) sentReceipt(sent client.Sent) *run.Receipt {
+	w.t.Helper()
+	r, err := sent.Receipt(ctx)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	return r
+}
+
+// inboxed gives the name of the last message a client has written into the
+// controller's inbox that the controller has yet to take: a client's
+// names sort in the order it sent them.
+func (w *world) inboxed(as *identity.Identity) string {
+	w.t.Helper()
+	last := ""
+	for _, name := range w.list(store.Inbox("ctl")) {
+		if sent, ok := strings.CutPrefix(name, store.Message("ctl", as.Name, "")); ok {
+			last = max(last, sent)
+		}
+	}
+	if last == "" {
+		w.t.Fatalf("%s has no message in the controller's inbox", as.Name)
+	}
+	return last
 }
 
 // dedent takes the common leading tabs off a text written inside a test.

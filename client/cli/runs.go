@@ -584,21 +584,22 @@ func cmdRunStart(e *Env, args []string) error {
 		return err
 	}
 	start.At = names[0]
-	id, err := c.Start(e.ctx, start)
+	sent, err := c.Start(e.ctx, start)
 	if err != nil {
 		return err
 	}
-	return e.started(c, id, &s, start.Life)
+	return e.started(c, sent, &s, start.Life)
 }
 
 // started waits for a start's receipt, for no longer than a controller may
 // take a start sent with the life given. It prints the refusal, or the run's
 // ID, or with --wait or --watch stays until the run ends.
-func (e *Env) started(c *client.Client, id string, s *starting, life time.Duration) error {
-	receipt, err := e.receipt(c, client.StartMessage(id), life)
+func (e *Env) started(c *client.Client, sent client.Sent, s *starting, life time.Duration) error {
+	receipt, err := e.receipt(sent, life)
 	if err != nil {
 		return err
 	}
+	id := sent.Run
 	if !receipt.Taken {
 		if err := e.Print(receipt, func() string { return refusal(receipt) }); err != nil {
 			return err
@@ -645,11 +646,16 @@ func directories(names []string) (bool, error) {
 // waits for: longer than a running controller takes.
 const quiet = 2 * time.Second
 
-// receipt waits for the receipt of a message sent with a life.
-func (e *Env) receipt(c *client.Client, message string, life time.Duration) (*run.Receipt, error) {
+// receipt waits for the receipt of a message sent with a life, taken or
+// refused.
+func (e *Env) receipt(sent client.Sent, life time.Duration) (*run.Receipt, error) {
 	var receipt *run.Receipt
 	err := e.waiting(life, func() (err error) {
-		receipt, err = c.WaitReceipt(e.ctx, message, life, interval)
+		receipt, err = sent.Wait(e.ctx)
+		var refused *client.Refused
+		if errors.As(err, &refused) {
+			receipt, err = refused.Receipt, nil
+		}
 		return err
 	})
 	return receipt, err
@@ -697,11 +703,11 @@ func (e *Env) submit(tree *client.Tree) error {
 	if err != nil {
 		return err
 	}
-	message, err := c.Submit(e.ctx, tree, 0)
+	sent, err := c.Submit(e.ctx, tree, 0)
 	if err != nil {
 		return err
 	}
-	receipt, err := e.receipt(c, message, 0)
+	receipt, err := e.receipt(sent, 0)
 	if err != nil {
 		return err
 	}
@@ -806,7 +812,7 @@ func (e *Env) treeAndDirectory(args []string, made bool) (prefix, dir string, tr
 		return "", "", nil, nil, err
 	}
 	err = e.waiting(0, func() (err error) {
-		tree, err = c.Export(e.ctx, rest[0], 0, interval)
+		tree, err = c.Export(e.ctx, rest[0], 0)
 		return err
 	})
 	if err != nil {
@@ -938,11 +944,11 @@ func cmdRemoveTree(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	message, err := c.RemoveTree(e.ctx, rest[0], 0)
+	sent, err := c.RemoveTree(e.ctx, rest[0], 0)
 	if err != nil {
 		return err
 	}
-	receipt, err := e.receipt(c, message, 0)
+	receipt, err := e.receipt(sent, 0)
 	if err != nil {
 		return err
 	}
@@ -1520,7 +1526,7 @@ func value(args []string, at int) any {
 // answered sends a message and prints what became of it: the receipt. The
 // message is good for the life given with --life, and the command waits for
 // its receipt no longer than a controller may take it.
-func (e *Env) answered(args []string, usage string, takes func(n int) bool, send func(c *client.Client, rest []string, life time.Duration) (string, error)) error {
+func (e *Env) answered(args []string, usage string, takes func(n int) bool, send func(c *client.Client, rest []string, life time.Duration) (client.Sent, error)) error {
 	var lifeText string
 	e.Flags.StringVar(&lifeText, "life", "", "")
 	rest, err := e.Parse(args)
@@ -1542,11 +1548,11 @@ func (e *Env) answered(args []string, usage string, takes func(n int) bool, send
 	if err != nil {
 		return err
 	}
-	message, err := send(c, rest, life)
+	sent, err := send(c, rest, life)
 	if err != nil {
 		return err
 	}
-	receipt, err := e.receipt(c, message, life)
+	receipt, err := e.receipt(sent, life)
 	if err != nil {
 		return err
 	}
@@ -1573,7 +1579,7 @@ func cmdCancel(e *Env, args []string) error {
 		return e.cancelAt(rest[0], lifeText)
 	}
 	return e.answered(args, "name one run by its ID, one location, or a location and a key as /location#key", func(n int) bool { return n == 1 },
-		func(c *client.Client, rest []string, life time.Duration) (string, error) {
+		func(c *client.Client, rest []string, life time.Duration) (client.Sent, error) {
 			return c.Cancel(e.ctx, rest[0], life)
 		})
 }
@@ -1602,11 +1608,11 @@ func (e *Env) cancelAt(location, lifeText string) error {
 	var lines []string
 	refused := false
 	for _, r := range runs {
-		message, err := c.Cancel(e.ctx, r.ID, life)
+		sent, err := c.Cancel(e.ctx, r.ID, life)
 		if err != nil {
 			return err
 		}
-		receipt, err := e.receipt(c, message, life)
+		receipt, err := e.receipt(sent, life)
 		if err != nil {
 			return err
 		}
@@ -1656,13 +1662,13 @@ func (e *Env) runAt(c *client.Client, text string) (string, error) {
 
 func cmdSend(e *Env, args []string) error {
 	return e.answered(args, "name a run or a location, then an event, and optionally its data", func(n int) bool { return n == 2 || n == 3 },
-		func(c *client.Client, rest []string, life time.Duration) (string, error) {
+		func(c *client.Client, rest []string, life time.Duration) (client.Sent, error) {
 			to, err := c.Address(e.ctx, rest[0])
 			if errors.Is(err, client.ErrOthers) {
-				return "", err
+				return client.Sent{}, err
 			}
 			if err != nil {
-				return "", Mistake("%v", err)
+				return client.Sent{}, Mistake("%v", err)
 			}
 			return c.Send(e.ctx, to, rest[1], value(rest, 2), life)
 		})
@@ -1670,7 +1676,7 @@ func cmdSend(e *Env, args []string) error {
 
 func cmdReply(e *Env, args []string) error {
 	return e.answered(args, "name a run, the ticket, and optionally the answer", func(n int) bool { return n == 2 || n == 3 },
-		func(c *client.Client, rest []string, life time.Duration) (string, error) {
+		func(c *client.Client, rest []string, life time.Duration) (client.Sent, error) {
 			return c.Reply(e.ctx, rest[0], rest[1], value(rest, 2), life)
 		})
 }

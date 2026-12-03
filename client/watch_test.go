@@ -54,7 +54,7 @@ func TestStandingChartIsFoundAndUsed(t *testing.T) {
 	for n := 1; n <= 2; n++ {
 		message, _ := l.Send(ctx, addressOf(t, l.Client, id), "go", map[string]any{"n": n}, 0)
 		waitFor(t, l, func([]*client.Run) string {
-			if r, _ := l.Receipt(ctx, message); r != nil && r.Acted != nil && *r.Acted {
+			if r, _ := message.Receipt(ctx); r != nil && r.Acted != nil && *r.Acted {
 				return "acted"
 			}
 			return ""

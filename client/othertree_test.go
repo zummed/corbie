@@ -38,7 +38,7 @@ func submitted(t *testing.T, c *client.Client, dir, at string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := c.WaitReceipt(ctx, message, 0, interval); err != nil || !r.Taken {
+	if r, err := message.Wait(ctx); err != nil || !r.Taken {
 		t.Fatalf("the submit gave %+v (%v)", r, err)
 	}
 }
@@ -102,21 +102,21 @@ func Test_agent_tool_calls_a_machine_of_another_tree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Taken(ctx, first, 0, interval); err != nil {
+	if err := l.Taken(ctx, first.Run, 0, interval); err != nil {
 		t.Fatal(err)
 	}
 	changed := netops("/x/agents/support")
 	changed["tools/show.yaml"] = strings.NewReplacer("Run one show", "Run any show", "command: string }", `command: string, vrf: "string?" }`).Replace(changed["tools/show.yaml"])
 	submitted(t, ops, house(t, changed), "/netops")
 	close(gate)
-	if r := wait(t, l, first); r.Status != "done" {
+	if r := wait(t, l, first.Run); r.Status != "done" {
 		t.Fatalf("the agent ended %s: %s", r.Status, r.Error)
 	}
 	second, err := l.Start(ctx, client.Start{At: "/x/agents/support", Input: map[string]any{"question": "q"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, second); r.Status != "done" {
+	if r := wait(t, l, second.Run); r.Status != "done" {
 		t.Fatalf("the second agent ended %s: %s", r.Status, r.Error)
 	}
 	was := map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}},
@@ -164,7 +164,7 @@ func Test_agent_tool_of_another_tree_that_cannot_be_read(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r := wait(t, l, id); r.Status != "failed" || !strings.Contains(r.Error, c.want) {
+		if r := wait(t, l, id.Run); r.Status != "failed" || !strings.Contains(r.Error, c.want) {
 			t.Errorf("%s: the agent ended %s: %s", c.name, r.Status, r.Error)
 		}
 	}
@@ -172,7 +172,7 @@ func Test_agent_tool_of_another_tree_that_cannot_be_read(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := team.Wait(ctx, id, interval); err != nil || r.Status != "failed" ||
+	if r, err := team.Wait(ctx, id.Run, interval); err != nil || r.Status != "failed" ||
 		!strings.Contains(r.Error, "tools.show.call: ") || !strings.Contains(r.Error, `the ceiling of the client "team"`) {
 		t.Errorf("an agent whose ceiling lacks send: ended %+v (%v)", r, err)
 	}
@@ -181,7 +181,7 @@ func Test_agent_tool_of_another_tree_that_cannot_be_read(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" {
+	if r := wait(t, l, id.Run); r.Status != "done" {
 		t.Errorf("an agent whose tool is not offered ended %s: %s", r.Status, r.Error)
 	}
 }

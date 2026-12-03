@@ -1530,7 +1530,7 @@ func cmdClientSecretSet(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	return e.setting(c, func() (string, error) { return c.SetSecret(e.ctx, *at, name, given, 0) })
+	return e.setting(func() (client.Sent, error) { return c.SetSecret(e.ctx, *at, name, given, 0) })
 }
 
 func cmdClientSecretRemove(e *Env, args []string) error {
@@ -1549,7 +1549,7 @@ func cmdClientSecretRemove(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	return e.setting(c, func() (string, error) { return c.RemoveSecret(e.ctx, *at, rest[0], 0) })
+	return e.setting(func() (client.Sent, error) { return c.RemoveSecret(e.ctx, *at, rest[0], 0) })
 }
 
 func cmdClientValueSet(e *Env, args []string) error {
@@ -1571,7 +1571,7 @@ func cmdClientValueSet(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	return e.setting(c, func() (string, error) { return c.SetValue(e.ctx, *at, rest[0], rest[1], 0) })
+	return e.setting(func() (client.Sent, error) { return c.SetValue(e.ctx, *at, rest[0], rest[1], 0) })
 }
 
 func cmdClientValueRemove(e *Env, args []string) error {
@@ -1590,7 +1590,7 @@ func cmdClientValueRemove(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	return e.setting(c, func() (string, error) { return c.RemoveValue(e.ctx, *at, rest[0], 0) })
+	return e.setting(func() (client.Sent, error) { return c.RemoveValue(e.ctx, *at, rest[0], 0) })
 }
 
 // cmdClientShow prints which client the command is sent as: this config's,
@@ -1630,8 +1630,8 @@ func cmdClientValueList(e *Env, args []string) error {
 
 // setting sends a client's set or remove and prints the answer: taken, or
 // refused with the reason. It fails when the answer is refused.
-func (e *Env) setting(c *client.Client, send func() (string, error)) error {
-	receipt, err := e.sendSetting(c, send)
+func (e *Env) setting(send func() (client.Sent, error)) error {
+	receipt, err := e.sendSetting(send)
 	if err != nil {
 		return err
 	}
@@ -1640,12 +1640,12 @@ func (e *Env) setting(c *client.Client, send func() (string, error)) error {
 
 // sendSetting sends a client's set, remove or list and gives the receipt
 // of one that was taken. One refused is printed, and the command fails.
-func (e *Env) sendSetting(c *client.Client, send func() (string, error)) (*run.Receipt, error) {
-	message, err := send()
+func (e *Env) sendSetting(send func() (client.Sent, error)) (*run.Receipt, error) {
+	sent, err := send()
 	if err != nil {
 		return nil, err
 	}
-	receipt, err := e.receipt(c, message, 0)
+	receipt, err := e.receipt(sent, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -1672,7 +1672,7 @@ func (e *Env) clientList(args []string, values bool) error {
 	if values {
 		list = c.ListValues
 	}
-	receipt, err := e.sendSetting(c, func() (string, error) { return list(e.ctx, 0) })
+	receipt, err := e.sendSetting(func() (client.Sent, error) { return list(e.ctx, 0) })
 	if err != nil {
 		return err
 	}

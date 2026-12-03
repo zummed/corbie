@@ -54,7 +54,7 @@ func TestRunThroughTheStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle()
-	if r := w.receipt(message); r == nil || !r.Taken || r.Acted == nil || !*r.Acted {
+	if r := w.sentReceipt(message); r == nil || !r.Taken || r.Acted == nil || !*r.Acted {
 		t.Fatalf("the receipt for open is %+v", r)
 	}
 	head = w.head(id)
@@ -78,7 +78,7 @@ func TestRunThroughTheStore(t *testing.T) {
 	// An event it has no rule for is dropped, and the receipt says so.
 	message, _ = w.client.Send(ctx, w.to(id), "open", nil, 0)
 	w.settle()
-	if r := w.receipt(message); r == nil || !r.Taken || r.Acted == nil || *r.Acted {
+	if r := w.sentReceipt(message); r == nil || !r.Taken || r.Acted == nil || *r.Acted {
 		t.Fatalf("the receipt for an event with no rule is %+v", r)
 	}
 
@@ -87,13 +87,13 @@ func TestRunThroughTheStore(t *testing.T) {
 	right, _ := w.client.Reply(ctx, id, ticket, 42, 0)
 	again, _ := w.client.Reply(ctx, id, ticket, 7, 0)
 	w.settle()
-	if r := w.receipt(wrong); r == nil || r.Taken {
+	if r := w.sentReceipt(wrong); r == nil || r.Taken {
 		t.Fatalf("the receipt for a wrong ticket is %+v", r)
 	}
-	if r := w.receipt(right); r == nil || !r.Taken {
+	if r := w.sentReceipt(right); r == nil || !r.Taken {
 		t.Fatalf("the receipt for the answer is %+v", r)
 	}
-	if r := w.receipt(again); r == nil || r.Taken {
+	if r := w.sentReceipt(again); r == nil || r.Taken {
 		t.Fatalf("the receipt for a second answer is %+v", r)
 	}
 
@@ -142,7 +142,7 @@ func TestTimerEndsTheWait(t *testing.T) {
 	// An answer after the end is refused.
 	message, _ := w.client.Reply(ctx, id, "whatever", 1, 0)
 	w.settle()
-	if r := w.receipt(message); r == nil || r.Taken {
+	if r := w.sentReceipt(message); r == nil || r.Taken {
 		t.Fatalf("an answer to an ended run got %+v", r)
 	}
 	if n := len(w.steps(id)); n != 3 {

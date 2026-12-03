@@ -989,14 +989,14 @@ func Test_agent_tool_that_calls_shows_the_whole_result(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r, err := l.WaitReceipt(ctx, message, 0, client.LocalInterval); err != nil || !r.Taken {
+		if r, err := message.Wait(ctx); err != nil || !r.Taken {
 			t.Fatalf("the tree: %+v %v", r, err)
 		}
 		id, err := l.Start(ctx, client.Start{At: "/a/sums", Input: map[string]any{"question": "what is 41?"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r := wait(t, l, id); r.Status != "done" {
+		if r := wait(t, l, id.Run); r.Status != "done" {
 			t.Fatalf("the agent ended %s: %s", r.Status, r.Error)
 		}
 		shown := jsonOf(m.Calls[1])
@@ -1030,14 +1030,14 @@ func Test_agent_tool_that_sends_is_done_once_written(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := l.WaitReceipt(ctx, message, 0, client.LocalInterval); err != nil || !r.Taken {
+	if r, err := message.Wait(ctx); err != nil || !r.Taken {
 		t.Fatalf("the tree: %+v %v", r, err)
 	}
 	id, err := l.Start(ctx, client.Start{At: "/a/sums", Input: map[string]any{"question": "tell the room 41"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" || r.Output.(map[string]any)["reply"] != "told it" {
+	if r := wait(t, l, id.Run); r.Status != "done" || r.Output.(map[string]any)["reply"] != "told it" {
 		t.Fatalf("the agent ended %s: %s %v", r.Status, r.Error, r.Output)
 	}
 	if got, err := l.Show(ctx, waitForFinished(t, l, "room")); err != nil || got.Title != "room 41" || got.Status != "done" {

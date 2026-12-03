@@ -47,7 +47,7 @@ func (w *world) clientSend(c *client.Client, to, event string, data any) *run.Re
 		w.t.Fatal(err)
 	}
 	w.settle()
-	r, err := c.Receipt(ctx, message)
+	r, err := message.Receipt(ctx)
 	if err != nil || r == nil {
 		w.t.Fatalf("no receipt for the send to %s: %v", to, err)
 	}
@@ -283,18 +283,19 @@ func Test_controller_client_send_receipt_names_the_run_and_whether_it_acted(t *t
 	}
 	to := machine.Address{At: "/t/room", Key: new(string)}
 	*to.Key = "k"
-	message, err := w.client.Send(ctx, to, "nothing", nil, time.Hour)
+	sent, err := w.client.Send(ctx, to, "nothing", nil, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
+	message := w.inboxed(w.c1)
 	w.settle()
-	if r := w.receipt(message); !r.Taken || r.Run != runs[0] || r.Acted == nil || *r.Acted {
+	if r := w.sentReceipt(sent); !r.Taken || r.Run != runs[0] || r.Acted == nil || *r.Acted {
 		t.Fatalf("the receipt of an event with no rule is %+v", r)
 	}
-	again := *w.receipt(message)
+	again := *w.sentReceipt(sent)
 	w.leave(w.c1, message, &run.Message{Kind: run.KindSend, To: &to, Event: &machine.Event{Name: "nothing"}})
 	w.settle()
-	if r := w.receipt(message); r.Taken != again.Taken || r.Run != again.Run || len(w.steps(runs[0])) != 2 {
+	if r := w.sentReceipt(sent); r.Taken != again.Taken || r.Run != again.Run || len(w.steps(runs[0])) != 2 {
 		t.Fatalf("sent again, the receipt is %+v and the run took %d steps", r, len(w.steps(runs[0])))
 	}
 }
@@ -424,12 +425,13 @@ func Test_controller_limit_runs_caps_a_transient_location(t *testing.T) {
 		  b: { end: done }
 	`})
 	start := func() *run.Receipt {
-		id, err := w.client.Start(ctx, client.Start{At: "/t/bell"})
+		started, err := w.client.Start(ctx, client.Start{At: "/t/bell"})
 		if err != nil {
 			t.Fatal(err)
 		}
+		id := started.Run
 		w.settle()
-		r, err := w.client.Receipt(ctx, strings.SplitN(id, "/", 2)[1])
+		r, err := started.Receipt(ctx)
 		if err != nil || r == nil {
 			t.Fatalf("no receipt for %s: %v", id, err)
 		}
@@ -480,10 +482,11 @@ func Test_controller_limit_runs_transient_start_stopped_after_every_write(t *tes
 		  a: { on: { rang: b } }
 		  b: { end: done }
 	`})
-		id, err := w.client.Start(ctx, client.Start{At: "/t/bell"})
+		started, err := w.client.Start(ctx, client.Start{At: "/t/bell"})
 		if err != nil {
 			t.Fatal(err)
 		}
+		id := started.Run
 		inner := w.ctrl.Store
 		s := &stopping{Store: inner}
 		s.left.Store(n)
@@ -497,7 +500,7 @@ func Test_controller_limit_runs_transient_start_stopped_after_every_write(t *tes
 		w.ctrl = controller.New(w.ctl, inner, controller.Reads{})
 		w.ctrl.Now = w.clock
 		w.settle()
-		r, err := w.client.Receipt(ctx, strings.SplitN(id, "/", 2)[1])
+		r, err := started.Receipt(ctx)
 		if err != nil || r == nil || !r.Taken {
 			t.Fatalf("stopped after %d writes, the start gave %+v %v", n, r, err)
 		}
@@ -667,7 +670,7 @@ func Test_controller_client_send_stopped_after_every_write(t *testing.T) {
 		w.rooms(nil)
 		key := "k"
 		texts := []string{"one", "bye", "two"}
-		var messages []string
+		var messages []client.Sent
 		for _, text := range texts {
 			message, err := w.client.Send(ctx, machine.Address{At: "/t/room", Key: &key}, "said", map[string]any{"text": text}, time.Hour)
 			if err != nil {
@@ -700,7 +703,7 @@ func Test_controller_client_send_stopped_after_every_write(t *testing.T) {
 			}
 		}
 		for i, text := range texts {
-			r := w.receipt(messages[i])
+			r := w.sentReceipt(messages[i])
 			if r == nil || r.Taken != (told[text] == 1) || told[text] > 1 {
 				t.Fatalf("stopped after %d writes, %s was given %d times and its receipt is %+v", n, text, told[text], r)
 			}
@@ -742,7 +745,7 @@ func Test_controller_client_send_done_again_after_a_stop_is_delivered(t *testing
 		if len(runs) != 1 || !slices.Equal(w.told(runs[0]), []string{"hi"}) {
 			t.Fatalf("stopped after %d writes the runs are %v", n, runs)
 		}
-		if r := w.receipt(message); r == nil || !r.Taken || r.Run != runs[0] {
+		if r := w.sentReceipt(message); r == nil || !r.Taken || r.Run != runs[0] {
 			t.Fatalf("stopped after %d writes the receipt is %+v", n, r)
 		}
 		if left := w.list(store.Inbox("ctl")); len(left) != 0 {

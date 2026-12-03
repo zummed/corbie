@@ -83,7 +83,7 @@ func Test_controller_cancel_or_timeout_beats_events_in_one_step(t *testing.T) {
 	if len(steps) != 2 || last.State.Status != run.Cancelled || len(last.Events) != 1 {
 		t.Fatalf("after an event and a cancel there are %d steps, the last %s with %q", len(steps), last.State.Status, events(last))
 	}
-	if r := w.receipt(event); r == nil || r.Taken {
+	if r := w.sentReceipt(event); r == nil || r.Taken {
 		t.Fatalf("the event that sorted ahead of the cancel got %+v", r)
 	}
 }
@@ -201,7 +201,7 @@ func Test_controller_message_for_removed_run_dropped(t *testing.T) {
 	if left := append(w.list(store.Inbox("ctl")), w.wakes()...); len(left) != 0 {
 		t.Fatalf("messages and wakes for a run that is gone were left: %v", left)
 	}
-	if r := w.receipt(message); r == nil || r.Taken || !strings.Contains(r.Refused, "no such run") {
+	if r := w.sentReceipt(message); r == nil || r.Taken || !strings.Contains(r.Refused, "no such run") {
 		t.Fatalf("the client's message for a run that is gone got %+v", r)
 	}
 }
@@ -217,7 +217,8 @@ func Test_controller_refusal_receipt_written_before_message_deleted(t *testing.T
 	w.mu.Lock()
 	w.ops = nil
 	w.mu.Unlock()
-	message, _ := w.client.Send(ctx, w.to(id), "tick", nil, 0) // for a run that has ended
+	_, _ = w.client.Send(ctx, w.to(id), "tick", nil, 0) // for a run that has ended
+	message := w.inboxed(w.c1)
 	w.settle()
 	receiptAt, deleteAt := -1, -1
 	w.mu.Lock()
@@ -241,7 +242,8 @@ func Test_controller_repeated_message_recognised_by_fresh_controller(t *testing.
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
-	message, _ := w.client.Send(ctx, w.to(id), "tick", nil, 0)
+	_, _ = w.client.Send(ctx, w.to(id), "tick", nil, 0)
+	message := w.inboxed(w.c1)
 	w.settle()
 	// A controller started afresh, which remembers nothing, is given the
 	// same message again; and the same start again.

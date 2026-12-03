@@ -141,7 +141,7 @@ func (c caller) place(src string, files map[string]string) string {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	receipt, err := c.client.WaitReceipt(ctx, message, time.Minute, 10*time.Millisecond)
+	receipt, err := message.Wait(ctx)
 	if err != nil || !receipt.Taken {
 		c.t.Fatalf("the submit of %s has the receipt %+v: %v", at, receipt, err)
 	}

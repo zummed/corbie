@@ -71,10 +71,11 @@ func Test_controller_submit_carried_on_only_as_entered_and_allowed(t *testing.T)
 		w.enrol(c2, permission.Layer{Allow: []string{"network", "at:/t"}}, nil)
 		cl := w.clientOf(c2)
 		tree := w.tree("/t", "", map[string]string{"/t/m": plain}, map[string]string{"one.js": "return 1"})
-		name, err := cl.Submit(ctx, tree, 0)
+		sent, err := cl.Submit(ctx, tree, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
+		name := w.inboxed(c2)
 		w.settle()
 		first := hashAt(w, "/t/m")
 		// A day later the receipt is gone, and the tree's entry still names
@@ -96,7 +97,7 @@ func Test_controller_submit_carried_on_only_as_entered_and_allowed(t *testing.T)
 		if got := hashAt(w, "/t/m"); got != first {
 			t.Errorf("with the ceiling kept %v, a message under a used name changed the file at /t/m to %q", ceilingKept, got)
 		}
-		if r, _ := cl.Receipt(ctx, name); r == nil || r.Taken {
+		if r, _ := sent.Receipt(ctx); r == nil || r.Taken {
 			t.Errorf("with the ceiling kept %v, the reused name's receipt is %+v", ceilingKept, r)
 		}
 		if left := w.list(store.Inbox("ctl")); len(left) > 0 {
@@ -132,7 +133,7 @@ func Test_controller_submit_carried_on_only_as_entered_and_allowed(t *testing.T)
 		}
 		w.tick(run.MessageLife + identity.ClockAllowance + time.Minute)
 		w.settle()
-		r, _ := cl.Receipt(ctx, message)
+		r, _ := message.Receipt(ctx)
 		recorded := hashAt(w, "/t/m") != ""
 		switch {
 		case ceilingKept && (r == nil || !r.Taken || !recorded):

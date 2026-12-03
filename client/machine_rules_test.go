@@ -641,7 +641,7 @@ func Test_machine_title_is_filled_in_when_the_run_starts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := l.WaitReceipt(ctx, message, 0, 20*time.Millisecond); err != nil || !r.Taken {
+	if r, err := message.Wait(ctx); err != nil || !r.Taken {
 		t.Fatalf("the tree's receipt is %+v: %v", r, err)
 	}
 	if _, err := l.Start(ctx, client.Start{At: "/titles/sender"}); err != nil {

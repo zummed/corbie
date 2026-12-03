@@ -57,7 +57,7 @@ func (e *Exported) check(prefix string) error {
 
 // Export gives the files of the tree at a prefix, which only the tree's
 // client is given. A refusal is an error.
-func (c *Client) Export(ctx context.Context, prefix string, life, interval time.Duration) (*Exported, error) {
+func (c *Client) Export(ctx context.Context, prefix string, life time.Duration) (*Exported, error) {
 	if c.remote != nil {
 		out, err := c.remote.export(ctx, prefix)
 		if err != nil {
@@ -69,16 +69,16 @@ func (c *Client) Export(ctx context.Context, prefix string, life, interval time.
 		return nil, err
 	}
 	msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: prefix, Export: true}}
-	message := c.sender.Next(c.Now())
-	if err := c.send(ctx, message, life, msg); err != nil {
-		return nil, err
-	}
-	receipt, err := c.WaitReceipt(ctx, message, life, interval)
+	sent, err := c.sendNamed(ctx, c.sender.Next(c.Now()), life, msg)
 	if err != nil {
 		return nil, err
 	}
-	if !receipt.Taken || receipt.Tree == nil {
-		return nil, fmt.Errorf("%w: %s", ErrRefused, receipt.Refused)
+	receipt, err := sent.Wait(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if receipt.Tree == nil {
+		return nil, fmt.Errorf("the controller's answer to the export of %s holds no tree", prefix)
 	}
 	out := &Exported{Version: receipt.Tree.Version, Files: map[string][]byte{}}
 	paths := slices.Sorted(maps.Keys(receipt.Tree.Files))

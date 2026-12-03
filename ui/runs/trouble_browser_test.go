@@ -60,7 +60,7 @@ func newTrouble(t *testing.T) *troubled {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids[name] = id
+		ids[name] = id.Run
 	}
 	for _, name := range []string{"fails", "denied", "slow-child", "logs"} {
 		finished(t, l.Client, ids[name])

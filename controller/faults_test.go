@@ -227,10 +227,10 @@ func Test_controller_loser_of_step_carries_out_winners_entry(t *testing.T) {
 	w.ops = nil
 	w.mu.Unlock()
 	w.settle()
-	if r := w.receipt(first); r == nil || !r.Taken {
+	if r := w.sentReceipt(first); r == nil || !r.Taken {
 		t.Fatalf("the first answer's receipt: %+v", r)
 	}
-	if r, _ := other.Receipt(ctx, second); r == nil || r.Taken || !strings.Contains(r.Refused, "already answered") {
+	if r, _ := second.Receipt(ctx); r == nil || r.Taken || !strings.Contains(r.Refused, "already answered") {
 		t.Fatalf("the second answer's receipt: %+v", r)
 	}
 	stepAt, receiptAt := -1, -1
@@ -258,7 +258,8 @@ func TestEventSentTwiceIsTakenOnce(t *testing.T) {
 	w := newWorld(t)
 	id := w.submit(kept, nil, nil)
 	w.settle()
-	message, _ := w.client.Send(ctx, w.to(id), "tick", nil, 0)
+	_, _ = w.client.Send(ctx, w.to(id), "tick", nil, 0)
+	message := w.inboxed(w.c1)
 	w.settle()
 	if head := w.head(id); head.Step != 2 {
 		t.Fatalf("the event was not taken: %+v", head)

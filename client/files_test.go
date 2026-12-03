@@ -260,7 +260,7 @@ func TestStartCarryingABlobThatIsNotThereSendsNothing(t *testing.T) {
 		// A good one beside it is not copied either.
 		input := map[string]any{"good": map[string]any{"$blob": "report", "run": a.ID}, "bad": shown}
 		if id, err := l.Start(ctx, client.Start{At: at, Input: input}); err == nil {
-			t.Errorf("a start carrying %s was sent as %s", what, id)
+			t.Errorf("a start carrying %s was sent as %s", what, id.Run)
 		} else if what == "a path that names nothing" && !errors.Is(err, client.ErrNoFile) {
 			t.Errorf("a start carrying %s was refused with %v", what, err)
 		}

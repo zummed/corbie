@@ -87,18 +87,28 @@ func Test_client_receipt_for_another_message_not_believed(t *testing.T) {
 		t.Fatalf("the refused start is shown as %+v, %v", r, err)
 	}
 	a.put(store.Receipt("controller", "client", message(good)), value, nil)
-	a.put(store.Receipt("controller", "client", "a-cancel"), value, nil)
 	if r, err := a.Show(ctx, good); !errors.Is(err, identity.ErrAltered) {
 		t.Fatalf("a receipt moved from another message was believed: the run is shown as %+v, %v", r, err)
 	}
-	if receipt, err := a.Receipt(ctx, "a-cancel"); !errors.Is(err, identity.ErrAltered) {
+	cancel := func() client.Sent {
+		t.Helper()
+		sent, err := a.Cancel(ctx, a.named("0000000003"), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sent
+	}
+	sent := cancel()
+	a.put(store.Receipt("controller", "client", a.lastSent()), value, nil)
+	if receipt, err := sent.Receipt(ctx); !errors.Is(err, identity.ErrAltered) {
 		t.Fatalf("a receipt moved from another message was believed: %+v, %v", receipt, err)
 	}
 	// One signed by somebody else is no better.
-	at = store.Receipt("controller", "client", "another")
+	sent = cancel()
+	at = store.Receipt("controller", "client", a.lastSent())
 	value, err = a.run.Write(at, time.Now(), time.Time{}, &run.Receipt{Taken: true}, a.ID.Card)
 	a.put(at, value, err)
-	if receipt, err := a.Receipt(ctx, "another"); !errors.Is(err, identity.ErrAltered) {
+	if receipt, err := sent.Receipt(ctx); !errors.Is(err, identity.ErrAltered) {
 		t.Fatalf("a receipt the controller did not sign was believed: %+v, %v", receipt, err)
 	}
 }
@@ -148,7 +158,7 @@ func Test_client_waiting_status_only_before_taken_up(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := a.Show(ctx, sent); err != nil || got.Status != run.Waiting || got.Step != 0 || got.Jobs+got.Timers+len(got.Tickets) != 0 {
+	if got, err := a.Show(ctx, sent.Run); err != nil || got.Status != run.Waiting || got.Step != 0 || got.Jobs+got.Timers+len(got.Tickets) != 0 {
 		t.Fatalf("a run sent and not taken up is shown as %+v, %v", got, err)
 	}
 
@@ -253,7 +263,7 @@ func TestUnstartedRunIsWaitingOnlyWhileItsStartIsGood(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := a.Show(ctx, sent); err != nil || r.Status != run.Waiting {
+	if r, err := a.Show(ctx, sent.Run); err != nil || r.Status != run.Waiting {
 		t.Fatalf("a start just sent is shown as %+v, %v", r, err)
 	}
 	// A wait for a start to be taken lasts as long as a controller may take
@@ -264,7 +274,7 @@ func TestUnstartedRunIsWaitingOnlyWhileItsStartIsGood(t *testing.T) {
 		t.Fatal(err)
 	}
 	within, cancelShort := context.WithTimeout(ctx, 300*time.Millisecond)
-	if err := a.Taken(within, short, 50*time.Millisecond, time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+	if err := a.Taken(within, short.Run, 50*time.Millisecond, time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a wait for a start good for 50ms to be taken, 300ms on, gave %v", err)
 	}
 	cancelShort()
@@ -276,7 +286,7 @@ func TestUnstartedRunIsWaitingOnlyWhileItsStartIsGood(t *testing.T) {
 		return time.Now().Add(50*time.Millisecond + 2*identity.ClockAllowance + time.Second)
 	}
 	within, cancelShort = context.WithTimeout(ctx, 5*time.Second)
-	if err := a.Taken(within, short, 50*time.Millisecond, time.Millisecond); !errors.Is(err, client.ErrNeverTaken) || within.Err() != nil {
+	if err := a.Taken(within, short.Run, 50*time.Millisecond, time.Millisecond); !errors.Is(err, client.ErrNeverTaken) || within.Err() != nil {
 		t.Fatalf("a wait for a start good for 50ms to be taken gave %v", err)
 	}
 	cancelShort()
@@ -286,7 +296,7 @@ func TestUnstartedRunIsWaitingOnlyWhileItsStartIsGood(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Show(ctx, ahead); !errors.Is(err, client.ErrNeverTaken) {
+	if _, err := a.Show(ctx, ahead.Run); !errors.Is(err, client.ErrNeverTaken) {
 		t.Fatalf("a start named a day ahead is shown as %v", err)
 	}
 	// The start's time passes with no controller.
@@ -296,8 +306,10 @@ func TestUnstartedRunIsWaitingOnlyWhileItsStartIsGood(t *testing.T) {
 	within, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for what, wait := range map[string]func() (*client.Run, error){
-		"a wait":   func() (*client.Run, error) { return a.Wait(within, sent, time.Millisecond) },
-		"a follow": func() (*client.Run, error) { return a.Follow(within, sent, time.Millisecond, func(client.Entry) {}) },
+		"a wait": func() (*client.Run, error) { return a.Wait(within, sent.Run, time.Millisecond) },
+		"a follow": func() (*client.Run, error) {
+			return a.Follow(within, sent.Run, time.Millisecond, func(client.Entry) {})
+		},
 	} {
 		if r, err := wait(); !errors.Is(err, client.ErrNeverTaken) || !strings.Contains(err.Error(), "never taken up") || within.Err() != nil {
 			t.Fatalf("%s on a start past its time gave %+v, %v", what, r, err)
@@ -375,8 +387,7 @@ func Test_client_start_uploads_side_by_side(t *testing.T) {
 	a := arrange(t)
 	u := &uploads{Store: a.hooked}
 	c := client.New(a.ID, a.ctl.Card, u)
-	message, err := c.Submit(ctx, tree, 0)
-	if err != nil {
+	if _, err := c.Submit(ctx, tree, 0); err != nil {
 		t.Fatal(err)
 	}
 	if most := u.most.Load(); most < 2 || most > store.SideBySide {
@@ -385,7 +396,7 @@ func Test_client_start_uploads_side_by_side(t *testing.T) {
 	if u.messages.Load() != 1 || u.openAt.Load() != 0 || u.madeAt.Load() != definitions {
 		t.Fatalf("the submit was sent with %d blob writes open and %d of %d made", u.openAt.Load(), u.madeAt.Load(), definitions)
 	}
-	if names, err := a.owner.List(ctx, store.Uploaded("controller", "client", message)); err != nil || len(names) != definitions {
+	if names, err := a.owner.List(ctx, store.Uploaded("controller", "client", a.lastSent())); err != nil || len(names) != definitions {
 		t.Fatalf("the submit's uploads are %d blobs, %v", len(names), err)
 	}
 	u = &uploads{Store: a.hooked}
@@ -400,7 +411,7 @@ func Test_client_start_uploads_side_by_side(t *testing.T) {
 	if u.messages.Load() != 1 || u.openAt.Load() != 0 || u.madeAt.Load() != inputs {
 		t.Fatalf("the start was sent with %d blob writes open and %d of %d made", u.openAt.Load(), u.madeAt.Load(), inputs)
 	}
-	if names, err := a.owner.List(ctx, store.Blobs("controller", id)); err != nil || len(names) != inputs {
+	if names, err := a.owner.List(ctx, store.Blobs("controller", id.Run)); err != nil || len(names) != inputs {
 		t.Fatalf("the run's record holds %d blobs, %v", len(names), err)
 	}
 
@@ -481,9 +492,12 @@ func Test_client_read_lists_clients_that_read_the_records(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := wall.WaitReceipt(ctx, cancel, 0, 20*time.Millisecond); err != nil || r.Taken ||
-		!strings.Contains(r.Refused, "only that client cancels it") || !strings.Contains(r.Refused, l.ID.Name) {
-		t.Fatalf("the reader's cancel gave %+v (%v)", r, err)
+	wall.Interval = 20 * time.Millisecond
+	_, err = cancel.Wait(ctx)
+	var refusal *client.Refused
+	if !errors.As(err, &refusal) || refusal.Receipt.Taken ||
+		!strings.Contains(refusal.Receipt.Refused, "only that client cancels it") || !strings.Contains(refusal.Receipt.Refused, l.ID.Name) {
+		t.Fatalf("the reader's cancel gave %v", err)
 	}
 	if _, err := wall.Reply(ctx, id, tickets["open"], "from the wall", 0); err != nil {
 		t.Fatal(err)

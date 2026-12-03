@@ -145,7 +145,7 @@ func submit(t *testing.T, config string, s store.Store, ctl *identity.Identity, 
 	if _, err := corbiectl.New(ctl, s, corbiectl.Reads{}).Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if receipt, err := c.WaitReceipt(ctx, message, time.Minute, 10*time.Millisecond); err != nil || !receipt.Taken {
+	if receipt, err := message.Wait(ctx); err != nil || !receipt.Taken {
 		t.Fatalf("the submit answered %+v, %v", receipt, err)
 	}
 }

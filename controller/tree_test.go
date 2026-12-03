@@ -73,7 +73,7 @@ func (w *world) submitTree(c *client.Client, tree *client.Tree) *run.Receipt {
 		w.t.Fatal(err)
 	}
 	w.settle()
-	r, err := c.Receipt(ctx, message)
+	r, err := message.Receipt(ctx)
 	if err != nil || r == nil {
 		w.t.Fatalf("the submit has no receipt: %v", err)
 	}
@@ -162,11 +162,11 @@ func Test_controller_submit_is_refused_naming_the_tree(t *testing.T) {
 	// A submit taken after a later one of the same tree is refused.
 	var messages []string
 	for range 2 {
-		message, err := w.client.Submit(ctx, at("/home"), 0)
+		_, err := w.client.Submit(ctx, at("/home"), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		messages = append(messages, store.Message("ctl", "c1", message))
+		messages = append(messages, store.Message("ctl", "c1", w.inboxed(w.c1)))
 	}
 	earlier, _, err := w.owner.Read(ctx, messages[0])
 	if err != nil {
@@ -258,7 +258,7 @@ func Test_controller_singleton_restart_has_no_overlap(t *testing.T) {
 		w.settle()
 		w.tick(time.Second)
 	}
-	done := w.receipt(message).Tree
+	done := w.sentReceipt(message).Tree
 	second := done.Locations[0].Run
 	if done.Locations[0].What != "restarted" || !slices.Equal(done.Cancelled, []string{first}) {
 		t.Fatalf("the submit did %+v", done)
@@ -280,7 +280,7 @@ func Test_controller_singleton_restart_has_no_overlap(t *testing.T) {
 	}
 	// Started again twice before the running run has ended, the second
 	// start waits for that run too, and the first is left.
-	var messages []string
+	var messages []client.Sent
 	for _, title := range []string{"twice", "thrice"} {
 		message, err := w.client.Submit(ctx, w.tree("/s", "", map[string]string{"/s": strings.Replace(changed, "changed", title, 1)}, nil), 0)
 		if err != nil {
@@ -292,7 +292,7 @@ func Test_controller_singleton_restart_has_no_overlap(t *testing.T) {
 		w.settle()
 		w.tick(time.Second)
 	}
-	left, third := w.receipt(messages[0]).Tree.Locations[0].Run, w.receipt(messages[1]).Tree.Locations[0].Run
+	left, third := w.sentReceipt(messages[0]).Tree.Locations[0].Run, w.sentReceipt(messages[1]).Tree.Locations[0].Run
 	ended, began = -1, -1
 	for i, op := range w.noted() {
 		switch {
@@ -322,7 +322,7 @@ func Test_controller_a_moved_line_is_recorded(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.settle()
-		return id
+		return id.Run
 	}
 	line := func(id string) string {
 		def, err := machine.Load(ctx, w.owner, w.latest(id).State.Definition)
@@ -397,12 +397,13 @@ func Test_controller_client_starts_its_own_transient_locations(t *testing.T) {
 		t.Fatalf("a file whose marked job has no hook before it: %+v", done.Locations)
 	}
 	start := func(c *client.Client, at string) string {
-		id, err := c.Start(ctx, client.Start{At: at})
+		started, err := c.Start(ctx, client.Start{At: at})
 		if err != nil {
 			t.Fatal(err)
 		}
+		id := started.Run
 		w.settle()
-		r, err := c.Receipt(ctx, strings.SplitN(id, "/", 2)[1])
+		r, err := started.Receipt(ctx)
 		if err != nil || r == nil {
 			t.Fatalf("no receipt for %s: %v", id, err)
 		}
@@ -445,7 +446,7 @@ func Test_controller_values_are_read_at_the_first_step(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.settle()
-		return name
+		return name.Run
 	}
 	end := func(name string) *run.State {
 		if _, err := w.client.Send(ctx, w.to(name), "end", nil, 0); err != nil {
@@ -474,10 +475,11 @@ func Test_controller_values_are_read_at_the_first_step(t *testing.T) {
 	`
 	w.submitTree(w.client, w.tree("/p", "", map[string]string{"/p/m": parent}, nil))
 	set("/p", "parent's")
-	id, err := w.client.Start(ctx, client.Start{At: "/p/m"})
+	started, err := w.client.Start(ctx, client.Start{At: "/p/m"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := started.Run
 	w.settle()
 	if st := w.latest(id).State; st.Status != "done" || st.Output != "parent's" {
 		t.Fatalf("the parent ended %s with %v: %v", st.Status, st.Output, st.Error)
@@ -579,7 +581,7 @@ func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *ru
 		w.tick(time.Second)
 	}
 	_, files := w.export(w.client, w.c1, "/x", "")
-	return w.trees() + fmt.Sprintf("files: %v kept under %d names\n", files, len(w.list(store.Source("ctl", "/x")))), w.receipt(message), s.stopped.Load()
+	return w.trees() + fmt.Sprintf("files: %v kept under %d names\n", files, len(w.list(store.Source("ctl", "/x")))), w.sentReceipt(message), s.stopped.Load()
 }
 
 // A controller stopped after any single write of a submit leaves what a
@@ -733,7 +735,7 @@ func Test_controller_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
 	w := newWorld(t)
 	old := w.submitTree(w.client, w.tree("/s", "", map[string]string{"/s": waiting}, nil)).Tree.Locations[0].Run
 	changed := strings.Replace(waiting, "initial: w", "initial: w\n\ttitle: changed", 1)
-	var messages []string
+	var messages []client.Sent
 	for range 2 {
 		w.tick(time.Second)
 		message, err := w.client.Submit(ctx, w.tree("/s", "", map[string]string{"/s": changed}, nil), 0)
@@ -763,7 +765,7 @@ func Test_controller_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
 		w.tick(time.Second)
 	}
 	for i, message := range messages {
-		if r := w.receipt(message); !r.Taken {
+		if r := w.sentReceipt(message); !r.Taken {
 			t.Fatalf("submit %d was refused: %s", i, r.Refused)
 		}
 	}
@@ -800,7 +802,7 @@ func Test_controller_singleton_waits_for_every_run_it_replaces(t *testing.T) {
 		w.pass()
 		w.tick(time.Second)
 	}
-	r := w.receipt(message)
+	r := w.sentReceipt(message)
 	if r == nil || !r.Taken || len(r.Tree.Cancelled) != 2 {
 		t.Fatalf("the submit gave %+v", r)
 	}
@@ -862,7 +864,7 @@ func Test_controller_singleton_waits_for_the_children_of_the_run_it_replaces(t *
 		w.pass()
 		w.tick(time.Second)
 	}
-	r := w.receipt(message)
+	r := w.sentReceipt(message)
 	if r == nil || !r.Taken {
 		t.Fatalf("the submit gave %+v", r)
 	}
@@ -928,7 +930,7 @@ func Test_controller_singleton_restart_stopped_between_its_key_file_and_its_star
 		return strings.Contains(name, "/inbox/") && strings.HasSuffix(name, ".cancel") && w.cancels(name, child)
 	}}
 	w.afresh(hidden)
-	submit := func(title string) string {
+	submit := func(title string) client.Sent {
 		message, err := w.client.Submit(ctx, w.tree("/s", "", map[string]string{"/s": strings.Replace(holder, "initial: w", "initial: w\n\t\ttitle: "+title, 1)}, nil), 0)
 		if err != nil {
 			t.Fatal(err)
@@ -959,7 +961,7 @@ func Test_controller_singleton_restart_stopped_between_its_key_file_and_its_star
 		w.pass()
 		w.tick(time.Second)
 	}
-	single := w.receipt(second).Tree.Locations[0].Run
+	single := w.sentReceipt(second).Tree.Locations[0].Run
 	if w.head(child).Status != run.Running || w.head(single) != nil {
 		t.Fatalf("with the child still running the new singleton is %+v", w.head(single))
 	}

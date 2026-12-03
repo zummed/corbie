@@ -22,10 +22,12 @@ func TestWaitForAReceiptEndsWhenTheMessageIsNoLongerGood(t *testing.T) {
 	a := arrange(t)
 	var ahead atomic.Int64
 	a.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	a.Interval = time.Millisecond
 	id := a.named("0000000001")
-	// How long a message in the controller's inbox says it is good for.
-	goodFor := func(message string) time.Duration {
+	// How long the message the client sent last says it is good for.
+	goodFor := func() time.Duration {
 		t.Helper()
+		message := a.lastSent()
 		at := store.Message("controller", "client", message)
 		data, mark, err := a.owner.Read(ctx, at)
 		if err != nil || mark == store.None {
@@ -37,16 +39,16 @@ func TestWaitForAReceiptEndsWhenTheMessageIsNoLongerGood(t *testing.T) {
 		}
 		return value.Until.Sub(value.Sent)
 	}
-	for what, send := range map[string]func(life time.Duration) (string, error){
-		"a cancel": func(life time.Duration) (string, error) { return a.Cancel(ctx, id, life) },
-		"an event": func(life time.Duration) (string, error) {
+	for what, send := range map[string]func(life time.Duration) (client.Sent, error){
+		"a cancel": func(life time.Duration) (client.Sent, error) { return a.Cancel(ctx, id, life) },
+		"an event": func(life time.Duration) (client.Sent, error) {
 			return a.Send(ctx, machine.Address{At: "/x", Run: id}, "go", nil, life)
 		},
-		"an answer": func(life time.Duration) (string, error) { return a.Reply(ctx, id, "the-key", true, life) },
+		"an answer": func(life time.Duration) (client.Sent, error) { return a.Reply(ctx, id, "the-key", true, life) },
 	} {
 		for _, life := range []time.Duration{0, 10 * time.Second} {
 			ahead.Store(0)
-			message, err := send(life)
+			sent, err := send(life)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,7 +56,7 @@ func TestWaitForAReceiptEndsWhenTheMessageIsNoLongerGood(t *testing.T) {
 			if life == 0 {
 				want = run.MessageLife
 			}
-			if got := goodFor(message); got != want {
+			if got := goodFor(); got != want {
 				t.Errorf("%s sent with a life of %v is good for %v", what, life, got)
 			}
 			// The clock is moved once the wait has begun, which its first
@@ -72,7 +74,7 @@ func TestWaitForAReceiptEndsWhenTheMessageIsNoLongerGood(t *testing.T) {
 			a.hooked.mu.Unlock()
 			ended := make(chan error, 1)
 			go func() {
-				_, err := a.WaitReceipt(ctx, message, life, time.Millisecond)
+				_, err := sent.Wait(ctx)
 				ended <- err
 			}()
 			<-looks

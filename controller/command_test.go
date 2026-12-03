@@ -518,7 +518,7 @@ func Test_controller_job_submit_is_not_ordered_by_names(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle()
-	if r := w.receipt(message); r == nil || !r.Taken {
+	if r := w.sentReceipt(message); r == nil || !r.Taken {
 		t.Fatalf("the submit of the client behind gave %+v", r)
 	}
 	if _, files := w.export(w.client, w.c1, "/x", ""); files["notes"] != "three" {

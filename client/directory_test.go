@@ -55,7 +55,7 @@ func Test_client_tree_starts_its_singletons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" || r.Output != float64(1) {
+	if r := wait(t, l, id.Run); r.Status != "done" || r.Output != float64(1) {
 		t.Fatalf("the run of /house/plain ended %s with %v: %s", r.Status, r.Output, r.Error)
 	}
 }
@@ -127,7 +127,7 @@ func Test_client_drain_leaves_runs_on_their_definition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Taken(ctx, old, 0, interval); err != nil {
+	if err := l.Taken(ctx, old.Run, 0, interval); err != nil {
 		t.Fatal(err)
 	}
 	write(t, dir, "waits.yaml", strings.Replace(waits, "%s", "new", 1))
@@ -138,7 +138,7 @@ func Test_client_drain_leaves_runs_on_their_definition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{old, fresh} {
+	for _, id := range []string{old.Run, fresh.Run} {
 		if err := l.Taken(ctx, id, 0, interval); err != nil {
 			t.Fatal(err)
 		}
@@ -146,7 +146,7 @@ func Test_client_drain_leaves_runs_on_their_definition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if a, b := wait(t, l, old), wait(t, l, fresh); a.Output != "old" || b.Output != "new" {
+	if a, b := wait(t, l, old.Run), wait(t, l, fresh.Run); a.Output != "old" || b.Output != "new" {
 		t.Fatalf("the runs gave %v and %v", a.Output, b.Output)
 	}
 }
@@ -190,7 +190,7 @@ func Test_client_context_is_read_by_a_run_and_its_children(t *testing.T) {
 		t.Fatal(err)
 	}
 	real, _ := filepath.EvalSymlinks(dir)
-	r := wait(t, l, id)
+	r := wait(t, l, id.Run)
 	if want := map[string]any{"first": real, "mine": real, "at": "/c/on/top", "tree": "/c", "kid": []any{real, "/c/on/top", "/c"}}; !reflect.DeepEqual(r.Output, want) {
 		t.Fatalf("the output is %v: %s", r.Output, r.Error)
 	}
@@ -406,14 +406,14 @@ func Test_client_file_with_no_type_has_no_location(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, child); r.Status != "failed" || !strings.Contains(r.Error, "nothing is recorded at /untyped/.parts/child") {
+	if r := wait(t, l, child.Run); r.Status != "failed" || !strings.Contains(r.Error, "nothing is recorded at /untyped/.parts/child") {
 		t.Fatalf("a start of a file under a dot directory ended %s: %s", r.Status, r.Error)
 	}
 	id, err := l.Start(ctx, client.Start{At: "/untyped/top"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" || !reflect.DeepEqual(r.Output, []any{"alice", "child"}) {
+	if r := wait(t, l, id.Run); r.Status != "done" || !reflect.DeepEqual(r.Output, []any{"alice", "child"}) {
 		t.Fatalf("the run ended %s with %v: %s", r.Status, r.Output, r.Error)
 	}
 }
@@ -461,14 +461,14 @@ func Test_machine_one_line_placement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := l.WaitReceipt(ctx, submit, 0, interval); err != nil {
+	if _, err := submit.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
 	id, err := l.Start(ctx, client.Start{At: "/alone", Input: map[string]any{"text": "hi"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" || r.Output != "posted hi" {
+	if r := wait(t, l, id.Run); r.Status != "done" || r.Output != "posted hi" {
 		t.Fatalf("the placed file ended %s with %v: %s", r.Status, r.Output, r.Error)
 	}
 }
@@ -527,7 +527,7 @@ func Test_machine_require_finds_what_a_job_names(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := l.Wait(context.Background(), id, interval)
+	r, err := l.Wait(context.Background(), id.Run, interval)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +551,7 @@ func submitTree(t *testing.T, l *client.Local, dir, at string) *run.Submitted {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := l.WaitReceipt(ctx, message, 0, interval)
+	receipt, err := message.Wait(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

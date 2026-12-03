@@ -76,6 +76,7 @@ func NewLocal(ctx context.Context, ceiling permission.Layer, report func(role st
 	l.Controller = controller.New(ctl, ctlStore, Reads())
 	l.Runner = runner.New(runnerID, runner.Served{Controller: ctl.Card, Ceiling: ceiling, Store: as(store.Runner, runnerID.Name)})
 	l.Client = New(cli, ctl.Card, as(store.Client, cli.Name))
+	l.Client.Interval = LocalInterval
 	l.Controller.Now, l.Runner.Now, l.Client.Now = l.Now, l.Now, l.Now
 
 	ctx, l.stop = context.WithCancel(ctx)
@@ -233,16 +234,17 @@ func (l *Local) Run(ctx context.Context, draft *machine.Draft, start Start) (str
 // what start carries. A start that carries anything but its life to a
 // singleton is an error.
 func (l *Local) RunTree(ctx context.Context, tree *Tree, at string, start Start) (string, error) {
-	message, err := l.Submit(ctx, tree, start.Life)
+	sent, err := l.Submit(ctx, tree, start.Life)
 	if err != nil {
 		return "", err
 	}
-	receipt, err := l.WaitReceipt(ctx, message, start.Life, LocalInterval)
+	receipt, err := sent.Wait(ctx)
+	var refused *Refused
 	switch {
+	case errors.As(err, &refused):
+		return "", fmt.Errorf("%w: the submit was refused: %s", ErrStart, refused.Receipt.Refused)
 	case err != nil:
 		return "", err
-	case !receipt.Taken:
-		return "", fmt.Errorf("%w: the submit was refused: %s", ErrStart, receipt.Refused)
 	}
 	return l.RunAt(ctx, receipt.Tree, at, start)
 }
@@ -262,7 +264,8 @@ func (l *Local) RunAt(ctx context.Context, done *run.Submitted, at string, start
 		return id, l.Started(ctx, id, LocalInterval)
 	}
 	start.At = at
-	return l.Start(ctx, start)
+	sent, err := l.Start(ctx, start)
+	return sent.Run, err
 }
 
 // StartedAt gives the run a submit started at a location, a singleton's:

@@ -35,6 +35,9 @@ type Client struct {
 	// Principal is the principal the client sends its messages for, if it says:
 	// the controller writes it into the cause of what each message does.
 	Principal string
+	// Interval is how long a wait looks again when the store reports no
+	// write; a second if zero.
+	Interval time.Duration
 
 	// as is, for the controller's reading of runs for a job, the client
 	// whose runs are read: the Client then holds the controller's key.
@@ -78,7 +81,7 @@ func (c *Client) As(principal string) (*Client, error) {
 	if c.remote != nil {
 		return nil, errors.New("a client that sends to a gateway names no principal: the gateway's token names it")
 	}
-	return &Client{ID: c.ID, Controller: c.Controller, Store: c.Store, Now: c.Now, Principal: principal, as: c.as}, nil
+	return &Client{ID: c.ID, Controller: c.Controller, Store: c.Store, Now: c.Now, Principal: principal, Interval: c.Interval, as: c.as}, nil
 }
 
 func (c *Client) ctl() string { return c.Controller.Name }
@@ -130,7 +133,7 @@ type Start struct {
 	Life time.Duration
 }
 
-// ErrRefused is an export the controller refused.
+// ErrRefused is a message the controller refused.
 var ErrRefused = errors.New("refused")
 
 // ErrStart is a start that cannot be sent as it was given.
@@ -163,21 +166,31 @@ func (c *Client) NewRun() (string, error) {
 
 // Start starts a run of a location. The files of the input, and then the
 // input itself, are written into the run's record first, and then the start
-// is sent. It gives the run's name.
-func (c *Client) Start(ctx context.Context, start Start) (string, error) {
+// is sent. The Sent's Run is the run's name.
+func (c *Client) Start(ctx context.Context, start Start) (Sent, error) {
 	for name := range start.Labels {
 		if err := checkLabel(name); err != nil {
-			return "", fmt.Errorf("%w: the label %q: %w", ErrStart, name, err)
+			return Sent{}, fmt.Errorf("%w: the label %q: %w", ErrStart, name, err)
 		}
 	}
 	if start.Allow != nil {
 		if err := start.Allow.Check(); err != nil {
-			return "", fmt.Errorf("%w: the list the run is started with: %w", ErrStart, err)
+			return Sent{}, fmt.Errorf("%w: the list the run is started with: %w", ErrStart, err)
 		}
 	}
 	if c.remote != nil {
-		return c.remote.start(ctx, start)
+		return c.remote.start(ctx, c, start)
 	}
+	id, err := c.startLocal(ctx, start)
+	if err != nil {
+		return Sent{}, err
+	}
+	return Sent{Run: id, c: c, message: startMessage(id), life: start.Life}, nil
+}
+
+// startLocal writes a start's input into the run's record and sends the
+// start, and gives the run's name.
+func (c *Client) startLocal(ctx context.Context, start Start) (string, error) {
 	if err := c.identity(); err != nil {
 		return "", err
 	}
@@ -266,20 +279,19 @@ func (c *Client) Start(ctx context.Context, start Start) (string, error) {
 	msg := &run.Message{Kind: run.KindStart, Run: id, Start: &run.Start{
 		Location: start.At, InputBlob: written, Labels: start.Labels, Allow: start.Allow,
 		Timeout: machine.Duration(start.Timeout), Seed: seed}}
-	return id, c.send(ctx, StartMessage(id), start.Life, msg)
+	return id, c.send(ctx, startMessage(id), start.Life, msg)
 }
 
 // Submit records a tree at its prefix. Each machine of the tree is written
 // among the message's uploads, a bounded number at a time, and then the
 // submit is sent. A file with a problem is sent as one, and its location
-// keeps what was recorded before. It gives the name of the message, by which
-// its receipt is found.
-func (c *Client) Submit(ctx context.Context, tree *Tree, life time.Duration) (string, error) {
+// keeps what was recorded before.
+func (c *Client) Submit(ctx context.Context, tree *Tree, life time.Duration) (Sent, error) {
 	if c.remote != nil {
-		return c.remote.submit(ctx, tree, life)
+		return c.remote.submit(ctx, c, tree, life)
 	}
 	if err := c.identity(); err != nil {
-		return "", err
+		return Sent{}, err
 	}
 	name := c.sender.Next(c.Now())
 	// Every machine and every file of the directory goes with the submit,
@@ -289,25 +301,23 @@ func (c *Client) Submit(ctx context.Context, tree *Tree, life time.Duration) (st
 		return blob.Write(ctx, s, store.Upload(c.ctl(), c.ID.Name, name, blob.NewName()), typ, blob.NewKey(), bytes.NewReader(contents))
 	})
 	if err != nil {
-		return "", err
+		return Sent{}, err
 	}
 	submit.Directory, submit.File, submit.Force = tree.Directory, tree.File, tree.Force
-	return name, c.send(ctx, name, life, &run.Message{Kind: run.KindSubmit, Submit: submit})
+	return c.sendNamed(ctx, name, life, &run.Message{Kind: run.KindSubmit, Submit: submit})
 }
 
 // RemoveTree removes the tree at a prefix: the controller cancels every run
 // at its locations, removes the locations and the secrets and values set at
-// or under the prefix, and then the tree. It gives the name of the message,
-// by which its receipt is found.
-func (c *Client) RemoveTree(ctx context.Context, prefix string, life time.Duration) (string, error) {
+// or under the prefix, and then the tree.
+func (c *Client) RemoveTree(ctx context.Context, prefix string, life time.Duration) (Sent, error) {
 	if c.remote != nil {
-		return c.remote.send(ctx, "/trees/remove", lived(map[string]any{"at": prefix}, life))
+		return c.remote.send(ctx, c, "", "/trees/remove", lived(map[string]any{"at": prefix}, life))
 	}
 	if err := c.identity(); err != nil {
-		return "", err
+		return Sent{}, err
 	}
-	name := c.sender.Next(c.Now())
-	return name, c.send(ctx, name, life, &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: prefix, Remove: true}})
+	return c.sendNamed(ctx, c.sender.Next(c.Now()), life, &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: prefix, Remove: true}})
 }
 
 // resolve gives a value as plain data, in which each file is what file
@@ -380,34 +390,33 @@ func shownFor(v map[string]any) (id, path string, ok bool) {
 	return id, path, true
 }
 
-// StartMessage is the name of the message that starts a run: it follows
+// startMessage is the name of the message that starts a run: it follows
 // from the run's name, so the answer to a start can be found by one who
 // knows only the run.
-func StartMessage(name string) string {
+func startMessage(name string) string {
 	_, id, _ := strings.Cut(name, "/")
 	return id
 }
 
-// Cancel asks for a run to be cancelled. It gives the name of the message,
-// by which its receipt is found. Like a start, a cancel, an event and an
-// answer are each good for the life given, or for a few minutes if it is
-// zero.
-func (c *Client) Cancel(ctx context.Context, id string, life time.Duration) (string, error) {
+// Cancel asks for a run to be cancelled. Like a start, a cancel, an event
+// and an answer are each good for the life given, or for a few minutes if
+// it is zero.
+func (c *Client) Cancel(ctx context.Context, id string, life time.Duration) (Sent, error) {
 	if c.remote != nil {
-		return c.remote.send(ctx, "/runs/"+id+"/cancel", lived(map[string]any{}, life))
+		return c.remote.send(ctx, c, id, "/runs/"+id+"/cancel", lived(map[string]any{}, life))
 	}
 	if err := c.identity(); err != nil {
-		return "", err
+		return Sent{}, err
 	}
 	// A call's run is in the tree of the client called: only that client
 	// cancels it.
 	if c.mine(id) && store.CheckRun(id) == nil {
-		receipt, err := c.Receipt(ctx, StartMessage(id))
+		receipt, err := c.receipt(ctx, startMessage(id))
 		if err != nil {
-			return "", err
+			return Sent{}, err
 		}
 		if receipt != nil && receipt.Run != "" && receipt.Run != id {
-			return "", fmt.Errorf("%w: it started %s, in a tree of the client %s, and only that client cancels it", ErrCalled, receipt.Run, store.RunClient(receipt.Run))
+			return Sent{}, fmt.Errorf("%w: it started %s, in a tree of the client %s, and only that client cancels it", ErrCalled, receipt.Run, store.RunClient(receipt.Run))
 		}
 	}
 	return c.sendNext(ctx, life, &run.Message{Kind: run.KindCancel, Run: id})
@@ -415,26 +424,27 @@ func (c *Client) Cancel(ctx context.Context, id string, life time.Duration) (str
 
 // Send sends a named event to a run by its address. The controller takes it
 // as it takes a run's send, and its receipt names the run that took it.
-func (c *Client) Send(ctx context.Context, to machine.Address, event string, data any, life time.Duration) (string, error) {
+func (c *Client) Send(ctx context.Context, to machine.Address, event string, data any, life time.Duration) (Sent, error) {
 	if c.remote != nil {
-		return c.remote.sendTo(ctx, to, event, data, life)
+		return c.remote.sendTo(ctx, c, to, event, data, life)
 	}
 	if err := c.identity(); err != nil {
-		return "", err
+		return Sent{}, err
 	}
 	own := to.At == "" && to.Run != "" && c.mine(to.Run)
 	switch {
 	case own:
 		if err := store.CheckRun(to.Run); err != nil {
-			return "", err
+			return Sent{}, err
 		}
 	case to.Check() != nil:
-		return "", to.Check()
+		return Sent{}, to.Check()
 	case to.Client != "" || !strings.HasPrefix(to.At, "/"):
-		return "", fmt.Errorf("an address a client sends to names a location in full, from /")
+		return Sent{}, fmt.Errorf("an address a client sends to names a location in full, from /")
 	}
-	name := c.sender.Next(c.Now())
-	return name, c.send(ctx, name, life, &run.Message{Kind: run.KindSend, To: &to, Event: &machine.Event{Name: event, Data: data}})
+	sent, err := c.sendNamed(ctx, c.sender.Next(c.Now()), life, &run.Message{Kind: run.KindSend, To: &to, Event: &machine.Event{Name: event, Data: data}})
+	sent.Run = to.Run
+	return sent, err
 }
 
 // Address reads the address of a run as a client writes it: a location from
@@ -473,69 +483,78 @@ func (c *Client) Address(ctx context.Context, text string) (machine.Address, err
 
 // Reply answers a ticket of a run. The ticket is the authority: any client
 // that holds it may answer.
-func (c *Client) Reply(ctx context.Context, id, ticket string, value any, life time.Duration) (string, error) {
+func (c *Client) Reply(ctx context.Context, id, ticket string, value any, life time.Duration) (Sent, error) {
 	if c.remote != nil {
-		return c.remote.send(ctx, "/runs/"+id+"/tickets", lived(map[string]any{"ticket": ticket, "value": value}, life))
+		return c.remote.send(ctx, c, id, "/runs/"+id+"/tickets", lived(map[string]any{"ticket": ticket, "value": value}, life))
 	}
 	return c.sendNext(ctx, life, &run.Message{Kind: run.KindAnswer, Run: id,
 		Answer: &run.Answer{Ticket: ticket, Value: value}})
 }
 
 // SetSecret sends the controller a secret to set at a location, at or under
-// a prefix where this client could submit a tree. It gives the name of the
-// message, by which its receipt is found; the receipt never holds the value.
-func (c *Client) SetSecret(ctx context.Context, at, name, value string, life time.Duration) (string, error) {
+// a prefix where this client could submit a tree. The receipt never holds
+// the value.
+func (c *Client) SetSecret(ctx context.Context, at, name, value string, life time.Duration) (Sent, error) {
 	return c.setting(ctx, life, run.Setting{Of: run.OfSecret, Act: run.ActSet, At: at, Name: name, Value: value})
 }
 
 // RemoveSecret asks the controller to remove a secret set at a location.
-func (c *Client) RemoveSecret(ctx context.Context, at, name string, life time.Duration) (string, error) {
+func (c *Client) RemoveSecret(ctx context.Context, at, name string, life time.Duration) (Sent, error) {
 	return c.setting(ctx, life, run.Setting{Of: run.OfSecret, Act: run.ActRemove, At: at, Name: name})
 }
 
 // ListSecrets asks the controller for the names of the secrets set where
 // this client may set them, and where each is set. The receipt lists them.
-func (c *Client) ListSecrets(ctx context.Context, life time.Duration) (string, error) {
+func (c *Client) ListSecrets(ctx context.Context, life time.Duration) (Sent, error) {
 	return c.setting(ctx, life, run.Setting{Of: run.OfSecret, Act: run.ActList})
 }
 
 // SetValue sends the controller a value to set at a location, as
 // SetSecret does a secret.
-func (c *Client) SetValue(ctx context.Context, at, name, value string, life time.Duration) (string, error) {
+func (c *Client) SetValue(ctx context.Context, at, name, value string, life time.Duration) (Sent, error) {
 	return c.setting(ctx, life, run.Setting{Of: run.OfValue, Act: run.ActSet, At: at, Name: name, Value: value})
 }
 
 // RemoveValue asks the controller to remove a value set at a location.
-func (c *Client) RemoveValue(ctx context.Context, at, name string, life time.Duration) (string, error) {
+func (c *Client) RemoveValue(ctx context.Context, at, name string, life time.Duration) (Sent, error) {
 	return c.setting(ctx, life, run.Setting{Of: run.OfValue, Act: run.ActRemove, At: at, Name: name})
 }
 
 // ListValues asks the controller for the values set where this client may
 // set them, and where each is set. The receipt lists them.
-func (c *Client) ListValues(ctx context.Context, life time.Duration) (string, error) {
+func (c *Client) ListValues(ctx context.Context, life time.Duration) (Sent, error) {
 	return c.setting(ctx, life, run.Setting{Of: run.OfValue, Act: run.ActList})
 }
 
-func (c *Client) setting(ctx context.Context, life time.Duration, set run.Setting) (string, error) {
+func (c *Client) setting(ctx context.Context, life time.Duration, set run.Setting) (Sent, error) {
 	if c.remote != nil {
-		return c.remote.setting(ctx, life, set)
+		return c.remote.setting(ctx, c, life, set)
 	}
 	if err := c.identity(); err != nil {
-		return "", err
+		return Sent{}, err
 	}
-	name := c.sender.Next(c.Now())
-	return name, c.send(ctx, name, life, &run.Message{Kind: run.KindSet, Set: &set})
+	return c.sendNamed(ctx, c.sender.Next(c.Now()), life, &run.Message{Kind: run.KindSet, Set: &set})
 }
 
-func (c *Client) sendNext(ctx context.Context, life time.Duration, msg *run.Message) (string, error) {
+// sendNext sends a message that names a run, under the client's next name.
+func (c *Client) sendNext(ctx context.Context, life time.Duration, msg *run.Message) (Sent, error) {
 	if err := c.identity(); err != nil {
-		return "", err
+		return Sent{}, err
 	}
 	if err := store.CheckRun(msg.Run); err != nil {
-		return "", err
+		return Sent{}, err
 	}
-	name := c.sender.Next(c.Now())
-	return name, c.send(ctx, name, life, msg)
+	sent, err := c.sendNamed(ctx, c.sender.Next(c.Now()), life, msg)
+	sent.Run = msg.Run
+	return sent, err
+}
+
+// sendNamed sends a message under a name, and gives it as a Sent.
+func (c *Client) sendNamed(ctx context.Context, name string, life time.Duration, msg *run.Message) (Sent, error) {
+	if err := c.send(ctx, name, life, msg); err != nil {
+		return Sent{}, err
+	}
+	return Sent{c: c, message: name, life: life}, nil
 }
 
 // good is how long a message is good for: the life it was given, or a few
@@ -568,12 +587,9 @@ func (c *Client) send(ctx context.Context, name string, life time.Duration, msg 
 	return err
 }
 
-// Receipt reads the controller's answer to a message this client sent. It
+// receipt reads the controller's answer to a message this client sent. It
 // gives nil while there is none.
-func (c *Client) Receipt(ctx context.Context, message string) (*run.Receipt, error) {
-	if c.remote != nil {
-		return c.remote.receipt(message)
-	}
+func (c *Client) receipt(ctx context.Context, message string) (*run.Receipt, error) {
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
@@ -593,24 +609,65 @@ func (c *Client) Receipt(ctx context.Context, message string) (*run.Receipt, err
 // answered it.
 var ErrNotTaken = errors.New("the message was not taken up: it is no longer good and no answer has come (is a controller running?)")
 
-// WaitReceipt stays until the controller has answered a message this
-// client has just sent, and gives the receipt. life is the life the message
-// was sent with. Once no controller may take the message and no receipt has
-// come, the wait ends, saying the message was not taken up. It looks again
-// when the store reports a write, and otherwise at the interval.
-func (c *Client) WaitReceipt(ctx context.Context, message string, life, interval time.Duration) (*run.Receipt, error) {
-	if c.remote != nil {
-		return c.remote.receipt(message)
+// A Sent is a message an act sent, which the controller answers with a
+// receipt.
+type Sent struct {
+	// Run is the run the message names, where it names one: a start's new
+	// run, a cancel's, a reply's or a send's.
+	Run string
+
+	c       *Client
+	message string
+	// life is the life the message was sent with.
+	life time.Duration
+	// answer is the receipt a gateway answered the message with.
+	answer *run.Receipt
+}
+
+// Refused is a message the controller refused, with its receipt.
+type Refused struct {
+	Receipt *run.Receipt
+}
+
+func (r *Refused) Error() string { return r.Receipt.Text() }
+func (r *Refused) Unwrap() error { return ErrRefused }
+
+// Receipt reads the controller's answer to the message now. It gives nil
+// while there is none.
+func (s Sent) Receipt(ctx context.Context) (*run.Receipt, error) {
+	if s.c.remote != nil {
+		return s.answer, nil
 	}
-	notice, stop := c.notice(c.ctl())
+	return s.c.receipt(ctx, s.message)
+}
+
+// Wait stays until the controller has answered the message, and gives the
+// receipt of a message it took, or a *Refused. Once no controller may take
+// the message and no receipt has come, it gives ErrNotTaken. It looks again
+// when the store reports a write, and otherwise at the client's Interval.
+func (s Sent) Wait(ctx context.Context) (*run.Receipt, error) {
+	receipt, err := s.wait(ctx)
+	if err == nil && !receipt.Taken {
+		return nil, &Refused{Receipt: receipt}
+	}
+	return receipt, err
+}
+
+// wait gives the receipt once there is one, taken or refused.
+func (s Sent) wait(ctx context.Context) (*run.Receipt, error) {
+	interval := s.c.Interval
+	if interval <= 0 {
+		interval = time.Second
+	}
+	notice, stop := s.c.notice(s.c.ctl())
 	defer stop()
-	until := c.Now().Add(Taking(life))
+	until := s.c.Now().Add(Taking(s.life))
 	for {
-		receipt, err := c.Receipt(ctx, message)
+		receipt, err := s.Receipt(ctx)
 		if err != nil || receipt != nil {
 			return receipt, err
 		}
-		left := until.Sub(c.Now())
+		left := until.Sub(s.c.Now())
 		if left <= 0 {
 			return nil, ErrNotTaken
 		}

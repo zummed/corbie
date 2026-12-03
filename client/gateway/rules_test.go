@@ -135,7 +135,7 @@ func (c caller) waiting(at string) string {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	return id
+	return id.Run
 }
 
 // events reads a stream to its end and gives each event's name and data.

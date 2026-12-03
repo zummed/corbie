@@ -363,13 +363,14 @@ func Test_controller_taken_call_receipt_waits_for_its_result(t *testing.T) {
 		t.Fatalf("the tree was refused: %s", r.Refused)
 	}
 	c2 := w.other("c2", "send:/t/**")
-	id, err := c2.Start(ctx, client.Start{At: "/t/lookup", Input: map[string]any{"file": client.InputFile{Name: "a.txt", Contents: strings.NewReader("marker")}}})
+	started, err := c2.Start(ctx, client.Start{At: "/t/lookup", Input: map[string]any{"file": client.InputFile{Name: "a.txt", Contents: strings.NewReader("marker")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := started.Run
 	w.settle()
 	message := strings.SplitN(id, "/", 2)[1]
-	r, err := c2.Receipt(ctx, message)
+	r, err := started.Receipt(ctx)
 	if err != nil || r == nil || !r.Taken || r.Run == "" || store.RunClient(r.Run) != "c1" {
 		t.Fatalf("the call's receipt is %+v, %v", r, err)
 	}
@@ -379,7 +380,7 @@ func Test_controller_taken_call_receipt_waits_for_its_result(t *testing.T) {
 	}
 	w.tick(48 * time.Hour)
 	w.settle()
-	if r, _ := c2.Receipt(ctx, message); r == nil {
+	if r, _ := started.Receipt(ctx); r == nil {
 		t.Fatal("the receipt of a call whose run is running went after a day")
 	}
 	if w.clientSend(w.client, callee, "go", nil); w.head(callee).Status != run.Done {
@@ -405,7 +406,7 @@ func Test_controller_taken_call_receipt_waits_for_its_result(t *testing.T) {
 	}
 	w.tick(23 * time.Hour)
 	w.settle()
-	if r, _ := c2.Receipt(ctx, message); r == nil {
+	if r, _ := started.Receipt(ctx); r == nil {
 		t.Fatal("the receipt went within a day of the result")
 	}
 	w.tick(2 * time.Hour)
@@ -429,12 +430,12 @@ func Test_controller_client_call_is_refused(t *testing.T) {
 		t.Fatalf("the tree was refused: %s", r.Refused)
 	}
 	refused := func(c *client.Client, start client.Start) string {
-		id, err := c.Start(ctx, start)
+		started, err := c.Start(ctx, start)
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		r, err := c.Receipt(ctx, strings.SplitN(id, "/", 2)[1])
+		r, err := started.Receipt(ctx)
 		if err != nil || r == nil {
 			t.Fatalf("no receipt: %v", err)
 		}
@@ -446,10 +447,11 @@ func Test_controller_client_call_is_refused(t *testing.T) {
 	// Refused by the client's own ceiling, the call is denied, with what was
 	// refused, the layer and the fix.
 	c2 := w.other("c2", "network")
-	id, err := c2.Start(ctx, client.Start{At: "/t/lookup"})
+	started, err := c2.Start(ctx, client.Start{At: "/t/lookup"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := started.Run
 	w.settle()
 	if shown, err := c2.Show(ctx, id); err != nil || shown.Status != run.Failed || shown.Failure != machine.StatusDenied ||
 		shown.Refused != "send:/t/lookup" || !strings.Contains(shown.Layer, `the ceiling of the client "c2"`) || !strings.Contains(shown.Fix, "--allow send:/t/lookup") {
@@ -495,12 +497,12 @@ func Test_controller_refused_start_says_what_is_at_a_location(t *testing.T) {
 		{c4, "/t/none", "nothing is recorded at /t/none"},
 		{c4, "/t/s", "send:/t/s"},
 	} {
-		id, err := c.c.Start(ctx, client.Start{At: c.at})
+		started, err := c.c.Start(ctx, client.Start{At: c.at})
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		r, err := c.c.Receipt(ctx, strings.SplitN(id, "/", 2)[1])
+		r, err := started.Receipt(ctx)
 		if err != nil || r == nil || !strings.Contains(r.Refused, c.want) {
 			t.Fatalf("a start of %s gave %+v, %v", c.at, r, err)
 		}
@@ -524,13 +526,12 @@ func Test_controller_taken_call_receipt_goes_when_its_client_is_gone(t *testing.
 			id := w.party("c2", identity.Client)
 			w.enrol(id, permission.Layer{Allow: []string{"send:/t/**"}}, nil)
 			c2 := w.clientOf(id)
-			call, err := c2.Start(ctx, client.Start{At: "/t/lookup", Input: map[string]any{"file": client.InputFile{Name: "a.txt", Contents: strings.NewReader("marker")}}})
+			started, err := c2.Start(ctx, client.Start{At: "/t/lookup", Input: map[string]any{"file": client.InputFile{Name: "a.txt", Contents: strings.NewReader("marker")}}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			w.settle()
-			message := strings.SplitN(call, "/", 2)[1]
-			r, err := c2.Receipt(ctx, message)
+			r, err := started.Receipt(ctx)
 			if err != nil || r == nil || r.Run == "" {
 				t.Fatalf("the call's receipt is %+v, %v", r, err)
 			}
@@ -565,10 +566,11 @@ func callsStopped(t *testing.T, stopAfter int64) (string, bool) {
 	w.settle()
 	id := w.startAt(w.client, "/t/caller", client.Start{Input: map[string]any{"file": client.InputFile{Name: "a.txt", Contents: strings.NewReader("one")}}})
 	c2 := w.other("c2", "send:/t/**")
-	call, err := c2.Start(ctx, client.Start{At: "/t/lookup", Input: map[string]any{"file": client.InputFile{Name: "b.txt", Contents: strings.NewReader("two")}}})
+	started, err := c2.Start(ctx, client.Start{At: "/t/lookup", Input: map[string]any{"file": client.InputFile{Name: "b.txt", Contents: strings.NewReader("two")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	call := started.Run
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(stopAfter)
@@ -609,7 +611,7 @@ func callsStopped(t *testing.T, stopAfter int64) (string, bool) {
 	slices.Sort(lines)
 	b.WriteString(strings.Join(lines, ""))
 	message := strings.SplitN(call, "/", 2)[1]
-	r, err := c2.Receipt(ctx, message)
+	r, err := started.Receipt(ctx)
 	if err != nil || r == nil {
 		fmt.Fprintf(&b, "client's receipt: %+v %v\n", r, err)
 	} else {

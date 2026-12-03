@@ -88,7 +88,7 @@ func (b *lab) taken(t *testing.T, tree *client.Tree) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if receipt, err := b.l.WaitReceipt(ctx, message, 0, client.LocalInterval); err != nil || !receipt.Taken {
+	if receipt, err := message.Wait(ctx); err != nil || !receipt.Taken {
 		t.Fatalf("the submit was not taken: %+v %v", receipt, err)
 	}
 }

@@ -70,10 +70,11 @@ func newLab(t *testing.T) *lab {
 		"room.yaml": "statechart: room\nlifetime: keyed\ninitial: open\nstates:\n  open:\n    on:\n      knock: open\n",
 		"desk.yaml": "statechart: desk\nallow: [send:room]\ninitial: first\nstates:\n  first:\n    entry:\n      send:\n        - { to: { at: room, key: \"1\" }, event: knock }\n    timers: { pause: 1s }\n    on: { pause: last }\n  last: { end: done }\n",
 	})
-	desk, err := l.Start(ctx, client.Start{At: "/house/desk"})
+	started, err := l.Start(ctx, client.Start{At: "/house/desk"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	desk := started.Run
 	b := &lab{lookup: ids[0], desk: desk}
 	b.review = waitFor(t, l.Client, func(r *client.Run) bool { return r.Parent == b.lookup && len(r.Tickets) == 1 })
 	finished(t, l.Client, ids[1])

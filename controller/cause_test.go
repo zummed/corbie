@@ -67,10 +67,10 @@ func Test_run_event_names_its_cause(t *testing.T) {
 	}
 	id := w.startAt(w.client, "/t/front", client.Start{})
 	w.settle()
-	message, err := w.client.Send(ctx, w.to(id), "go", "x", time.Hour)
-	if err != nil {
+	if _, err := w.client.Send(ctx, w.to(id), "go", "x", time.Hour); err != nil {
 		t.Fatal(err)
 	}
+	message := w.inboxed(w.c1)
 	w.settle()
 
 	// The client's message.
@@ -264,12 +264,12 @@ func Test_run_cause_names_the_principal(t *testing.T) {
 	}
 	// A call into another client's tree.
 	carol := sendingAs(w.other("c2", "send:/t/**"), "carol@example.com")
-	id, err := carol.Start(ctx, client.Start{At: "/t/lookup"})
+	started, err := carol.Start(ctx, client.Start{At: "/t/lookup"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
-	r, err := carol.Receipt(ctx, strings.SplitN(id, "/", 2)[1])
+	r, err := started.Receipt(ctx)
 	if err != nil || r == nil || r.Run == "" {
 		t.Fatalf("the call's receipt is %+v, %v", r, err)
 	}

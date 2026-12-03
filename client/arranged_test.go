@@ -3,6 +3,8 @@ package client_test
 import (
 	"context"
 	"encoding/json"
+	"path"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -114,6 +116,17 @@ func arrange(t *testing.T) *arranged {
 // named gives the name of a run of the client's, made a moment ago.
 func (a *arranged) named(tail string) string {
 	return "client/" + store.Stamp(time.Now().Add(-time.Second)) + "-" + tail
+}
+
+// lastSent gives the name of the last message the client wrote into the
+// controller's inbox: a client's names sort in the order it sent them.
+func (a *arranged) lastSent() string {
+	a.t.Helper()
+	names, err := store.Names(a.owner.List(ctx, store.Inbox("controller")))
+	if err != nil || len(names) == 0 {
+		a.t.Fatalf("the controller's inbox holds %v: %v", names, err)
+	}
+	return path.Base(slices.Max(names))
 }
 
 func (a *arranged) put(name string, value []byte, err error) {

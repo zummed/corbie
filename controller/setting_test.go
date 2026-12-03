@@ -16,14 +16,14 @@ import (
 
 // answer sends a set, remove or list, runs the controller and gives the
 // receipt.
-func (w *world) answer(c *client.Client, send func() (string, error)) *run.Receipt {
+func (w *world) answer(send func() (client.Sent, error)) *run.Receipt {
 	w.t.Helper()
-	message, err := send()
+	sent, err := send()
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	w.settle()
-	r, err := c.Receipt(ctx, message)
+	r, err := sent.Receipt(ctx)
 	if err != nil || r == nil {
 		w.t.Fatalf("no receipt: %v", err)
 	}
@@ -47,7 +47,7 @@ func Test_secret_a_client_sets_at_its_own_prefix(t *testing.T) {
 	w.secret("K", "the owner's at /work/m", "/work/m")
 
 	for _, at := range []string{"/work/m", "/work", "/spare/x"} {
-		if r := w.answer(work, func() (string, error) { return work.SetSecret(ctx, at, "K", "work's at "+at, 0) }); !r.Taken {
+		if r := w.answer(func() (client.Sent, error) { return work.SetSecret(ctx, at, "K", "work's at "+at, 0) }); !r.Taken {
 			t.Fatalf("a set at %s was refused: %s", at, r.Refused)
 		}
 	}
@@ -57,35 +57,35 @@ func Test_secret_a_client_sets_at_its_own_prefix(t *testing.T) {
 			t.Errorf("K for %s is %q (%v), want %q", location, got, err, want)
 		}
 	}
-	if r := w.answer(work, func() (string, error) { return work.SetValue(ctx, "/work", "HOST", "work.lan", 0) }); !r.Taken {
+	if r := w.answer(func() (client.Sent, error) { return work.SetValue(ctx, "/work", "HOST", "work.lan", 0) }); !r.Taken {
 		t.Fatal(r.Refused)
 	}
 	if err := secret.SetValue(ctx, w.ctrl.Store, w.ctl, "/home", "HOST", "home.lan"); err != nil {
 		t.Fatal(err)
 	}
 
-	for refused, try := range map[string]func() (string, error){
-		"/ is never a tree":                       func() (string, error) { return work.SetSecret(ctx, "/", "K", "v", 0) },
-		"the tree /home belongs to the client c1": func() (string, error) { return work.SetSecret(ctx, "/home/m", "K", "v", 0) },
-		"corbie controller enrol c2 --allow at:/elsewhere": func() (string, error) {
+	for refused, try := range map[string]func() (client.Sent, error){
+		"/ is never a tree":                       func() (client.Sent, error) { return work.SetSecret(ctx, "/", "K", "v", 0) },
+		"the tree /home belongs to the client c1": func() (client.Sent, error) { return work.SetSecret(ctx, "/home/m", "K", "v", 0) },
+		"corbie controller enrol c2 --allow at:/elsewhere": func() (client.Sent, error) {
 			return work.SetSecret(ctx, "/elsewhere", "K", "v", 0)
 		},
-		"the secret NONE is not set at /work": func() (string, error) { return work.RemoveSecret(ctx, "/work", "NONE", 0) },
+		"the secret NONE is not set at /work": func() (client.Sent, error) { return work.RemoveSecret(ctx, "/work", "NONE", 0) },
 		// Where it may not set, a remove does not say whether a name is set.
-		"the tree /home belongs to the client c1 ": func() (string, error) { return work.RemoveValue(ctx, "/home", "HOST", 0) },
+		"the tree /home belongs to the client c1 ": func() (client.Sent, error) { return work.RemoveValue(ctx, "/home", "HOST", 0) },
 	} {
-		r := w.answer(work, try)
+		r := w.answer(try)
 		if r.Taken || !strings.Contains(r.Refused+" ", refused) || strings.Contains(r.Refused, "is set") {
 			t.Errorf("want %q, got %+v", refused, r)
 		}
 	}
 
-	r := w.answer(work, func() (string, error) { return work.ListSecrets(ctx, 0) })
+	r := w.answer(func() (client.Sent, error) { return work.ListSecrets(ctx, 0) })
 	want := []run.Listed{{Name: "K", At: "/spare/x"}, {Name: "K", At: "/work"}, {Name: "K", At: "/work/m"}}
 	if !r.Taken || !slices.Equal(r.Listed, want) {
 		t.Errorf("the secrets are listed as %+v, want %+v", r.Listed, want)
 	}
-	r = w.answer(work, func() (string, error) { return work.ListValues(ctx, 0) })
+	r = w.answer(func() (client.Sent, error) { return work.ListValues(ctx, 0) })
 	if want := []run.Listed{{Name: "HOST", At: "/work", Value: "work.lan"}}; !r.Taken || !slices.Equal(r.Listed, want) {
 		t.Errorf("the values are listed as %+v, want %+v", r.Listed, want)
 	}
@@ -95,7 +95,7 @@ func Test_secret_a_client_sets_at_its_own_prefix(t *testing.T) {
 		t.Errorf("the owner lists %v (%v)", all, err)
 	}
 
-	if r := w.answer(work, func() (string, error) { return work.RemoveSecret(ctx, "/work/m", "K", 0) }); !r.Taken {
+	if r := w.answer(func() (client.Sent, error) { return work.RemoveSecret(ctx, "/work/m", "K", 0) }); !r.Taken {
 		t.Fatal(r.Refused)
 	}
 	if got, _, _ := secret.Get(ctx, w.ctrl.Store, w.ctl, "/work/m", "K"); got != "work's at /work" {
@@ -111,7 +111,7 @@ func Test_secret_a_clients_secret_in_no_receipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle()
-	if r := w.receipt(message); r == nil || !r.Taken {
+	if r := w.sentReceipt(message); r == nil || !r.Taken {
 		t.Fatalf("the set gave %+v", r)
 	}
 	for _, name := range w.list(store.Receipts("ctl", "c1")) {
@@ -127,19 +127,19 @@ func Test_secret_a_clients_secret_in_no_receipt(t *testing.T) {
 // answer it gave first and leaves what it left.
 func Test_controller_setting_taken_again_gives_the_same_answer(t *testing.T) {
 	w := newWorld(t)
-	resend := func(send func() (string, error)) (first, again *run.Receipt) {
+	resend := func(send func() (client.Sent, error)) (first, again *run.Receipt) {
 		t.Helper()
 		message, err := send()
 		if err != nil {
 			t.Fatal(err)
 		}
-		name := store.Message("ctl", "c1", message)
+		name := store.Message("ctl", "c1", w.inboxed(w.c1))
 		data, _, err := w.owner.Read(ctx, name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		first = w.receipt(message)
+		first = w.sentReceipt(message)
 		// The message is in the inbox again, as after a stop before it was
 		// deleted.
 		if _, err := w.owner.Write(ctx, name, data, store.Overwrite); err != nil {
@@ -149,30 +149,30 @@ func Test_controller_setting_taken_again_gives_the_same_answer(t *testing.T) {
 		if left := w.list(store.Inbox("ctl")); len(left) > 0 {
 			t.Fatalf("the inbox holds %v", left)
 		}
-		return first, w.receipt(message)
+		return first, w.sentReceipt(message)
 	}
-	first, again := resend(func() (string, error) { return w.client.SetSecret(ctx, "/x", "K", "v", 0) })
+	first, again := resend(func() (client.Sent, error) { return w.client.SetSecret(ctx, "/x", "K", "v", 0) })
 	if !first.Taken || !again.Taken {
 		t.Errorf("the set gave %+v, then %+v", first, again)
 	}
-	first, again = resend(func() (string, error) { return w.client.RemoveSecret(ctx, "/x", "K", 0) })
+	first, again = resend(func() (client.Sent, error) { return w.client.RemoveSecret(ctx, "/x", "K", 0) })
 	if !first.Taken || !again.Taken {
 		t.Errorf("the remove gave %+v, then %+v", first, again)
 	}
 	if _, set, _ := secret.Get(ctx, w.ctrl.Store, w.ctl, "/x", "K"); set {
 		t.Error("K is set after the remove was taken again")
 	}
-	first, again = resend(func() (string, error) { return w.client.RemoveSecret(ctx, "/x", "K", 0) })
+	first, again = resend(func() (client.Sent, error) { return w.client.RemoveSecret(ctx, "/x", "K", 0) })
 	if first.Taken || again.Refused != first.Refused {
 		t.Errorf("the second remove gave %+v, then %+v", first, again)
 	}
 	// Stopped after the receipt and before the value was kept, the set is
 	// carried out when it is taken again.
-	message, err := w.client.SetValue(ctx, "/x", "V", "v", 0)
+	_, err := w.client.SetValue(ctx, "/x", "V", "v", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := store.Message("ctl", "c1", message)
+	name := store.Message("ctl", "c1", w.inboxed(w.c1))
 	data, _, err := w.owner.Read(ctx, name)
 	if err != nil {
 		t.Fatal(err)
@@ -203,13 +203,13 @@ func Test_controller_setting_refused_learns_nothing(t *testing.T) {
 	w.secret("K", "work's", "/work/m")
 	var answers []string
 	for _, name := range []string{"K", "NONE"} {
-		r := w.answer(shop, func() (string, error) { return shop.RemoveSecret(ctx, "/work/m", name, 0) })
+		r := w.answer(func() (client.Sent, error) { return shop.RemoveSecret(ctx, "/work/m", name, 0) })
 		answers = append(answers, strings.ReplaceAll(r.Refused, name, "?"))
 	}
 	if answers[0] != answers[1] || strings.Contains(answers[0], "not set") {
 		t.Errorf("the removes of a name set and of one not set gave %q", answers)
 	}
-	if r := w.answer(shop, func() (string, error) { return shop.ListSecrets(ctx, 0) }); !r.Taken || r.Listed != nil {
+	if r := w.answer(func() (client.Sent, error) { return shop.ListSecrets(ctx, 0) }); !r.Taken || r.Listed != nil {
 		t.Errorf("the list gave %+v", r)
 	}
 	if got, _, _ := secret.Get(ctx, w.ctrl.Store, w.ctl, "/work/m", "K"); got != "work's" {

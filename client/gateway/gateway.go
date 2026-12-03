@@ -123,7 +123,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case route == "trees" && r.Method == http.MethodGet:
 			if takes(w, query, "at") {
 				// A refusal is the caller's mistake: the tree is not its own.
-				tree, err := c.Export(ctx, query.Get("at"), 0, g.interval())
+				tree, err := c.Export(ctx, query.Get("at"), 0)
 				if errors.Is(err, client.ErrRefused) {
 					fail(w, http.StatusForbidden, err)
 				} else if err != nil {
@@ -367,12 +367,13 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	id, err := c.Start(r.Context(), st)
+	sent, err := c.Start(r.Context(), st)
 	if err != nil {
 		reply(w, nil, err)
 		return
 	}
-	receipt, err := c.WaitReceipt(r.Context(), client.StartMessage(id), st.Life, g.interval())
+	id := sent.Run
+	receipt, err := answered(r.Context(), sent)
 	if err == nil && receipt.Taken && r.URL.Query().Has("wait") {
 		// The start and the wait are one request: its answer is the run.
 		g.shown(w, r, c, id, limit, nil)
@@ -544,12 +545,12 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		return
 	}
 	tree.Directory, tree.Force = s.Directory, s.Force
-	message, err := c.Submit(r.Context(), tree, time.Duration(s.Life))
+	sent, err := c.Submit(r.Context(), tree, time.Duration(s.Life))
 	if err != nil {
 		reply(w, nil, err)
 		return
 	}
-	receipt, err := c.WaitReceipt(r.Context(), message, time.Duration(s.Life), g.interval())
+	receipt, err := answered(r.Context(), sent)
 	if err != nil {
 		reply(w, nil, err)
 		return
@@ -607,19 +608,19 @@ func (g *Gateway) set(w http.ResponseWriter, r *http.Request, c *client.Client, 
 		return
 	}
 	ctx := r.Context()
-	send := map[string]func(life time.Duration) (string, error){
-		"secret set":    func(life time.Duration) (string, error) { return c.SetSecret(ctx, s.At, s.Name, s.Value, life) },
-		"secret remove": func(life time.Duration) (string, error) { return c.RemoveSecret(ctx, s.At, s.Name, life) },
-		"secret list":   func(life time.Duration) (string, error) { return c.ListSecrets(ctx, life) },
-		"value set":     func(life time.Duration) (string, error) { return c.SetValue(ctx, s.At, s.Name, s.Value, life) },
-		"value remove":  func(life time.Duration) (string, error) { return c.RemoveValue(ctx, s.At, s.Name, life) },
-		"value list":    func(life time.Duration) (string, error) { return c.ListValues(ctx, life) },
+	send := map[string]func(life time.Duration) (client.Sent, error){
+		"secret set":    func(life time.Duration) (client.Sent, error) { return c.SetSecret(ctx, s.At, s.Name, s.Value, life) },
+		"secret remove": func(life time.Duration) (client.Sent, error) { return c.RemoveSecret(ctx, s.At, s.Name, life) },
+		"secret list":   func(life time.Duration) (client.Sent, error) { return c.ListSecrets(ctx, life) },
+		"value set":     func(life time.Duration) (client.Sent, error) { return c.SetValue(ctx, s.At, s.Name, s.Value, life) },
+		"value remove":  func(life time.Duration) (client.Sent, error) { return c.RemoveValue(ctx, s.At, s.Name, life) },
+		"value list":    func(life time.Duration) (client.Sent, error) { return c.ListValues(ctx, life) },
 	}[of+" "+s.Act]
 	if send == nil {
 		fail(w, http.StatusBadRequest, fmt.Errorf("act is set, remove or list"))
 		return
 	}
-	g.receipt(w, r, c, s.Life, send)
+	g.receipt(w, r, s.Life, send)
 }
 
 // removed is the prefix of a tree to remove.
@@ -634,7 +635,7 @@ func (g *Gateway) removeTree(w http.ResponseWriter, r *http.Request, c *client.C
 	if !read(w, r, &s) {
 		return
 	}
-	g.receipt(w, r, c, s.Life, func(life time.Duration) (string, error) {
+	g.receipt(w, r, s.Life, func(life time.Duration) (client.Sent, error) {
 		return c.RemoveTree(r.Context(), s.At, life)
 	})
 }
@@ -660,10 +661,10 @@ func (g *Gateway) sendTo(w http.ResponseWriter, r *http.Request, c *client.Clien
 		return
 	}
 	ctx := r.Context()
-	g.receipt(w, r, c, s.Life, func(life time.Duration) (string, error) {
+	g.receipt(w, r, s.Life, func(life time.Duration) (client.Sent, error) {
 		to, err := c.Address(ctx, s.To)
 		if err != nil {
-			return "", fmt.Errorf("%w: %w", client.ErrStart, err)
+			return client.Sent{}, fmt.Errorf("%w: %w", client.ErrStart, err)
 		}
 		return c.Send(ctx, to, s.Event, s.Data, life)
 	})
@@ -744,15 +745,15 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 	case what == "cancel" && r.Method == http.MethodPost:
 		var stop cancel
 		if read(w, r, &stop) {
-			g.receipt(w, r, c, stop.Life, func(life time.Duration) (string, error) { return c.Cancel(ctx, id, life) })
+			g.receipt(w, r, stop.Life, func(life time.Duration) (client.Sent, error) { return c.Cancel(ctx, id, life) })
 		}
 	case what == "events" && r.Method == http.MethodPost:
 		var e event
 		if read(w, r, &e) {
-			g.receipt(w, r, c, e.Life, func(life time.Duration) (string, error) {
+			g.receipt(w, r, e.Life, func(life time.Duration) (client.Sent, error) {
 				to, err := c.Address(ctx, id)
 				if err != nil {
-					return "", err
+					return client.Sent{}, err
 				}
 				return c.Send(ctx, to, e.Event, e.Data, life)
 			})
@@ -760,7 +761,7 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 	case what == "tickets" && r.Method == http.MethodPost:
 		var a answer
 		if read(w, r, &a) {
-			g.receipt(w, r, c, a.Life, func(life time.Duration) (string, error) { return c.Reply(ctx, id, a.Ticket, a.Value, life) })
+			g.receipt(w, r, a.Life, func(life time.Duration) (client.Sent, error) { return c.Reply(ctx, id, a.Ticket, a.Value, life) })
 		}
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("there is no such route for a run"))
@@ -770,14 +771,25 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 // receipt sends a message, good for the life the request gives, and
 // answers with what the package reports for it: its receipt, or that it
 // was not taken up.
-func (g *Gateway) receipt(w http.ResponseWriter, r *http.Request, c *client.Client, life machine.Duration, send func(life time.Duration) (string, error)) {
-	message, err := send(time.Duration(life))
+func (g *Gateway) receipt(w http.ResponseWriter, r *http.Request, life machine.Duration, send func(life time.Duration) (client.Sent, error)) {
+	sent, err := send(time.Duration(life))
 	if err != nil {
 		reply(w, nil, err)
 		return
 	}
-	receipt, err := c.WaitReceipt(r.Context(), message, time.Duration(life), g.interval())
+	receipt, err := answered(r.Context(), sent)
 	reply(w, receipt, err)
+}
+
+// answered waits for the receipt of a message, taken or refused: the
+// gateway answers with either.
+func answered(ctx context.Context, sent client.Sent) (*run.Receipt, error) {
+	receipt, err := sent.Wait(ctx)
+	var refused *client.Refused
+	if errors.As(err, &refused) {
+		return refused.Receipt, nil
+	}
+	return receipt, err
 }
 
 // read reads a request's body, refusing a field the gateway does not know.

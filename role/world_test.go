@@ -130,18 +130,18 @@ func (w *world) submit(src string, files map[string]string, input any) string {
 	}
 	for r := (*run.Receipt)(nil); r == nil; {
 		w.h.call("ctl", w.controller)
-		if r, err = w.client.Receipt(ctx, message); err != nil {
+		if r, err = message.Receipt(ctx); err != nil {
 			w.t.Fatal(err)
 		}
 		if r != nil && !r.Taken {
 			w.t.Fatalf("the submit of %s was refused: %s", at, r.Refused)
 		}
 	}
-	id, err := w.client.Start(ctx, client.Start{At: at, Input: input})
+	started, err := w.client.Start(ctx, client.Start{At: at, Input: input})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return id
+	return started.Run
 }
 
 // changed says how many changes have been made to the store.

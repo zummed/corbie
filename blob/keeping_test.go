@@ -138,7 +138,7 @@ func (k *kept) start(id, src string, files map[string]string) {
 		k.t.Fatal(err)
 	}
 	k.later(0)
-	if r, err := k.client.Receipt(ctx, message); err != nil || r == nil || !r.Taken {
+	if r, err := message.Receipt(ctx); err != nil || r == nil || !r.Taken {
 		k.t.Fatalf("the submit has the receipt %+v: %v", r, err)
 	}
 	if _, err := k.client.Start(ctx, client.Start{At: at, Run: id}); err != nil {

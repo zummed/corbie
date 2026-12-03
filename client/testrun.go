@@ -128,6 +128,7 @@ func (t *tester) run(ctx context.Context, report func(role string, err error)) e
 	}
 	defer t.l.Close()
 	t.l.Controller.AnyRunner = true
+	t.l.Client.Interval = casePoll
 	if t.c.Clock != "" {
 		at, _ := time.Parse(time.RFC3339, t.c.Clock)
 		t.l.SetClock(at)
@@ -262,11 +263,11 @@ func (t *tester) set(values, secrets map[string]string) error {
 // unless the step says it is refused. It gives what the submit did, or what
 // was not as wanted.
 func (t *tester) submit(tree *Tree, step *Step) (*run.Submitted, string) {
-	message, err := t.l.Submit(t.ctx, tree, 0)
+	sent, err := t.l.Submit(t.ctx, tree, 0)
 	if err != nil {
 		return nil, err.Error()
 	}
-	receipt, err := t.l.WaitReceipt(t.ctx, message, 0, casePoll)
+	receipt, err := sent.wait(t.ctx)
 	if err != nil {
 		return nil, "the submit's receipt: " + err.Error()
 	}
@@ -303,7 +304,7 @@ func (t *tester) start(done *run.Submitted) error {
 	if err != nil {
 		return err
 	}
-	id, err := t.l.RunAt(t.ctx, done, t.m.Location, Start{Input: input})
+	sent, err := t.l.Start(t.ctx, Start{At: t.m.Location, Input: input})
 	if err != nil {
 		return err
 	}
@@ -311,8 +312,7 @@ func (t *tester) start(done *run.Submitted) error {
 		// The client's read let it through: the controller checks it again
 		// as the run starts, and says in the start's receipt whether it
 		// took it.
-		_, message, _ := strings.Cut(id, "/")
-		receipt, err := t.l.WaitReceipt(t.ctx, message, 0, casePoll)
+		receipt, err := sent.wait(t.ctx)
 		if err != nil {
 			return err
 		}
@@ -322,7 +322,7 @@ func (t *tester) start(done *run.Submitted) error {
 		t.say("refused: the machine passed its check and its start was taken")
 		return nil
 	}
-	t.root = id
+	t.root = sent.Run
 	return nil
 }
 
@@ -424,7 +424,7 @@ func (t *tester) take(s *Step) (string, bool) {
 
 // act takes a step on the run it acts on.
 func (t *tester) act(s *Step, id string) string {
-	var message string
+	var sent Sent
 	var err error
 	switch {
 	case s.Reply != nil:
@@ -432,7 +432,7 @@ func (t *tester) act(s *Step, id string) string {
 		if ticket == "" {
 			ticket = *s.Reply // no ticket the run waited on
 		}
-		message, err = t.l.Reply(t.ctx, id, ticket, s.Value, 0)
+		sent, err = t.l.Reply(t.ctx, id, ticket, s.Value, 0)
 	case s.Send != nil:
 		to := s.To
 		if to == "" {
@@ -440,10 +440,10 @@ func (t *tester) act(s *Step, id string) string {
 		}
 		var address machine.Address
 		if address, err = t.l.Address(t.ctx, to); err == nil {
-			message, err = t.l.Send(t.ctx, address, *s.Send, s.Data, 0)
+			sent, err = t.l.Send(t.ctx, address, *s.Send, s.Data, 0)
 		}
 	case s.Cancel != nil:
-		message, err = t.l.Cancel(t.ctx, id, 0)
+		sent, err = t.l.Cancel(t.ctx, id, 0)
 	case s.Wait != "":
 		t.l.MoveClock(s.wait)
 		return ""
@@ -477,7 +477,7 @@ func (t *tester) act(s *Step, id string) string {
 	if err != nil {
 		return err.Error()
 	}
-	receipt, err := t.l.WaitReceipt(t.ctx, message, 0, casePoll)
+	receipt, err := sent.wait(t.ctx)
 	if err != nil {
 		return "the receipt: " + err.Error()
 	}

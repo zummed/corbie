@@ -60,6 +60,15 @@ A script reads its run's ID as `job.run.id`: rename `job.instance`. A message
 in the store names its run as `run`, so a store made by an older Corbie is
 made again.
 
+A Go program's `Start`, `Submit`, `RemoveTree`, `Cancel`, `Send`, `Reply` and
+each setting of a secret or a value give a `client.Sent`, not the message's
+name. `Sent.Run` is the run a start started.
+
+- `Sent.Wait` gives the receipt, a `*client.Refused` for a message the
+  controller refused, or `client.ErrNotTaken`. It replaces `WaitReceipt`.
+- `Client.Interval` is how long a wait looks again, a second by default.
+  `Export` takes no interval.
+
 After 0.47.0
 ------------
 

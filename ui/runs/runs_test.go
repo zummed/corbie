@@ -1184,7 +1184,7 @@ func submit(t *testing.T, l *client.Local, prefix string, files map[string]strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := l.WaitReceipt(ctx, message, 0, client.LocalInterval)
+	receipt, err := message.Wait(ctx)
 	if err != nil || !receipt.Taken {
 		t.Fatalf("the submit was not taken: %+v %v", receipt, err)
 	}
@@ -1259,10 +1259,11 @@ states:
     on: { pause: last }
   last: { end: done }
 `})
-	desk, err := l.Start(ctx, client.Start{At: "/house/desk"})
+	opened, err := l.Start(ctx, client.Start{At: "/house/desk"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	desk := opened.Run
 	finished(t, l.Client, desk)
 	room := waitFor(t, viewer, func(r *client.Run) bool { return r.Location == "/house/room" && r.HasEnded() })
 
@@ -1362,10 +1363,11 @@ states:
     on: { pause: last }
   last: { end: done }
 `})
-	desk, err := l.Start(ctx, client.Start{At: "/house/desk"})
+	started, err := l.Start(ctx, client.Start{At: "/house/desk"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	desk := started.Run
 	finished(t, l.Client, desk)
 	waitFor(t, viewer, func(r *client.Run) bool { return r.Location == "/house/room" && r.HasEnded() })
 
@@ -1387,10 +1389,11 @@ func Test_ui_runs_a_call_shows_the_run_it_called(t *testing.T) {
 		"weather.yaml": "flow: weather\ntitle: weather for ${input.days} days\nstages:\n  look:\n    job: { script: ./look.js, input: \"${input}\" }\noutput: ${stages.look.output}\n",
 		"look.js":      "return { temp: 12, days: input.days }",
 	})
-	trip, err := l.Start(ctx, client.Start{At: "/lab/trip"})
+	started, err := l.Start(ctx, client.Start{At: "/lab/trip"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	trip := started.Run
 	if r := finished(t, l.Client, trip); r.Status != "done" {
 		t.Fatalf("the trip ended %s: %s", r.Status, r.Error)
 	}

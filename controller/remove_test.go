@@ -25,7 +25,7 @@ func (w *world) removeTree(c *client.Client, prefix string) *run.Receipt {
 		w.t.Fatal(err)
 	}
 	w.settle()
-	r, err := c.Receipt(ctx, message)
+	r, err := message.Receipt(ctx)
 	if err != nil || r == nil {
 		w.t.Fatalf("the removal has no receipt: %v", err)
 	}
@@ -159,7 +159,7 @@ func removeStory(t *testing.T, stopAfter int64, late time.Duration) (string, *ru
 		w.settle()
 		w.tick(time.Second)
 	}
-	return w.trees(), w.receipt(message), s.stopped.Load()
+	return w.trees(), w.sentReceipt(message), s.stopped.Load()
 }
 
 // A controller stopped after any single write of a removal leaves what a

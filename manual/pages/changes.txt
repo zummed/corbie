@@ -12,6 +12,14 @@ After 0.50.0
 `{ "op": "set", "at": "/house", "name": "API_KEY", "value": "…" }`. A body
 with `act` is answered 400, as a field the gateway does not know.
 
+A Go program renames these:
+
+  run.Setting.Act                        run.Setting.Op
+  run.ActSet, ActRemove, ActList         run.OpSet, OpRemove, OpList
+  store.Act                              store.Access
+  store.ActRead, ActList, ActAdd, …      store.AccessRead, AccessList, AccessAdd, …
+  store.Op.Act                           store.Op.Access
+
 After 0.49.0
 ------------
 

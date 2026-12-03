@@ -1,7 +1,6 @@
 package client
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -230,7 +229,7 @@ func (c *Client) Undelivered(ctx context.Context) ([]Undelivered, error) {
 		}
 		for _, ask := range e.Asks {
 			if ask.Kind == run.AskEvent && ask.Undelivered {
-				text := fmt.Sprintf("the event %s sent to %s was not delivered: %s", ask.Event.Name, SentTo(&ask), cmp.Or(ask.Text, "it is not running"))
+				text := fmt.Sprintf("the event %s sent to %s was not delivered: %s", ask.Event.Name, SentTo(&ask), ask.Why())
 				all = append(all, found{Undelivered: Undelivered{Text: text, Location: ask.Location}, message: ask.Message})
 			}
 		}

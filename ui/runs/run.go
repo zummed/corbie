@@ -1059,7 +1059,7 @@ func marksOf(id string, entries []client.Entry, status string, st *client.State,
 			}
 		}
 		for _, a := range e.Asks {
-			if a.Kind != run.AskScript && a.Kind != run.AskChild && a.Kind != run.AskCall && a.Kind != run.AskCommand {
+			if !a.StartsJob() {
 				continue
 			}
 			name := jobOf(a.Name)
@@ -1067,7 +1067,7 @@ func marksOf(id string, entries []client.Entry, status string, st *client.State,
 				name = drawing.HookJob(a.Job.Hook)
 			}
 			s.Asked = append(s.Asked, name)
-			if r := byID[cmp.Or(a.Child, callee(a))]; r != nil {
+			if r := byID[cmp.Or(a.Child, a.Reached())]; r != nil {
 				m.Children[name] = drawing.Child{ID: r.ID, Machine: r.Machine, Type: r.Type}
 			}
 		}
@@ -1096,17 +1096,6 @@ func jobOf(name string) string {
 		return name[:i]
 	}
 	return name
-}
-
-// callee gives the run a call job started, where what the step asked for is a call.
-func callee(a run.Ask) string {
-	if a.Kind == run.AskCall && a.Run != "" {
-		return a.Run
-	}
-	if a.Kind == run.AskCall {
-		return a.To // a keyed run or a singleton the call was given to
-	}
-	return ""
 }
 
 func childOf(r *client.Run, at time.Time) child {

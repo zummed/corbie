@@ -89,17 +89,10 @@ func asked(ask *run.Ask) string {
 	case run.AskChild:
 		return fmt.Sprintf("job %s: a machine, %s", ask.Name, ask.Child)
 	case run.AskCall:
-		to, id := ask.Location, ask.Run
-		if ask.Key != "" {
-			to += "#" + ask.Key
-		}
-		if id == "" {
-			id = ask.To
-		}
 		if ask.Undelivered {
-			return fmt.Sprintf("job %s: a call to %s · undelivered: %s", ask.Name, to, ask.Text)
+			return fmt.Sprintf("job %s: a call to %s · undelivered: %s", ask.Name, SentTo(ask), ask.Why())
 		}
-		return fmt.Sprintf("job %s: a call to %s, %s", ask.Name, to, id)
+		return fmt.Sprintf("job %s: a call to %s, %s", ask.Name, SentTo(ask), ask.Reached())
 	case run.AskCommand:
 		return fmt.Sprintf("job %s: a command, %s", ask.Name, ask.Job.Command)
 	case run.AskAnswer:
@@ -112,10 +105,8 @@ func asked(ask *run.Ask) string {
 	case run.AskEvent:
 		line := fmt.Sprintf("send %s to %s", ask.Event.Name, SentTo(ask))
 		switch {
-		case ask.Undelivered && ask.Text != "":
-			line += " · undelivered: " + ask.Text
 		case ask.Undelivered:
-			line += " · undelivered: it is not running"
+			line += " · undelivered: " + ask.Why()
 		case ask.Run != "":
 			line += " · started " + ask.Run
 		case ask.Location != "":

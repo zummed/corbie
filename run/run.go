@@ -5,11 +5,13 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/zummed/corbie/blob"
@@ -386,7 +388,23 @@ const (
 	AskCommand = "command" // carry out a command for a job
 )
 
-// An Ask is one thing a step asked for.
+// An Ask is one thing a step asked for. Each kind holds these fields:
+//
+//	script    Name Job Attempt Number Runner Card At What Message
+//	child     Name Job Attempt Child Message
+//	call      Name Job Event Message Location Key Run To Client Direct Undelivered Text
+//	event     as a call, with Attempt for an event sent up to the parent
+//	answer    To Answer Message, Output, or Error and Final; from a send job, an event's too
+//	cancel    Name Message, and Runner At, or Child, or Run
+//	wake      At What
+//	receipt   Sender Message Receipt Run
+//	result    Sender Message Result
+//	end       To Name Output Error Message
+//	fail      Name Message Error
+//	hold      Name Job
+//	note      Text
+//	tell      To Message Text
+//	command   Name Job At Message
 type Ask struct {
 	Kind string `json:"kind"`
 	// Name is the job a script, a child, a cancel or a failure is about.
@@ -435,6 +453,65 @@ type Ask struct {
 	Error   *machine.Error `json:"error,omitzero"`
 	Output  any            `json:"output,omitzero"`
 	Text    string         `json:"text,omitzero"`
+}
+
+// Reached is the run a send, a call or an answer went to or started.
+func (a *Ask) Reached() string {
+	switch a.Kind {
+	case AskEvent, AskCall, AskAnswer:
+		return cmp.Or(a.Run, a.To)
+	}
+	return ""
+}
+
+// Address is where a send or a call was sent: its location, with the run
+// it was sent to by its ID or the key, or the client.
+func (a *Ask) Address() *machine.Address {
+	to := &machine.Address{At: a.Location, Client: a.Client}
+	switch {
+	case a.Direct:
+		to.Run = a.To
+	case a.Key != "":
+		key := a.Key
+		to.Key = &key
+	}
+	return to
+}
+
+// StartsJob says whether the ask starts a job: a script, a child, a call,
+// a command, or a send job's event or answer.
+func (a *Ask) StartsJob() bool {
+	switch a.Kind {
+	case AskScript, AskChild, AskCall, AskCommand:
+		return true
+	case AskEvent, AskAnswer:
+		return a.Job != nil
+	}
+	return false
+}
+
+// Why is why an event or a call was not delivered, or "" for one that was.
+func (a *Ask) Why() string {
+	if !a.Undelivered {
+		return ""
+	}
+	return cmp.Or(a.Text, "it is not running")
+}
+
+// WakeTimer begins the name of a timer's wake: timer.<timer>~<step>, where
+// step is the step that set it.
+const WakeTimer = "timer."
+
+// TimerOf gives the timer a wake is for, and whether the wake is a timer's.
+func TimerOf(wake string) (string, bool) {
+	name, ok := strings.CutPrefix(wake, WakeTimer)
+	if !ok {
+		return "", false
+	}
+	if i := strings.LastIndexByte(name, '~'); i >= 0 {
+		name = name[:i]
+	}
+	return name, true
 }
 
 // A Receipt is the controller's answer to one message of a client's: that

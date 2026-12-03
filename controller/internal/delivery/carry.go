@@ -136,7 +136,7 @@ type refusal struct {
 
 // refusalOf is the refusal of what Decide answered.
 func refusalOf(o Origin, ask *run.Ask) refusal {
-	r := refusal{o: o, message: ask.Message, event: ask.Event.Name, call: ask.Kind == run.AskCall, to: addressOf(ask)}
+	r := refusal{o: o, message: ask.Message, event: ask.Event.Name, call: ask.Kind == run.AskCall, to: ask.Address()}
 	if ask.Job != nil {
 		r.job = ask.Name
 	}
@@ -251,17 +251,4 @@ func (w *writer) write(name string, msg *run.Message) (string, error) {
 		return "", nil
 	}
 	return "its name is taken by another message: " + name, nil
-}
-
-// addressOf is the address an answer sends to.
-func addressOf(ask *run.Ask) *machine.Address {
-	to := &machine.Address{At: ask.Location, Client: ask.Client}
-	switch {
-	case ask.Direct:
-		to.Run = ask.To
-	case ask.Key != "":
-		key := ask.Key
-		to.Key = &key
-	}
-	return to
 }

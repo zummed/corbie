@@ -62,10 +62,9 @@ type dropped struct {
 	call *clientCall
 }
 
-// The names of what a wake is for.
+// The names of what a wake is for. A timer's is run.WakeTimer.
 const (
 	wakeTimeout = "timeout"
-	wakeTimer   = "timer."
 	wakeDue     = "due."
 	wakeAnswer  = "answer."
 	wakeAgain   = "again."
@@ -776,8 +775,7 @@ func (b *build) emit(a *arrival) {
 // wake acts on a wake that has come due. One for something the run no
 // longer waits on is deleted and changes nothing.
 func (b *build) wake(a *arrival) error {
-	if name, ok := strings.CutPrefix(a.what, wakeTimer); ok {
-		name = name[:max(strings.LastIndexByte(name, '~'), 0)]
+	if name, ok := run.TimerOf(a.what); ok {
 		if t, set := b.st.Timers[name]; set && t.Wake == a.what && sameTime(t.At, a.at) {
 			delete(b.st.Timers, name)
 			b.give(machine.Event{Name: machine.Timer, From: name, Data: t.At.UTC().Format(time.RFC3339Nano)}, a)
@@ -1083,7 +1081,7 @@ func (b *build) apply(requests []machine.Request) error {
 			if old, set := b.st.Timers[r.Timer.Name]; set {
 				b.unwake(old.At, old.Wake)
 			}
-			timer := run.Timer{At: r.Timer.At, Wake: b.wakeFor(wakeTimer, r.Timer.Name)}
+			timer := run.Timer{At: r.Timer.At, Wake: b.wakeFor(run.WakeTimer, r.Timer.Name)}
 			b.st.Timers[r.Timer.Name] = timer
 			b.ask(run.Ask{Kind: run.AskWake, At: timer.At, What: timer.Wake})
 		case r.Clear != "":

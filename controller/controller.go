@@ -283,7 +283,7 @@ func (c *Controller) resting(ctx context.Context, timed bool) (bool, error) {
 		at, id, what, ok := store.ParseWake(ctl, name)
 		switch {
 		case !ok || id == store.House(ctl) || what == wakeTrim || what == wakeRemove:
-		case timed && at.After(now) && (what == wakeTimeout || strings.HasPrefix(what, wakeTimer) || strings.HasPrefix(what, wakeAnswer) ||
+		case timed && at.After(now) && (what == wakeTimeout || strings.HasPrefix(what, run.WakeTimer) || strings.HasPrefix(what, wakeAnswer) ||
 			strings.HasPrefix(what, wakeAgain)):
 		default:
 			return false, nil

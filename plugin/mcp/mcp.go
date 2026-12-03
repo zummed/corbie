@@ -299,7 +299,7 @@ func (s *server) failure(ctx context.Context, err error) error {
 	case errors.As(err, &old):
 		return plugin.Errorf(plugin.Failed, "the server %s answered: %s", s.name, old.said)
 	}
-	return plugin.Errorf(plugin.Refused, "the connection to the server %s failed: %v", s.name, err)
+	return plugin.Failure(err, "the server "+s.name, s.limit)
 }
 
 // tools lists every tool the server has, reading its pages to the end.
@@ -1066,6 +1066,7 @@ Errors:
               arguments it does not take, or a task it does not have
   not_found   the program was not found
   refused     the server turned the connection or the sign-in away
+  failed      the connection broke once it was open
   timeout     the server did not answer within the timeout
 
 Needs net:host for the server, and with client for its sign-in server; or

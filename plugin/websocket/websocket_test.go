@@ -189,7 +189,7 @@ func TestOtherSideCloses(t *testing.T) {
 	}
 	broken := serve(t, nil, func(context.Context, *websocket.Conn, *http.Request) {})
 	ws = open(t, job, broken, nil)
-	if _, err := call(job, ws, "receive", nil); code(err) != plugin.Refused {
+	if _, err := call(job, ws, "receive", nil); code(err) != plugin.Failed {
 		t.Fatalf("a connection that broke gave %v", err)
 	}
 }

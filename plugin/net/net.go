@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	gonet "net"
-	"os"
 	"time"
 
 	"github.com/zummed/corbie/plugin"
@@ -118,17 +117,10 @@ func (c *connection) encrypt(job *plugin.Job, opt plugin.Options, limit time.Dur
 	err = secure.Handshake()
 	_ = c.conn.SetDeadline(time.Time{})
 	if err != nil {
-		return c.failure(err, limit)
+		return plugin.Failure(err, c.address, limit)
 	}
 	c.conn, c.encrypted = secure, true
 	return nil
-}
-
-func (c *connection) failure(err error, limit time.Duration) error {
-	if errors.Is(err, os.ErrDeadlineExceeded) {
-		return plugin.Errorf(plugin.TimedOut, "%s did not answer within %s", c.address, limit)
-	}
-	return plugin.Errorf(plugin.Refused, "the connection to %s failed: %v", c.address, err)
 }
 
 func (c *connection) open() error {
@@ -152,7 +144,7 @@ func (c *connection) more(until time.Time, limit time.Duration) error {
 	case errors.Is(err, io.EOF):
 		return io.EOF
 	}
-	return c.failure(err, limit)
+	return plugin.Failure(err, c.address, limit)
 }
 
 func (c *connection) read(job *plugin.Job, opt plugin.Options) (any, error) {
@@ -243,7 +235,7 @@ func (c *connection) write(job *plugin.Job, first any, opt plugin.Options) (any,
 	}
 	_ = c.conn.SetWriteDeadline(time.Now().Add(limit))
 	if _, err := c.conn.Write(data); err != nil {
-		return nil, c.failure(err, limit)
+		return nil, plugin.Failure(err, c.address, limit)
 	}
 	return nil, nil
 }
@@ -304,7 +296,8 @@ Options:
 Errors:
   timeout     the call waited past its timeout; after a read the connection
               stays open and no bytes are lost
-  refused     the connection could not be opened or failed, or the certificate was rejected
+  refused     the connection could not be opened, or the certificate was rejected
+  failed      the connection broke once it was open
   not_found   the host's name could not be resolved
   bad_input   startTLS was called while bytes a read or readLine received are unread
   failed      readLine read more than 1 MiB with no line end

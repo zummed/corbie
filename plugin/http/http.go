@@ -4,7 +4,6 @@ package http
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"errors"
 	"io"
 	nethttp "net/http"
@@ -199,7 +198,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil, failure(err, target, limit)
+			return nil, plugin.Failure(err, target.Host, limit)
 		}
 		if follow && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
 			_ = resp.Body.Close()
@@ -236,7 +235,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		}
 		out["body"], err = job.Give(held, resp.Header.Get("Content-Type"), "the body", func(w io.Writer) error {
 			if _, err := io.Copy(w, resp.Body); err != nil && !errors.Is(err, io.ErrShortWrite) {
-				return failure(err, target, limit)
+				return plugin.Failure(err, target.Host, limit)
 			}
 			return nil
 		})
@@ -323,34 +322,6 @@ func headersOf(h nethttp.Header) map[string]any {
 		out[strings.ToLower(name)] = strings.Join(values, ", ")
 	}
 	return out
-}
-
-// failure gives a failed request the one shape of error. A refusal passes
-// through as it is, and so does a connection that could not be opened.
-func failure(err error, target *url.URL, limit time.Duration) error {
-	if refusal := plugin.Refusal(err); refusal != nil {
-		return refusal
-	}
-	var known *plugin.Error
-	if errors.As(err, &known) {
-		return known
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return plugin.Errorf(plugin.TimedOut, "%s did not answer within %s", target.Host, limit)
-	}
-	var untrusted *tls.CertificateVerificationError
-	if errors.As(err, &untrusted) {
-		return plugin.Errorf(plugin.Refused, "the request to %s failed: %v", target.Host, unwrap(err))
-	}
-	return plugin.Errorf(plugin.Failed, "the request to %s failed: %v", target.Host, unwrap(err))
-}
-
-func unwrap(err error) error {
-	var u *url.Error
-	if errors.As(err, &u) {
-		return u.Err
-	}
-	return err
 }
 
 const page = `http: this plugin sends HTTP requests.

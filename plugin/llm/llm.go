@@ -505,13 +505,7 @@ func (svc *web) send(ctx context.Context, job *plugin.Job, address string, key a
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		if refusal := plugin.Refusal(err); refusal != nil {
-			return nil, refusal
-		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, plugin.Errorf(plugin.TimedOut, "the model did not answer within %s", limit)
-		}
-		return nil, plugin.Errorf(plugin.Refused, "the model service could not be reached: %v", errors.Unwrap(err))
+		return nil, plugin.Failure(err, "the model service", limit)
 	}
 	if resp.StatusCode != 200 {
 		defer func() { _ = resp.Body.Close() }()
@@ -565,15 +559,15 @@ func (svc *web) decide(job *plugin.Job, q *Questions) (*Answers, error) {
 		return nil, plugin.Errorf(plugin.TimedOut, "the model did not finish its answer within %s", q.Limit)
 	}
 	if err != nil {
-		return nil, plugin.Errorf(plugin.Refused, "the model's answer could not be read: %v", err)
+		return nil, plugin.Errorf(plugin.Failed, "the model's answer could not be read: %v", err)
 	}
 	var answer map[string]any
 	if err := json.Unmarshal(data, &answer); err != nil {
-		return nil, plugin.Errorf(plugin.Refused, "the model service's answer is not JSON")
+		return nil, plugin.Errorf(plugin.Failed, "the model service's answer is not JSON")
 	}
 	answers := fields(answer["answers"])
 	if answers == nil {
-		return nil, plugin.Errorf(plugin.Refused, "the model service's answer holds no answers")
+		return nil, plugin.Errorf(plugin.Failed, "the model service's answer holds no answers")
 	}
 	usage := answer["usage"]
 	return &Answers{Model: text(answer["model"]), Answers: answers,
@@ -603,7 +597,7 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 			if payload != "[DONE]" {
 				var event map[string]any
 				if err := json.Unmarshal([]byte(payload), &event); err != nil {
-					return nil, plugin.Errorf(plugin.Refused, "the model service's answer is not JSON")
+					return nil, plugin.Errorf(plugin.Failed, "the model service's answer is not JSON")
 				}
 				text, done, err := svc.gather(whole, event)
 				if err != nil {
@@ -622,17 +616,17 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 			if errors.Is(readErr, context.DeadlineExceeded) {
 				return nil, readErr
 			}
-			return nil, plugin.Errorf(plugin.Refused, "the model's answer could not be read: %v", readErr)
+			return nil, plugin.Errorf(plugin.Failed, "the model's answer could not be read: %v", readErr)
 		}
 	}
 	if err := said.End(); err != nil {
 		return nil, err
 	}
 	if events == 0 {
-		return nil, plugin.Errorf(plugin.Refused, "the model service's answer is not an event stream")
+		return nil, plugin.Errorf(plugin.Failed, "the model service's answer is not an event stream")
 	}
 	if !complete {
-		return nil, plugin.Errorf(plugin.Refused, "the model's answer was cut short: the service stopped before it had finished")
+		return nil, plugin.Errorf(plugin.Failed, "the model's answer was cut short: the service stopped before it had finished")
 	}
 	return whole, nil
 }
@@ -644,7 +638,7 @@ func refusal() error {
 
 // failed is a failure the service reported in the middle of its answer.
 func failed(said any) error {
-	return plugin.Errorf(plugin.Refused, "the model service failed while answering: %s", clip(text(said)))
+	return plugin.Errorf(plugin.Failed, "the model service failed while answering: %s", clip(text(said)))
 }
 
 func clip(text string) string {

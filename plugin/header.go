@@ -3,12 +3,15 @@ package plugin
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/net/http/httpguts"
 )
@@ -114,4 +117,31 @@ func (j *Job) WebClient(trusted *tls.Config, asSent bool) *http.Client {
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+// Failure gives the error a call to another computer ended with, by its
+// cause. A permission's refusal and the plugin's own error pass as they
+// are, and so does a connection the Job's Dial could not open, which is
+// refused. A wait past the limit is timeout, and a certificate that is not
+// trusted is refused. Anything else, once the connection was open, is
+// failed. what names the other side: "api.example" or "the server x".
+func Failure(err error, what string, limit time.Duration) error {
+	if refusal := Refusal(err); refusal != nil {
+		return refusal
+	}
+	var known *Error
+	var untrusted *tls.CertificateVerificationError
+	var request *url.Error
+	if errors.As(err, &request) {
+		err = request.Err
+	}
+	switch {
+	case errors.As(err, &known):
+		return known
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded):
+		return Errorf(TimedOut, "%s did not answer within %s", what, limit)
+	case errors.As(err, &untrusted):
+		return Errorf(Refused, "the connection to %s was refused: %v", what, err)
+	}
+	return Errorf(Failed, "the connection to %s failed: %v", what, err)
 }

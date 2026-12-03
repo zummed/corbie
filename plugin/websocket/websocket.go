@@ -4,7 +4,6 @@ package websocket
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"time"
 
@@ -88,7 +87,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, to.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
 	if err != nil {
-		return nil, failure(err, to, limit)
+		return nil, plugin.Failure(err, to.Host, limit)
 	}
 	conn.SetReadLimit(maxMessage)
 	open, stop := context.WithCancel(job.Context)
@@ -122,27 +121,6 @@ func named(name string, options []string, do func(*plugin.Job, plugin.Options) (
 		}
 		return inner.Invoke(job, "ws", name, nil, opt.Values)
 	}}
-}
-
-// failure gives a failed call the one shape of error. A refusal passes
-// through as it is.
-func failure(err error, to *url.URL, limit time.Duration) error {
-	if refusal := plugin.Refusal(err); refusal != nil {
-		return refusal
-	}
-	var known *plugin.Error
-	if errors.As(err, &known) {
-		return known
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return plugin.Errorf(plugin.TimedOut, "%s did not answer within %s", to.Host, limit)
-	}
-	// What is said of a failure names the host and no more of the address.
-	var with *url.Error
-	if errors.As(err, &with) {
-		err = with.Err
-	}
-	return plugin.Errorf(plugin.Refused, "the connection to %s failed: %v", to.Host, err)
 }
 
 // listen takes messages as they arrive, so that the other side's pings are
@@ -217,7 +195,7 @@ func (s *socket) send(job *plugin.Job, first any, opt plugin.Options) (any, erro
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
 	if err := s.conn.Write(ctx, kind, data); err != nil {
-		return nil, failure(err, s.to, limit)
+		return nil, plugin.Failure(err, s.to.Host, limit)
 	}
 	return nil, nil
 }
@@ -243,7 +221,7 @@ func (s *socket) receive(job *plugin.Job, opt plugin.Options) (any, error) {
 		if status := websocket.CloseStatus(s.ended); status == websocket.StatusNormalClosure || status == websocket.StatusGoingAway {
 			return nil, nil
 		}
-		return nil, plugin.Errorf(plugin.Refused, "the connection to %s ended: %v", s.to.Host, s.ended)
+		return nil, plugin.Errorf(plugin.Failed, "the connection to %s ended: %v", s.to.Host, s.ended)
 	case <-timer.C:
 		// The wait ends and not the connection: nothing is lost.
 		return nil, plugin.Errorf(plugin.TimedOut, "nothing arrived from %s within %s", s.to.Host, limit)
@@ -282,7 +260,7 @@ Options:
   work, and pings the other side every 30 seconds.
 - receive returns messages in the order they arrived, and null once the other
   side has closed the connection with code 1000 or 1001. After another code,
-  receive fails with refused.
+  receive fails with failed.
 - The plugin keeps up to 256 unread messages, and reads no more until the
   script receives one.
 - The plugin follows no redirect.
@@ -290,7 +268,8 @@ Options:
 Errors:
   timeout     the call waited past its timeout; after a receive the connection
               stays open and no message is lost, and after a send it is closed
-  refused     the connection could not be opened, or it broke
+  refused     the connection could not be opened, or the certificate was not trusted
+  failed      the connection broke once it was open
   not_found   the host's name could not be resolved
 
 Needs net:host for the host connected to. To send a handle in a header or a

@@ -406,7 +406,7 @@ func bad(job *plugin.Job, given string) {
 var ownReach = map[string][]string{
 	// A file at a path the Job gave after its check, and a file or a
 	// directory made in the job's scratch directory.
-	"os": {"CreateTemp", "File", "IsNotExist", "IsPermission", "MkdirTemp", "Open", "Stat"},
+	"os": {"CreateTemp", "ErrDeadlineExceeded", "File", "IsNotExist", "IsPermission", "MkdirTemp", "Open", "Stat"},
 	// A program, started after the check of Program.
 	"os/exec": {"Cmd", "CommandContext"},
 	// A connection, opened after the check of Dial, and the lookup of a

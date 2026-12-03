@@ -391,7 +391,7 @@ var openaiChat = &web{
 	reply: func(body map[string]any) (*Reply, error) {
 		choices := list(body["choices"])
 		if len(choices) == 0 {
-			return nil, plugin.Errorf(plugin.Refused, "the model service's answer holds no reply")
+			return nil, plugin.Errorf(plugin.Failed, "the model service's answer holds no reply")
 		}
 		message := field(choices[0], "message")
 		r := &Reply{Stop: StopEnd, Text: text(field(message, "content"))}
@@ -705,12 +705,13 @@ Errors:
   bad_input   the conversation holds a part of another role, a secret, a
               blob outside files, or a file the service does not accept, or
               the service does not make the call
-  refused     the service could not be reached, returned an error, or stopped
-              before the reply was complete; or the model refused to answer,
-              or made a tool call whose arguments are not a JSON object
+  refused     the service could not be reached or answered with an error, or
+              the model refused to answer or made a tool call whose arguments
+              are not a JSON object
+  failed      the connection broke, the reply could not be read or was cut
+              short, or the claude program ended without a reply
   timeout     the reply was not complete within the timeout
   not_found   the claude program could not be started
-  failed      the claude program ended without a reply
 
 Needs secret:NAME@net:host for the service's key, which allows the connection
 too. A service with no key needs net:host.

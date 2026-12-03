@@ -878,14 +878,14 @@ func TestFilesWithNoTextSendNoEmptyText(t *testing.T) {
 
 // A service that answers with a whole JSON body, and no event stream, is
 // refused for that, not as an answer cut short.
-func TestAnAnswerThatIsNoEventStreamIsRefused(t *testing.T) {
+func TestAnAnswerThatIsNoEventStreamFails(t *testing.T) {
 	s := newStandIn(t)
 	s.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `{"status":"completed","output":[]}`)
 	})
 	_, err := s.ask(t, "openai", nil)
-	if codeOf(err) != plugin.Refused || err.Error() != "the model service's answer is not an event stream" {
+	if codeOf(err) != plugin.Failed || err.Error() != "the model service's answer is not an event stream" {
 		t.Fatalf("a whole JSON answer gave %v", err)
 	}
 }

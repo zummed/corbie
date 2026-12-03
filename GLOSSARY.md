@@ -149,6 +149,9 @@ One round of a process: it reads its **inbox** and its due **wakes**, handles ea
 **Wake**:
 Something due at a time: a timer, a timeout, a **job**'s result falling due, the next attempt at a job.
 
+**Fact**:
+Something the **controller** read from the **store** for a **step**, which the step is worked out from. A fact the step lacks is read, and the step worked out again.
+
 **Mark**:
 The file a **runner** writes only-if-new to take a **job**, so the job runs once.
 

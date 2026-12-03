@@ -216,7 +216,7 @@ func (b *build) callIn(start *arrival, file *delivery.Location, s *run.Start) er
 		b.drop(start)
 		return nil
 	}
-	client, known := b.trusted(start.sender)
+	client, known := b.trustOf(start.sender)
 	if !known {
 		return nil
 	}

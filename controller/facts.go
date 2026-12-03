@@ -128,7 +128,7 @@ func (p *pass) fill(f *facts, n *needs, client string) error {
 	for _, ref := range n.defs {
 		if _, read := f.defs[ref.At]; !read {
 			reads = append(reads, func() error {
-				def, err := p.definitionAt(ref)
+				def, err := p.readDefinitionAt(ref)
 				if err != nil && !errors.Is(err, machine.ErrDefinition) {
 					return err
 				}
@@ -151,7 +151,7 @@ func (p *pass) fill(f *facts, n *needs, client string) error {
 	}
 	if n.runners && !f.runnersRead {
 		reads = append(reads, func() error {
-			runners, err := p.runners()
+			runners, err := p.readRunners()
 			if err != nil {
 				return err
 			}
@@ -222,7 +222,7 @@ func (p *pass) fill(f *facts, n *needs, client string) error {
 	for _, in := range n.inputs {
 		if _, read := f.inputs[in.At]; !read {
 			reads = append(reads, func() error {
-				input, err := p.clientInput(in)
+				input, err := p.readClientInput(in)
 				if err != nil {
 					return err
 				}
@@ -245,7 +245,7 @@ func (p *pass) fill(f *facts, n *needs, client string) error {
 	}
 	if n.running && !f.runningRead {
 		reads = append(reads, func() error {
-			heads, err := p.runningHeads(client)
+			heads, err := p.readRunningHeads(client)
 			if err != nil {
 				return err
 			}
@@ -279,9 +279,9 @@ func (b *build) definitionAt(ref blob.Ref) (def *machine.Definition, known bool,
 	return d.def, true, d.err
 }
 
-// trusted gives what the controller holds of a party: nil for nothing, or
+// trustOf gives what the controller holds of a party: nil for nothing, or
 // a value that does not check.
-func (b *build) trusted(party string) (*identity.Trust, bool) {
+func (b *build) trustOf(party string) (*identity.Trust, bool) {
 	t, read := b.facts.trust[party]
 	if !read {
 		b.needs.trust = need(b.needs.trust, party)

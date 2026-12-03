@@ -2,6 +2,7 @@ package controller_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,10 +26,22 @@ import (
 const stepThatHangs = "step-that-hangs"
 
 func hangs(file string) {
-	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	_, _ = fmt.Fprintln(f, os.Getpid())
-	_ = f.Close()
+	noteStart(file)
 	time.Sleep(time.Hour)
+}
+
+// noteStart notes the process's ID in a file. A process that cannot exits,
+// and the test that waits for the note fails.
+func noteStart(file string) {
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = fmt.Fprintln(f, os.Getpid())
+		err = errors.Join(err, f.Close())
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }
 
 // stepThatCounts is the argument that makes the test binary a step's
@@ -36,9 +49,7 @@ func hangs(file string) {
 const stepThatCounts = "step-that-counts"
 
 func counts(file string) {
-	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	_, _ = fmt.Fprintln(f, os.Getpid())
-	_ = f.Close()
+	noteStart(file)
 	controller.StepMain()
 }
 

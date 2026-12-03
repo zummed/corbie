@@ -150,10 +150,10 @@ func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, er
 			}
 			continue
 		case n == maxAttempts:
-			return nil, fmt.Errorf("the step of the run %s still lacked facts after %d attempts: a fault in the controller", id, maxAttempts)
+			return nil, fmt.Errorf("the step of the run %s was worked out %d times and still lacked what it reads: a fault in the controller", id, maxAttempts)
 		}
 		if lacks.made != nil {
-			if left, err := p.made(f, lacks.made); err != nil || left != nil {
+			if left, err := p.fillMade(f, lacks.made); err != nil || left != nil {
 				return left, err
 			}
 			continue
@@ -1066,9 +1066,9 @@ func (b *build) apply(requests []machine.Request) error {
 				b.stop(job)
 			}
 		case sendsTo(r):
-			denied, err := b.sendTo(r.Send)
-			if err != nil || denied {
-				// The run was denied the send: nothing after it is done.
+			stopped, err := b.sendTo(r.Send)
+			if err != nil || stopped {
+				// Nothing after the send is done.
 				down = nil
 				return err
 			}

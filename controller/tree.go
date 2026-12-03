@@ -831,9 +831,9 @@ func (p *pass) deleteAll(under string, gone func(name string) bool) error {
 	})
 }
 
-// runningHeads gives the heads of a client's runs that are listed as
+// readRunningHeads gives the heads of a client's runs that are listed as
 // running, a child's included. One that cannot be read is nil.
-func (p *pass) runningHeads(client string) ([]*run.Head, error) {
+func (p *pass) readRunningHeads(client string) ([]*run.Head, error) {
 	names, err := store.Names(p.store.List(p.ctx, store.Running(p.ctl)+"/"+client))
 	if err != nil {
 		return nil, err
@@ -857,7 +857,7 @@ func (p *pass) cancelAt(client, base string, locations []string, starts map[stri
 	if len(locations) == 0 {
 		return nil, nil
 	}
-	heads, err := p.runningHeads(client)
+	heads, err := p.readRunningHeads(client)
 	if err != nil {
 		return nil, err
 	}
@@ -1083,9 +1083,9 @@ func (b *build) clientInput(s *run.Start) (startInput, bool) {
 	return b.input(in)
 }
 
-// clientInput reads a client's input from the blob its start names, or
+// readClientInput reads a client's input from the blob its start names, or
 // why it cannot be read.
-func (p *pass) clientInput(in blob.Ref) (startInput, error) {
+func (p *pass) readClientInput(in blob.Ref) (startInput, error) {
 	data, err := blob.ReadAll(p.ctx, p.store, in, blob.StepLimit)
 	if err != nil {
 		if p.blobError(err) != nil {

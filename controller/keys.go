@@ -184,7 +184,7 @@ func (b *build) refused(kind, value string, layers []permission.Layer) (*machine
 		return denied(r), true
 	}
 	name := store.RunClient(b.id)
-	client, known := b.trusted(name)
+	client, known := b.trustOf(name)
 	switch {
 	case !known:
 		return nil, false
@@ -221,9 +221,9 @@ func ceilingOf(client *identity.Trust) permission.Layer {
 // address. A send the run's own layers refuse ends the run as denied, and it
 // says so; one that cannot be delivered is noted in the record and fails
 // nothing. A send to the address of a call the run took answers the call.
-// denied is true as well where what the send is checked against has not
-// been read.
-func (b *build) sendTo(s *machine.Send) (denied bool, err error) {
+// stopped says the run's requests go no further: it was denied the send, or
+// what the send is checked against has not been read.
+func (b *build) sendTo(s *machine.Send) (stopped bool, err error) {
 	to, ok := b.locationOf(s.At)
 	if ok {
 		if b.read.Unfilled != "" {
@@ -421,7 +421,7 @@ func (p *pass) sent(a *arrival) delivery.Sent {
 // again writes nothing more.
 func (p *pass) route(a *arrival) error {
 	o := clientOrigin(p.c.ID, a)
-	done, err := p.already(a, o.Name)
+	done, err := p.readAlready(a, o.Name)
 	if err == nil && !done {
 		err = p.sendFor(a, o)
 	}
@@ -479,10 +479,10 @@ func clientOrigin(ctl *identity.Identity, a *arrival) delivery.Origin {
 		Time: a.sent, Name: clientPrefix + a.sender + "." + base, Seed: ctl.Secret([]byte(a.name + "\x00" + a.sent.Format(time.RFC3339Nano)))}
 }
 
-// already says whether a client's send or call was carried out already: a
+// readAlready says whether a client's send or call was carried out already: a
 // file doneBy names is there. The run takes what was written, whatever has
 // changed since.
-func (p *pass) already(a *arrival, name string) (bool, error) {
+func (p *pass) readAlready(a *arrival, name string) (bool, error) {
 	for _, at := range doneBy(p.ctl, a, name) {
 		_, mark, err := p.store.Read(p.ctx, at)
 		if err != nil || mark != store.None {

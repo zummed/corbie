@@ -449,10 +449,10 @@ func (p *pass) parties() ([]identity.Trust, error) {
 	return p.all, nil
 }
 
-// runners reads every runner the controller trusts. If one cannot be read
+// readRunners reads every runner the controller trusts. If one cannot be read
 // the pass ends: a job must not fail for want of a runner because of a
 // moment's trouble.
-func (p *pass) runners() ([]identity.Trust, error) {
+func (p *pass) readRunners() ([]identity.Trust, error) {
 	all, err := p.parties()
 	if err != nil {
 		return nil, err
@@ -467,8 +467,8 @@ func (p *pass) runners() ([]identity.Trust, error) {
 	return runners, nil
 }
 
-// definitionAt reads a stored definition, once in this pass.
-func (p *pass) definitionAt(ref blob.Ref) (*machine.Definition, error) {
+// readDefinitionAt reads a stored definition, once in this pass.
+func (p *pass) readDefinitionAt(ref blob.Ref) (*machine.Definition, error) {
 	p.mu.Lock()
 	def, ok := p.defs[ref.At]
 	p.mu.Unlock()

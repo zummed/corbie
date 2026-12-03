@@ -242,9 +242,9 @@ func madeKey(in *stepIn) (string, error) {
 	return string(key), err
 }
 
-// made adds the answer to a step's input to the facts. It gives what the
+// fillMade adds the answer to a step's input to the facts. It gives what the
 // step gives instead where the pass leaves it.
-func (p *pass) made(f *facts, in *stepIn) (*taken, error) {
+func (p *pass) fillMade(f *facts, in *stepIn) (*taken, error) {
 	key, err := madeKey(in)
 	if err != nil {
 		return nil, err

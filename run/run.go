@@ -394,7 +394,7 @@ const (
 //	child     Name Job Attempt Child Message
 //	call      Name Job Event Message Location Key Run To Client Direct Undelivered Text
 //	event     as a call, with Attempt for an event sent up to the parent
-//	answer    To Answer Message, Output, or Error and Final; from a send job, an event's too
+//	answer    To Answer Message, and Output or Error; from a send job, an event's too
 //	cancel    Name Message, and Runner At, or Child, or Run
 //	wake      At What
 //	receipt   Sender Message Receipt Run
@@ -433,9 +433,6 @@ type Ask struct {
 	Client string `json:"client,omitzero"`
 	// Answer is the calling job of the run To that an answer goes to.
 	Answer string `json:"answer,omitzero"`
-	// Final says an answer that fails the calling job is not to be tried
-	// again: the call was not delivered.
-	Final bool `json:"final,omitzero"`
 	// Direct says the event was sent to one run by its ID, which is To.
 	Direct bool `json:"direct,omitzero"`
 	// Undelivered says the event was for a child that is not running, or
@@ -455,8 +452,8 @@ type Ask struct {
 	Text    string         `json:"text,omitzero"`
 }
 
-// Reached is the run a send, a call or an answer went to or started.
-func (a *Ask) Reached() string {
+// RunSentTo is the run a send, a call or an answer was sent to or started.
+func (a *Ask) RunSentTo() string {
 	switch a.Kind {
 	case AskEvent, AskCall, AskAnswer:
 		return cmp.Or(a.Run, a.To)

@@ -1067,7 +1067,7 @@ func marksOf(id string, entries []client.Entry, status string, st *client.State,
 				name = drawing.HookJob(a.Job.Hook)
 			}
 			s.Asked = append(s.Asked, name)
-			if r := byID[cmp.Or(a.Child, a.Reached())]; r != nil {
+			if r := byID[cmp.Or(a.Child, a.RunSentTo())]; r != nil {
 				m.Children[name] = drawing.Child{ID: r.ID, Machine: r.Machine, Type: r.Type}
 			}
 		}

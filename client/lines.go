@@ -92,7 +92,7 @@ func asked(ask *run.Ask) string {
 		if ask.Undelivered {
 			return fmt.Sprintf("job %s: a call to %s · undelivered: %s", ask.Name, SentTo(ask), ask.Why())
 		}
-		return fmt.Sprintf("job %s: a call to %s, %s", ask.Name, SentTo(ask), ask.Reached())
+		return fmt.Sprintf("job %s: a call to %s, %s", ask.Name, SentTo(ask), ask.RunSentTo())
 	case run.AskCommand:
 		return fmt.Sprintf("job %s: a command, %s", ask.Name, ask.Job.Command)
 	case run.AskAnswer:

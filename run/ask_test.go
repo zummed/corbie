@@ -6,7 +6,7 @@ import (
 	"github.com/zummed/corbie/machine"
 )
 
-func Test_run_ask_reached_is_the_run_a_send_or_a_call_went_to_or_started(t *testing.T) {
+func Test_run_ask_run_sent_to_is_the_run_a_send_or_a_call_went_to_or_started(t *testing.T) {
 	for _, c := range []struct {
 		ask  Ask
 		want string
@@ -23,7 +23,7 @@ func Test_run_ask_reached_is_the_run_a_send_or_a_call_went_to_or_started(t *test
 		{Ask{Kind: AskEnd, To: "c1/1"}, ""},
 		{Ask{Kind: AskTell, To: "c1/1"}, ""},
 	} {
-		if got := c.ask.Reached(); got != c.want {
+		if got := c.ask.RunSentTo(); got != c.want {
 			t.Errorf("%+v reached %q, not %q", c.ask, got, c.want)
 		}
 	}

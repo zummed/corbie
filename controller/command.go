@@ -285,8 +285,9 @@ func plainValue(v any) (any, error) {
 }
 
 // commandResult writes the result of a command for its job: the output, or
-// why the command was refused. A result too large to be a message fails the
-// job, with the reason.
+// why the command was refused, both under <message>.result, so that a submit
+// taken again after a stop finds its first answer and adds none. A result
+// too large to be a message fails the job, with the reason.
 func (p *pass) commandResult(id, job, message string, output any, failure *machine.Error) error {
 	if failure != nil {
 		return p.failJob(own(id, job, message+".result"), failure)

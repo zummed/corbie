@@ -776,7 +776,7 @@ func (c *Client) sentAs(ctx context.Context, name string, is func(*run.Ask) bool
 			case ask.Kind == run.AskChild:
 				return sent{}, 0, ask.Child, nil
 			case ask.Kind == run.AskCall:
-				return sent{}, 0, ask.Reached(), nil
+				return sent{}, 0, ask.RunSentTo(), nil
 			}
 		}
 	}

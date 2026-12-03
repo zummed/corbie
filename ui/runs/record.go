@@ -463,7 +463,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 				r.Group = g
 				add(r)
 			case run.AskCall:
-				called := linkOf(a.Reached(), b.byID)
+				called := linkOf(a.RunSentTo(), b.byID)
 				r := stepRow{Kind: "send", What: say("⇢ called ", bold(a.Location), " · ", linked(&called)),
 					Facts: append(jobFacts(a, b.byID), fact{Name: "location", Text: a.Location}), Out: b.resultOf(own[i+1:], a.Name, false), Job: jobOf(a.Name), Full: a.Name, Cards: []string{jobOf(a.Name)}}
 				if a.Job != nil {
@@ -583,7 +583,7 @@ func (b *rowBuilder) sendOf(a *run.Ask) stepRow {
 	note := b.notes[a.Message]
 	undelivered := a.Undelivered || note.undelivered != ""
 	var to *link
-	if id := a.Reached(); id != "" {
+	if id := a.RunSentTo(); id != "" {
 		if note.movedTo != "" {
 			id = id[:strings.LastIndexByte(id, '/')+1] + note.movedTo
 		}
@@ -608,8 +608,8 @@ func (b *rowBuilder) sendOf(a *run.Ask) stepRow {
 		}
 	case a.Client != "":
 		r.Kind = "send"
-		r.What = say("⇢ sent ", bold(event), " to ", bold("client:"+a.Client))
-		r.Facts = append(r.Facts, fact{Name: "to", Text: "client:" + a.Client})
+		r.What = say("⇢ sent ", bold(event), " to ", bold(client.SentTo(a)))
+		r.Facts = append(r.Facts, fact{Name: "to", Text: client.SentTo(a)})
 	case to != nil:
 		r.What = say("sent ", bold(event), " to ", linked(to))
 	case a.Name != "":
@@ -633,7 +633,7 @@ func (b *rowBuilder) sendOf(a *run.Ask) stepRow {
 	if undelivered {
 		r.Kind = strings.TrimSpace(r.Kind + " undelivered")
 		r.What = append(r.What, word{Text: " · undelivered"})
-		r.Facts = append(r.Facts, fact{Name: "undelivered", Text: cmp.Or(a.Why(), note.undelivered)})
+		r.Facts = append(r.Facts, fact{Name: "undelivered", Text: cmp.Or(a.Text, note.undelivered, a.Why())})
 	}
 	return r
 }
@@ -711,7 +711,7 @@ func causedBy(cause run.Cause, id string, entries []client.Entry, byID map[strin
 			case run.AskChild:
 				asked["job "+a.Name], asked["run "+a.Child] = e.Step, e.Step
 			case run.AskCall:
-				asked["job "+a.Name], asked["run "+a.Reached()] = e.Step, e.Step
+				asked["job "+a.Name], asked["run "+a.RunSentTo()] = e.Step, e.Step
 			case run.AskWake:
 				if name, ok := run.TimerOf(a.What); ok {
 					asked["timer "+name] = e.Step
@@ -764,7 +764,7 @@ func jobFacts(a *run.Ask, byID map[string]*client.Run) []fact {
 	if a.Runner != "" {
 		facts = append(facts, fact{Name: "runner", Text: a.Runner})
 	}
-	if id := cmp.Or(a.Child, a.Reached()); id != "" {
+	if id := cmp.Or(a.Child, a.RunSentTo()); id != "" {
 		child := linkOf(id, byID)
 		facts = append(facts, fact{Name: "run", Text: id + statusOf(byID[id]), Run: &child})
 	}

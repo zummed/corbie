@@ -268,8 +268,8 @@ func (p *pass) carryTell(id string, step *run.Step, ask *run.Ask) error {
 
 // carryEvent sends an event to an address, down to a child or up to the parent.
 func (p *pass) carryEvent(id string, step *run.Step, ask *run.Ask) error {
-	switch to := ask.Address(); {
-	case ask.Job != nil || to.At != "" || to.Client != "":
+	switch {
+	case ask.Job != nil || ask.Location != "" || ask.Client != "":
 		return p.carryAddressed(id, step, ask)
 	case ask.To == "" || ask.Undelivered:
 		return nil // written in the record, and nowhere else
@@ -434,7 +434,7 @@ func own(id, job, message string) failing {
 	return failing{to: id, from: id, job: job, message: message}
 }
 
-// failJob fails a job. The failure reaches the machine as a result does.
+// failJob fails a job: its failure is written as the job's result.
 func (p *pass) failJob(f failing, failure *machine.Error) error {
 	msg := jobFailed(f.to, f.from, f.job, f.cause, failure, true)
 	_, err := p.send(store.Message(p.ctl, p.ctl, f.message), noEnd, msg, p.c.ID.Card)

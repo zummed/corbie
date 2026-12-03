@@ -4,7 +4,7 @@ A step's asks (`run.Ask`) are one flat struct of optional fields for fifteen kin
 
 | Name | What it gives |
 |---|---|
-| `Ask.Reached` | the run a send or a call went to or started |
+| `Ask.RunSentTo` | the run a send or a call was sent to or started |
 | `Ask.Address` | where a send or a call was sent |
 | `Ask.StartsJob` | whether the ask starts a job |
 | `Ask.Why` | why an event was not delivered |

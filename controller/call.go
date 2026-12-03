@@ -169,7 +169,7 @@ func (b *build) answerCall(ask run.Ask, to machine.Address) run.Ask {
 func (p *pass) giveAnswer(id string, step *run.Step, ask *run.Ask) error {
 	var msg *run.Message
 	if ask.Error != nil {
-		msg = jobFailed(ask.To, id, ask.Answer, asked(id, step), ask.Error, ask.Final)
+		msg = jobFailed(ask.To, id, ask.Answer, asked(id, step), ask.Error, false)
 	} else {
 		output, err := p.handUp(ask.Output, ask.To)
 		if err != nil {

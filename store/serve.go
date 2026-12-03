@@ -43,9 +43,6 @@ const (
 	headParty = "Corbie-Party"
 	headMark  = "Corbie-Mark"
 	headDone  = "Corbie-Done"
-	// headMembers carries the members' addresses in every answer of a
-	// member, so that a party has them as they are now.
-	headMembers = "Corbie-Members"
 
 	howNew       = "only-if-new"
 	howOver      = "overwrite"
@@ -101,10 +98,6 @@ func ServedListener(l net.Listener, keeper tls.Certificate) net.Listener {
 type Server struct {
 	// Directory is the directory served.
 	Directory Store
-	// Member is this computer's part in a directory with members. With it,
-	// the server answers a party only while this member leads the others,
-	// and otherwise says who does.
-	Member *Member
 	// Who says which party a name is and which key is its own. A name that
 	// is no party of the controller's has no key.
 	Who func(ctx context.Context, name string) (Party, ed25519.PublicKey, error)
@@ -158,7 +151,6 @@ type servedAnswer struct {
 	status int
 	mark   Mark
 	done   string
-	leader string
 	body   []byte
 }
 
@@ -252,10 +244,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.Timeout > 0 {
 		r.Body = unhurried{r.Body, http.NewResponseController(w), s.Timeout}
 	}
-	if strings.HasPrefix(r.URL.Path, "/member/") && s.Member != nil {
-		s.Member.serve(w, r)
-		return
-	}
 	early := &interim{w: w}
 	if r.Header.Get("Expect") != "" {
 		r.Body = &awaited{ReadCloser: r.Body, interim: early}
@@ -273,14 +261,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set(headMark, string(a.mark))
 	w.Header().Set(headDone, a.done)
-	if a.status == http.StatusMisdirectedRequest {
-		w.Header().Set(headLeader, a.leader)
-	}
-	if s.Member != nil {
-		if at := s.Member.counted(); at != "" {
-			w.Header().Set(headMembers, at)
-		}
-	}
 	w.WriteHeader(a.status)
 	_, _ = w.Write(a.body)
 }
@@ -290,15 +270,6 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 	name := r.Header.Get(headParty)
 	if CheckPart(name) != nil {
 		return said(http.StatusUnauthorized, "the request names no controller, runner or client")
-	}
-	// A member that does not lead says who does before anything else: its
-	// own copy may not yet hold a party the leader's does.
-	directory := s.Directory
-	if s.Member != nil {
-		var err error
-		if directory, err = s.Member.store(); err != nil {
-			return s.failed(err)
-		}
 	}
 	party, key, err := s.Who(ctx, name)
 	if err != nil {
@@ -313,7 +284,7 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 		return notParty(name)
 	}
 
-	held := held{directory, party}
+	held := held{s.Directory, party}
 	q := r.URL.Query()
 	how := Overwrite
 	switch q.Get("how") {
@@ -370,7 +341,7 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 		}
 		a.body = []byte(strings.Join(lines, "\n"))
 	case "GET /wait":
-		done, err = s.wait(ctx, party, q.Get("under"), directory)
+		done, err = s.wait(ctx, party, q.Get("under"))
 	default:
 		return said(http.StatusNotFound, "a served directory has no such call")
 	}
@@ -401,21 +372,8 @@ func saidAs(status int, kind, err error) servedAnswer {
 }
 
 // failed answers that something went wrong at this end, and tells this end
-// what. A member that does not lead the others has done nothing, and says
-// who leads; one that stopped leading with a change in the log does not
-// know what became of it.
+// what.
 func (s *Server) failed(err error) servedAnswer {
-	var not *notLeader
-	switch {
-	case errors.As(err, &not):
-		a := said(http.StatusMisdirectedRequest, "this member does not lead the store")
-		a.leader = not.leader
-		return a
-	case errors.Is(err, ErrUnknown):
-		return said(http.StatusServiceUnavailable, "this member stopped leading before the change was answered")
-	case errors.Is(err, ErrUnreachable):
-		return said(http.StatusMisdirectedRequest, "this member has stopped")
-	}
 	if s.Failed != nil {
 		s.Failed(err)
 	}
@@ -425,33 +383,21 @@ func (s *Server) failed(err error) servedAnswer {
 // wait answers once a name under the path that the party may read is
 // written, or after a while that nothing was. A party learns nothing of
 // names it may not read, not even that they changed.
-func (s *Server) wait(ctx context.Context, p Party, under string, served Store) (bool, error) {
+func (s *Server) wait(ctx context.Context, p Party, under string) (bool, error) {
 	if err := checkUnder(under); err != nil {
 		return false, err
 	}
-	if _, ok := served.(picking); !ok {
+	if _, ok := s.Directory.(picking); !ok {
 		return false, fmt.Errorf("store: only a directory is served")
 	}
-	written, stop := held{served, p}.Notice(under)
+	written, stop := held{s.Directory, p}.Notice(under)
 	defer stop()
-	waited := time.After(servedWait)
-	for {
-		select {
-		case <-written:
-			return true, nil
-		case <-waited:
-			return false, nil
-		case <-s.stopped():
-			return false, nil
-		case <-ctx.Done():
-			return false, nil
-		case <-time.After(time.Second):
-			// A member that has stopped leading has nothing more to tell.
-			if s.Member != nil {
-				if _, err := s.Member.store(); err != nil {
-					return false, nil
-				}
-			}
-		}
+	select {
+	case <-written:
+		return true, nil
+	case <-time.After(servedWait):
+	case <-s.stopped():
+	case <-ctx.Done():
 	}
+	return false, nil
 }

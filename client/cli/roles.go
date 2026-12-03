@@ -135,10 +135,6 @@ type setting struct {
 	oidc              oidc
 	listened          bool // --listen was written, if empty
 	timeout           time.Duration
-	join, remove      string // corbie init store --join and --remove
-	alone             bool   // corbie init store --alone
-	card              bool   // corbie init store --card
-	admit             string // corbie init store --admit
 }
 
 // roleFlags gives the flags written after a role, which set what the role
@@ -168,11 +164,6 @@ func roleFlags(role string, set *setting, every *string) *flag.FlagSet {
 	case "store":
 		flags.StringVar(&set.listen, "listen", "", "")
 		flags.DurationVar(&set.timeout, "timeout", time.Minute, "")
-		flags.StringVar(&set.join, "join", "", "")
-		flags.StringVar(&set.remove, "remove", "", "")
-		flags.BoolVar(&set.alone, "alone", false, "")
-		flags.BoolVar(&set.card, "card", false, "")
-		flags.StringVar(&set.admit, "admit", "", "")
 	}
 	return flags
 }
@@ -291,21 +282,6 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 	}
 	var running []role.Role
 	var programs []program
-	// The store's server starts first: in a directory with members, the
-	// other roles read the store through the members' servers.
-	for i, it := range named {
-		if it.name != "store" {
-			continue
-		}
-		if sets[i].join != "" || sets[i].remove != "" || sets[i].alone || sets[i].card || sets[i].admit != "" {
-			return Mistake("store: --card, --admit, --join, --remove and --alone change the store's members, with corbie init store")
-		}
-		stop, err := e.serve(sets[i].listen, sets[i].timeout)
-		if err != nil {
-			return err
-		}
-		defer stop()
-	}
 	for i, it := range named {
 		name, set := it.name, sets[i]
 		switch name {
@@ -345,16 +321,6 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 							continue
 						}
 						s, opened := stores[t.Store]
-						if !opened {
-							// The address the members now have, saved in the
-							// trust, is the store opened at the one before.
-							for at, was := range stores {
-								if store.ServedAddress(was) == t.Store {
-									delete(stores, at)
-									stores[t.Store], s, opened = was, was, true
-								}
-							}
-						}
 						if !opened {
 							if s, err = e.Open(identity.Party{ID: id, Controller: t.Card, Store: t.Store}); err != nil {
 								return nil, fmt.Errorf("the store of the controller %q: %w", t.Card.Name, err)
@@ -416,6 +382,11 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 			}
 			defer gateway()
 		case "store":
+			stop, err := e.serve(set.listen, set.timeout)
+			if err != nil {
+				return err
+			}
+			defer stop()
 		default:
 			programs = append(programs, found[i])
 		}

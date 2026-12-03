@@ -108,7 +108,7 @@ func (f *servedDirectory) as(p Party) Store {
 // the party's and the key it takes to be the keeper's.
 func (f *servedDirectory) opened(address, name string, key ed25519.PrivateKey, keeper ed25519.PublicKey) Store {
 	f.t.Helper()
-	s, err := OpenServed(address, name, proofOf(f.t, key), keeper, nil)
+	s, err := OpenServed(address, name, proofOf(f.t, key), keeper)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -116,17 +116,17 @@ func (f *servedDirectory) opened(address, name string, key ed25519.PrivateKey, k
 }
 
 func TestServedAddress(t *testing.T) {
-	for _, bad := range []string{"corbie://desk", "corbie://desk:8372/main", "corbie://key@desk:8372", "corbie://desk:8372?region=x", "corbie://"} {
-		if _, err := OpenServed(bad, "p", tls.Certificate{}, nil, nil); err == nil {
+	for _, bad := range []string{"corbie://desk", "corbie://desk:8372,laptop:8372", "corbie://desk:8372/main", "corbie://key@desk:8372", "corbie://desk:8372?region=x", "corbie://"} {
+		if _, err := OpenServed(bad, "p", tls.Certificate{}, nil); err == nil {
 			t.Errorf("%s was taken as a served directory's address", bad)
 		}
 	}
 	// A % in an address begins an escape, as in any URL.
-	if _, err := ServedHosts("corbie://[fe80::1%eth0]:8372"); err == nil || !strings.Contains(err.Error(), "%25") {
+	if _, err := servedHost("corbie://[fe80::1%eth0]:8372"); err == nil || !strings.Contains(err.Error(), "%25") {
 		t.Errorf("an address with a %% not written %%25 gave %v", err)
 	}
-	if hosts, err := ServedHosts("corbie://[fe80::1%25eth0]:8372"); err != nil || len(hosts) != 1 {
-		t.Errorf("an address with a network interface's name after %%25 gave %v %v", hosts, err)
+	if host, err := servedHost("corbie://[fe80::1%25eth0]:8372"); err != nil || host != "[fe80::1%25eth0]:8372" {
+		t.Errorf("an address with a network interface's name after %%25 gave %v %v", host, err)
 	}
 	if _, err := Open("corbie://desk:8372"); err == nil || IsDirectory("corbie://desk:8372") {
 		t.Errorf("a served directory was opened with no party, or taken for a directory: %v", err)
@@ -679,8 +679,8 @@ func (l *locked) Write(p []byte) (int, error) {
 }
 
 // A connection that ends before it proves a key asked nothing of the store,
-// and the server prints nothing of it: corbie init store --alone makes one
-// to find whether the server runs.
+// and the server prints nothing of it: a computer that only looks whether
+// the server is there makes one.
 func Test_store_served_a_connection_that_proves_no_key_is_not_logged(t *testing.T) {
 	was, logged := log.Writer(), &locked{}
 	log.SetOutput(logged)
@@ -718,35 +718,42 @@ func Test_store_served_a_connection_that_proves_no_key_is_not_logged(t *testing.
 	}
 }
 
-// quiet has a party take a silent member to be off sooner, for a test.
+// quiet has a party take a silent server to be off sooner, for a test.
 func quiet(t *testing.T) {
 	silence, word := servedSilence, servedWord
 	servedSilence, servedWord = 300*time.Millisecond, 50*time.Millisecond
 	t.Cleanup(func() { servedSilence, servedWord = silence, word })
 }
 
-// A member that sends nothing is taken to be off after a moment, and the
-// party asks the next: one that takes a connection and proves no key, and
-// one that takes a request and sends no response. A request sent to it may
-// have been done, so a change that is not the same twice is reported as not
-// known. A server that takes long over a request says so meanwhile, and is
-// waited for.
-func Test_store_served_directory_a_silent_member_is_passed_over(t *testing.T) {
+// muteFirst is a listener that takes its first connection and sends nothing
+// on it.
+type muteFirst struct {
+	net.Listener
+	muted net.Conn
+}
+
+func (l *muteFirst) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil || l.muted != nil {
+		return conn, err
+	}
+	l.muted = conn // held open and never answered
+	return l.Listener.Accept()
+}
+
+// A server that sends nothing is taken to be off after a moment, and the
+// party sends the request again to the same address: one that takes a
+// connection and proves no key, and one that takes a request and sends no
+// response. A request sent to it may have been done, so a change that is not
+// the same twice is reported as not known. A server that takes long over a
+// request says so meanwhile, and is waited for.
+func Test_store_served_directory_a_silent_server_is_passed_over(t *testing.T) {
 	quiet(t)
 	f := newServedDirectory(t)
 	client := f.as(Party{Kind: Client, Name: "cli", Controller: "ctl"})
 	held := f.parties["cli"]
-	second := "," + strings.TrimPrefix(f.address, ServedScheme)
 	if _, err := f.directory.Write(ctx, "ctl/receipts/cli/r1", []byte("receipt"), OnlyIfNew); err != nil {
 		t.Fatal(err)
-	}
-	listen := func() net.Listener {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = l.Close() })
-		return l
 	}
 	within := func(what string, began time.Time) {
 		t.Helper()
@@ -755,43 +762,51 @@ func Test_store_served_directory_a_silent_member_is_passed_over(t *testing.T) {
 		}
 	}
 
-	// It takes the connection and sends nothing: no request was sent, so
-	// any request goes to the next member.
-	mute := listen()
-	go func() {
-		for {
-			conn, err := mute.Accept()
-			if err != nil {
-				return
-			}
-			t.Cleanup(func() { _ = conn.Close() })
+	// It takes the first connection and sends nothing: no request was
+	// sent, so any request is sent again.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mute := &muteFirst{Listener: l}
+	f.listen(mute)
+	t.Cleanup(func() {
+		if mute.muted != nil {
+			_ = mute.muted.Close()
 		}
-	}()
-	s := f.opened(ServedScheme+mute.Addr().String()+second, "cli", held.key, keyOf(f.keeper))
+	})
+	s := f.opened(ServedScheme+l.Addr().String(), "cli", held.key, keyOf(f.keeper))
 	began := time.Now()
 	if done, err := s.Write(ctx, "ctl/inbox/cli/m1", []byte("start"), OnlyIfNew); !done || err != nil {
-		t.Fatalf("a write only-if-new with a member that proves no key: %v %v", done, err)
+		t.Fatalf("a write only-if-new past a connection that proves no key: %v %v", done, err)
 	}
-	within("a write past a member that proves no key", began)
+	within("a write past a connection that proves no key", began)
 
-	// It takes the request and sends no response.
-	stuck, release := listen(), make(chan struct{})
-	taking := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release })}
-	t.Cleanup(func() { close(release); _ = taking.Close() })
-	serving, listened := taking.Serve, ServedListener(stuck, proofOf(t, f.keeper))
-	go func() { _ = serving(listened) }()
-	s = f.opened(ServedScheme+stuck.Addr().String()+second, "cli", held.key, keyOf(f.keeper))
+	// It takes the next request and sends no response.
+	var stuck atomic.Bool
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	f.between = func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if stuck.CompareAndSwap(true, false) {
+				<-release
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	stuck.Store(true)
 	began = time.Now()
-	if v, _ := read(t, s, "ctl/receipts/cli/r1"); v != "receipt" {
-		t.Fatalf("a read with a member that answers nothing: %q", v)
+	if v, _ := read(t, client, "ctl/receipts/cli/r1"); v != "receipt" {
+		t.Fatalf("a read past a request that got no response: %q", v)
 	}
-	within("a read past a member that answers nothing", began)
-	s = f.opened(ServedScheme+stuck.Addr().String()+second, "cli", held.key, keyOf(f.keeper))
-	if done, err := s.Write(ctx, "ctl/inbox/cli/m2", []byte("start"), OnlyIfNew); done || !errors.Is(err, ErrUnknown) {
-		t.Fatalf("a write only-if-new sent to a member that answers nothing: %v %v", done, err)
+	within("a read past a request that got no response", began)
+	stuck.Store(true)
+	if done, err := client.Write(ctx, "ctl/inbox/cli/m2", []byte("start"), OnlyIfNew); done || !errors.Is(err, ErrUnknown) {
+		t.Fatalf("a write only-if-new that got no response: %v %v", done, err)
 	}
 
-	// The server takes three times as long as a silent member is given.
+	// The server takes three times as long as a silent server is given.
 	who := f.server.Who
 	f.server.Who = func(ctx context.Context, name string) (Party, ed25519.PublicKey, error) {
 		time.Sleep(3 * servedSilence)

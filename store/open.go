@@ -75,9 +75,6 @@ func Check(ctx context.Context, s Store) error {
 	if err != nil {
 		return err
 	}
-	if l, ok := s.(*local); ok {
-		s = l.directory
-	}
 	if mark == None {
 		// A directory that is not there is said to be that, as a bucket that
 		// cannot be reached is.

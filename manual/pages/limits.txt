@@ -108,7 +108,7 @@ These are true of the store.
   it can see that the two communicate and how much data they exchange, and can
   delay or cut the connection. They can do nothing else.
 - A runner or a client that a served directory's controller trusts can fill
-  the disk of every computer that serves it with files. A client can list
+  the disk of the computer that serves it with files. A client can list
   every run's record, which reads every file in them, and many such lists at
   once slow every run.
 

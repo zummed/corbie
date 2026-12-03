@@ -570,29 +570,6 @@ func (e *Env) address(recorded string) (string, error) {
 	return "", fmt.Errorf("no store is known: name one with --store, or set this computer up with corbie init")
 }
 
-// moved saves the address a store's members now have in the trust a runner
-// or a client holds for the controller, where the trust still has the
-// address the store was opened at, and says so.
-func (e *Env) moved(kind identity.Kind, controller, was, now string) {
-	err := func() error {
-		cfg, err := e.Config()
-		if err != nil {
-			return err
-		}
-		held, err := cfg.Trust(kind, controller)
-		if err != nil || held == nil || held.Store != was {
-			return err
-		}
-		held.Store = now
-		return cfg.SetTrust(kind, *held)
-	}()
-	if err != nil {
-		e.Say("the store's members are now at %s, and this could not be saved: %s", now, e.clean(err.Error()))
-		return
-	}
-	e.Say("the store's members are now at %s", now)
-}
-
 // Address is the address of the store the command opened last, or "" when
 // it has opened none.
 func (e *Env) Address() string {
@@ -619,17 +596,6 @@ func (e *Env) Open(p identity.Party) (store.Store, error) {
 	}
 	var s store.Store
 	switch {
-	case store.IsDirectory(address) && p.ID != nil && p.Controller.SignKey() != nil:
-		// A party on the computer that holds a directory uses it as it is
-		// while it has one member, and through the members' servers once
-		// it has more.
-		var dir string
-		var proof tls.Certificate
-		if dir, err = store.DirectoryAt(address); err == nil {
-			if proof, err = p.ID.Proof(); err == nil {
-				s, err = store.OpenLocal(dir, e.member(), p.ID.Name, proof, p.Controller.SignKey())
-			}
-		}
 	case !store.IsServed(address):
 		s, err = store.Open(address)
 	case p.ID == nil:
@@ -637,15 +603,9 @@ func (e *Env) Open(p identity.Party) (store.Store, error) {
 	case p.ID.Kind == identity.Controller:
 		return nil, fmt.Errorf("a controller uses its directory directly, on the computer that serves it: its store is the directory, not %q", address)
 	default:
-		// The members' addresses, as a member names them, are saved where
-		// the address came from this party's trust.
-		var moved func(string)
-		if address == p.Store {
-			moved = func(now string) { e.moved(p.ID.Kind, p.Controller.Name, p.Store, now) }
-		}
 		var proof tls.Certificate
 		if proof, err = p.ID.Proof(); err == nil {
-			s, err = store.OpenServed(address, p.ID.Name, proof, p.Controller.SignKey(), moved)
+			s, err = store.OpenServed(address, p.ID.Name, proof, p.Controller.SignKey())
 		}
 	}
 	if err != nil {

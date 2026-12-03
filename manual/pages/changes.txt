@@ -8,6 +8,17 @@ refused.
 After 0.49.0
 ------------
 
+A served directory has one computer. `corbie init store` refuses `--card`,
+`--admit`, `--join`, `--remove` and `--alone` as flags it does not know. A
+store with members is made again, as a served directory on one computer or as
+a bucket.
+
+- A served directory's address is `corbie://host:port`, and an address with a
+  comma is refused.
+- `corbie init store --json` prints `served` alone, with no `name` and no
+  `members`.
+- Corbie reads nothing in `<config>/member/`, which can be deleted.
+
 A send job whose event is not delivered fails, with the reason, and is not
 tried again. A flow whose stage sends to a location with nothing recorded
 fails, unless it reads that stage's failure.

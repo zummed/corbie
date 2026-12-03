@@ -15,6 +15,25 @@ type ToolSpec struct {
 	Call    string `json:"call,omitzero"`
 }
 
+// ToolShape is the shape of a tool as an agent's tools: and a toolkit's
+// write it, in a machine of the type of. machine and call describe the
+// machines it may name, which differ by type, and more are the type's own
+// fields.
+func ToolShape(of, machine, call string, more ...Field) *Shape {
+	fields := []Field{
+		{Name: "description", Kind: KindText, Description: "what the tool is for, for the model to choose by"},
+		{Name: "args", Kind: KindTypes, Description: "the shape of its arguments: each name with the type of its value, or a JSON Schema with type: object"},
+		{Name: "job", Kind: KindJob, Description: "the job a call of the tool starts; its input: reads input and args"},
+		{Name: "machine", Kind: KindWord, Path: true, Description: machine},
+		{Name: "call", Kind: KindWord, Description: call},
+		{Name: "input", Kind: KindValue,
+			Description: "with machine: or call:, the names of the machine's input it fixes, which the model is not given; it reads the " + of + "'s input"},
+		{Name: "approve", Kind: KindFlag, Description: "with machine: or call:, every job it starts needs approval, so each starts only after a hook before it"},
+		{Name: "meta", Kind: KindValue, Description: "with machine: or call:, data of any kind, which hooks read as job.meta and nothing else reads"},
+	}
+	return &Shape{Name: "tool", What: "a tool", Fields: append(fields, more...)}
+}
+
 // Named says the tool names a machine, by its file or its location.
 func (t *ToolSpec) Named() bool { return t.Machine != "" || t.Call != "" }
 

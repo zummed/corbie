@@ -1394,11 +1394,7 @@ func (s *stepper) fit(shape map[string]any, data any) (map[string]any, error) {
 	if data == nil {
 		data = map[string]any{}
 	}
-	schema, err := machine.CompileShape(shape)
-	if err != nil {
-		return nil, err
-	}
-	if err := machine.Fits(schema, data); err != nil {
+	if err := machine.FitsShape(shape, data); err != nil {
 		return nil, err
 	}
 	out, err := s.blobs(shape, data)

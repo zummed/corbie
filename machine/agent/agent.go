@@ -287,22 +287,12 @@ func (agentType) Shape() *machine.Shape {
 		{Name: "own", Kind: machine.KindList,
 			Description: "for a service that is a program: the tools of its own it may use. Corbie does not run them, so each needs leave for all it could do: network to browse, disk to read or write files, all for a shell or a skill"},
 	}}
-	tool := &machine.Shape{Name: "tool", What: "a tool", Fields: []machine.Field{
-		{Name: "description", Kind: machine.KindText, Description: "what the tool is for, for the model to choose by"},
-		{Name: "args", Kind: machine.KindTypes, Description: "the shape of its arguments: each name with the type of its value, or a JSON Schema with type: object"},
-		{Name: "job", Kind: machine.KindJob, Description: "the job that is started when the model picks it; its input: reads input and args"},
-		{Name: "machine", Kind: machine.KindWord, Path: true,
-			Description: "the file of a machine, in place of description, args and job: the description is that machine's. The model opens a toolkit; any other machine is one tool, whose arguments are its input"},
-		{Name: "call", Kind: machine.KindWord,
-			Description: "the location of a machine, in place of machine:. One in the same tree is written from its prefix and read with the tree; one written in full from / is read when the run starts"},
-		{Name: "input", Kind: machine.KindValue,
-			Description: "with machine: or call:, the names of the machine's input it fixes, which the model is not given; it reads the agent's input"},
-		{Name: "approve", Kind: machine.KindFlag, Description: "with machine: or call:, every job it starts needs approval, so each starts only after a hook before it"},
-		{Name: "meta", Kind: machine.KindValue, Description: "with machine: or call:, data of any kind, which hooks read as job.meta and nothing else reads"},
-		{Name: "open", Kind: machine.KindFlag, Description: "of a toolkit: it is opened before the first turn"},
-		{Name: "when", Kind: machine.KindWord,
-			Description: "a condition, one expression of the agent's input, checked when the run starts: it is offered only if the condition holds"},
-	}}
+	tool := machine.ToolShape("agent",
+		"the file of a machine, in place of description, args and job: the description is that machine's. The model opens a toolkit; any other machine is one tool, whose arguments are its input",
+		"the location of a machine, in place of machine:. One in the same tree is written from its prefix and read with the tree; one written in full from / is read when the run starts",
+		machine.Field{Name: "open", Kind: machine.KindFlag, Description: "of a toolkit: it is opened before the first turn"},
+		machine.Field{Name: "when", Kind: machine.KindWord,
+			Description: "a condition, one expression of the agent's input, checked when the run starts: it is offered only if the condition holds"})
 	return &machine.Shape{Name: "agent", What: "an agent", Fields: []machine.Field{
 		{Name: "model", Kind: machine.KindFields, Of: model, Description: "the model its turns are sent to"},
 		{Name: "system", Kind: machine.KindText, Description: "the system text"},

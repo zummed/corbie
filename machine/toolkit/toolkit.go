@@ -101,18 +101,9 @@ func (toolkitType) Limits() []machine.Field {
 
 // Shape is what a toolkit's definition holds of its own.
 func (toolkitType) Shape() *machine.Shape {
-	tool := &machine.Shape{Name: "tool", What: "a tool", Fields: []machine.Field{
-		{Name: "description", Kind: machine.KindText, Description: "what the tool is for, for the model to choose by"},
-		{Name: "args", Kind: machine.KindTypes, Description: "the shape of its arguments: each name with the type of its value, or a JSON Schema with type: object"},
-		{Name: "job", Kind: machine.KindJob, Description: "the job a call of the tool starts; its input: reads input and args"},
-		{Name: "machine", Kind: machine.KindWord, Path: true,
-			Description: "the file of a machine, in place of description, args and job: the description is that machine's, and the arguments are its input"},
-		{Name: "call", Kind: machine.KindWord, Description: "the location of a machine in the same tree, in place of machine:"},
-		{Name: "input", Kind: machine.KindValue,
-			Description: "of a tool with machine: or call:, the names of the machine's input the tool fixes; it reads the toolkit's input"},
-		{Name: "approve", Kind: machine.KindFlag, Description: "of a tool with machine: or call:, the tool's job needs approval, so it starts only after a hook before it"},
-		{Name: "meta", Kind: machine.KindValue, Description: "of a tool with machine: or call:, data of any kind, which hooks read as job.meta and nothing else reads"},
-	}}
+	tool := machine.ToolShape("toolkit",
+		"the file of a machine, in place of description, args and job: the description is that machine's, and the arguments are its input",
+		"the location of a machine in the same tree, in place of machine:")
 	return &machine.Shape{Name: "toolkit", What: "a toolkit", Fields: []machine.Field{
 		{Name: "instructions", Kind: machine.KindText, Description: "the text an open gives; it reads the toolkit's input"},
 		{Name: "tools", Kind: machine.KindNamed, Of: tool, Description: "the toolkit's tools, each a named job"},
@@ -359,11 +350,7 @@ func (t *Toolkit) start(in *machine.StepIn, r *Request, input any) (any, *machin
 	if !ok {
 		return nil, nil, fmt.Errorf("the toolkit %s has no tool %q (it has: %s)", in.Definition.Name, r.Tool, strings.Join(slices.Sorted(maps.Keys(t.Tools)), ", "))
 	}
-	schema, err := machine.CompileShape(tool.Args)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := machine.Fits(schema, r.Args); err != nil {
+	if err := machine.FitsShape(tool.Args, r.Args); err != nil {
 		return nil, nil, fmt.Errorf("the arguments do not fit the tool %q: %w", r.Tool, err)
 	}
 	given, _ := r.Args.(map[string]any)

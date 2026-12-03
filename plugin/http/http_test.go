@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"errors"
 	"io"
 	nethttp "net/http"
@@ -11,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 func Test_plugin_http_held_body_bounded(t *testing.T) {
@@ -29,9 +28,7 @@ func Test_plugin_http_held_body_bounded(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(),
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "network")
 	module, _ := plugin.Find("http")
 	get := func(opt plugin.Options) (any, error) {
 		return module.Calls["get"].Scripted(job, "http", "get", server.URL, opt)
@@ -64,10 +61,8 @@ func Test_secret_value_cannot_choose_where_it_goes(t *testing.T) {
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) { asked++ }))
 	defer server.Close()
 	host, port, _ := strings.Cut(strings.TrimPrefix(server.URL, "http://"), ":")
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(),
-		Secrets: map[string]string{"PORT": port, "TAIL": ".example", "WAY": "s", "PATH": "/a/b"},
-		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network", "secret:*@*"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "network", "secret:*@*")
+	job.Secrets = map[string]string{"PORT": port, "TAIL": ".example", "WAY": "s", "PATH": "/a/b"}
 	module, _ := plugin.Find("http")
 	get := func(pieces ...any) error {
 		address, _ := plugin.Join(pieces...)
@@ -116,9 +111,7 @@ func Test_plugin_http_redirect_kinds_and_limit(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(),
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "network")
 	module, _ := plugin.Find("http")
 	get := func(path string) (any, error) {
 		return module.Calls["get"].Scripted(job, "http", "get", server.URL+path, nil)
@@ -189,9 +182,8 @@ func uploadServer(t *testing.T) (*httptest.Server, *uploaded) {
 // given as bytes and again as a blob that is sent as it is read.
 func TestUploadCarriesFieldsAndFiles(t *testing.T) {
 	server, got := uploadServer(t)
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), Secrets: map[string]string{"TOKEN": "s3cret-value"},
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network", "secret:*@*"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "network", "secret:*@*")
+	job.Secrets = map[string]string{"TOKEN": "s3cret-value"}
 	module, _ := plugin.Find("http")
 	post := func(fields map[string]any) error {
 		_, err := module.Calls["post"].Scripted(job, "http", "post", server.URL, plugin.Options{"upload": fields})
@@ -226,9 +218,7 @@ func TestUploadCarriesFieldsAndFiles(t *testing.T) {
 
 func Test_plugin_http_upload_names_escaped(t *testing.T) {
 	server, got := uploadServer(t)
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(),
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "network")
 	module, _ := plugin.Find("http")
 	post := func(fields map[string]any) error {
 		_, err := module.Calls["post"].Scripted(job, "http", "post", server.URL, plugin.Options{"upload": fields})
@@ -266,9 +256,7 @@ func TestOnlyRequestTakesAMethod(t *testing.T) {
 	var sent []string
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) { sent = append(sent, r.Method) }))
 	defer server.Close()
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(),
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "network")
 	module, _ := plugin.Find("http")
 	if _, err := module.Calls["get"].Scripted(job, "http", "get", server.URL, plugin.Options{"method": "DELETE"}); err == nil || !strings.Contains(err.Error(), `does not know the option "method"`) {
 		t.Fatalf("a get given a method gave %v, and sent %v", err, sent)

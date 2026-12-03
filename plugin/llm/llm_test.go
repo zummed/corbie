@@ -1,7 +1,6 @@
 package llm
 
 import (
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -14,12 +13,13 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 // watcher is a job's channel that keeps what was emitted.
 type watcher struct {
+	*plugintest.Channel
 	mu     sync.Mutex
 	pieces []string
 	seen   chan struct{} // closed at the first emit
@@ -33,13 +33,6 @@ func (w *watcher) Emit(name string, data any) error {
 	}
 	w.pieces = append(w.pieces, data.(string))
 	return nil
-}
-func (*watcher) Variable(string) (string, bool, error)                { return "", false, nil }
-func (*watcher) ReadBlob(blob.Ref, int64, int64) ([]byte, error)      { return nil, nil }
-func (*watcher) WriteBlob(string, int64, io.Reader) (blob.Ref, error) { return blob.Ref{}, nil }
-func (*watcher) Define(string, map[string]string) (blob.Ref, error)   { return blob.Ref{}, nil }
-func (*watcher) BuildTree(plugin.Tree, map[string][]byte) ([]plugin.TreeProblem, *blob.Ref, error) {
-	return nil, nil, nil
 }
 func (w *watcher) text() string { return strings.Join(w.pieces, "") }
 
@@ -56,7 +49,7 @@ type standIn struct {
 }
 
 func newStandIn(t *testing.T, events ...string) *standIn {
-	s := &standIn{watch: &watcher{seen: make(chan struct{})}}
+	s := &standIn{watch: &watcher{Channel: &plugintest.Channel{}, seen: make(chan struct{})}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var sent map[string]any
 		body, _ := io.ReadAll(r.Body)
@@ -79,9 +72,8 @@ func newStandIn(t *testing.T, events ...string) *standIn {
 		}
 	}))
 	t.Cleanup(s.Close)
-	s.job = &plugin.Job{Context: context.Background(), Channel: s.watch,
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
-	t.Cleanup(s.job.End)
+	s.job = plugintest.Job(t, "network")
+	s.job.Channel = s.watch
 	return s
 }
 
@@ -369,7 +361,7 @@ func Test_model_openai_tools_not_strict(t *testing.T) {
 }
 
 func Test_model_address_with_login_refused(t *testing.T) {
-	job := &plugin.Job{Context: context.Background(), Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
+	job := plugintest.Job(t, "network")
 	for call, err := range map[string]error{
 		"chat":   second(call("chat")(job, []any{}, plugin.Options{"model": "m", "service": "anthropic", "address": "https://user:hunter2@models.example"})),
 		"decide": second(call("decide")(job, "a state", plugin.Options{"model": "m", "address": "https://user:hunter2@models.example", "questions": urgent})),
@@ -386,13 +378,13 @@ func Test_model_no_redirect_followed(t *testing.T) {
 	reached := false
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true }))
 	defer other.Close()
-	s := &standIn{watch: &watcher{seen: make(chan struct{})}}
+	s := &standIn{watch: &watcher{Channel: &plugintest.Channel{}, seen: make(chan struct{})}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
 	}))
 	defer s.Close()
-	s.job = &plugin.Job{Context: context.Background(), Channel: s.watch,
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
+	s.job = plugintest.Job(t, "network")
+	s.job.Channel = s.watch
 	if _, err := s.ask(t, "anthropic", nil); err == nil || !strings.Contains(err.Error(), "answered 307") || reached {
 		t.Fatalf("a redirect gave %v, and the other place was reached: %v", err, reached)
 	}
@@ -430,9 +422,7 @@ func newDecisions(t *testing.T, answer string) *decisions {
 		_, _ = io.WriteString(w, answer)
 	}))
 	t.Cleanup(d.Close)
-	d.job = &plugin.Job{Context: context.Background(),
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}
-	t.Cleanup(d.job.End)
+	d.job = plugintest.Job(t, "network")
 	return d
 }
 
@@ -735,7 +725,7 @@ func Test_model_openai_two_forms(t *testing.T) {
 // A chat's service is the one the model's name is of, and a model no
 // service claims needs its service given.
 func TestChatTakesItsServiceFromTheModelsName(t *testing.T) {
-	job := &plugin.Job{Context: context.Background(), Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"net:api.anthropic.com"}}}}}
+	job := plugintest.Job(t, "net:api.anthropic.com")
 	// A gpt model is of openai: the call is refused for its host, not sent
 	// to Anthropic's, which is allowed.
 	if err := second(call("chat")(job, []any{}, plugin.Options{"model": "gpt-5"})); err == nil || !strings.Contains(err.Error(), "api.openai.com") {

@@ -1,15 +1,14 @@
 package exec
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 func start(t *testing.T, job *plugin.Job, program string, opt plugin.Options) (map[string]any, error) {
@@ -28,10 +27,7 @@ func TestInputIsReadThroughAndOutputIsBounded(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no shell on this machine")
 	}
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: "/usr/bin:/bin",
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"all"}}}}}
-	job.Perms.Scratch = job.Scratch
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "all")
 	// Twenty megabytes in a file, as a blob, counted by a program.
 	big := filepath.Join(job.Scratch, "big.bin")
 	if err := os.WriteFile(big, make([]byte, 20<<20), 0o600); err != nil {
@@ -75,10 +71,7 @@ func Test_plugin_exec_relative_program_from_scratch(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no shell on this machine")
 	}
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: "/usr/bin:/bin",
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:bin/sh"}}}}}
-	job.Perms.Scratch = job.Scratch
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "exec:bin/sh")
 	if err := os.MkdirAll(filepath.Join(job.Scratch, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -97,9 +90,8 @@ func Test_plugin_exec_relative_program_from_scratch(t *testing.T) {
 	}
 	// A job with no scratch directory has no place a path with no leading
 	// slash could mean. It does not come to mean one from the root.
-	nowhere := &plugin.Job{Context: context.Background(), SearchPath: "/usr/bin:/bin",
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"all"}}}}}
-	t.Cleanup(nowhere.End)
+	nowhere := plugintest.Job(t, "all")
+	nowhere.Scratch, nowhere.Perms.Scratch = "", ""
 	out, err = start(t, nowhere, "bin/sh", plugin.Options{"args": []any{"-c", "echo the one at the root of the disk"}})
 	var bad *plugin.Error
 	if !errors.As(err, &bad) || bad.Code != plugin.BadInput {
@@ -113,11 +105,8 @@ func TestSecretGoesToAProgramNamedByItsPath(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no shell on this machine")
 	}
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: "/usr/bin:/bin",
-		Secrets: map[string]string{"K": "value-of-k"},
-		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:bin/tool", "secret:K@exec:bin/tool"}}}}}
-	job.Perms.Scratch = job.Scratch
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "exec:bin/tool", "secret:K@exec:bin/tool")
+	job.Secrets = map[string]string{"K": "value-of-k"}
 	if err := os.MkdirAll(filepath.Join(job.Scratch, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -150,10 +139,7 @@ func TestProgramThatLeavesAProcessRunningGivesItsStatus(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no shell on this machine")
 	}
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: "/usr/bin:/bin",
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:sh"}}}}}
-	job.Perms.Scratch = job.Scratch
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "exec:sh")
 	for _, c := range []struct {
 		script  string
 		timeout float64
@@ -175,10 +161,7 @@ func TestNullArgumentIsRefused(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no shell on this machine")
 	}
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: "/usr/bin:/bin",
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:echo"}}}}}
-	job.Perms.Scratch = job.Scratch
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "exec:echo")
 	for _, opt := range []plugin.Options{
 		{"args": []any{"a", nil}},
 		{"env": map[string]any{"X": nil}},

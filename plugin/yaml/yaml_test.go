@@ -1,25 +1,20 @@
 package yaml
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 // A job no layer allows anything: the plugin needs no permission.
 func call(t *testing.T, name string, first any) (any, error) {
 	t.Helper()
-	job := &plugin.Job{
-		Context: context.Background(),
-		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test"}}},
-		Scratch: t.TempDir(),
-	}
+	job := plugintest.Job(t)
 	module, _ := plugin.Find("yaml")
 	return module.Calls[name].Scripted(job, "yaml", name, first, nil)
 }

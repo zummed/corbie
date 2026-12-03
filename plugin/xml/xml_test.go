@@ -1,25 +1,20 @@
 package xml
 
 import (
-	"context"
 	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 // A job no layer allows anything: the plugin needs no permission.
 func call(t *testing.T, name string, first any, opt plugin.Options) (any, error) {
 	t.Helper()
-	job := &plugin.Job{
-		Context: context.Background(),
-		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test"}}},
-		Scratch: t.TempDir(),
-	}
+	job := plugintest.Job(t)
 	module, _ := plugin.Find("xml")
 	return module.Calls[name].Scripted(job, "xml", name, first, opt)
 }

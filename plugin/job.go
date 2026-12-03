@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"io"
 	"net"
@@ -11,13 +10,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/permission"
@@ -55,7 +51,7 @@ type Job struct {
 
 	mu      sync.Mutex
 	closers []func()
-	forms   []maskForm // the forms the secrets' values are searched for in
+	masks   *Masks
 }
 
 // The Channel is a job's own way to its runner: what it emits, its blobs,
@@ -605,26 +601,6 @@ func (j *Job) Sent(name string) bool {
 	return sent
 }
 
-// Note has a text searched for like the other forms a secret's value
-// leaves in: a text an encoding wrote with the secrets named in it. A form
-// that was not known is passed on to Noted.
-func (j *Job) Note(form, names string) {
-	if len(form) < shortSecret {
-		return
-	}
-	known := j.maskForms()
-	j.mu.Lock()
-	fresh := !slices.ContainsFunc(known, func(f maskForm) bool { return f.text == form })
-	if fresh {
-		j.forms = append(slices.Clone(known), maskForm{form, names})
-		sort.SliceStable(j.forms, func(a, b int) bool { return len(j.forms[a].text) > len(j.forms[b].text) })
-	}
-	j.mu.Unlock()
-	if fresh && j.Noted != nil {
-		j.Noted(form, names)
-	}
-}
-
 // Key gives a secret's value to be used as a key, to sign or to make a
 // keyed hash. What comes out is ordinary data, so only a secret bound to
 // anywhere may be used this way.
@@ -636,124 +612,3 @@ func (j *Job) Key(value any) ([]byte, error) {
 	return []byte(text), err
 }
 
-// Mask takes every secret's value out of a text that is going back to the
-// script, or out of the job: the value as it is and in the usual
-// encodings, each replaced with the secret's name. It catches accidents,
-// such as a server that echoes a header.
-func (j *Job) Mask(text string) string {
-	// The longest form is replaced first: a shorter one found inside a
-	// longer one would leave the rest of the value showing.
-	for _, f := range j.maskForms() {
-		if strings.Contains(text, f.text) {
-			text = strings.ReplaceAll(text, f.text, "[secret "+f.name+"]")
-		}
-	}
-	return text
-}
-
-// maskForms gives the forms a secret of the job can leave in, longest
-// first.
-func (j *Job) maskForms() []maskForm {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if j.forms == nil {
-		j.forms = maskForms(j.Secrets)
-	}
-	return j.forms
-}
-
-// Telling gives a way to emit a text under a name as it arrives, a piece
-// at a time. The pieces are searched for secrets across their joins: the
-// end of what has arrived is held back until enough has followed to know
-// it is not the start of a value.
-func (j *Job) Telling(name string) *Told {
-	return &Told{job: j, name: name}
-}
-
-// Told is a text being emitted as it arrives.
-type Told struct {
-	job  *Job
-	name string
-	held string // what has arrived and not gone out
-}
-
-// Add takes the next piece, and emits what can no longer be part of a
-// value: all but the end, as long as the longest form less one.
-func (t *Told) Add(piece string) error {
-	t.held = t.job.Mask(t.held + piece)
-	cut := len(t.held)
-	if forms := t.job.maskForms(); len(forms) > 0 {
-		cut -= len(forms[0].text) - 1
-	}
-	for cut > 0 && cut < len(t.held) && !utf8.RuneStart(t.held[cut]) {
-		cut--
-	}
-	if cut <= 0 {
-		return nil
-	}
-	text := t.held[:cut]
-	t.held = t.held[cut:]
-	return t.emit(text)
-}
-
-// End emits what was held back: nothing more is coming.
-func (t *Told) End() error {
-	text := t.held
-	t.held = ""
-	return t.emit(text)
-}
-
-func (t *Told) emit(text string) error {
-	if text == "" || t.job.Channel == nil {
-		return nil
-	}
-	return t.job.Channel.Emit(t.name, text)
-}
-
-// maskForm is one form a secret's value can leave in.
-type maskForm struct{ text, name string }
-
-// shortSecret is the length below which a value is searched for only as
-// it is: its encoded forms are a few letters that turn up in ordinary text.
-const shortSecret = 8
-
-// leastSecret is the length below which a value is not searched for at
-// all: one or two characters turn up in every text, and replacing them
-// spoils what the script reads.
-const leastSecret = 3
-
-func maskForms(secrets map[string]string) []maskForm {
-	var forms []maskForm
-	add := func(name, text string) {
-		if text != "" {
-			forms = append(forms, maskForm{text, name})
-		}
-	}
-	for name, value := range secrets {
-		if len(value) < leastSecret {
-			continue
-		}
-		add(name, value)
-		if len(value) < shortSecret {
-			continue
-		}
-		add(name, url.QueryEscape(value))
-		add(name, url.PathEscape(value))
-		for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
-			add(name, enc.EncodeToString([]byte(value)))
-		}
-		if escaped, err := inJSON(value); err == nil {
-			add(name, escaped)
-		}
-		// Each line of a value of several lines.
-		if lines := strings.Split(value, "\n"); len(lines) > 1 {
-			for _, line := range lines {
-				if len(strings.TrimSpace(line)) >= shortSecret {
-					add(name, strings.TrimSpace(line))
-				}
-			}
-		}
-	}
-	sort.Slice(forms, func(a, b int) bool { return len(forms[a].text) > len(forms[b].text) })
-	return forms
-}

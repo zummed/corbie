@@ -1,29 +1,19 @@
 package html
 
 import (
-	"context"
 	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
-
-// A job no layer allows anything: the plugin needs no permission.
-func newJob(t *testing.T) *plugin.Job {
-	return &plugin.Job{
-		Context: context.Background(),
-		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test"}}},
-		Scratch: t.TempDir(),
-	}
-}
 
 // parsed reads a page and gives a way to make the calls it then has.
 func parsed(t *testing.T, page any) func(name string, first any) (any, error) {
 	t.Helper()
-	job := newJob(t)
+	job := plugintest.Job(t)
 	module, _ := plugin.Find("html")
 	doc, err := module.Calls["parse"].Scripted(job, "html", "parse", page, nil)
 	if err != nil {
@@ -145,7 +135,7 @@ func TestBytesInAnotherCharacterSet(t *testing.T) {
 func TestTypeGivesTheCharacterSet(t *testing.T) {
 	module, _ := plugin.Find("html")
 	page := plugin.Bytes("<p>\x8a\xbf\x8e\x9a</p>")
-	got, err := module.Calls["text"].Scripted(newJob(t), "html", "text", page, plugin.Options{"type": "text/html; charset=Shift_JIS"})
+	got, err := module.Calls["text"].Scripted(plugintest.Job(t), "html", "text", page, plugin.Options{"type": "text/html; charset=Shift_JIS"})
 	if err != nil || got != "漢字" {
 		t.Fatalf("the text is %q, %v", got, err)
 	}
@@ -154,7 +144,7 @@ func TestTypeGivesTheCharacterSet(t *testing.T) {
 func TestEmptyPage(t *testing.T) {
 	module, _ := plugin.Find("html")
 	for _, page := range []any{"", plugin.Bytes{}, plugin.NewBlob("text/html", nil)} {
-		if got, err := module.Calls["text"].Scripted(newJob(t), "html", "text", page, nil); err != nil || got != "" {
+		if got, err := module.Calls["text"].Scripted(plugintest.Job(t), "html", "text", page, nil); err != nil || got != "" {
 			t.Fatalf("an empty page %#v gave %q, %v", page, got, err)
 		}
 	}
@@ -162,7 +152,7 @@ func TestEmptyPage(t *testing.T) {
 
 func TestTextAsAReaderSeesIt(t *testing.T) {
 	module, _ := plugin.Find("html")
-	got, err := module.Calls["text"].Scripted(newJob(t), "html", "text", news, nil)
+	got, err := module.Calls["text"].Scripted(plugintest.Job(t), "html", "text", news, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +163,7 @@ func TestTextAsAReaderSeesIt(t *testing.T) {
 
 func TestUnknownOption(t *testing.T) {
 	module, _ := plugin.Find("html")
-	_, err := module.Calls["parse"].Scripted(newJob(t), "html", "parse", news, plugin.Options{"strict": true})
+	_, err := module.Calls["parse"].Scripted(plugintest.Job(t), "html", "parse", news, plugin.Options{"strict": true})
 	if code(err) != plugin.BadInput || !strings.Contains(err.Error(), `"strict"`) {
 		t.Fatalf("an unknown option gave %v", err)
 	}

@@ -1,49 +1,22 @@
 package blobs
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"testing"
 
 	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
-
-// kept is a job's channel that holds one blob as the store would, and
-// counts what is fetched of it.
-type kept struct {
-	contents string
-	fetched  int
-}
-
-func (k *kept) ReadBlob(ref blob.Ref, from, length int64) ([]byte, error) {
-	part := k.contents[from:min(from+length, int64(len(k.contents)))]
-	k.fetched += len(part)
-	return []byte(part), nil
-}
-func (*kept) Emit(string, any) error                               { return nil }
-func (*kept) Variable(string) (string, bool, error)                { return "", false, nil }
-func (*kept) WriteBlob(string, int64, io.Reader) (blob.Ref, error) { return blob.Ref{}, nil }
-func (*kept) Define(string, map[string]string) (blob.Ref, error)   { return blob.Ref{}, nil }
-func (*kept) BuildTree(plugin.Tree, map[string][]byte) ([]plugin.TreeProblem, *blob.Ref, error) {
-	return nil, nil, nil
-}
-
-func newJob(channel plugin.Channel) *plugin.Job {
-	return &plugin.Job{Context: context.Background(), Channel: channel,
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test"}}}}
-}
 
 // walk gives the items of contents of a type, from an item and no more
 // than a count of them, each as text.
 func walk(t *testing.T, typ, contents string, opt plugin.Options) ([]string, error) {
 	t.Helper()
 	module, _ := plugin.Find("blobs")
-	job := newJob(nil)
+	job := plugintest.Job(t)
 	walked, err := module.Calls["items"].Scripted(job, "blobs", "items", plugin.NewBlob(typ, []byte(contents)), opt)
 	if err != nil {
 		return nil, err
@@ -119,11 +92,11 @@ func TestItemsAreWalkedAPartAtATime(t *testing.T) {
 	for i := range 1_500_000 {
 		fmt.Fprintf(&table, "%d,word-%d\n", i, i)
 	}
-	store := &kept{contents: table.String()}
-	size := len(store.contents)
-	job := newJob(store)
+	size := int64(table.Len())
+	job := plugintest.Job(t)
+	store := job.Channel.(*plugintest.Channel)
+	large := store.Hold("text/csv", []byte(table.String()))
 	module, _ := plugin.Find("blobs")
-	large := plugin.StoredBlob(blob.Ref{Type: "text/csv", Size: int64(size)})
 
 	walked, err := module.Calls["items"].Scripted(job, "blobs", "items", large, plugin.Options{"count": 3.0})
 	if err != nil {
@@ -134,13 +107,14 @@ func TestItemsAreWalkedAPartAtATime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if store.fetched >= size/2 {
-		t.Fatalf("three items of a blob of %d bytes were read by fetching %d", size, store.fetched)
+	_, walking, _ := store.Fetched()
+	if walking >= size/2 {
+		t.Fatalf("three items of a blob of %d bytes were read by fetching %d", size, walking)
 	}
-	store.fetched = 0
 	n, err := module.Calls["count"].Scripted(job, "blobs", "count", large, nil)
-	if err != nil || n != 1_500_000.0 || store.fetched != size {
-		t.Fatalf("counting gave %v, %v, having fetched %d of %d bytes", n, err, store.fetched, size)
+	_, fetched, _ := store.Fetched()
+	if err != nil || n != 1_500_000.0 || fetched-walking != size {
+		t.Fatalf("counting gave %v, %v, having fetched %d of %d bytes", n, err, fetched-walking, size)
 	}
 }
 
@@ -159,7 +133,7 @@ func Test_blob_item_too_large_fails_the_walk(t *testing.T) {
 }
 
 func TestMakeWritesDataThatIsNotTextAsJSON(t *testing.T) {
-	job := newJob(&kept{})
+	job := plugintest.Job(t)
 	module, _ := plugin.Find("blobs")
 	for _, c := range []struct {
 		value      any
@@ -180,12 +154,10 @@ func TestMakeWritesDataThatIsNotTextAsJSON(t *testing.T) {
 // read; a part read as a blob may be any size.
 func TestReadHoldsOnlyThePartRead(t *testing.T) {
 	const size = 70_000_000
-	store := &kept{contents: strings.Repeat("x", size)}
-	job := newJob(store)
-	job.Scratch = t.TempDir()
-	t.Cleanup(job.End)
+	job := plugintest.Job(t)
+	store := job.Channel.(*plugintest.Channel)
+	large := store.Hold("text/plain", []byte(strings.Repeat("x", size)))
 	module, _ := plugin.Find("blobs")
-	large := plugin.StoredBlob(blob.Ref{Type: "text/plain", Size: size})
 	read := func(opt plugin.Options) (any, error) {
 		return module.Calls["read"].Scripted(job, "blobs", "read", large, opt)
 	}
@@ -193,10 +165,11 @@ func TestReadHoldsOnlyThePartRead(t *testing.T) {
 		t.Errorf("the last ten bytes are %v, %v", got, err)
 	}
 	// Only the part read is fetched.
-	if got, err := read(plugin.Options{"from": 5.0, "length": 10.0}); err != nil || got != "xxxxxxxxxx" || store.fetched != 20 {
-		t.Errorf("ten bytes are %v, %v, and %d bytes were fetched for two reads of ten", got, err, store.fetched)
+	got, err := read(plugin.Options{"from": 5.0, "length": 10.0})
+	if _, fetched, _ := store.Fetched(); err != nil || got != "xxxxxxxxxx" || fetched != 20 {
+		t.Errorf("ten bytes are %v, %v, and %d bytes were fetched for two reads of ten", got, err, fetched)
 	}
-	got, err := read(plugin.Options{"as": "blob", "from": 1.0, "length": float64(size - 1)})
+	got, err = read(plugin.Options{"as": "blob", "from": 1.0, "length": float64(size - 1)})
 	if err != nil || got.(*plugin.Blob).Size != size-1 {
 		t.Errorf("all but the first byte, as a blob, is %v, %v", got, err)
 	}
@@ -212,8 +185,8 @@ func TestReadHoldsOnlyThePartRead(t *testing.T) {
 // blobs.make gives a blob another type and reads nothing of it, whatever
 // its size.
 func TestMakeGivesABlobAnotherTypeWithoutReadingIt(t *testing.T) {
-	store := &kept{contents: "a\nb\n"}
-	job := newJob(store)
+	job := plugintest.Job(t)
+	store := job.Channel.(*plugintest.Channel)
 	module, _ := plugin.Find("blobs")
 	large := plugin.StoredBlob(blob.Ref{At: "x", Type: "application/octet-stream", Size: plugin.MaxWhole + 1, Key: "k"})
 	made, err := module.Calls["make"].Scripted(job, "blobs", "make", large, plugin.Options{"type": "Text/Plain; charset=utf-8"})
@@ -221,7 +194,12 @@ func TestMakeGivesABlobAnotherTypeWithoutReadingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := made.(*plugin.Blob)
-	if b.Type != "text/plain" || b.Size != large.Size || b.Ref.At != "x" || b.Ref.Type != "text/plain" || store.fetched != 0 || large.Type != "application/octet-stream" {
-		t.Fatalf("the blob is %+v with reference %+v, and %d bytes were fetched", b, b.Ref, store.fetched)
+	if b.Type != "text/plain" || b.Size != large.Size || b.Ref.At != "x" || b.Ref.Type != "text/plain" || fetched(store) != 0 || large.Type != "application/octet-stream" {
+		t.Fatalf("the blob is %+v with reference %+v, and %d bytes were fetched", b, b.Ref, fetched(store))
 	}
+}
+
+func fetched(c *plugintest.Channel) int64 {
+	_, bytes, _ := c.Fetched()
+	return bytes
 }

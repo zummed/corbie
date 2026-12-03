@@ -1,7 +1,6 @@
 package mcp_test
 
 import (
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 	_ "github.com/zummed/corbie/plugin/bundled"
 	"github.com/zummed/corbie/plugin/mcp/standin"
 )
@@ -44,10 +44,9 @@ func TestMain(m *testing.M) {
 
 func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Job {
 	t.Helper()
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), Secrets: secrets, SearchPath: os.Getenv("PATH"),
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: allow}}}}
-	job.Perms.Scratch = job.Scratch
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, allow...)
+	job.Secrets = secrets
+	job.SearchPath = os.Getenv("PATH")
 	return job
 }
 

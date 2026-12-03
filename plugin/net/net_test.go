@@ -1,7 +1,6 @@
 package net
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -19,17 +18,13 @@ import (
 
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 func newJob(t *testing.T, allow ...string) *plugin.Job {
 	t.Helper()
-	job := &plugin.Job{
-		Context: context.Background(),
-		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: allow}}},
-		Scratch: t.TempDir(),
-		Secrets: map[string]string{"PASS": "hunter22"},
-	}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, allow...)
+	job.Secrets = map[string]string{"PASS": "hunter22"}
 	return job
 }
 

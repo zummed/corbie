@@ -1,7 +1,6 @@
 package plugin_test
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net"
@@ -17,14 +16,14 @@ import (
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 	_ "github.com/zummed/corbie/plugin/bundled"
 )
 
 func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Job {
 	t.Helper()
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), Secrets: secrets, SearchPath: "/usr/bin:/bin",
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: allow}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, allow...)
+	job.Secrets = secrets
 	return job
 }
 

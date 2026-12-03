@@ -91,11 +91,11 @@ func (c *Client) List(ctx context.Context, filter Filter) ([]*Run, error) {
 	if err := filter.Check(); err != nil {
 		return nil, err
 	}
-	if c.remote != nil {
-		var runs []*Run
-		return runs, c.remote.get(ctx, "/runs?"+filter.query().Encode(), &runs)
-	}
-	heads, _, _, err := c.heads(ctx, filter.finished(), nil)
+	return c.via.list(ctx, filter)
+}
+
+func (d direct) list(ctx context.Context, filter Filter) ([]*Run, error) {
+	heads, _, _, err := d.c.heads(ctx, filter.finished(), nil)
 	var runs []*Run
 	for _, r := range heads {
 		if filter.keeps(r) {
@@ -226,10 +226,14 @@ type Update struct {
 // reach the store is made again at the next interval, and nothing is given
 // on its account.
 func (c *Client) Watch(ctx context.Context, filter Filter, interval time.Duration, tell func(Update)) error {
-	if c.remote != nil {
-		return c.remote.watch(ctx, filter, tell)
-	}
-	notice, stop := c.Store.Notice(c.ctl())
+	return c.via.watch(ctx, filter, interval, tell)
+}
+
+// watch looks at the heads at each interval, and when the store reports a
+// write.
+func (d direct) watch(ctx context.Context, filter Filter, interval time.Duration, tell func(Update)) error {
+	c := d.c
+	notice, stop := d.notice()
 	defer stop()
 	w := &watched{seen: map[string]store.Mark{}}
 	first := true
@@ -378,9 +382,13 @@ type sent struct {
 // that is cut short gives what is new in the record, then the run as it
 // stands.
 func (c *Client) Follow(ctx context.Context, id string, interval time.Duration, tell func(Entry)) (*Run, error) {
-	if c.remote != nil {
-		return c.remote.follow(ctx, id, tell)
-	}
+	return c.via.follow(ctx, id, interval, tell)
+}
+
+// follow reads the record at each interval, and when the store reports a
+// write.
+func (d direct) follow(ctx context.Context, id string, interval time.Duration, tell func(Entry)) (*Run, error) {
+	c := d.c
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
@@ -390,7 +398,7 @@ func (c *Client) Follow(ctx context.Context, id string, interval time.Duration, 
 	if err := c.readable(ctx, id); err != nil {
 		return nil, err
 	}
-	notice, stop := c.Store.Notice(c.ctl())
+	notice, stop := d.notice()
 	defer stop()
 	all := map[string]*followed{id: {jobs: map[int]sent{}, emits: map[string]bool{}}}
 	ended := false
@@ -432,9 +440,11 @@ func (c *Client) lastLook(ctx context.Context, id string, all map[string]*follow
 // run below it, and then the run as it stands: what a follow gives,
 // without staying.
 func (c *Client) Record(ctx context.Context, id string, tell func(Entry)) (*Run, error) {
-	if c.remote != nil {
-		return c.remote.record(ctx, id, tell)
-	}
+	return c.via.record(ctx, id, tell)
+}
+
+func (d direct) record(ctx context.Context, id string, tell func(Entry)) (*Run, error) {
+	c := d.c
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
@@ -807,14 +817,15 @@ var ErrNoFile = errors.New("the run shows no file at the path")
 // entry of the run's record, input or definition) and after the next slash
 // says where the blob is in that.
 func (c *Client) Fetch(ctx context.Context, id, path string) (io.Reader, File, error) {
-	if c.remote != nil {
-		return c.remote.fetch(ctx, id, path)
-	}
-	ref, err := c.find(ctx, id, path)
+	return c.via.fetch(ctx, id, path)
+}
+
+func (d direct) fetch(ctx context.Context, id, path string) (io.Reader, File, error) {
+	ref, err := d.c.find(ctx, id, path)
 	if err != nil {
 		return nil, File{}, err
 	}
-	reader, err := blob.Open(ctx, c.Store, ref)
+	reader, err := blob.Open(ctx, d.c.Store, ref)
 	return reader, File{Type: ref.Type, Size: ref.Size}, err
 }
 
@@ -888,11 +899,11 @@ func (c *Client) find(ctx context.Context, id, path string) (blob.Ref, error) {
 // name it has in the value that holds it. It lists every blob a path of the
 // result fetches: one written out inside a text is among them.
 func (c *Client) Files(ctx context.Context, id string) (map[string]File, error) {
-	if c.remote != nil {
-		files := map[string]File{}
-		return files, c.remote.get(ctx, "/runs/"+id+"/files", &files)
-	}
-	output, err := c.output(ctx, id)
+	return c.via.files(ctx, id)
+}
+
+func (d direct) files(ctx context.Context, id string) (map[string]File, error) {
+	output, err := d.c.output(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -937,12 +948,11 @@ func (c *Client) output(ctx context.Context, id string) (any, error) {
 // named: past that the error is ErrFilesTooLarge and no more is read.
 // Through a gateway, the limit is that gateway's.
 func (c *Client) OutputWithBytes(ctx context.Context, id string, most int64) (any, error) {
-	if c.remote != nil {
-		var r Run
-		err := c.remote.get(ctx, "/runs/"+id+"?files", &r)
-		return r.Output, err
-	}
-	stored, err := c.output(ctx, id)
+	return c.via.outputWithBytes(ctx, id, most)
+}
+
+func (d direct) outputWithBytes(ctx context.Context, id string, most int64) (any, error) {
+	stored, err := d.c.output(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -956,7 +966,7 @@ func (c *Client) OutputWithBytes(ctx context.Context, id string, most int64) (an
 		left -= ref.Size
 		data, ok := read[ref]
 		if !ok {
-			contents, err := blob.ReadAll(ctx, c.Store, ref, ref.Size)
+			contents, err := blob.ReadAll(ctx, d.c.Store, ref, ref.Size)
 			if err != nil {
 				return nil, fmt.Errorf("the blob at %q: %w", path, err)
 			}
@@ -1025,15 +1035,15 @@ func named(v any, at, name string, files map[string]File) {
 // form, as it is shown: each script and each machine it names as a blob's
 // type, its size and the path to ask for it by.
 func (c *Client) Definition(ctx context.Context, id string) (*machine.Definition, error) {
-	if c.remote != nil {
-		var def machine.Definition
-		return &def, c.remote.get(ctx, "/runs/"+id+"/definition", &def)
-	}
-	latest, err := c.current(ctx, id)
+	return c.via.definition(ctx, id)
+}
+
+func (d direct) definition(ctx context.Context, id string) (*machine.Definition, error) {
+	latest, err := d.c.current(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	def, err := machine.Load(ctx, c.Store, latest.State.Definition)
+	def, err := machine.Load(ctx, d.c.Store, latest.State.Definition)
 	if err != nil {
 		return nil, err
 	}
@@ -1051,10 +1061,11 @@ var ErrNoStep = errors.New("the run has no step")
 // Step gives one step entry of a run's record, as it is shown, with the
 // outputs so far of the run's stages or states after it.
 func (c *Client) Step(ctx context.Context, id string, number int) (*Entry, error) {
-	if c.remote != nil {
-		var entry Entry
-		return &entry, c.remote.get(ctx, "/runs/"+id+"/steps/"+strconv.Itoa(number), &entry)
-	}
+	return c.via.step(ctx, id, number)
+}
+
+func (d direct) step(ctx context.Context, id string, number int) (*Entry, error) {
+	c := d.c
 	if _, err := c.current(ctx, id); err != nil {
 		return nil, err
 	}

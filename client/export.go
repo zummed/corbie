@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -58,13 +57,17 @@ func (e *Exported) check(prefix string) error {
 // Export gives the files of the tree at a prefix, which only the tree's
 // client is given. A refusal is an error.
 func (c *Client) Export(ctx context.Context, prefix string, life time.Duration) (*Exported, error) {
-	if c.remote != nil {
-		out, err := c.remote.export(ctx, prefix)
-		if err != nil {
-			return nil, err
-		}
-		return out, out.check(prefix)
+	out, err := c.via.export(ctx, prefix, life)
+	if err != nil {
+		return nil, err
 	}
+	return out, out.check(prefix)
+}
+
+// export asks the controller for a tree's files, then reads each from the
+// store.
+func (d direct) export(ctx context.Context, prefix string, life time.Duration) (*Exported, error) {
+	c := d.c
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
@@ -93,31 +96,6 @@ func (c *Client) Export(ctx context.Context, prefix string, life time.Duration) 
 	}
 	for i, name := range paths {
 		out.Files[name] = contents[i]
-	}
-	return out, out.check(prefix)
-}
-
-// export asks a gateway for a tree's files.
-func (r *remote) export(ctx context.Context, prefix string) (*Exported, error) {
-	var got struct {
-		Version string                  `json:"version"`
-		Files   map[string]ExportedFile `json:"files"`
-	}
-	query := url.Values{"at": {prefix}}
-	if err := r.get(ctx, "/trees?"+query.Encode(), &got); err != nil {
-		return nil, err
-	}
-	out := &Exported{Version: got.Version, Files: map[string][]byte{}}
-	for name, file := range got.Files {
-		if file.Text != nil {
-			out.Files[name] = []byte(*file.Text)
-			continue
-		}
-		contents, err := base64.StdEncoding.DecodeString(file.Base64)
-		if err != nil {
-			return nil, fmt.Errorf("the file %s the gateway gave: %w", name, err)
-		}
-		out.Files[name] = contents
 	}
 	return out, nil
 }

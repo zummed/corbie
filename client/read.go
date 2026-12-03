@@ -140,7 +140,7 @@ func (c *Client) readable(ctx context.Context, id string) error {
 // names, whose steps its key opens. A client whose key was replaced is
 // shown such a run's head alone, as Show gives it.
 func (c *Client) Reads(ctx context.Context, id string) bool {
-	if c.ID == nil || c.remote != nil || c.readable(ctx, id) != nil {
+	if c.ID == nil || c.readable(ctx, id) != nil {
 		return false
 	}
 	_, err := run.Current(ctx, c.Store, c.Controller, c.ID, id)
@@ -154,11 +154,11 @@ func (c *Client) ReadsRun(r *Run) bool {
 
 // Show gives one run: where it stands and, once it has ended, how. It is
 // shown from its record: the head may be a moment behind, or not there yet.
-func (c *Client) Show(ctx context.Context, id string) (*Run, error) {
-	if c.remote != nil {
-		var got Run
-		return &got, c.remote.get(ctx, "/runs/"+id, &got)
-	}
+func (c *Client) Show(ctx context.Context, id string) (*Run, error) { return c.via.show(ctx, id) }
+
+// show reads a run from its head and its record.
+func (d direct) show(ctx context.Context, id string) (*Run, error) {
+	c := d.c
 	if err := store.CheckRun(id); err != nil {
 		return nil, err
 	}
@@ -357,7 +357,7 @@ func (c *Client) unstarted(ctx context.Context, id string) (*Run, error) {
 // cannot reach the store is made again. A wait that is cut short, by the
 // context's limit or by its caller going away, gives the run as it stands.
 func (c *Client) Wait(ctx context.Context, id string, interval time.Duration) (*Run, error) {
-	notice, stop := c.notice(c.ctl())
+	notice, stop := c.via.notice()
 	defer stop()
 	for {
 		r, err := c.Show(ctx, id)
@@ -394,7 +394,7 @@ func (c *Client) Started(ctx context.Context, id string, interval time.Duration)
 // its start is past a time, where it is given one. A run the controller
 // starts has nothing in its record until then.
 func (c *Client) taken(ctx context.Context, id string, until time.Time, interval time.Duration) error {
-	notice, stop := c.notice(c.ctl())
+	notice, stop := c.via.notice()
 	defer stop()
 	for {
 		r, err := c.Show(ctx, id)
@@ -457,11 +457,11 @@ func (c *Client) current(ctx context.Context, id string) (*run.Step, error) {
 // the client of the run's tree and the clients its file's read: lists can
 // read.
 func (c *Client) Tickets(ctx context.Context, id string) (map[string]string, error) {
-	if c.remote != nil {
-		tickets := map[string]string{}
-		return tickets, c.remote.get(ctx, "/runs/"+id+"/tickets", &tickets)
-	}
-	latest, err := c.current(ctx, id)
+	return c.via.tickets(ctx, id)
+}
+
+func (d direct) tickets(ctx context.Context, id string) (map[string]string, error) {
+	latest, err := d.c.current(ctx, id)
 	if err != nil {
 		return nil, err
 	}

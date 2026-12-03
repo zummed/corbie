@@ -95,10 +95,10 @@ func (s *State) In() []string {
 
 // Latest gives a run's state after its latest step, reading on from a
 // step's number. It gives none for a run with no step there, and for one
-// whose steps are sealed to a key the client does not have. A client that
-// sends to a gateway, or has no identity, is given none.
+// whose steps are sealed to a key the client does not have. A client with
+// no identity, as one that sends to a gateway has none, is given none.
 func (c *Client) Latest(ctx context.Context, id string, from int) (*State, error) {
-	if c.remote != nil || c.ID == nil {
+	if c.ID == nil {
 		return nil, nil
 	}
 	step, err := run.Latest(ctx, c.Store, c.Controller, c.ID, id, from)
@@ -109,7 +109,7 @@ func (c *Client) Latest(ctx context.Context, id string, from int) (*State, error
 // gives none where the record holds no such step, and for one sealed to a
 // key the client does not have.
 func (c *Client) StateAt(ctx context.Context, id string, number int) (*State, error) {
-	if c.remote != nil || c.ID == nil {
+	if c.ID == nil {
 		return nil, nil
 	}
 	step, err := run.ReadStep(ctx, c.Store, c.Controller, c.ID, id, number)

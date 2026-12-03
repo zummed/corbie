@@ -62,10 +62,12 @@ made again.
 
 A Go program's `Start`, `Submit`, `RemoveTree`, `Cancel`, `Send`, `Reply` and
 each setting of a secret or a value give a `client.Sent`, not the message's
-name. `Sent.Run` is the run a start started.
+name. `Sent.Run` is the run a start started, or the run a cancel, a reply or
+a send names.
 
-- `Sent.Wait` gives the receipt, a `*client.Refused` for a message the
-  controller refused, or `client.ErrNotTaken`. It replaces `WaitReceipt`.
+- `Sent.Wait` gives the controller's answer as a `run.Receipt`, a
+  `*client.Refused` for a message the controller refused, or
+  `client.ErrNotTaken`. It replaces `WaitReceipt`.
 - `Client.Interval` is how long a wait looks again, a second by default.
   `Export` takes no interval.
 

@@ -39,8 +39,8 @@ type Gateway struct {
 	// Issuer is the OIDC issuer whose tokens the gateway takes too, if it
 	// has one.
 	Issuer *Issuer
-	// Interval is how often a stream looks again at a store that cannot
-	// tell it when something was written.
+	// Interval is how often a stream, or a wait for a run to end, looks
+	// again at a store that cannot tell it when something was written.
 	Interval time.Duration
 	// MaxFiles is the most bytes the blobs of one run's output are given
 	// with the run, together; zero is plugin.MaxWhole.

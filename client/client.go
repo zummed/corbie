@@ -443,8 +443,11 @@ func (c *Client) Send(ctx context.Context, to machine.Address, event string, dat
 		return Sent{}, fmt.Errorf("an address a client sends to names a location in full, from /")
 	}
 	sent, err := c.sendNamed(ctx, c.sender.Next(c.Now()), life, &run.Message{Kind: run.KindSend, To: &to, Event: &machine.Event{Name: event, Data: data}})
+	if err != nil {
+		return Sent{}, err
+	}
 	sent.Run = to.Run
-	return sent, err
+	return sent, nil
 }
 
 // Address reads the address of a run as a client writes it: a location from
@@ -545,8 +548,11 @@ func (c *Client) sendNext(ctx context.Context, life time.Duration, msg *run.Mess
 		return Sent{}, err
 	}
 	sent, err := c.sendNamed(ctx, c.sender.Next(c.Now()), life, msg)
+	if err != nil {
+		return Sent{}, err
+	}
 	sent.Run = msg.Run
-	return sent, err
+	return sent, nil
 }
 
 // sendNamed sends a message under a name, and gives it as a Sent.
@@ -609,8 +615,8 @@ func (c *Client) receipt(ctx context.Context, message string) (*run.Receipt, err
 // answered it.
 var ErrNotTaken = errors.New("the message was not taken up: it is no longer good and no answer has come (is a controller running?)")
 
-// A Sent is a message an act sent, which the controller answers with a
-// receipt.
+// A Sent is a message this client sent, which the controller answers with
+// a receipt.
 type Sent struct {
 	// Run is the run the message names, where it names one: a start's new
 	// run, a cancel's, a reply's or a send's.
@@ -646,15 +652,6 @@ func (s Sent) Receipt(ctx context.Context) (*run.Receipt, error) {
 // the message and no receipt has come, it gives ErrNotTaken. It looks again
 // when the store reports a write, and otherwise at the client's Interval.
 func (s Sent) Wait(ctx context.Context) (*run.Receipt, error) {
-	receipt, err := s.wait(ctx)
-	if err == nil && !receipt.Taken {
-		return nil, &Refused{Receipt: receipt}
-	}
-	return receipt, err
-}
-
-// wait gives the receipt once there is one, taken or refused.
-func (s Sent) wait(ctx context.Context) (*run.Receipt, error) {
 	interval := s.c.Interval
 	if interval <= 0 {
 		interval = time.Second
@@ -664,8 +661,13 @@ func (s Sent) wait(ctx context.Context) (*run.Receipt, error) {
 	until := s.c.Now().Add(Taking(s.life))
 	for {
 		receipt, err := s.Receipt(ctx)
-		if err != nil || receipt != nil {
-			return receipt, err
+		switch {
+		case err != nil:
+			return nil, err
+		case receipt != nil && !receipt.Taken:
+			return nil, &Refused{Receipt: receipt}
+		case receipt != nil:
+			return receipt, nil
 		}
 		left := until.Sub(s.c.Now())
 		if left <= 0 {

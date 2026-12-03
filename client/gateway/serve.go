@@ -25,8 +25,9 @@ type Site struct {
 	Client *client.Client
 	// At is the location a run is started at.
 	At string
-	// Interval is how often a wait looks again at a store that cannot tell
-	// it when something was written.
+	// Interval is how often a wait for a run to end looks again at a store
+	// that cannot tell it when something was written. The Client's Interval
+	// is how often a wait for the start's receipt looks again.
 	Interval time.Duration
 	// MaxBody is the most bytes of a request's body; zero is 16 MiB.
 	MaxBody int64

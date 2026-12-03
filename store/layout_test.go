@@ -151,7 +151,8 @@ func Test_store_readers_give_back_what_makers_made(t *testing.T) {
 	if sender, message, ok := MessageOf("ctl", Message("ctl", "c1", "m1")); !ok || sender != "c1" || message != "m1" {
 		t.Errorf("a message is read as from %q, %q", sender, message)
 	}
-	for _, name := range []string{"ctl/inbox/c1", "ctl/inbox/c1/m1/x", "r1/inbox/c1/m1", "ctl/receipts/c1/m1", "ctl/inbox"} {
+	for _, name := range []string{"ctl/inbox/c1", "ctl/inbox/c1/m1/x", "r1/inbox/c1/m1", "ctl/receipts/c1/m1", "ctl/inbox",
+		"ctl/inbox/c1/", "ctl/inbox//m1"} {
 		if _, _, ok := MessageOf("ctl", name); ok {
 			t.Errorf("%s is read as a message in ctl's inbox", name)
 		}
@@ -170,22 +171,42 @@ func Test_store_readers_give_back_what_makers_made(t *testing.T) {
 		}
 	}
 
-	if client, message, file, ok := UploadOf("ctl", Upload("ctl", "c1", "m1", "f1")); !ok || client != "c1" || message != "m1" || file != "f1" {
-		t.Errorf("an upload is read as %q %q %q", client, message, file)
+	if message, ok := UploadOf("ctl", Upload("ctl", "c1", "m1", "f1")); !ok || message != "m1" {
+		t.Errorf("an upload is read as of %q", message)
 	}
-	for _, name := range []string{Uploaded("ctl", "c1", "m1"), "ctl/uploads/c1/m1/f1/x", "ctl/receipts/c1/m1/f1", "other/uploads/c1/m1/f1"} {
-		if _, _, _, ok := UploadOf("ctl", name); ok {
+	for _, name := range []string{Uploaded("ctl", "c1", "m1"), "ctl/uploads/c1/m1/f1/x", "ctl/receipts/c1/m1/f1", "other/uploads/c1/m1/f1",
+		Uploaded("ctl", "c1", "m1") + "/", "ctl/uploads/c1//f1"} {
+		if _, ok := UploadOf("ctl", name); ok {
 			t.Errorf("%s is read as an upload", name)
 		}
 	}
 
-	if sender, message, file, ok := ReceiptBlobOf("ctl", ReceiptBlob("ctl", "c1", "m1", "b1")); !ok || sender != "c1" || message != "m1" || file != "b1" {
-		t.Errorf("a receipt's blob is read as %q %q %q", sender, message, file)
+	if !IsReceiptBlob("ctl", ReceiptBlob("ctl", "c1", "m1", "b1")) {
+		t.Error("a receipt's blob is not read as one")
 	}
 	for _, name := range []string{Receipt("ctl", "c1", "m1"), Result("ctl", "c1", "m1"), ReceiptBlobs("ctl", "c1", "m1"),
-		"ctl/receipts/c1/m1/blobs/b1/x", "ctl/receipts/c1/m1/files/b1", "ctl/uploads/c1/m1/blobs/b1", "other/receipts/c1/m1/blobs/b1"} {
-		if _, _, _, ok := ReceiptBlobOf("ctl", name); ok {
+		"ctl/receipts/c1/m1/blobs/b1/x", "ctl/receipts/c1/m1/files/b1", "ctl/uploads/c1/m1/blobs/b1", "other/receipts/c1/m1/blobs/b1",
+		ReceiptBlobs("ctl", "c1", "m1") + "/", "ctl/receipts//m1/blobs/b1"} {
+		if IsReceiptBlob("ctl", name) {
 			t.Errorf("%s is read as a receipt's blob", name)
+		}
+	}
+	for _, name := range []string{Receipt("ctl", "c1", "m1"), Result("ctl", "c1", "m1"), ReceiptBlob("ctl", "c1", "m1", "b1")} {
+		if message, ok := ReceiptMessage("ctl", name); !ok || message != "m1" {
+			t.Errorf("%s is read as of %q", name, message)
+		}
+	}
+	for _, name := range []string{Receipts("ctl", "c1"), "ctl/receipts/c1/m1", "ctl/receipts/c1/m1/blobs/b1/x", "ctl/receipts/c1//receipt"} {
+		if _, ok := ReceiptMessage("ctl", name); ok {
+			t.Errorf("%s is read as a receipt's", name)
+		}
+	}
+	if stamped, err := ParseStamp(Stamp(at)); err != nil || !stamped.Equal(at.Truncate(time.Millisecond)) {
+		t.Errorf("%s is read as %v: %v", Stamp(at), stamped, err)
+	}
+	for _, text := range []string{"", "20261010T095959", Stamp(at) + "-x", at.Format(stampMicro)} {
+		if _, err := ParseStamp(text); err == nil {
+			t.Errorf("%q is read as a stamp", text)
 		}
 	}
 	if Uploads("ctl")+"/c1/m1" != Uploaded("ctl", "c1", "m1") {

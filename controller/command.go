@@ -326,7 +326,7 @@ func (p *pass) uploads(a *arrival) string {
 	if a.built() {
 		return store.Blobs(p.ctl, a.job)
 	}
-	return store.Uploaded(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:])
+	return store.Uploaded(p.ctl, a.sender, a.message)
 }
 
 // beside is where an export's files are copied: beside a client's receipt,
@@ -391,7 +391,6 @@ func (p *pass) late(a *arrival) (string, error) {
 // the receipt gives as its output, or the refusal as its error.
 func (p *pass) answerSubmit(a *arrival, r *run.Receipt) error {
 	if a.built() {
-		base := a.name[strings.LastIndexByte(a.name, '/')+1:]
 		var output any
 		var failure *machine.Error
 		switch msg := a.msg.Submit; {
@@ -410,7 +409,7 @@ func (p *pass) answerSubmit(a *arrival, r *run.Receipt) error {
 		default:
 			output = map[string]any{"version": r.Tree.Version, "missing": slices.Concat([]string{}, r.Tree.Missing), "untrusted": slices.Concat([]string{}, r.Tree.Untrusted)}
 		}
-		if err := p.commandResult(a.job, a.msg.Submit.Job, base, output, failure); err != nil {
+		if err := p.commandResult(a.job, a.msg.Submit.Job, a.message, output, failure); err != nil {
 			return err
 		}
 	}

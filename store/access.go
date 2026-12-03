@@ -67,7 +67,10 @@ type grant struct {
 	pattern string
 }
 
-// Grants is the party's row of the table, as patterns: the layout's names
+// anyRun is any run's name in a pattern: a run's name is <client>/<id>.
+const anyRun = "*/*"
+
+// grants is the party's row of the table, as patterns: the layout's names
 // with "*" and "**" in place of the parts a pattern leaves open. It is the
 // one source for what the memory store enforces and what a bucket's policy
 // says.
@@ -87,8 +90,8 @@ func (p Party) grants() []grant {
 		return []grant{
 			version,
 			{ActAdd, Message(c, n, "*")},
-			{ActAdd, Emits(c, "*/*") + "/**"},
-			{ActAdd | ActRead, Blob(c, "*/*", "*")},
+			{ActAdd, Emits(c, anyRun) + "/**"},
+			{ActAdd | ActRead, Blob(c, anyRun, "*")},
 			{actsAll, Inbox(n) + "/**"},
 			{actsAll, TakenList(n) + "/**"},
 		}

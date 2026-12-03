@@ -138,7 +138,7 @@ const (
 
 // submit takes a client's submit of a tree.
 func (p *pass) submit(a *arrival) error {
-	msg, base := a.msg.Submit, a.name[strings.LastIndexByte(a.name, '/')+1:]
+	msg, base := a.msg.Submit, a.message
 	answered, err := p.answered(a)
 	if err != nil {
 		return err

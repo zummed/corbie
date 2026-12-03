@@ -52,7 +52,7 @@ func newBench(t *testing.T, src string, files map[string]string) *bench {
 		t.Fatal(err)
 	}
 	b.latest = &run.Step{Number: 1, Time: benchTime, State: st}
-	b.ring = &arrival{name: store.Message(ctl.Name, ctl.Name, "0001-ring"), kind: identity.Controller, sender: ctl.Name, sent: benchTime,
+	b.ring = &arrival{name: store.Message(ctl.Name, ctl.Name, "0001-ring"), message: "0001-ring", kind: identity.Controller, sender: ctl.Name, sent: benchTime,
 		msg: &run.Message{Kind: run.KindEvent, Run: b.id, From: parent, Event: &machine.Event{Name: "ring"}}}
 	return b
 }
@@ -335,7 +335,7 @@ func (b *bench) firstStep(start *arrival, f *facts) (*taken, *needs) {
 // clientStart is c1's start of the run at /t/bell, with the facts it needs.
 func (b *bench) clientStart() (*arrival, *facts) {
 	in := blob.Ref{At: store.Blob(b.on.ctl.Name, b.id, "input"), Type: "application/json"}
-	start := &arrival{name: store.Message(b.on.ctl.Name, "c1", "0001-start"), kind: identity.Client, sender: "c1", sent: benchTime,
+	start := &arrival{name: store.Message(b.on.ctl.Name, "c1", "0001-start"), message: "0001-start", kind: identity.Client, sender: "c1", sent: benchTime,
 		msg: &run.Message{Kind: run.KindStart, Run: b.id, Start: &run.Start{Location: "/t/bell", InputBlob: in}}}
 	f := newFacts()
 	f.locations["/t/bell"] = &delivery.Location{Tree: "/t", Client: "c1", Definition: benchRef("bell"), Lifetime: machine.LifetimeTransient}
@@ -375,7 +375,7 @@ func Test_controller_first_step_names_the_copy_of_its_location_file(t *testing.T
 func Test_controller_first_step_lists_what_a_client_start_needs(t *testing.T) {
 	b := newBench(t, bell, nil)
 	in := blob.Ref{At: store.Blob(b.on.ctl.Name, b.id, "input"), Type: "application/json"}
-	start := &arrival{name: store.Message(b.on.ctl.Name, "c1", "0001-start"), kind: identity.Client, sender: "c1", sent: benchTime,
+	start := &arrival{name: store.Message(b.on.ctl.Name, "c1", "0001-start"), message: "0001-start", kind: identity.Client, sender: "c1", sent: benchTime,
 		msg: &run.Message{Kind: run.KindStart, Run: b.id, Start: &run.Start{Location: "/t/bell", InputBlob: in}}}
 	f := newFacts()
 	f.locations["/t/bell"] = &delivery.Location{Tree: "/t", Client: "c1", Definition: benchRef("bell"), Lifetime: machine.LifetimeTransient}

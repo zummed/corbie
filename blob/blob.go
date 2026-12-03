@@ -140,7 +140,7 @@ func Made(at string) time.Time {
 	if len(name) < len(store.Stamp(time.Time{})) {
 		return time.Time{}
 	}
-	made, err := time.Parse("20060102T150405.000Z", name[:len(store.Stamp(time.Time{}))])
+	made, err := store.ParseStamp(name[:len(store.Stamp(time.Time{}))])
 	if err != nil {
 		return time.Time{}
 	}
@@ -368,7 +368,6 @@ func kept(ctl, at string) bool {
 	if location, _, ok := store.ParseLocation(ctl, at); ok {
 		return at == store.LocationBlob(ctl, location, name) || at == store.SourceBlob(ctl, location, name)
 	}
-	_, _, _, receipt := store.ReceiptBlobOf(ctl, at)
-	_, _, _, upload := store.UploadOf(ctl, at)
-	return receipt || upload
+	_, upload := store.UploadOf(ctl, at)
+	return upload || store.IsReceiptBlob(ctl, at)
 }

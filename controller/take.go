@@ -381,7 +381,7 @@ func (b *build) cause(a *arrival) run.Cause {
 	case a.class == wake:
 		return run.Cause{}
 	case a.kind == identity.Client:
-		return run.Cause{Client: a.sender, Message: a.name[strings.LastIndexByte(a.name, '/')+1:], Principal: a.msg.Principal}
+		return run.Cause{Client: a.sender, Message: a.message, Principal: a.msg.Principal}
 	case a.kind == identity.Controller && a.msg.Cause != nil:
 		return *a.msg.Cause
 	}
@@ -501,7 +501,7 @@ func (b *build) hear(a *arrival) bool {
 	}
 	from := senderOf(a.msg)
 	b.st.Heard = slices.DeleteFunc(b.st.Heard, func(last run.Heard) bool { return last.From == from })
-	b.st.Heard = append(b.st.Heard, run.Heard{From: from, Message: a.name[strings.LastIndexByte(a.name, '/')+1:]})
+	b.st.Heard = append(b.st.Heard, run.Heard{From: from, Message: a.message})
 	if len(b.st.Heard) > run.MaxHeard {
 		b.st.Heard = b.st.Heard[1:]
 	}
@@ -511,8 +511,8 @@ func (b *build) hear(a *arrival) bool {
 // heard says whether a message does not sort after the last one taken from
 // its sender.
 func heard(st *run.State, a *arrival) bool {
-	name, from := a.name[strings.LastIndexByte(a.name, '/')+1:], senderOf(a.msg)
-	return slices.ContainsFunc(st.Heard, func(last run.Heard) bool { return last.From == from && name <= last.Message })
+	from := senderOf(a.msg)
+	return slices.ContainsFunc(st.Heard, func(last run.Heard) bool { return last.From == from && a.message <= last.Message })
 }
 
 // answer takes an answer to a ticket. The ticket is the authority: any

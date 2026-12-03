@@ -6,8 +6,9 @@
 |---|---|
 | `MessageOf` | the sender and the message of a name in an inbox |
 | `MessageTime` | the time a message's name begins with |
-| `UploadOf` | the client, the message and the file of an upload |
-| `ReceiptBlobOf` | the sender, the message and the file of a receipt's blob |
+| `UploadOf` | the message of an upload |
+| `IsReceiptBlob` | whether a name is a receipt's blob |
+| `ParseStamp` | the time `Stamp` wrote |
 
 - `Uploads(ctl)` is the directory of every client's uploads, which housekeeping lists.
 - No package outside `store` builds or splits a store name by hand.

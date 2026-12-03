@@ -466,12 +466,12 @@ func (p *pass) pastUploads() ([]string, error) {
 	}
 	var gone []string
 	for _, name := range names {
-		_, message, _, ok := store.UploadOf(p.ctl, name)
+		message, ok := store.UploadOf(p.ctl, name)
 		if !ok {
 			continue
 		}
-		at, ok := store.MessageTime(message)
-		if !ok {
+		at, sent := store.MessageTime(message)
+		if !sent {
 			at = blob.Made(name)
 		}
 		if !at.IsZero() && p.past(at) {

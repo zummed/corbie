@@ -94,7 +94,8 @@ type arrival struct {
 	class class
 
 	// For a message.
-	mark   store.Mark
+	message string // its name in the inbox, without the inbox and sender
+	mark    store.Mark
 	msg    *run.Message
 	sender string
 	kind   identity.Kind // what the sender is
@@ -336,7 +337,7 @@ func (p *pass) open(name string) (*arrival, error) {
 // accept says whether a message is one the controller accepts; nil if not.
 // An error is the store's.
 func (p *pass) accept(name string, data []byte) (*arrival, error) {
-	sender, _, ok := store.MessageOf(p.ctl, name)
+	sender, message, ok := store.MessageOf(p.ctl, name)
 	if !ok {
 		return nil, nil
 	}
@@ -373,7 +374,7 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 	if sent.After(p.now) {
 		sent = p.now
 	}
-	a := &arrival{name: name, msg: &msg, sender: sender, kind: kind, sent: sent, until: v.Until, value: v}
+	a := &arrival{name: name, message: message, msg: &msg, sender: sender, kind: kind, sent: sent, until: v.Until, value: v}
 	switch {
 	// A submit, a set and a client's send to an address are for no run.
 	case (msg.Kind == run.KindSubmit || msg.Kind == run.KindSet || kind == identity.Client && msg.Kind == run.KindSend) && msg.Run != "":
@@ -511,7 +512,7 @@ func (p *pass) readDefinitionAt(ref blob.Ref) (*machine.Definition, error) {
 
 // answered says whether a client's message has its receipt already.
 func (p *pass) answered(a *arrival) (bool, error) {
-	name := store.Receipt(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:])
+	name := store.Receipt(p.ctl, a.sender, a.message)
 	_, mark, err := p.store.Read(p.ctx, name)
 	return mark != store.None, err
 }

@@ -29,9 +29,23 @@ const (
 // Stamp writes a time as it appears in names.
 func Stamp(t time.Time) string { return t.UTC().Format(stamp) }
 
+// ParseStamp reads a time Stamp wrote.
+func ParseStamp(text string) (time.Time, error) { return time.Parse(stamp, text) }
+
+// partsOf gives the n parts of a name under a path: ok false for a name
+// under another path, with another number of parts, or with an empty part.
+func partsOf(under, name string, n int) ([]string, bool) {
+	rest, ok := strings.CutPrefix(name, under+"/")
+	parts := strings.Split(rest, "/")
+	if !ok || len(parts) != n || slices.Contains(parts, "") {
+		return nil, false
+	}
+	return parts, true
+}
+
 func Inbox(party string) string                    { return party + "/inbox" }
 func Message(party, sender, message string) string { return party + "/inbox/" + sender + "/" + message }
-func Receipts(ctl, sender string) string           { return ctl + "/receipts/" + sender }
+func Receipts(ctl, sender string) string           { return receipts(ctl) + "/" + sender }
 func Running(ctl string) string                    { return ctl + "/running" }
 func Finished(ctl string) string                   { return ctl + "/finished" }
 func RunningHead(ctl, run string) string           { return ctl + "/running/" + run }
@@ -52,9 +66,8 @@ func TakenList(runner string) string               { return runner + "/taken" }
 // MessageOf reads the sender and the message out of the name of a message
 // in a party's inbox.
 func MessageOf(party, name string) (sender, message string, ok bool) {
-	rest, ok := strings.CutPrefix(name, Inbox(party)+"/")
-	parts := strings.Split(rest, "/")
-	if !ok || len(parts) != 2 {
+	parts, ok := partsOf(Inbox(party), name, 2)
+	if !ok {
 		return "", "", false
 	}
 	return parts[0], parts[1], true
@@ -83,32 +96,33 @@ func Upload(ctl, client, message, name string) string {
 	return Uploaded(ctl, client, message) + "/" + name
 }
 
-// UploadOf reads the client, the message and the file out of an upload's
-// name.
-func UploadOf(ctl, name string) (client, message, file string, ok bool) {
-	rest, ok := strings.CutPrefix(name, Uploads(ctl)+"/")
-	parts := strings.Split(rest, "/")
-	if !ok || len(parts) != 3 {
-		return "", "", "", false
+// UploadOf reads the message out of an upload's name.
+func UploadOf(ctl, name string) (message string, ok bool) {
+	parts, ok := partsOf(Uploads(ctl), name, 3)
+	if !ok {
+		return "", false
 	}
-	return parts[0], parts[1], parts[2], true
+	return parts[1], true
 }
+
+// receipts is where every sender's receipts are.
+func receipts(ctl string) string { return ctl + "/receipts" }
 
 // Receipt is the name of the controller's answer to a client's message: in
 // a directory of the message's own name.
 func Receipt(ctl, sender, message string) string {
-	return ctl + "/receipts/" + sender + "/" + message + "/receipt"
+	return Receipts(ctl, sender) + "/" + message + "/receipt"
 }
 
 // Result is the name of what became of the run a client called in a tree
 // it does not own, beside the call's receipt.
 func Result(ctl, sender, message string) string {
-	return ctl + "/receipts/" + sender + "/" + message + "/result"
+	return Receipts(ctl, sender) + "/" + message + "/result"
 }
 
 // ReceiptBlobs is where the blobs a call's result names are.
 func ReceiptBlobs(ctl, sender, message string) string {
-	return ctl + "/receipts/" + sender + "/" + message + "/blobs"
+	return Receipts(ctl, sender) + "/" + message + "/blobs"
 }
 
 // ReceiptBlob is the name of a blob a call's result names.
@@ -116,26 +130,21 @@ func ReceiptBlob(ctl, sender, message, name string) string {
 	return ReceiptBlobs(ctl, sender, message) + "/" + name
 }
 
-// ReceiptBlobOf reads the sender, the message and the file out of the name
-// of a receipt's blob.
-func ReceiptBlobOf(ctl, name string) (sender, message, file string, ok bool) {
-	rest, ok := strings.CutPrefix(name, ctl+"/receipts/")
-	parts := strings.Split(rest, "/")
-	if !ok || len(parts) != 4 || parts[2] != "blobs" {
-		return "", "", "", false
-	}
-	return parts[0], parts[1], parts[3], true
+// IsReceiptBlob says whether a name is that of a receipt's blob.
+func IsReceiptBlob(ctl, name string) bool {
+	parts, ok := partsOf(receipts(ctl), name, 4)
+	return ok && name == ReceiptBlob(ctl, parts[0], parts[1], parts[3])
 }
 
-// ReceiptMessage reads the message out of the name of a receipt or of one
-// of its blobs.
+// ReceiptMessage reads the message out of the name of a receipt, a result
+// or a receipt's blob.
 func ReceiptMessage(ctl, name string) (message string, ok bool) {
-	rest, ok := strings.CutPrefix(name, ctl+"/receipts/")
-	parts := strings.Split(rest, "/")
-	if !ok || len(parts) < 3 {
-		return "", false
+	for _, n := range []int{3, 4} {
+		if parts, ok := partsOf(receipts(ctl), name, n); ok {
+			return parts[1], true
+		}
 	}
-	return parts[1], true
+	return "", false
 }
 
 // Locations is where everything set at a location is kept.
@@ -284,7 +293,7 @@ func TakenOf(name string) (job string, due time.Time, ok bool) {
 	if len(parts) < 4 || parts[len(parts)-3] != "taken" {
 		return "", time.Time{}, false
 	}
-	due, err := time.Parse(stamp, parts[len(parts)-2])
+	due, err := ParseStamp(parts[len(parts)-2])
 	return parts[len(parts)-1], due, err == nil
 }
 
@@ -335,7 +344,7 @@ func ParseWake(ctl, name string) (at time.Time, run, what string, ok bool) {
 	if len(parts) != 4 {
 		return at, "", "", false
 	}
-	at, err := time.Parse(stamp, parts[0])
+	at, err := ParseStamp(parts[0])
 	return at, parts[1] + "/" + parts[2], parts[3], err == nil
 }
 
@@ -385,7 +394,7 @@ func RunTime(run string) (time.Time, error) {
 	if len(id) < len(stamp) {
 		return time.Time{}, fmt.Errorf("%q carries no time", run)
 	}
-	return time.Parse(stamp, id[:len(stamp)])
+	return ParseStamp(id[:len(stamp)])
 }
 
 // RunOf reads the run out of a head's or a record entry's name.

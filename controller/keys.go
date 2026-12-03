@@ -79,8 +79,7 @@ func (a *arrival) client() (sender, message string, ok bool) {
 	case a.kind == identity.Client:
 		return a.sender, a.name, true
 	case a.isSend() && a.msg.Sender != nil && a.msg.Sender.Client != "":
-		base := a.name[strings.LastIndexByte(a.name, '/')+1:]
-		return a.msg.Sender.Client, strings.TrimPrefix(base, clientPrefix+a.msg.Sender.Client+"."), true
+		return a.msg.Sender.Client, strings.TrimPrefix(a.message, clientPrefix+a.msg.Sender.Client+"."), true
 	case a.kind == identity.Controller && a.msg.Kind == run.KindStart && isCall(a.msg.Start) && a.msg.Start.Above.CallReceipt != nil:
 		// The start of a run a client called answers the client's call.
 		call := a.msg.Start.Above.CallReceipt
@@ -464,9 +463,8 @@ func (p *pass) sendFor(a *arrival, o delivery.Origin) error {
 // the controller's secret of the two, so the message delivered again starts
 // the same run with the same seed, and no client can work the seed out.
 func clientOrigin(ctl *identity.Identity, a *arrival) delivery.Origin {
-	base := a.name[strings.LastIndexByte(a.name, '/')+1:]
-	return delivery.Origin{From: machine.Address{Client: a.sender}, Cause: run.Cause{Client: a.sender, Message: base, Principal: a.msg.Principal},
-		Time: a.sent, Name: clientPrefix + a.sender + "." + base, Seed: ctl.Secret([]byte(a.name + "\x00" + a.sent.Format(time.RFC3339Nano)))}
+	return delivery.Origin{From: machine.Address{Client: a.sender}, Cause: run.Cause{Client: a.sender, Message: a.message, Principal: a.msg.Principal},
+		Time: a.sent, Name: clientPrefix + a.sender + "." + a.message, Seed: ctl.Secret([]byte(a.name + "\x00" + a.sent.Format(time.RFC3339Nano)))}
 }
 
 // readAlready says whether a client's send or call was carried out already: a
@@ -497,7 +495,7 @@ func (b *build) already(a *arrival, name string) (done, known bool) {
 // send or call was carried out: its receipt, and the message the controller
 // writes for it under the name given.
 func doneBy(ctl string, a *arrival, name string) []string {
-	return []string{store.Receipt(ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:]), store.Message(ctl, ctl, name)}
+	return []string{store.Receipt(ctl, a.sender, a.message), store.Message(ctl, ctl, name)}
 }
 
 // overClientCeiling gives a client's send or call to a location its ceiling

@@ -2,7 +2,6 @@ package controller
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/run"
@@ -27,7 +26,7 @@ import (
 // setting takes a client's set, remove or list.
 func (p *pass) setting(a *arrival) error {
 	set := a.msg.Set
-	at := store.Receipt(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:])
+	at := store.Receipt(p.ctl, a.sender, a.message)
 	receipt, err := p.ownReceipt(at)
 	if err != nil {
 		return err

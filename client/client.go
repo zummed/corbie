@@ -45,14 +45,14 @@ type Client struct {
 	as string
 
 	sender store.Sender
-	// via is how the client acts: through its store, or through a gateway.
-	via adapter
+	// gateway is the gateway adapter of a client Remote made.
+	gateway *gatewayAdapter
 }
 
-// An adapter is how a Client acts. direct reads and writes the controller's
-// store with the client's key; remote sends each act to a gateway, which
-// does it. A Client checks what both would check, and then calls the one it
-// holds.
+// An adapter is how a Client acts. The store adapter reads and writes the
+// controller's store with the client's key; the gateway adapter sends each
+// act to a gateway, which does it. A Client checks what both would check,
+// and then calls its adapter.
 type adapter interface {
 	who(ctx context.Context) (Who, error)
 	as(principal string) (*Client, error)
@@ -84,21 +84,27 @@ type adapter interface {
 	outputWithBytes(ctx context.Context, id string, most int64) (any, error)
 	definition(ctx context.Context, id string) (*machine.Definition, error)
 	step(ctx context.Context, id string, number int) (*Entry, error)
+	reads(ctx context.Context, id string) bool
+	latest(ctx context.Context, id string, from int) (*State, error)
+	stateAt(ctx context.Context, id string, number int) (*State, error)
 }
 
-// direct is the adapter of a client that reads and writes the controller's
-// store itself, with its own key.
-type direct struct{ c *Client }
+// adapter gives the client's adapter: the gateway adapter of a client Remote
+// made, and the store adapter otherwise.
+func (c *Client) adapter() adapter {
+	if c.gateway != nil {
+		return c.gateway
+	}
+	return storeAdapter{c}
+}
+
+// storeAdapter is the adapter of a client that reads and writes the
+// controller's store itself, with its own key.
+type storeAdapter struct{ c *Client }
 
 // New makes a client of a controller's store.
 func New(id *identity.Identity, controller identity.Card, s store.Store) *Client {
-	return throughStore(&Client{ID: id, Controller: controller, Store: s, Now: time.Now})
-}
-
-// throughStore gives a client that acts through its store.
-func throughStore(c *Client) *Client {
-	c.via = direct{c}
-	return c
+	return &Client{ID: id, Controller: controller, Store: s, Now: time.Now}
 }
 
 // Who is which client a Client is, and the principal it sends its messages
@@ -110,28 +116,28 @@ type Who struct {
 
 // Who says which client this is. Through a gateway it is the client and the
 // principal the token names.
-func (c *Client) Who(ctx context.Context) (Who, error) { return c.via.who(ctx) }
+func (c *Client) Who(ctx context.Context) (Who, error) { return c.adapter().who(ctx) }
 
-func (d direct) who(context.Context) (Who, error) {
-	if err := d.c.identity(); err != nil {
+func (a storeAdapter) who(context.Context) (Who, error) {
+	if err := a.c.identity(); err != nil {
 		return Who{}, err
 	}
-	return Who{Client: d.c.ID.Name, Principal: d.c.Principal}, nil
+	return Who{Client: a.c.ID.Name, Principal: a.c.Principal}, nil
 }
 
 // As gives the same client sending its messages for a principal. A client
 // that sends to a gateway is refused: the gateway's token names its
 // principal.
-func (c *Client) As(principal string) (*Client, error) { return c.via.as(principal) }
+func (c *Client) As(principal string) (*Client, error) { return c.adapter().as(principal) }
 
-func (d direct) as(principal string) (*Client, error) {
-	c := d.c
-	return throughStore(&Client{ID: c.ID, Controller: c.Controller, Store: c.Store, Now: c.Now, Principal: principal, Interval: c.Interval, as: c.as}), nil
+func (a storeAdapter) as(principal string) (*Client, error) {
+	c := a.c
+	return &Client{ID: c.ID, Controller: c.Controller, Store: c.Store, Now: c.Now, Principal: principal, Interval: c.Interval, as: c.as}, nil
 }
 
 func (c *Client) ctl() string { return c.Controller.Name }
 
-func (d direct) notice() (<-chan struct{}, func()) { return d.c.Store.Notice(d.c.ctl()) }
+func (a storeAdapter) notice() (<-chan struct{}, func()) { return a.c.Store.Notice(a.c.ctl()) }
 
 func (c *Client) identity() error {
 	if c.ID == nil {
@@ -189,13 +195,13 @@ func (f InputFile) MarshalJSON() ([]byte, error) {
 
 // NewRun chooses the name of a run before it is started, so that an
 // application can note it before anything is sent.
-func (c *Client) NewRun() (string, error) { return c.via.newRun() }
+func (c *Client) NewRun() (string, error) { return c.adapter().newRun() }
 
-func (d direct) newRun() (string, error) {
-	if err := d.c.identity(); err != nil {
+func (a storeAdapter) newRun() (string, error) {
+	if err := a.c.identity(); err != nil {
 		return "", err
 	}
-	return store.NewRun(d.c.ID.Name, d.c.Now()), nil
+	return store.NewRun(a.c.ID.Name, a.c.Now()), nil
 }
 
 // Start starts a run of a location. The files of the input, and then the
@@ -212,12 +218,12 @@ func (c *Client) Start(ctx context.Context, start Start) (Sent, error) {
 			return Sent{}, fmt.Errorf("%w: the list the run is started with: %w", ErrStart, err)
 		}
 	}
-	return c.via.start(ctx, start)
+	return c.adapter().start(ctx, start)
 }
 
 // start writes a start's input into the run's record, then sends the start.
-func (d direct) start(ctx context.Context, start Start) (Sent, error) {
-	c := d.c
+func (a storeAdapter) start(ctx context.Context, start Start) (Sent, error) {
+	c := a.c
 	if err := c.identity(); err != nil {
 		return Sent{}, err
 	}
@@ -317,11 +323,11 @@ func (d direct) start(ctx context.Context, start Start) (Sent, error) {
 // submit is sent. A file with a problem is sent as one, and its location
 // keeps what was recorded before.
 func (c *Client) Submit(ctx context.Context, tree *Tree, life time.Duration) (Sent, error) {
-	return c.via.submit(ctx, tree, life)
+	return c.adapter().submit(ctx, tree, life)
 }
 
-func (d direct) submit(ctx context.Context, tree *Tree, life time.Duration) (Sent, error) {
-	c := d.c
+func (a storeAdapter) submit(ctx context.Context, tree *Tree, life time.Duration) (Sent, error) {
+	c := a.c
 	if err := c.identity(); err != nil {
 		return Sent{}, err
 	}
@@ -343,11 +349,11 @@ func (d direct) submit(ctx context.Context, tree *Tree, life time.Duration) (Sen
 // at its locations, removes the locations and the secrets and values set at
 // or under the prefix, and then the tree.
 func (c *Client) RemoveTree(ctx context.Context, prefix string, life time.Duration) (Sent, error) {
-	return c.via.removeTree(ctx, prefix, life)
+	return c.adapter().removeTree(ctx, prefix, life)
 }
 
-func (d direct) removeTree(ctx context.Context, prefix string, life time.Duration) (Sent, error) {
-	c := d.c
+func (a storeAdapter) removeTree(ctx context.Context, prefix string, life time.Duration) (Sent, error) {
+	c := a.c
 	if err := c.identity(); err != nil {
 		return Sent{}, err
 	}
@@ -436,11 +442,11 @@ func startMessage(name string) string {
 // and an answer are each good for the life given, or for a few minutes if
 // it is zero.
 func (c *Client) Cancel(ctx context.Context, id string, life time.Duration) (Sent, error) {
-	return c.via.cancel(ctx, id, life)
+	return c.adapter().cancel(ctx, id, life)
 }
 
-func (d direct) cancel(ctx context.Context, id string, life time.Duration) (Sent, error) {
-	c := d.c
+func (a storeAdapter) cancel(ctx context.Context, id string, life time.Duration) (Sent, error) {
+	c := a.c
 	if err := c.identity(); err != nil {
 		return Sent{}, err
 	}
@@ -461,11 +467,11 @@ func (d direct) cancel(ctx context.Context, id string, life time.Duration) (Sent
 // Send sends a named event to a run by its address. The controller takes it
 // as it takes a run's send, and its receipt names the run that took it.
 func (c *Client) Send(ctx context.Context, to machine.Address, event string, data any, life time.Duration) (Sent, error) {
-	return c.via.sendTo(ctx, to, event, data, life)
+	return c.adapter().sendTo(ctx, to, event, data, life)
 }
 
-func (d direct) sendTo(ctx context.Context, to machine.Address, event string, data any, life time.Duration) (Sent, error) {
-	c := d.c
+func (a storeAdapter) sendTo(ctx context.Context, to machine.Address, event string, data any, life time.Duration) (Sent, error) {
+	c := a.c
 	if err := c.identity(); err != nil {
 		return Sent{}, err
 	}
@@ -504,12 +510,12 @@ func (c *Client) Address(ctx context.Context, text string) (machine.Address, err
 	if err := store.CheckRun(text); err != nil {
 		return machine.Address{}, fmt.Errorf("%q is neither a location, which starts with /, nor a run's ID", text)
 	}
-	return c.via.runAddress(ctx, text)
+	return c.adapter().runAddress(ctx, text)
 }
 
 // runAddress gives a run's address from its head.
-func (d direct) runAddress(ctx context.Context, id string) (machine.Address, error) {
-	head, _, err := run.ReadHead(ctx, d.c.Store, d.c.Controller, id)
+func (a storeAdapter) runAddress(ctx context.Context, id string) (machine.Address, error) {
+	head, _, err := run.ReadHead(ctx, a.c.Store, a.c.Controller, id)
 	if err != nil {
 		return machine.Address{}, err
 	}
@@ -518,7 +524,7 @@ func (d direct) runAddress(ctx context.Context, id string) (machine.Address, err
 	}
 	// A run of this client's that has no head yet is sent to by its ID
 	// alone: the controller finds it.
-	if d.c.mine(id) {
+	if a.c.mine(id) {
 		return machine.Address{Run: id}, nil
 	}
 	return machine.Address{}, fmt.Errorf("%w: the run is in a tree of the client %s, and a send to one of its runs names its location", ErrOthers, store.RunClient(id))
@@ -527,11 +533,11 @@ func (d direct) runAddress(ctx context.Context, id string) (machine.Address, err
 // Reply answers a ticket of a run. The ticket is the authority: any client
 // that holds it may answer.
 func (c *Client) Reply(ctx context.Context, id, ticket string, value any, life time.Duration) (Sent, error) {
-	return c.via.reply(ctx, id, ticket, value, life)
+	return c.adapter().reply(ctx, id, ticket, value, life)
 }
 
-func (d direct) reply(ctx context.Context, id, ticket string, value any, life time.Duration) (Sent, error) {
-	return d.c.sendNext(ctx, life, &run.Message{Kind: run.KindAnswer, Run: id,
+func (a storeAdapter) reply(ctx context.Context, id, ticket string, value any, life time.Duration) (Sent, error) {
+	return a.c.sendNext(ctx, life, &run.Message{Kind: run.KindAnswer, Run: id,
 		Answer: &run.Answer{Ticket: ticket, Value: value}})
 }
 
@@ -571,11 +577,11 @@ func (c *Client) ListValues(ctx context.Context, life time.Duration) (Sent, erro
 }
 
 func (c *Client) setting(ctx context.Context, life time.Duration, set run.Setting) (Sent, error) {
-	return c.via.setting(ctx, life, set)
+	return c.adapter().setting(ctx, life, set)
 }
 
-func (d direct) setting(ctx context.Context, life time.Duration, set run.Setting) (Sent, error) {
-	c := d.c
+func (a storeAdapter) setting(ctx context.Context, life time.Duration, set run.Setting) (Sent, error) {
+	c := a.c
 	if err := c.identity(); err != nil {
 		return Sent{}, err
 	}
@@ -690,10 +696,12 @@ func (r *Refused) Unwrap() error { return ErrRefused }
 
 // Receipt reads the controller's answer to the message now. It gives nil
 // while there is none.
-func (s Sent) Receipt(ctx context.Context) (*run.Receipt, error) { return s.c.via.receipt(ctx, s) }
+func (s Sent) Receipt(ctx context.Context) (*run.Receipt, error) {
+	return s.c.adapter().receipt(ctx, s)
+}
 
-func (d direct) receipt(ctx context.Context, sent Sent) (*run.Receipt, error) {
-	return d.c.receipt(ctx, sent.message)
+func (a storeAdapter) receipt(ctx context.Context, sent Sent) (*run.Receipt, error) {
+	return a.c.receipt(ctx, sent.message)
 }
 
 // Wait stays until the controller has answered the message, and gives the
@@ -705,7 +713,7 @@ func (s Sent) Wait(ctx context.Context) (*run.Receipt, error) {
 	if interval <= 0 {
 		interval = time.Second
 	}
-	notice, stop := s.c.via.notice()
+	notice, stop := s.c.adapter().notice()
 	defer stop()
 	until := s.c.Now().Add(Taking(s.life))
 	for {

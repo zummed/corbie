@@ -23,7 +23,7 @@ func Reads() controller.Reads { return controller.Reads{List: listFor, Show: sho
 // readingAs gives a Client that holds the controller's key and reads the
 // runs a named client reads.
 func readingAs(s store.Store, ctl *identity.Identity, as string) *Client {
-	return throughStore(&Client{ID: ctl, Controller: ctl.Card, Store: s, Now: time.Now, as: as})
+	return &Client{ID: ctl, Controller: ctl.Card, Store: s, Now: time.Now, as: as}
 }
 
 // listFor gives the runs a client reads at a prefix or under it, the newest

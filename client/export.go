@@ -57,7 +57,7 @@ func (e *Exported) check(prefix string) error {
 // Export gives the files of the tree at a prefix, which only the tree's
 // client is given. A refusal is an error.
 func (c *Client) Export(ctx context.Context, prefix string, life time.Duration) (*Exported, error) {
-	out, err := c.via.export(ctx, prefix, life)
+	out, err := c.adapter().export(ctx, prefix, life)
 	if err != nil {
 		return nil, err
 	}
@@ -66,8 +66,8 @@ func (c *Client) Export(ctx context.Context, prefix string, life time.Duration) 
 
 // export asks the controller for a tree's files, then reads each from the
 // store.
-func (d direct) export(ctx context.Context, prefix string, life time.Duration) (*Exported, error) {
-	c := d.c
+func (a storeAdapter) export(ctx context.Context, prefix string, life time.Duration) (*Exported, error) {
+	c := a.c
 	if err := c.identity(); err != nil {
 		return nil, err
 	}

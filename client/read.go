@@ -139,7 +139,10 @@ func (c *Client) readable(ctx context.Context, id string) error {
 // trees', or one whose head lists it among the clients its file's read:
 // names, whose steps its key opens. A client whose key was replaced is
 // shown such a run's head alone, as Show gives it.
-func (c *Client) Reads(ctx context.Context, id string) bool {
+func (c *Client) Reads(ctx context.Context, id string) bool { return c.adapter().reads(ctx, id) }
+
+func (a storeAdapter) reads(ctx context.Context, id string) bool {
+	c := a.c
 	if c.ID == nil || c.readable(ctx, id) != nil {
 		return false
 	}
@@ -154,11 +157,11 @@ func (c *Client) ReadsRun(r *Run) bool {
 
 // Show gives one run: where it stands and, once it has ended, how. It is
 // shown from its record: the head may be a moment behind, or not there yet.
-func (c *Client) Show(ctx context.Context, id string) (*Run, error) { return c.via.show(ctx, id) }
+func (c *Client) Show(ctx context.Context, id string) (*Run, error) { return c.adapter().show(ctx, id) }
 
 // show reads a run from its head and its record.
-func (d direct) show(ctx context.Context, id string) (*Run, error) {
-	c := d.c
+func (a storeAdapter) show(ctx context.Context, id string) (*Run, error) {
+	c := a.c
 	if err := store.CheckRun(id); err != nil {
 		return nil, err
 	}
@@ -357,7 +360,7 @@ func (c *Client) unstarted(ctx context.Context, id string) (*Run, error) {
 // cannot reach the store is made again. A wait that is cut short, by the
 // context's limit or by its caller going away, gives the run as it stands.
 func (c *Client) Wait(ctx context.Context, id string, interval time.Duration) (*Run, error) {
-	notice, stop := c.via.notice()
+	notice, stop := c.adapter().notice()
 	defer stop()
 	for {
 		r, err := c.Show(ctx, id)
@@ -394,7 +397,7 @@ func (c *Client) Started(ctx context.Context, id string, interval time.Duration)
 // its start is past a time, where it is given one. A run the controller
 // starts has nothing in its record until then.
 func (c *Client) taken(ctx context.Context, id string, until time.Time, interval time.Duration) error {
-	notice, stop := c.via.notice()
+	notice, stop := c.adapter().notice()
 	defer stop()
 	for {
 		r, err := c.Show(ctx, id)
@@ -457,11 +460,11 @@ func (c *Client) current(ctx context.Context, id string) (*run.Step, error) {
 // the client of the run's tree and the clients its file's read: lists can
 // read.
 func (c *Client) Tickets(ctx context.Context, id string) (map[string]string, error) {
-	return c.via.tickets(ctx, id)
+	return c.adapter().tickets(ctx, id)
 }
 
-func (d direct) tickets(ctx context.Context, id string) (map[string]string, error) {
-	latest, err := d.c.current(ctx, id)
+func (a storeAdapter) tickets(ctx context.Context, id string) (map[string]string, error) {
+	latest, err := a.c.current(ctx, id)
 	if err != nil {
 		return nil, err
 	}

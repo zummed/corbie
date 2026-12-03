@@ -378,7 +378,12 @@ func cmdTest(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	moving, stop := local.WhileMoving(e.ctx)
+	// At a terminal, a person answers each ticket the runs wait on.
+	var answer func(context.Context, []client.Ticket) error
+	if e.typed != nil && !e.json {
+		answer = e.answerTyped(local.Client)
+	}
+	moving, stop := local.WhileMoving(e.ctx, answer)
 	defer stop()
 	r, err := e.wait(moving, local.Client, id, s.watch)
 	if err != nil {
@@ -411,6 +416,35 @@ func cmdTest(e *Env, args []string) error {
 		return errRunFailed
 	}
 	return nil
+}
+
+// answerTyped asks the person at the terminal for the answer of each ticket,
+// read as corbie run reply reads it, and replies with it as the run's
+// client. A refused reply is printed, and fails the command.
+func (e *Env) answerTyped(c *client.Client) func(context.Context, []client.Ticket) error {
+	return func(ctx context.Context, tickets []client.Ticket) error {
+		for _, t := range tickets {
+			_, _ = fmt.Fprintf(e.Err, "the run %s waits on the ticket %s; its answer, as JSON or text: ", t.Run, t.Name)
+			line, err := e.typed(ctx)
+			if err != nil {
+				_, _ = fmt.Fprintln(e.Err)
+				return fmt.Errorf("read the answer to the ticket %s: %w", t.Name, err)
+			}
+			// An empty line answers with no value.
+			var answer any
+			if line != "" {
+				answer = value([]string{line}, 0)
+			}
+			sent, err := c.Reply(ctx, t.Run, t.Value, answer, 0)
+			if err != nil {
+				return err
+			}
+			if _, err := e.taken(sent, 0, receiptOf); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 }
 
 // recordIn reads a directory as a tree, as a submit with no --at reads it,

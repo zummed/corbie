@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/json/v2"
@@ -29,6 +30,7 @@ import (
 	"github.com/zummed/corbie/manual"
 	"github.com/zummed/corbie/role"
 	"github.com/zummed/corbie/store"
+	"golang.org/x/term"
 )
 
 // A Command is one command of the binary, or of a program that corbie
@@ -103,6 +105,9 @@ type Env struct {
 	via string
 	// asked holds every store's address the command went to.
 	asked []string
+	// typed reads a line a person types at standard input, without its
+	// end: nil where standard input is no terminal.
+	typed func(context.Context) (string, error)
 
 	// For the gateway, and for the manual in a browser.
 	listen    string
@@ -364,7 +369,7 @@ func (t table) do(ctx context.Context, cmd *Command, rest []string, in io.Reader
 // env gives what a command is run with: where it reads and writes, and the
 // flags every command takes. The command adds its own.
 func (cmd *Command) env(ctx context.Context, in io.Reader, out, errOut io.Writer) *Env {
-	e := &Env{In: in, Out: out, Err: errOut, ctx: ctx, cmd: cmd}
+	e := &Env{In: in, Out: out, Err: errOut, ctx: ctx, cmd: cmd, typed: typedLines(in)}
 	e.Flags = flag.NewFlagSet(cmd.Name, flag.ContinueOnError)
 	e.Flags.SetOutput(io.Discard)
 	e.Flags.StringVar(&e.config, "config", os.Getenv("CORBIE_CONFIG"), "")
@@ -372,6 +377,47 @@ func (cmd *Command) env(ctx context.Context, in io.Reader, out, errOut io.Writer
 	e.Flags.StringVar(&e.via, "gateway", "", "")
 	e.Flags.BoolVar(&e.json, "json", false, "")
 	return e
+}
+
+// Terminal is standard input that a person types at. Standard input that is
+// a terminal is read as one; a program that types for a person gives its
+// lines as one.
+type Terminal struct{ io.Reader }
+
+// typedLines gives what reads a line a person types at standard input: nil
+// where standard input is no terminal. A read ends when the context does.
+func typedLines(in io.Reader) func(context.Context) (string, error) {
+	switch t := in.(type) {
+	case Terminal:
+		in = t.Reader
+	case *os.File:
+		if !term.IsTerminal(int(t.Fd())) {
+			return nil
+		}
+	default:
+		return nil
+	}
+	lines := bufio.NewReader(in)
+	type line struct {
+		text string
+		err  error
+	}
+	return func(ctx context.Context) (string, error) {
+		read := make(chan line, 1)
+		go func() {
+			text, err := lines.ReadString('\n')
+			read <- line{text, err}
+		}()
+		select {
+		case got := <-read:
+			if got.err != nil && (!errors.Is(got.err, io.EOF) || got.text == "") {
+				return "", got.err
+			}
+			return strings.TrimRight(got.text, "\r\n"), nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
 }
 
 // clean takes a store's address out of an error, wherever the address came

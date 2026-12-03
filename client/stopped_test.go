@@ -40,7 +40,7 @@ func stopped(t *testing.T, prefix string, files map[string]string, first string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	moving, stop := l.WhileMoving(within)
+	moving, stop := l.WhileMoving(within, nil)
 	defer stop()
 	<-moving.Done()
 	if cause := context.Cause(moving); !errors.Is(cause, client.ErrStill) {
@@ -77,7 +77,7 @@ func Test_client_test_stops_when_nothing_can_move(t *testing.T) {
 		    on: { verdict: finished }
 		  finished: { end: done }
 	`}, "ask.yaml")
-	if want := []string{"the run " + id + " waits on the ticket verdict, which nothing in this process answers"}; !reflect.DeepEqual(ask.Why, want) {
+	if want := []string{"the run " + id + " waits on the ticket verdict: corbie test asks for its answer at a terminal, and a test file gives it with reply: verdict"}; !reflect.DeepEqual(ask.Why, want) {
 		t.Errorf("a chart waiting on a ticket gave %q, want %q", ask.Why, want)
 	}
 

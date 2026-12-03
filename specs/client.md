@@ -365,7 +365,7 @@ corbie up --store s3://…           a bucket as the store, when .corbie is set 
 - `corbie test <file> --definition` prints the machine as the client writes it out, each value with its file and line, runs nothing, and takes no flag of a start.
 - With `--definition --in <dir>`, it reads the file at its location in that directory's tree, as a run with `--in` reads it.
 
-In `corbie test`'s process only the runs send events, and nothing answers a ticket. When no run has a job, a timer or a timeout outstanding, nothing can move any of them, so `corbie test` stops, prints each run still running, and fails:
+In `corbie test`'s process only the runs send events. When no run has a job, a timer or a timeout outstanding, nothing can move any of them, so `corbie test` stops, prints each run still running, and fails:
 
 ```
 $ corbie test door.yaml
@@ -385,13 +385,34 @@ corbie test: each run still running waits on an event that nothing in this proce
   asker.yaml ran alone: give --in, the directory of the tree it is in
 ```
 
-A chart that waits on a ticket stops the same way:
+At a terminal, once nothing but a ticket's answer can move its runs, `corbie test` asks for the answer of each ticket a run waits on. It reads a line as `corbie run reply` reads its value, JSON or text, and an empty line answers with no value. It replies, waits for the receipt, and goes on:
+
+```yaml
+statechart: ask
+initial: waiting
+states:
+  waiting:
+    ticket: verdict
+    on:
+      verdict: finished
+  finished: { end: done, output: "${event.data}" }
+```
 
 ```
 $ corbie test ask.yaml
+the run client/… waits on the ticket verdict; its answer, as JSON or text: {"ok": true}
+client/…  done  statechart ask  step 2
+  at: /ask
+  output: {"ok":true}
+```
+
+Without a terminal, or with `--json`, it asks nothing, and a chart that waits on a ticket stops the same way:
+
+```
+$ corbie test ask.yaml < /dev/null
 …
 corbie test: each run still running waits on an event that nothing in this process sends
-  the run client/… waits on the ticket verdict, which nothing in this process answers
+  the run client/… waits on the ticket verdict: corbie test asks for its answer at a terminal, and a test file gives it with reply: verdict
 ```
 
 Beside the run it started, `corbie test` prints each other run of its store that failed, and each run the submit or a send started at a singleton or keyed location, as the store holds them when it stops. With `--json` it prints one value, its run, with those runs as `others`.

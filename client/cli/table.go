@@ -261,14 +261,19 @@ memory, records the file as a tree of one file, starts it, waits until the run
 ends and prints it. It reads no config and keeps nothing. It fails unless the
 run ends with status done.
 
-In this process only the runs send events, and nothing answers a ticket. When
-no run has a job, a timer or a timeout outstanding, it prints each run still
-running and fails, naming each send not delivered and each ticket a run waits
-on. It waits on a recurring timer until it is
-stopped, and a test file checks such a run with expect: { status: running }.
-Beside the run, it prints each other run that failed, and
-each run the submit or a send started at a singleton or keyed location. With --json
-it prints one value: the run, with those runs as others.
+In this process only the runs send events. When no run has a job, a timer or
+a timeout outstanding, it prints each run still running and fails, naming
+each send not delivered and each ticket a run waits on. It waits on a
+recurring timer until it is stopped, and a test file checks such a run with
+expect: { status: running }.
+
+At a terminal, and without --json, it asks instead for the answer of each
+ticket a run waits on, read as corbie run reply reads it: JSON or text, and
+an empty line for no value. It replies, and goes on.
+
+Beside the run, it prints each other run that failed, and each run the
+submit or a send started at a singleton or keyed location. With --json it
+prints one value: the run, with those runs as others.
 
 A singleton is started by the submit, and takes no flag of a start. A keyed
 file is refused: its runs start when an event is sent to a key.

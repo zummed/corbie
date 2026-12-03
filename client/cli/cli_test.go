@@ -936,9 +936,14 @@ func Test_client_test_ends_when_nothing_can_send(t *testing.T) {
 	})
 	began := time.Now()
 	status, out, said := m.run("", "test", filepath.Join(ask, "ask.yaml"))
-	ticket := regexp.MustCompile(`\n  the run \S+ waits on the ticket verdict, which nothing in this process answers\n`)
+	ticket := regexp.MustCompile(`\n  the run \S+ waits on the ticket verdict: corbie test asks for its answer at a terminal, and a test file gives it with reply: verdict\n`)
 	if status != 1 || !strings.Contains(out, "  running  statechart ask") || !strings.Contains(said, waits) || !ticket.MatchString(said) || time.Since(began) > 10*time.Second {
 		t.Fatalf("a chart waiting on a ticket ended %d after %s: %s%s", status, time.Since(began), out, said)
+	}
+	// With --json it asks nothing, even at a terminal.
+	status, out, said = m.typed("{}\n", "test", filepath.Join(ask, "ask.yaml"), "--json")
+	if status != 1 || !strings.Contains(out, `"status":"running"`) || !ticket.MatchString(said) {
+		t.Fatalf("a chart waiting on a ticket, with --json, ended %d: %s%s", status, out, said)
 	}
 	// A chart run alone sent to a location of its tree.
 	alone := files(t, map[string]string{
@@ -959,6 +964,42 @@ func Test_client_test_ends_when_nothing_can_send(t *testing.T) {
 	if status != 1 || !strings.Contains(out, "  running  statechart root") || !strings.Contains(out, "  failed (error)  statechart worker") ||
 		!strings.Contains(out, "the worker broke") || !strings.Contains(said, waits) {
 		t.Fatalf("a root waiting on a failed singleton ended %d: %s%s", status, out, said)
+	}
+}
+
+// typed runs one command as run does, with standard input a terminal at
+// which a person types the lines given.
+func (m machine) typed(lines string, args ...string) (int, string, string) {
+	m.t.Helper()
+	var out, said bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer time.AfterFunc(30*time.Second, cancel).Stop()
+	defer cancel()
+	status := cli.Run(ctx, cli.Commands, append(args, "--config", m.config), cli.Terminal{Reader: strings.NewReader(lines)}, &out, &said)
+	return status, out.String(), said.String()
+}
+
+// At a terminal, corbie test asks for the answer of each ticket a run waits
+// on once nothing else can move its runs, replies with it, and goes on.
+func Test_client_test_asks_at_a_terminal(t *testing.T) {
+	m := machine{t, t.TempDir()}
+	dir := files(t, map[string]string{
+		"ask.yaml":   "statechart: ask\ninitial: waiting\nstates:\n  waiting:\n    ticket: verdict\n    on: { verdict: finished }\n  finished: { end: done, output: \"${event.data}\" }\n",
+		"twice.yaml": "statechart: twice\ninitial: first\nstates:\n  first:\n    ticket: one\n    on: { one: second }\n  second:\n    ticket: two\n    on: { two: finished }\n  finished: { end: done, output: \"${event.data ?? 'none'}\" }\n",
+	})
+	asked := func(ticket string) *regexp.Regexp {
+		return regexp.MustCompile(`the run \S+ waits on the ticket ` + ticket + `; its answer, as JSON or text: `)
+	}
+	status, out, said := m.typed("{\"ok\": true}\n", "test", filepath.Join(dir, "ask.yaml"))
+	if status != 0 || !strings.Contains(out, "  done  statechart ask") || !strings.Contains(out, `output: {"ok":true}`) || len(asked("verdict").FindAllString(said, -1)) != 1 {
+		t.Fatalf("a chart waiting on a ticket ended %d: %s%s", status, out, said)
+	}
+	// The second ticket is asked for once the first is answered, and an
+	// empty line answers it with no value.
+	status, out, said = m.typed("yes\n\n", "test", filepath.Join(dir, "twice.yaml"))
+	if status != 0 || !strings.Contains(out, "  done  statechart twice") || !strings.Contains(out, "  output: \"none\"\n") ||
+		!asked("one").MatchString(said) || !asked("two").MatchString(said) || strings.Index(said, "ticket one") > strings.Index(said, "ticket two") {
+		t.Fatalf("a chart waiting on two tickets ended %d: %s%s", status, out, said)
 	}
 }
 

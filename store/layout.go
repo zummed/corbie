@@ -48,16 +48,50 @@ func Wakes(ctl string) string                      { return ctl + "/wakes" }
 func TrustList(ctl string) string                  { return ctl + "/trust" }
 func Trust(ctl, party string) string               { return ctl + "/trust/" + party }
 func TakenList(runner string) string               { return runner + "/taken" }
-func Uploads(ctl, client string) string            { return ctl + "/uploads/" + client }
+
+// MessageOf reads the sender and the message out of the name of a message
+// in a party's inbox.
+func MessageOf(party, name string) (sender, message string, ok bool) {
+	rest, ok := strings.CutPrefix(name, Inbox(party)+"/")
+	parts := strings.Split(rest, "/")
+	if !ok || len(parts) != 2 {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
+}
+
+// MessageTime reads the time a message's name begins with, as Next and
+// JobSubmit write it.
+func MessageTime(message string) (time.Time, bool) {
+	if len(message) < len(stampMicro) {
+		return time.Time{}, false
+	}
+	sent, err := time.Parse(stampMicro, message[:len(stampMicro)])
+	return sent, err == nil
+}
+
+// Uploads is where the files every client sends with its messages are.
+func Uploads(ctl string) string { return ctl + "/uploads" }
 
 // Uploaded is where the files a client sends with one message are.
 func Uploaded(ctl, client, message string) string {
-	return ctl + "/uploads/" + client + "/" + message
+	return Uploads(ctl) + "/" + client + "/" + message
 }
 
 // Upload is the name of a file a client sends with a message.
 func Upload(ctl, client, message, name string) string {
 	return Uploaded(ctl, client, message) + "/" + name
+}
+
+// UploadOf reads the client, the message and the file out of an upload's
+// name.
+func UploadOf(ctl, name string) (client, message, file string, ok bool) {
+	rest, ok := strings.CutPrefix(name, Uploads(ctl)+"/")
+	parts := strings.Split(rest, "/")
+	if !ok || len(parts) != 3 {
+		return "", "", "", false
+	}
+	return parts[0], parts[1], parts[2], true
 }
 
 // Receipt is the name of the controller's answer to a client's message: in
@@ -80,6 +114,17 @@ func ReceiptBlobs(ctl, sender, message string) string {
 // ReceiptBlob is the name of a blob a call's result names.
 func ReceiptBlob(ctl, sender, message, name string) string {
 	return ReceiptBlobs(ctl, sender, message) + "/" + name
+}
+
+// ReceiptBlobOf reads the sender, the message and the file out of the name
+// of a receipt's blob.
+func ReceiptBlobOf(ctl, name string) (sender, message, file string, ok bool) {
+	rest, ok := strings.CutPrefix(name, ctl+"/receipts/")
+	parts := strings.Split(rest, "/")
+	if !ok || len(parts) != 4 || parts[2] != "blobs" {
+		return "", "", "", false
+	}
+	return parts[0], parts[1], parts[3], true
 }
 
 // ReceiptMessage reads the message out of the name of a receipt or of one

@@ -368,13 +368,7 @@ func kept(ctl, at string) bool {
 	if location, _, ok := store.ParseLocation(ctl, at); ok {
 		return at == store.LocationBlob(ctl, location, name) || at == store.SourceBlob(ctl, location, name)
 	}
-	rest, ok := strings.CutPrefix(at, ctl+"/")
-	parts := strings.Split(rest, "/")
-	switch {
-	case ok && len(parts) == 5 && parts[0] == "receipts":
-		return at == store.ReceiptBlob(ctl, parts[1], parts[2], name)
-	case ok && len(parts) == 4 && parts[0] == "uploads":
-		return at == store.Upload(ctl, parts[1], parts[2], name)
-	}
-	return false
+	_, _, _, receipt := store.ReceiptBlobOf(ctl, at)
+	_, _, _, upload := store.UploadOf(ctl, at)
+	return receipt || upload
 }

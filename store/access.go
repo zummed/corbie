@@ -67,8 +67,10 @@ type grant struct {
 	pattern string
 }
 
-// Grants is the party's row of the table, as patterns. It is the one source
-// for what the memory store enforces and what a bucket's policy says.
+// Grants is the party's row of the table, as patterns: the layout's names
+// with "*" and "**" in place of the parts a pattern leaves open. It is the
+// one source for what the memory store enforces and what a bucket's policy
+// says.
 func (p Party) grants() []grant {
 	c, n := p.Controller, p.Name
 	version := grant{ActRead, VersionName}
@@ -79,33 +81,33 @@ func (p Party) grants() []grant {
 		return []grant{
 			{ActRead | ActAdd, VersionName},
 			{actsAll, n + "/**"},
-			{ActAdd, "*/inbox/" + n + "/*"},
+			{ActAdd, Message("*", n, "*")},
 		}
 	case Runner:
 		return []grant{
 			version,
-			{ActAdd, c + "/inbox/" + n + "/*"},
-			{ActAdd, c + "/records/*/*/emits/**"},
-			{ActAdd | ActRead, c + "/records/*/*/blobs/*"},
-			{actsAll, n + "/inbox/**"},
-			{actsAll, n + "/taken/**"},
+			{ActAdd, Message(c, n, "*")},
+			{ActAdd, Emits(c, "*/*") + "/**"},
+			{ActAdd | ActRead, Blob(c, "*/*", "*")},
+			{actsAll, Inbox(n) + "/**"},
+			{actsAll, TakenList(n) + "/**"},
 		}
 	case Client:
 		return []grant{
 			version,
-			{ActAdd, c + "/inbox/" + n + "/*"},
-			{ActAdd, c + "/uploads/" + n + "/*/*"},
-			{ActAdd, c + "/records/" + n + "/*/blobs/*"},
-			{ActRead | ActList, c + "/receipts/" + n + "/**"},
-			{ActRead | ActList, c + "/running/**"},
-			{ActRead | ActList, c + "/finished/**"},
-			{ActRead | ActList, c + "/records/**"},
+			{ActAdd, Message(c, n, "*")},
+			{ActAdd, Upload(c, n, "*", "*")},
+			{ActAdd, Blob(c, n+"/*", "*")},
+			{ActRead | ActList, Receipts(c, n) + "/**"},
+			{ActRead | ActList, Running(c) + "/**"},
+			{ActRead | ActList, Finished(c) + "/**"},
+			{ActRead | ActList, Records(c) + "/**"},
 		}
 	case Viewer:
 		return []grant{
 			version,
-			{ActRead | ActList, c + "/running/**"},
-			{ActRead | ActList, c + "/finished/**"},
+			{ActRead | ActList, Running(c) + "/**"},
+			{ActRead | ActList, Finished(c) + "/**"},
 		}
 	}
 	return []grant{version}

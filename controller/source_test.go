@@ -93,7 +93,7 @@ func Test_controller_submit_keeps_the_trees_files(t *testing.T) {
 		t.Fatalf("the export after a change gave %v", files)
 	}
 	// The uploads are gone, and the files stay.
-	if left := w.list(store.Uploads("ctl", "c1")); len(left) != 0 {
+	if left := w.list(store.Uploads("ctl")); len(left) != 0 {
 		t.Fatalf("the submits left the uploads %v", left)
 	}
 	message, err := w.client.RemoveTree(ctx, "/x", 0)

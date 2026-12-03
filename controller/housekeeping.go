@@ -330,7 +330,7 @@ func (p *pass) hourly(wakes []string, busy bool) error {
 	uploads := map[string][]string{}
 	for _, name := range records {
 		id := store.RunOf(p.ctl, name)
-		if strings.Contains(name, "/steps/") {
+		if strings.HasPrefix(name, store.Steps(p.ctl, id)+"/") {
 			started[id] = true
 		} else {
 			uploads[id] = append(uploads[id], name)
@@ -434,7 +434,7 @@ func (p *pass) pastReceipts() (beside, receipts []string, more bool, err error) 
 // sent, and the receipt of one sent within the day is not read: it is
 // removed at most a day late.
 func (p *pass) pastReceipt(client, message string, names []string) (bool, error) {
-	if sent, err := time.Parse("20060102T150405", message[:min(15, len(message))]); err == nil && !p.past(sent) && !sent.After(p.now) {
+	if sent, ok := store.MessageTime(message); ok && !p.past(sent) && !sent.After(p.now) {
 		return false, nil
 	}
 	receipt, result := store.Receipt(p.ctl, client, message), store.Result(p.ctl, client, message)
@@ -460,19 +460,18 @@ func (p *pass) past(at time.Time) bool {
 // name carries the time it was sent; where it does not, an upload's name
 // says when it was made.
 func (p *pass) pastUploads() ([]string, error) {
-	names, err := store.Names(p.store.List(p.ctx, p.ctl+"/uploads"))
+	names, err := store.Names(p.store.List(p.ctx, store.Uploads(p.ctl)))
 	if err != nil {
 		return nil, err
 	}
 	var gone []string
 	for _, name := range names {
-		parts := strings.Split(strings.TrimPrefix(name, p.ctl+"/uploads/"), "/")
-		if len(parts) < 3 {
+		_, message, _, ok := store.UploadOf(p.ctl, name)
+		if !ok {
 			continue
 		}
-		message := parts[1]
-		at, err := time.Parse("20060102T150405", message[:min(15, len(message))])
-		if err != nil {
+		at, ok := store.MessageTime(message)
+		if !ok {
 			at = blob.Made(name)
 		}
 		if !at.IsZero() && p.past(at) {

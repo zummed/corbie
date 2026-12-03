@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -288,6 +289,29 @@ func Test_store_policy_limited_party_cannot_replace(t *testing.T) {
 					t.Errorf("the %s's policy lets it replace or delete %s", who, resource)
 				}
 			}
+		}
+	}
+}
+
+// The patterns are what a bucket's policy is printed from: written from
+// the layout's makers, they are these strings.
+func Test_store_grants_give_each_partys_patterns(t *testing.T) {
+	all := ActRead | ActList | ActAdd | ActRewrite | ActDelete
+	want := map[Kind][]grant{
+		Owner:      {{all, "**"}},
+		Controller: {{ActRead | ActAdd, "version"}, {all, "ctl/**"}, {ActAdd, "*/inbox/ctl/*"}},
+		Runner: {{ActRead, "version"}, {ActAdd, "ctl/inbox/r1/*"}, {ActAdd, "ctl/records/*/*/emits/**"},
+			{ActAdd | ActRead, "ctl/records/*/*/blobs/*"}, {all, "r1/inbox/**"}, {all, "r1/taken/**"}},
+		Client: {{ActRead, "version"}, {ActAdd, "ctl/inbox/c1/*"}, {ActAdd, "ctl/uploads/c1/*/*"},
+			{ActAdd, "ctl/records/c1/*/blobs/*"}, {ActRead | ActList, "ctl/receipts/c1/**"},
+			{ActRead | ActList, "ctl/running/**"}, {ActRead | ActList, "ctl/finished/**"}, {ActRead | ActList, "ctl/records/**"}},
+		Viewer: {{ActRead, "version"}, {ActRead | ActList, "ctl/running/**"}, {ActRead | ActList, "ctl/finished/**"}},
+		Nobody: {{ActRead, "version"}},
+	}
+	names := map[Kind]string{Controller: "ctl", Runner: "r1", Client: "c1"}
+	for kind, grants := range want {
+		if got := (Party{Kind: kind, Name: names[kind], Controller: "ctl"}).grants(); !slices.Equal(got, grants) {
+			t.Errorf("party %d is given %v, want %v", kind, got, grants)
 		}
 	}
 }

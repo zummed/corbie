@@ -368,9 +368,9 @@ func (r *Runner) open(ctx context.Context, s Served, name string) (*waiting, err
 		_, err := s.Store.Delete(ctx, name, store.Overwrite)
 		return nil, err
 	}
-	parts := strings.Split(strings.TrimPrefix(name, store.Inbox(r.ID.Name)+"/"), "/")
+	sender, base, ok := store.MessageOf(r.ID.Name, name)
 	v, err := identity.Parse(data)
-	if err != nil || len(parts) != 2 || parts[0] != s.Controller.Name || v.Check(s.Controller, name) != nil {
+	if err != nil || !ok || sender != s.Controller.Name || v.Check(s.Controller, name) != nil {
 		return refuse()
 	}
 	var msg run.Message
@@ -383,7 +383,7 @@ func (r *Runner) open(ctx context.Context, s Served, name string) (*waiting, err
 	default:
 		return refuse() // a runner acts only on jobs, and on cancels of jobs
 	}
-	return &waiting{name: name, base: parts[1], msg: &msg, value: v}, nil
+	return &waiting{name: name, base: base, msg: &msg, value: v}, nil
 }
 
 // cancel acts on a cancel, and deletes it when it has: the pass that is

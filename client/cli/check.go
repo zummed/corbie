@@ -11,6 +11,7 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/store"
 )
 
 // checkPrefix is where each client's check is submitted: at the client's
@@ -164,7 +165,7 @@ func seconds(d time.Duration) float64 {
 
 // why says what leaves a leg late or missing, on each kind of host.
 func why(leg, status, controller, runner string) string {
-	ctlInbox, runInbox := controller+"/inbox/", runner+"/inbox/"
+	ctlInbox, runInbox := store.Inbox(controller)+"/", store.Inbox(runner)+"/"
 	switch {
 	case leg == legStart && status == legNever:
 		return "On a computer, corbie start controller is not running on this store. On a serverless host, nothing calls the controller's function: neither a write under " + ctlInbox + " nor the once-a-minute call."

@@ -336,11 +336,10 @@ func (p *pass) open(name string) (*arrival, error) {
 // accept says whether a message is one the controller accepts; nil if not.
 // An error is the store's.
 func (p *pass) accept(name string, data []byte) (*arrival, error) {
-	parts := strings.Split(strings.TrimPrefix(name, store.Inbox(p.ctl)+"/"), "/")
-	if len(parts) != 2 {
+	sender, _, ok := store.MessageOf(p.ctl, name)
+	if !ok {
 		return nil, nil
 	}
-	sender := parts[0]
 	v, err := identity.Parse(data)
 	if err != nil || v.By != sender {
 		return nil, nil

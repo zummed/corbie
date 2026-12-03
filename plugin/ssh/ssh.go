@@ -83,15 +83,13 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	defer func() { _ = conn.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
+	// A call cut off at the limit ends with the error of a closed
+	// connection, which is read as the limit's.
 	failure := func(err error) error {
-		var known *plugin.Error
-		switch {
-		case errors.As(err, &known):
-			return known
-		case ctx.Err() == context.DeadlineExceeded:
-			return plugin.Errorf(plugin.TimedOut, "%s did not finish within %s", address, limit)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = ctx.Err()
 		}
-		return plugin.Errorf(plugin.Refused, "%s: %v", address, err)
+		return plugin.Failure(err, address, limit)
 	}
 
 	// The connection is encrypted by ssh itself, which has no plain way to
@@ -122,6 +120,12 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		User: user, Auth: auth, HostKeyCallback: check, HostKeyAlgorithms: algorithms,
 	})
 	if err != nil {
+		// The sign-in opens the connection: a server that turns it away
+		// refuses the connection.
+		var known *plugin.Error
+		if errors.As(failure(err), &known) && known.Code == plugin.Failed {
+			return nil, plugin.Errorf(plugin.Refused, "%s refused the connection: %v", address, err)
+		}
 		return nil, failure(err)
 	}
 	client := ssh.NewClient(link, channels, requests)
@@ -249,7 +253,8 @@ Returns:
 - The plugin uses no SSH key, agent or known_hosts file of the runner's.
 
 Errors:
-  refused     the sign-in was rejected, the key shown is not hostKey, or the connection failed
+  refused     the connection could not be opened, the sign-in was rejected, or the key shown is not hostKey
+  failed      the connection broke once it was open
   timeout     the call ran past its timeout
   not_found   the host's name could not be resolved
   bad_input   out or err is over 64 MiB

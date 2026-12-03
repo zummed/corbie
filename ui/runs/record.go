@@ -201,10 +201,7 @@ func notesOf(entries []client.Entry) map[string]run.SendNote {
 	for _, e := range entries {
 		for _, ev := range e.Events {
 			if n, ok := ev.SendNote(); ok {
-				if n.Why == "" {
-					n.Why = notes[n.Message].Why
-				}
-				notes[n.Message] = n
+				notes[n.Message] = notes[n.Message].With(n)
 			}
 		}
 	}

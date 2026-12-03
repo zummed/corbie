@@ -602,12 +602,7 @@ func (h *handler) atAct(w http.ResponseWriter, r *http.Request) {
 		page.Error(w, http.StatusNotFound, "there is no such action")
 		return
 	}
-	answer := h.Command(r.Context(), call)
-	if r.PathValue("act") == "start" && answer.Status == 0 {
-		// corbie run start prints the ID alone, which the page links.
-		answer.Out = "started " + strings.TrimSpace(answer.Out)
-	}
-	page.Show(w, answer)
+	page.Show(w, h.Command(r.Context(), call))
 }
 
 // Steps keeps the latest step read of each run, by the step of its head it

@@ -105,7 +105,7 @@ function Here() {
     <div class="head"><span title=${() => here().Location}>${() => here().Location}</span><span class="facts"><Show when=${() => here().Lifetime}><span>${() => here().Lifetime}</span></Show><Show when=${() => here().Tree}><span>tree ${() => here().Tree}</span></Show><span>${() => here().Client}</span></span>
       <span class="acts"><Show when=${() => here().Cancel}><${Act} action="/runs/at/cancel" cmd=${() => here().Cancel} label="Cancel every run here" button="sm stop" saidFirst=${true}><input type="hidden" name="at" value=${() => here().Location} /><//></Show></span></div>
     <Show when=${() => here().Send}><${Act} class="send" action="/runs/at/send" reset=${true} label="Send" cmd=${() => `corbie run send ${here().Location}#<key> <event> <data>`}><input type="hidden" name="at" value=${() => here().Location} /><input name="key" placeholder="key" size="14" required /><input name="event" placeholder="event" size="12" required /><input name="data" placeholder="data, as JSON" size="18" /><//></Show>
-    <Show when=${() => here().Start}><${Act} class="send" action="/runs/at/start" reset=${true} label="Start" cmd=${() => `corbie run start ${here().Location} --input <input>`}><input type="hidden" name="at" value=${() => here().Location} /><input name="input" placeholder="input, as JSON" size="30" /><//></Show>
+    <Show when=${() => here().Start}><${Act} class="send" action="/runs/at/start" reset=${true} starts=${true} label="Start" cmd=${() => `corbie run start ${here().Location} --input <input>`}><input type="hidden" name="at" value=${() => here().Location} /><input name="input" placeholder="input, as JSON" size="30" /><//></Show>
   `}</Show></section>`;
 }
 

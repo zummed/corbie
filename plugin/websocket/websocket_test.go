@@ -324,6 +324,19 @@ func Test_plugin_wrapped_library_makes_no_lookup(t *testing.T) {
 	}
 }
 
+// A server that answers the upgrade with a status such as 403 refuses the
+// connection.
+func TestTurnedAwayIsRefused(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "no", http.StatusForbidden)
+	}))
+	t.Cleanup(server.Close)
+	_, err := connectTo(newJob(t, "all"), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if code(err) != plugin.Refused || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("a server that answered 403 gave %v", err)
+	}
+}
+
 // pemOf writes a test server's certificate as PEM.
 func pemOf(server *httptest.Server) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))

@@ -545,6 +545,15 @@ func (a *Arrived) SendNote() (SendNote, bool) {
 	return SendNote{}, false
 }
 
+// With gives the note with what a later note of the same message adds: a
+// message may have both a .note and a .moved. note.
+func (n SendNote) With(later SendNote) SendNote {
+	n.Message = later.Message
+	n.Why = cmp.Or(later.Why, n.Why)
+	n.movedTo = cmp.Or(later.movedTo, n.movedTo)
+	return n
+}
+
 // MovedTo gives the ID of the run the event went to, given the run the
 // step named, or "" for an event that did not go to another run.
 func (n SendNote) MovedTo(named string) string {

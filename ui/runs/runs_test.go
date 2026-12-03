@@ -441,7 +441,7 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 	if w := post("send", url.Values{"at": {"/home/rooms/thermostat"}, "key": {"hall"}, "event": {"set"}, "data": {` { "target" : 20 } `}}); w.Code != 200 || w.Body.String() != "taken by lab-client/3" {
 		t.Errorf("Send answered %d %q", w.Code, w.Body.String())
 	}
-	if w := post("start", url.Values{"at": {"/home/scenes/away"}, "input": {`{"days": 2}`}}); w.Code != 200 || w.Body.String() != "started lab-client/4" {
+	if w := post("start", url.Values{"at": {"/home/scenes/away"}, "input": {`{"days": 2}`}}); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "lab-client/4" {
 		t.Errorf("Start answered %d %q", w.Code, w.Body.String())
 	}
 	// A send the controller refused fails the command, and the page gives

@@ -125,4 +125,11 @@ func TestSendNoteReadsWhatTheControllerNamed(t *testing.T) {
 	if _, ok := other.SendNote(); ok {
 		t.Error("a note of no send reads as one")
 	}
+	movedThen := Arrived{Event: machine.Event{Name: KindNote, Data: "went elsewhere"},
+		Source: "ctl/inbox/ctl/" + MovedNote("m1", "/a/r2"), Own: true}
+	first, _ := movedThen.SendNote()
+	then, _ := undelivered.SendNote()
+	if n := first.With(then); n.Message != "m1" || n.Why != "it is not running" || n.MovedTo("/a/r1") != "/a/r2" {
+		t.Errorf("two notes of one send read together as %+v", n)
+	}
 }

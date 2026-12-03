@@ -4,6 +4,7 @@ package websocket
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"time"
 
@@ -85,8 +86,13 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	client := job.WebClient(trusted, false)
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, to.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
+	conn, answer, err := websocket.Dial(ctx, to.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
 	if err != nil {
+		// A server that answers the upgrade with another status turns the
+		// connection away.
+		if answer != nil && answer.StatusCode != http.StatusSwitchingProtocols {
+			return nil, plugin.Errorf(plugin.Refused, "%s refused the connection: it answered %d", to.Host, answer.StatusCode)
+		}
 		return nil, plugin.Failure(err, to.Host, limit)
 	}
 	conn.SetReadLimit(maxMessage)
@@ -249,7 +255,7 @@ Options:
 Errors:
   timeout     the call waited past its timeout; after a receive the connection
               stays open and no message is lost, and after a send it is closed
-  refused     the connection could not be opened, or the certificate was not trusted
+  refused     the connection could not be opened, the server turned it away, or the certificate was not trusted
   failed      the connection broke once it was open
   not_found   the host's name could not be resolved
 

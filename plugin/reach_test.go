@@ -46,8 +46,8 @@ var (
 		// machine trusts are in its files, and are not a plugin's to read.
 		"crypto/x509": {"ParsePKCS8PrivateKey", "ParsePKCS1PrivateKey", "ParseECPrivateKey", "ParsePKIXPublicKey"},
 		// A web client is the Job's to build, with WebClient: a plugin
-		// makes a request and reads headers.
-		"net/http": {"Request", "Header", "NewRequestWithContext"},
+		// makes a request and reads headers and a status.
+		"net/http": {"Request", "Header", "NewRequestWithContext", "StatusSwitchingProtocols"},
 		// The libraries wrapped, each handed a connection or a client.
 		"github.com/coder/websocket": {"Dial", "DialOptions", "Conn", "MessageType", "MessageText", "MessageBinary",
 			"CloseStatus", "StatusNormalClosure", "StatusGoingAway"},

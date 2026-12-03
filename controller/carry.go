@@ -143,25 +143,12 @@ func (p *pass) noteCarried(id string, step, asks int) error {
 	if err != nil {
 		return err
 	}
-	for {
-		old, mark, err := p.store.Read(p.ctx, at)
-		if err != nil {
-			return err
-		}
-		how := store.OnlyIfNew
-		if mark != store.None {
-			var note carriedNote
-			_, err := identity.Read(old, at, p.c.ID.Card, nil, &note)
-			if err == nil && (note.Step > step || note.Step == step && note.Asks >= asks) {
-				return nil
-			}
-			how = store.OnlyIfUnchanged(mark)
-		}
-		if done, err := p.store.Write(p.ctx, at, data, how); err != nil || done {
-			return err
-		}
-		// The note changed under the write: read it again.
-	}
+	_, _, err = store.WriteForward(p.ctx, p.store, at, data, func(there []byte) (bool, error) {
+		var note carriedNote
+		_, err := identity.Read(there, at, p.c.ID.Card, nil, &note)
+		return err == nil && (note.Step > step || note.Step == step && note.Asks >= asks), nil
+	})
+	return err
 }
 
 // asked is the cause of a message a step of a run asked for.
@@ -714,22 +701,10 @@ func (p *pass) forward(at string, head *run.Head) (made bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	for {
-		data, mark, err := p.store.Read(p.ctx, at)
-		if err != nil {
-			return false, err
-		}
-		how := store.OnlyIfNew
-		if mark != store.None {
-			var current run.Head
-			if _, err := identity.Read(data, at, p.c.ID.Card, nil, &current); err == nil && current.Step >= head.Step {
-				return false, nil
-			}
-			how = store.OnlyIfUnchanged(mark)
-		}
-		if done, err := p.store.Write(p.ctx, at, signed, how); err != nil || done {
-			return done && mark == store.None, err
-		}
-		// The head changed under the write: read it again.
-	}
+	_, made, err = store.WriteForward(p.ctx, p.store, at, signed, func(there []byte) (bool, error) {
+		var current run.Head
+		_, err := identity.Read(there, at, p.c.ID.Card, nil, &current)
+		return err == nil && current.Step >= head.Step, nil
+	})
+	return made, err
 }

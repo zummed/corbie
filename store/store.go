@@ -117,6 +117,30 @@ func (h How) String() string {
 	return [...]string{"overwrite", "only-if-new", "only-if-unchanged"}[h.kind]
 }
 
+// WriteForward writes value under name only forward: only-if-new where
+// nothing is there, and only-if-unchanged over a value asFar says is behind
+// it. A value asFar says is as far on stays. Where another write lands
+// between the read and the write, it reads again and asks asFar again. It
+// says whether it wrote, and made whether nothing was there before.
+func WriteForward(ctx context.Context, s Store, name string, value []byte, asFar func(there []byte) (bool, error)) (wrote, made bool, err error) {
+	for {
+		there, mark, err := s.Read(ctx, name)
+		if err != nil {
+			return false, false, err
+		}
+		how := OnlyIfNew
+		if mark != None {
+			if far, err := asFar(there); err != nil || far {
+				return false, false, err
+			}
+			how = OnlyIfUnchanged(mark)
+		}
+		if wrote, err := s.Write(ctx, name, value, how); err != nil || wrote {
+			return wrote, wrote && mark == None, err
+		}
+	}
+}
+
 var (
 	// ErrUnreachable is a call the store did not answer.
 	ErrUnreachable = errors.New("could not reach the store")

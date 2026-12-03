@@ -117,34 +117,29 @@ func keys(ctx context.Context, env Env, at string) ([]string, error) {
 // It gives the run that has the key where that is another and replace is
 // false: it is running, or its start is waiting. A file that names the
 // run is its own, and one whose run has ended, or never began, is replaced.
-func (w *writer) claim(id string, at slot, start string, replaces []string, replace bool) (string, error) {
+func (w *writer) claim(id string, at slot, start string, replaces []string, replace bool) (holder string, err error) {
 	name := store.Key(w.ctl, at.at, at.name)
-	for {
-		file, mark, err := w.key(name, at.name)
-		if err != nil {
-			return "", err
-		}
-		if file != nil && file.Run == id {
-			return "", nil
-		}
-		if file != nil && !replace {
-			if live, err := w.live(file); err != nil || live {
-				return file.Run, err
-			}
-		}
-		how := store.OnlyIfNew
-		if mark != store.None {
-			how = store.OnlyIfUnchanged(mark)
-		}
-		data, err := w.env.ID.Write(name, w.env.Now, time.Time{}, keyFile{Key: at.name, Run: id, Start: start, Replaces: replaces}, w.env.ID.Card)
-		if err != nil {
-			return "", err
-		}
-		if written, err := w.env.Store.Write(w.ctx, name, data, how); err != nil || written {
-			return "", err
-		}
-		// The file changed under the write: read it again.
+	data, err := w.env.ID.Write(name, w.env.Now, time.Time{}, keyFile{Key: at.name, Run: id, Start: start, Replaces: replaces}, w.env.ID.Card)
+	if err != nil {
+		return "", err
 	}
+	_, _, err = store.WriteForward(w.ctx, w.env.Store, name, data, func(there []byte) (bool, error) {
+		file, err := openKey(w.env, there, name, at.name)
+		switch {
+		case altered(err):
+			return false, nil
+		case err != nil || file.Run == id:
+			return true, err
+		case replace:
+			return false, nil
+		}
+		live, err := w.live(file)
+		if live {
+			holder = file.Run
+		}
+		return live, err
+	})
+	return holder, err
 }
 
 // reserve writes a key's file for the run a message to the key starts,
@@ -178,14 +173,20 @@ func readKey(ctx context.Context, env Env, name, key string) (*keyFile, store.Ma
 	if err != nil || mark == store.None {
 		return nil, mark, err
 	}
+	file, err := openKey(env, data, name, key)
+	return file, mark, err
+}
+
+// openKey checks and opens the file of a key, under its name.
+func openKey(env Env, data []byte, name, key string) (*keyFile, error) {
 	var file keyFile
 	if _, err := identity.Read(data, name, env.ID.Card, env.ID, &file); err != nil {
-		return nil, mark, fmt.Errorf("the file of a key: %w", err)
+		return nil, fmt.Errorf("the file of a key: %w", err)
 	}
 	if file.Key != key {
-		return nil, mark, fmt.Errorf("the file of a key: %w", identity.ErrAltered)
+		return nil, fmt.Errorf("the file of a key: %w", identity.ErrAltered)
 	}
-	return &file, mark, nil
+	return &file, nil
 }
 
 // live says whether the run a key's file names has the key: it is running,

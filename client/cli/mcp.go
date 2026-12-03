@@ -290,10 +290,12 @@ func (t table) call(ctx context.Context, words []string, config, store string, m
 	// corbie start's line names programs beside roles: it is read as
 	// corbie start reads it, and a program in it is refused.
 	if cmd.Name == "start" {
-		_, named, _ := items(cmd.env(ctx, nil, io.Discard, io.Discard), rest)
+		e := cmd.env(ctx, nil, io.Discard, io.Discard)
+		e.table = t
+		_, named, _ := items(e, rest)
 		for _, it := range named {
 			if !slices.Contains(roles, it.name) {
-				return 0, fmt.Errorf("%q is a program on PATH, and corbie start never starts a program for a model", it.name)
+				return 0, fmt.Errorf("%q is not a role, and corbie start never starts a program for a model", it.name)
 			}
 		}
 	}

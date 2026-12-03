@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"context"
+	"io"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -29,5 +32,21 @@ func TestStartRunsACommandBesideTheRolesFromThisBinary(t *testing.T) {
 	// Corbie's own table, without the binary's commands, has no ui.
 	if name(own(Commands), "ui") {
 		t.Fatal("ui is a name in a table that does not hold it")
+	}
+}
+
+// A model allowed corbie start is refused a command that runs beside the
+// roles, as it is refused a program on PATH. The context is ended, so a
+// line that is not refused starts nothing.
+func TestModelIsRefusedACommandBesideTheRoles(t *testing.T) {
+	binary := own(slices.Concat(Commands, []Command{{Name: "ui", Beside: true}}))
+	t.Setenv("PATH", t.TempDir())
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, line := range [][]string{{"start", "ui"}, {"start", "controller", "ui", "--port", "1"}} {
+		_, err := binary.call(ended, line, t.TempDir(), "", nil, strings.NewReader(""), io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "never starts a program for a model") {
+			t.Errorf("a model's corbie %s was answered: %v", strings.Join(line, " "), err)
+		}
 	}
 }

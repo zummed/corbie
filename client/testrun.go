@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/machine"
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/run"
 )
 
@@ -122,12 +121,11 @@ func (t *tester) run(ctx context.Context, report func(role string, err error)) e
 			return fmt.Errorf("a file of the tree has a problem, and nothing runs:\n%s", strings.Join(wrong, "\n"))
 		}
 	}
-	t.l, err = NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, report)
+	t.l, err = NewTest(ctx, report)
 	if err != nil {
 		return err
 	}
 	defer t.l.Close()
-	t.l.Controller.AnyRunner = true
 	t.l.Client.Interval = casePoll
 	if t.c.Clock != "" {
 		at, _ := time.Parse(time.RFC3339, t.c.Clock)
@@ -492,8 +490,8 @@ func (t *tester) act(s *Step, id string) string {
 // wanted at once.
 func (t *tester) await(s *Step) (string, string) {
 	for t.ctx.Err() == nil {
-		idle, err := t.l.Idle(t.ctx)
-		timed := idle
+		still, err := t.l.Still(t.ctx)
+		timed := still
 		if err == nil && !timed && (s.Send != nil || s.Wait != "") {
 			timed, err = t.l.Timed(t.ctx)
 		}
@@ -507,7 +505,7 @@ func (t *tester) await(s *Step) (string, string) {
 			return "", err.Error()
 		case (id != "" || !s.needsRun()) && (timed || s.Send == nil && s.Wait == ""):
 			return id, ""
-		case idle:
+		case still:
 			return "", fmt.Sprintf("waited for %s, and no job, timer or message is outstanding%s", s.awaited(), t.undelivered())
 		}
 		select {
@@ -656,16 +654,15 @@ func (t *tester) waits(r *Run) string {
 // a line each. A machine tested alone that sent to another location of its
 // tree is told to give in:.
 func (t *tester) undelivered() string {
-	sends, err := t.l.Undelivered(context.WithoutCancel(t.ctx))
+	sends, inTree, err := t.l.undelivered(context.WithoutCancel(t.ctx), t.tree.Prefix)
 	if err != nil {
 		return "\n  reading the record: " + err.Error()
 	}
-	text, alone := "", false
+	text := ""
 	for _, send := range sends {
-		text += "\n  " + send.Text
-		alone = alone || t.f.In == "" && strings.HasPrefix(send.Location, t.tree.Prefix+"/")
+		text += "\n  " + send
 	}
-	if alone {
+	if t.f.In == "" && inTree {
 		text += "\n  " + t.f.Test + " ran alone: give in:, the directory of the tree it is in"
 	}
 	return text
@@ -676,7 +673,7 @@ func (t *tester) undelivered() string {
 // nothing but the clock or a client can move it.
 func (t *tester) settled(timed bool) (*Run, error) {
 	for t.ctx.Err() == nil {
-		still, err := t.l.Idle(t.ctx)
+		still, err := t.l.Still(t.ctx)
 		if err == nil && !still && timed {
 			still, err = t.l.Timed(t.ctx)
 		}
@@ -833,7 +830,7 @@ func (t *tester) record(looks []*Look) []string {
 	// controller a pass or two more: the record is read once nothing but a
 	// client can move any run, or after a while if something keeps going.
 	for until := time.Now().Add(settleLimit); time.Now().Before(until) && t.ctx.Err() == nil; time.Sleep(casePoll) {
-		if idle, err := t.l.Idle(t.ctx); err != nil || idle {
+		if still, err := t.l.Still(t.ctx); err != nil || still {
 			break
 		}
 	}

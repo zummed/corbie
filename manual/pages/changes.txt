@@ -87,6 +87,12 @@ prints the run, as before. A Go program reads each as a `client.RunReceipt`.
   `no run of this client's is running at <location>` on standard error, and
   with `--json` prints `[]`.
 
+`corbie test` stops and fails when a run waits on a ticket, since nothing in
+its process answers one. It waited until it was stopped. Below the line that
+each run still running waits on an event, it prints `the run <id> waits on
+the ticket <name>, which nothing in this process answers`. A Go program calls
+`client.Local.Still` in place of `Local.Idle`.
+
 After 0.47.0
 ------------
 

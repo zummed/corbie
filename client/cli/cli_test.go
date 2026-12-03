@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -929,11 +930,21 @@ func Test_client_test_ends_when_nothing_can_send(t *testing.T) {
 	if out := m.ok("", "test", filepath.Join(dir, "timer.yaml")); !strings.Contains(out, "  done  statechart timer") {
 		t.Fatalf("a chart with a timer printed %s", out)
 	}
+	// Nothing in this process answers a ticket.
+	ask := files(t, map[string]string{
+		"ask.yaml": "statechart: ask\ninitial: waiting\nstates:\n  waiting:\n    ticket: verdict\n    on: { verdict: finished }\n  finished: { end: done }\n",
+	})
+	began := time.Now()
+	status, out, said := m.run("", "test", filepath.Join(ask, "ask.yaml"))
+	ticket := regexp.MustCompile(`\n  the run \S+ waits on the ticket verdict, which nothing in this process answers\n`)
+	if status != 1 || !strings.Contains(out, "  running  statechart ask") || !strings.Contains(said, waits) || !ticket.MatchString(said) || time.Since(began) > 10*time.Second {
+		t.Fatalf("a chart waiting on a ticket ended %d after %s: %s%s", status, time.Since(began), out, said)
+	}
 	// A chart run alone sent to a location of its tree.
 	alone := files(t, map[string]string{
 		"root.yaml": "statechart: root\nallow: [send:worker]\ninitial: asking\nstates:\n  asking:\n    entry: { send: { to: { at: worker }, event: job } }\n    on: { result: finished }\n  finished: { end: done }\n",
 	})
-	_, _, said := m.run("", "test", filepath.Join(alone, "root.yaml"))
+	_, _, said = m.run("", "test", filepath.Join(alone, "root.yaml"))
 	if want := waits + "\n  the event job sent to /root/worker was not delivered: nothing is recorded at /root/worker\n  " +
 		filepath.Join(alone, "root.yaml") + " ran alone: give --in, the directory of the tree it is in\n"; !strings.Contains(said, want) {
 		t.Fatalf("a chart whose send was not delivered said %s", said)
@@ -944,7 +955,7 @@ func Test_client_test_ends_when_nothing_can_send(t *testing.T) {
 		"worker.yaml": "statechart: worker\nlifetime: singleton\ninitial: ready\nstates:\n  ready: { on: { job: working } }\n  working: { job: ./bad.js }\n",
 		"bad.js":      `throw new Error("the worker broke")`,
 	})
-	status, out, said := m.run("", "test", filepath.Join(tree, "root.yaml"), "--in", tree)
+	status, out, said = m.run("", "test", filepath.Join(tree, "root.yaml"), "--in", tree)
 	if status != 1 || !strings.Contains(out, "  running  statechart root") || !strings.Contains(out, "  failed (error)  statechart worker") ||
 		!strings.Contains(out, "the worker broke") || !strings.Contains(said, waits) {
 		t.Fatalf("a root waiting on a failed singleton ended %d: %s%s", status, out, said)

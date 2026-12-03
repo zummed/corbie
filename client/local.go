@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -89,6 +90,19 @@ func NewLocal(ctx context.Context, ceiling permission.Layer, report func(role st
 	return l, nil
 }
 
+// NewTest starts a controller and a runner in this process for a test of a
+// definition: the ceilings allow everything, and the controller sends a job
+// to any runner, whatever tags it names. The definition's own permissions
+// still apply.
+func NewTest(ctx context.Context, report func(role string, err error)) (*Local, error) {
+	l, err := NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, report)
+	if err != nil {
+		return nil, err
+	}
+	l.Controller.AnyRunner = true
+	return l, nil
+}
+
 // wakeOn passes on to woken each notice of either channel, until the
 // context ends.
 func wakeOn(ctx context.Context, woken chan<- struct{}, a, b <-chan struct{}) {
@@ -131,10 +145,12 @@ func (l *Local) pass(ctx context.Context) (time.Time, error) {
 	return l.Controller.Pass(ctx)
 }
 
-// Idle and Timed say, between two passes of the controller, whether
+// Still and Timed say, between two passes of the controller, whether
 // nothing but a message can move any run, and whether no job runs and
-// nothing but the clock or a message can move any run.
-func (l *Local) Idle(ctx context.Context) (bool, error) {
+// nothing but the clock or a message can move any run. Each job on the
+// runner has a wake for when its result is due. A run that waits on a
+// ticket is still: only a client answers one.
+func (l *Local) Still(ctx context.Context) (bool, error) {
 	l.passing.Lock()
 	defer l.passing.Unlock()
 	return l.Controller.Idle(ctx)
@@ -149,30 +165,6 @@ func (l *Local) Timed(ctx context.Context) (bool, error) {
 // ErrStill is the cause of a context WhileMoving gave, once nothing can
 // move any run.
 var ErrStill = errors.New("each run still running waits on an event that nothing in this process sends")
-
-// Still says whether nothing can move any run in the store: the controller
-// has nothing to do but housekeeping, and no run waits on a ticket. Only a
-// client sends an event or an answer from outside the runs, and this
-// process's client sends none after its start; each job on the runner has
-// a wake for when its result is due.
-func (l *Local) Still(ctx context.Context) (bool, error) {
-	l.passing.Lock()
-	defer l.passing.Unlock()
-	idle, err := l.Controller.Idle(ctx)
-	if err != nil || !idle {
-		return false, err
-	}
-	runs, err := l.List(ctx, Filter{})
-	if err != nil {
-		return false, err
-	}
-	for _, r := range runs {
-		if len(r.Tickets) > 0 {
-			return false, nil
-		}
-	}
-	return true, nil
-}
 
 // WhileMoving gives a context that ends once nothing can move any run, with
 // ErrStill as its cause, or once a look at the store fails, with its error.
@@ -198,6 +190,78 @@ func (l *Local) WhileMoving(ctx context.Context) (context.Context, context.Cance
 		}
 	}()
 	return moving, func() { cancel(nil) }
+}
+
+// Stopped is how the runs of a test stand once it stops.
+type Stopped struct {
+	// Others are the runs worth printing beside the test's own: each that
+	// failed, each the submit or a send started at a singleton or keyed
+	// location, and, once nothing can move them, each still running.
+	Others []*Run
+	// Why is, once nothing can move the runs, a line for each send not
+	// delivered and each ticket a run waits on.
+	Why []string
+	// SentInTree says that a send not delivered went to a location of the
+	// tree.
+	SentInTree bool
+}
+
+// Stopped gives how the runs stand beside the run id at a location of a
+// tree, once a test of it stops. still says that nothing can move any run.
+func (l *Local) Stopped(ctx context.Context, tree *Tree, id string, still bool) (Stopped, error) {
+	var s Stopped
+	lifetimes := map[string]string{}
+	for _, m := range tree.Machines {
+		lifetimes[m.Location] = m.Draft.Definition.Lifetime
+	}
+	runs, err := l.List(ctx, Filter{Finished: true})
+	if err != nil {
+		return s, err
+	}
+	for _, other := range runs {
+		lifetime := lifetimes[other.Location]
+		started := other.Parent == "" && (lifetime == machine.LifetimeSingleton || lifetime == machine.LifetimeKeyed)
+		stuck := still && other.Status == run.Running
+		if other.ID == id || !started && !stuck && other.Status != run.Failed {
+			continue
+		}
+		shown, err := l.Show(ctx, other.ID)
+		if err != nil {
+			return s, err
+		}
+		s.Others = append(s.Others, shown)
+	}
+	if !still {
+		return s, nil
+	}
+	if s.Why, s.SentInTree, err = l.undelivered(ctx, tree.Prefix); err != nil {
+		return s, err
+	}
+	for _, r := range runs {
+		if r.Status != run.Running {
+			continue
+		}
+		for _, ticket := range r.Tickets {
+			s.Why = append(s.Why, fmt.Sprintf("the run %s waits on the ticket %s, which nothing in this process answers", r.ID, ticket))
+		}
+	}
+	return s, nil
+}
+
+// undelivered gives a line for each send of the runs that was not
+// delivered, and whether one went to a location under a tree's prefix.
+func (l *Local) undelivered(ctx context.Context, prefix string) ([]string, bool, error) {
+	sends, err := l.Undelivered(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	var lines []string
+	inTree := false
+	for _, send := range sends {
+		lines = append(lines, send.Text)
+		inTree = inTree || strings.HasPrefix(send.Location, prefix+"/")
+	}
+	return lines, inTree, nil
 }
 
 // LocalInterval is how long a role in one process sleeps when nothing is

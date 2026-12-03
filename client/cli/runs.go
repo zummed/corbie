@@ -357,17 +357,13 @@ func cmdTest(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	// Everything in this process, the store in memory, nothing set up: the
-	// ceilings allow everything, and the definition's own permissions
-	// still apply.
-	local, err := client.NewLocal(e.ctx, permission.Layer{Allow: []string{"all"}}, func(role string, err error) {
+	local, err := client.NewTest(e.ctx, func(role string, err error) {
 		e.Say("%s: %v", role, err)
 	})
 	if err != nil {
 		return err
 	}
 	defer local.Close()
-	local.Controller.AnyRunner = true
 	for name, value := range set {
 		if err := local.SetValue(e.ctx, "/", name, value); err != nil {
 			return err
@@ -397,48 +393,20 @@ func cmdTest(e *Env, args []string) error {
 		}
 		still = true
 	}
-	// Beside the run, the runs a person would not otherwise see: each one
-	// that failed, each one the submit or a send started at a singleton or
-	// keyed location, and, when nothing can move them, each one running.
-	lifetimes := map[string]string{}
-	for _, m := range tree.Machines {
-		lifetimes[m.Location] = m.Draft.Definition.Lifetime
-	}
-	ctx := context.WithoutCancel(e.ctx)
-	runs, err := local.List(ctx, client.Filter{Finished: true})
+	stopped, err := local.Stopped(context.WithoutCancel(e.ctx), tree, id, still)
 	if err != nil {
 		return err
 	}
-	var others []*client.Run
-	for _, other := range runs {
-		lifetime := lifetimes[other.Location]
-		started := other.Parent == "" && (lifetime == machine.LifetimeSingleton || lifetime == machine.LifetimeKeyed)
-		stuck := still && other.Status == run.Running
-		if other.ID == id || !started && !stuck && other.Status != run.Failed {
-			continue
-		}
-		shown, err := local.Show(ctx, other.ID)
-		if err != nil {
-			return err
-		}
-		others = append(others, shown)
-	}
-	if err := e.printTested(r, others, isScript(files[0])); err != nil {
+	if err := e.printTested(r, stopped.Others, isScript(files[0])); err != nil {
 		return err
 	}
 	switch {
 	case still:
-		// A send that was not delivered is why a run waits.
-		sends, err := local.Undelivered(ctx)
-		if err != nil {
-			return err
+		text := ""
+		for _, line := range stopped.Why {
+			text += "\n  " + line
 		}
-		text, alone := "", false
-		for _, send := range sends {
-			text += "\n  " + send.Text
-			alone = alone || in == "" && strings.HasPrefix(send.Location, tree.Prefix+"/")
-		}
-		if alone {
+		if in == "" && stopped.SentInTree {
 			text += fmt.Sprintf("\n  %s ran alone: give --in, the directory of the tree it is in", files[0])
 		}
 		return fmt.Errorf("%w%s", client.ErrStill, text)

@@ -365,7 +365,7 @@ corbie up --store s3://…           a bucket as the store, when .corbie is set 
 - `corbie test <file> --definition` prints the machine as the client writes it out, each value with its file and line, runs nothing, and takes no flag of a start.
 - With `--definition --in <dir>`, it reads the file at its location in that directory's tree, as a run with `--in` reads it.
 
-In `corbie test`'s process only the runs send events, and nothing answers a ticket. When no run has a job, a timer, a timeout or a ticket outstanding, nothing can move any of them, so `corbie test` stops, prints each run still running, and fails:
+In `corbie test`'s process only the runs send events, and nothing answers a ticket. When no run has a job, a timer or a timeout outstanding, nothing can move any of them, so `corbie test` stops, prints each run still running, and fails:
 
 ```
 $ corbie test door.yaml
@@ -375,7 +375,7 @@ client/…  running  statechart door  step 1
 corbie test: each run still running waits on an event that nothing in this process sends
 ```
 
-Below that line `corbie test` prints each send of its runs that was not delivered, and why. For a file run alone that sent to another location of its tree, it says to give `--in`:
+Below that line `corbie test` prints each send of its runs that was not delivered, and why, and each ticket a run waits on. For a file run alone that sent to another location of its tree, it says to give `--in`:
 
 ```
 $ corbie test asker.yaml
@@ -383,6 +383,13 @@ $ corbie test asker.yaml
 corbie test: each run still running waits on an event that nothing in this process sends
   the event request sent to /asker/server was not delivered: nothing is recorded at /asker/server
   asker.yaml ran alone: give --in, the directory of the tree it is in
+```
+
+```
+$ corbie test ask.yaml
+…
+corbie test: each run still running waits on an event that nothing in this process sends
+  the run client/… waits on the ticket verdict, which nothing in this process answers
 ```
 
 Beside the run it started, `corbie test` prints each other run of its store that failed, and each run the submit or a send started at a singleton or keyed location, as the store holds them when it stops. With `--json` it prints one value, its run, with those runs as `others`.

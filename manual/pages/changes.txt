@@ -135,8 +135,8 @@ directory lacks a file of the tree or differs in one. `corbie run diff`
 lists the files, and `corbie run submit <directory> --force` replaces the
 tree.
 
-A job may be a client's act, which the controller carries out as the client
-that owns the run's tree: `corbie manual definitions`.
+A job may be a command, which the controller carries out as the client that
+owns the run's tree: `corbie manual definitions`.
 
   client: export, client: submit   need at: for the tree's prefix
   client: ls, client: show         need runs: for the prefix, a new kind of permission

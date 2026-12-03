@@ -1,5 +1,5 @@
 // Package cli is Corbie's command line. Everything it does to a run it does
-// through the client package, so one act gives one answer in one set of
+// through the client package, so one operation gives one answer in one set of
 // words however it is asked for.
 package cli
 

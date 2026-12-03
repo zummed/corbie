@@ -158,6 +158,10 @@ The file a **runner** writes only-if-new to take a **job**, so the job runs once
 **Receipt**:
 The **controller**'s answer to a **client**'s **message**: that it was taken, or why it was refused.
 
+**Operation**:
+One thing a **client** does through its Go package: a start, a submit, a cancel, a send, a reply, a setting of a **secret** or a **value**, or a read of **runs**. One that sends a **message** gives the **receipt** that answers it.
+_Avoid_: act
+
 ## Words for the computer
 
 **Computer**:

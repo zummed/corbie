@@ -4,7 +4,7 @@ The detailed rules behind [the Client overview](../client.md).
 
 ## The package
 
-**R-client-01** The client is a public Go package in the Corbie repository; an application written in Go uses it directly, and the command line, the gateway and the model server do everything through it, so one act gives one answer in one set of words through all of them.
+**R-client-01** The client is a public Go package in the Corbie repository; an application written in Go uses it directly, and the command line, the gateway and the model server do everything through it, so one operation gives one answer in one set of words through all of them.
 *Accept:* a Go program kept outside the Corbie repository imports the package, starts a run and reads its result, with no gateway and no `corbie` command involved. One finished run is shown through the package, by `corbie run show` as JSON, by the gateway and by the model server's command tool; the four values are the same.
 
 **R-client-03** The package records a tree and starts a run at one of its locations, and gives back the run's name.

@@ -29,8 +29,8 @@ func Remote(address, token string) *Client {
 	return c
 }
 
-// gatewayAdapter is the adapter of a client that sends each act to a
-// gateway.
+// gatewayAdapter is the adapter of a client that sends each operation
+// to a gateway.
 type gatewayAdapter struct {
 	c              *Client
 	address, token string

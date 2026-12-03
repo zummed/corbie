@@ -51,7 +51,7 @@ type Client struct {
 
 // An adapter is how a Client acts. The store adapter reads and writes the
 // controller's store with the client's key; the gateway adapter sends each
-// act to a gateway, which does it. A Client checks what both would check,
+// operation to a gateway, which does it. A Client checks what both would check,
 // and then calls its adapter.
 type adapter interface {
 	who(ctx context.Context) (Who, error)

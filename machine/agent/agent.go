@@ -335,21 +335,10 @@ func fillTool(p *machine.Parser, a *Agent, shape *machine.Shape, place, name str
 	a.Tools[name] = tool
 }
 
-// fillNamed reads a tool written with machine: or call:. Nothing else of
-// a tool is written for it: its job runs the machine with the input the
-// tool fixes, and one written call: holds send: for the location.
+// fillNamed reads a tool written with machine: or call:.
 func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
-	for _, field := range []string{"description", "args", "job"} {
-		if tf.Has(field) {
-			p.Problem(place+"."+field, "a tool or toolkit with machine: or call: has no %s: the description and arguments come from the machine it names", field)
-		}
-	}
-	tf.Text("description")
-	tf.Map("args")
-	tf.Value("job")
-	tool := &Tool{When: tf.Cond("when"), Open: tf.Bool("open")}
-	var target *machine.Definition
-	tool.Job, tool.Machine, tool.Call, target = p.Named(tf, place)
+	spec, target := p.NamedTool(tf, place)
+	tool := &Tool{ToolSpec: spec, When: tf.Cond("when"), Open: tf.Bool("open")}
 	if target == nil {
 		// One that cannot be read has its problem, and a location in full
 		// is read when the run starts.
@@ -361,47 +350,37 @@ func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
 	return tool
 }
 
-// wrong is what is wrong with a tool that names a machine, at a place
-// under the tool's: .machine or .call, or .input.<name> for a name it fixes.
-type wrong = machine.Wrong
-
 // read gives a tool that names a machine its description from what is
 // read of that machine, and says what is wrong. A toolkit makes the tool a
-// toolkit. Any other machine makes it one tool, whose arguments are the
-// machine's input without the names the tool fixes, and no other name. A
-// blob in that input is the name the model was shown.
-func (t *Tool) read(m machine.Recorded) []wrong {
-	at, the := ".machine", "the machine "+t.Machine
-	if t.Call != "" {
-		at, the = ".call", "the machine at "+t.Call
-	}
-	var out []wrong
-	if m.Refused != "" {
-		return []wrong{{At: at, Text: m.Refused}}
-	}
-	t.Description, t.Agent, t.Toolkit = m.Description, m.Type == "agent", m.Type == "toolkit"
-	out = append(out, m.Named(at, the, t.Call != "")...)
-	if t.Open && !t.Toolkit {
-		out = append(out, wrong{At: ".open", Text: fmt.Sprintf("%s is no toolkit: open: is for a toolkit", the)})
-	}
-	fixed, _ := t.Job.Input.(map[string]any)
-	if t.Toolkit {
-		// A toolkit is given request by the agent, and gives its own tools.
-		given, _ := m.Input["properties"].(map[string]any)
-		for _, name := range sortedNames(fixed) {
-			if _, named := given[name]; !named || name == "request" {
-				out = append(out, wrong{At: ".input." + name, Text: fmt.Sprintf("%s takes no input named %q", the, name)})
+// toolkit, which is given request by the agent and gives its own tools.
+// Any other machine makes it one tool, whose arguments are as the tool
+// package reads them, with a blob as the name the model was shown.
+func (t *Tool) read(m machine.Recorded) []machine.Wrong {
+	if m.Refused != "" || m.Type != "toolkit" {
+		out := t.ToolSpec.Read(m)
+		t.Agent, t.Toolkit = m.Refused == "" && m.Type == "agent", false
+		if t.Open && m.Refused == "" {
+			_, the := t.Where()
+			out = append(out, machine.Wrong{At: ".open", Text: fmt.Sprintf("%s is no toolkit: open: is for a toolkit", the)})
+		}
+		if properties, ok := t.Args["properties"].(map[string]any); ok {
+			for name, property := range properties {
+				properties[name] = asArg(property)
 			}
 		}
 		return out
 	}
-	args, more := m.Args(at, the, fixed)
-	properties := args["properties"].(map[string]any)
-	for name, property := range properties {
-		properties[name] = asArg(property)
+	at, the := t.Where()
+	t.Description, t.Toolkit = m.Description, true
+	out := m.Named(at, the, t.Call != "")
+	fixed, _ := t.Job.Input.(map[string]any)
+	given, _ := m.Input["properties"].(map[string]any)
+	for _, name := range sortedNames(fixed) {
+		if _, named := given[name]; !named || name == "request" {
+			out = append(out, machine.Wrong{At: ".input." + name, Text: fmt.Sprintf("%s takes no input named %q", the, name)})
+		}
 	}
-	t.Args = args
-	return append(out, more...)
+	return out
 }
 
 // asArg gives a machine's input, or a part of it, as a tool's arguments: a

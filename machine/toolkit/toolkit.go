@@ -175,46 +175,24 @@ func (toolkitType) Fill(p *machine.Parser, f *machine.Fields) any {
 	return t
 }
 
-// fillNamed reads a tool written with machine: or call:. Nothing else of a
-// tool is written for it: its description is the machine's, its arguments
-// are the machine's input without the names the tool fixes, and its job
-// runs the machine. The machine is read with the definition, so it is a
-// file, or a location of the same tree.
+// fillNamed reads a tool written with machine: or call:. The machine is
+// read with the definition, so it is a file, or a location of the same
+// tree, and no toolkit.
 func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
-	for _, field := range []string{"description", "args", "job"} {
-		if tf.Has(field) {
-			p.Problem(place+"."+field, "a tool with machine: or call: has no %s: the description and arguments come from the machine it names", field)
-		}
-	}
-	tf.Text("description")
-	tf.Map("args")
-	tf.Value("job")
-	tool := &Tool{}
-	var target *machine.Definition
-	tool.Job, tool.Machine, tool.Call, target = p.Named(tf, place)
-	at, the := ".machine", "the machine "+tool.Machine
-	if tool.Call != "" {
-		at, the = ".call", "the machine at "+tool.Call
-	}
+	spec, target := p.NamedTool(tf, place)
+	tool := &Tool{spec}
+	at, the := tool.Where()
 	if strings.HasPrefix(tool.Call, "/") {
 		p.Problem(place+at, "a toolkit's tool names a location of its own tree, written from the tree's prefix, and %s is written in full", tool.Call)
 	}
-	if target == nil {
-		return tool
-	}
-	tool.Description = target.Description
-	named := machine.Recorded{Description: target.Description, Lifetime: target.Lifetime, Input: target.Input}
-	var wrong []machine.Wrong
-	if target.Type == "toolkit" {
+	switch {
+	case target == nil:
+	case target.Type == "toolkit":
 		p.Problem(place+at, "%s is a toolkit: a toolkit's tool names a machine that is no toolkit", the)
-	} else {
-		wrong = named.Named(at, the, tool.Call != "")
-	}
-	fixed, _ := tool.Job.Input.(map[string]any)
-	args, more := named.Args(at, the, fixed)
-	tool.Args = args
-	for _, w := range append(wrong, more...) {
-		p.Problem(place+w.At, "%s", w.Text)
+	default:
+		for _, w := range tool.Read(machine.Recorded{Description: target.Description, Lifetime: target.Lifetime, Input: target.Input}) {
+			p.Problem(place+w.At, "%s", w.Text)
+		}
 	}
 	return tool
 }
@@ -447,23 +425,8 @@ func (t *Toolkit) start(in *machine.StepIn, r *request, input any) (any, *machin
 	if err := machine.Fits(schema, r.Args); err != nil {
 		return nil, nil, fmt.Errorf("the arguments do not fit the tool %q: %w", r.Tool, err)
 	}
-	if tool.Named() {
-		// A tool that names a machine gives it the arguments as they were
-		// given, with the input the tool fixes over them.
-		job, err := tool.Job.Fill(eval, scope, "tools."+r.Tool, r.Tool)
-		if err != nil {
-			return nil, nil, err
-		}
-		input := map[string]any{}
-		given, _ := r.Args.(map[string]any)
-		maps.Copy(input, given)
-		fixed, _ := job.Input.(map[string]any)
-		maps.Copy(input, fixed)
-		job.Input = input
-		return nil, job, nil
-	}
-	scope["args"] = r.Args
-	job, err := tool.Job.Fill(eval, scope, "tools."+r.Tool+".job", r.Tool)
+	given, _ := r.Args.(map[string]any)
+	job, err := tool.Start(eval, scope, "tools."+r.Tool, r.Tool, given)
 	return nil, job, err
 }
 

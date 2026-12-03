@@ -281,7 +281,7 @@ func TestToolkitToolNamesAMachine(t *testing.T) {
 // What a tool that names a machine is refused for, each at its place.
 func Test_toolkit_tool_that_names_a_machine_is_checked(t *testing.T) {
 	for _, c := range []struct{ tool, problem string }{
-		{"{ call: files/read, description: Reads. }", "tools.t.description: a tool with machine: or call: has no description"},
+		{"{ call: files/read, description: Reads. }", "tools.t.description: a tool or toolkit with machine: or call: has no description"},
 		{"{ call: files/read, machine: ./change.yaml }", "tools.t: a tool or toolkit names its machine by its file with machine:, or by its location with call:, and not both"},
 		{"{ call: /other/files/read }", "tools.t.call: a toolkit's tool names a location of its own tree"},
 		{"{ call: files/none }", "tools.t.call: there is no machine at files/none"},

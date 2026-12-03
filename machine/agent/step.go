@@ -1307,23 +1307,9 @@ func (s *stepper) replied(data any) error {
 			continue
 		}
 		one.Job = named()
-		scope["args"] = args
-		at := place(one.Tool)
-		if !f.tool.Named() {
-			at += ".job"
-		}
-		job, err := f.tool.Job.Fill(s.eval, scope, at, one.Job)
+		job, err := f.tool.Start(s.eval, scope, place(one.Tool), one.Job, args)
 		if err != nil {
 			return err
-		}
-		// A tool that names a machine gives it the model's arguments as
-		// they were given, with the input the tool fixes over them.
-		if f.tool.Named() {
-			input := map[string]any{}
-			maps.Copy(input, args)
-			fixed, _ := job.Input.(map[string]any)
-			maps.Copy(input, fixed)
-			job.Input = input
 		}
 		job.Tool = map[string]any{"name": one.Tool, "args": one.Args, "said": text}
 		s.request(machine.Request{Job: job})

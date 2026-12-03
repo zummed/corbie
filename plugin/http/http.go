@@ -107,8 +107,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 			return nil, err
 		}
 		query = nil
-		over, encrypted := plugin.Connection(target)
-		reveal := func(v any) (string, error) { return job.RevealOver(v, over, encrypted) }
+		reveal := func(v any) (string, error) { return job.RevealTo(v, target) }
 		var body []byte
 		var large *plugin.Blob // a body that is a blob is sent as it is read
 		var parts io.Reader    // and so is an upload
@@ -185,7 +184,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		}
 		// A script's headers are sent as written, and what is added here
 		// is added only where the script wrote none.
-		if req.Header, err = job.Headers(headers, over, encrypted); err != nil {
+		if req.Header, err = job.Headers(headers, target); err != nil {
 			return nil, err
 		}
 		if _, ours := req.Header["User-Agent"]; !given("User-Agent") {
@@ -283,8 +282,7 @@ func addressOf(job *plugin.Job, address any, query *plugin.Ordered) (*url.URL, e
 		if err != nil || probe.Host == "" {
 			return nil, plugin.Errorf(plugin.BadInput, "the address cannot be read, or holds a secret in its host")
 		}
-		over, encrypted := plugin.Connection(probe)
-		if text, err = job.RevealOver(handle, over, encrypted); err != nil {
+		if text, err = job.RevealTo(handle, probe); err != nil {
 			return nil, err
 		}
 		shape = probe
@@ -302,13 +300,12 @@ func addressOf(job *plugin.Job, address any, query *plugin.Ordered) (*url.URL, e
 	}
 	// What the query option names is added after what the address already
 	// asks, which stays as it was written.
-	over, encrypted := plugin.Connection(u)
 	for name, written := range query.All() {
 		field, err := plugin.TextOf(written, "the option query: "+name)
 		if err != nil {
 			return nil, err
 		}
-		value, err := job.RevealOver(field, over, encrypted)
+		value, err := job.RevealTo(field, u)
 		if err != nil {
 			return nil, err
 		}

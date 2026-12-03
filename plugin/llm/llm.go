@@ -479,8 +479,7 @@ func (svc *web) send(ctx context.Context, job *plugin.Job, address string, key a
 	if target.User != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "the model's address may not hold a user name or a password")
 	}
-	over, encrypted := plugin.Connection(target)
-	revealed, err := job.RevealOver(key, over, encrypted)
+	revealed, err := job.RevealTo(key, target)
 	if err != nil {
 		return nil, err
 	}

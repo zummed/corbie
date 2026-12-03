@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -358,7 +359,7 @@ func Test_secret_handle_only_where_sent_as_written(t *testing.T) {
 		t.Fatalf("a value was taken for a call that was refused: %v was used", used)
 	}
 	// In a header of the script's own a handle is in its place.
-	headers, err := job.Headers(&plugin.Ordered{Keys: []string{"X-Api-Key", "authorization"}, Values: map[string]any{"X-Api-Key": handle, "authorization": joined}}, server.address, false, opening...)
+	headers, err := job.Headers(&plugin.Ordered{Keys: []string{"X-Api-Key", "authorization"}, Values: map[string]any{"X-Api-Key": handle, "authorization": joined}}, &url.URL{Scheme: "http", Host: server.address}, opening...)
 	//nolint:staticcheck // SA1008: the script's own header keeps the name the script wrote
 	if err != nil || headers["X-Api-Key"][0] != value || headers["authorization"][0] != "x-"+value {
 		t.Fatalf("a script's own headers gave %v, %v", headers, err)

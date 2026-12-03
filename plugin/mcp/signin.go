@@ -112,8 +112,7 @@ func (c *client) token(ctx context.Context, w *web, header string) (string, erro
 	}
 	req.Header = http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}}
 	if c.secret != nil {
-		over, encrypted := plugin.Connection(to)
-		secret, err := w.job.RevealOver(c.secret, over, encrypted)
+		secret, err := w.job.RevealTo(c.secret, to)
 		if err != nil {
 			return "", err
 		}

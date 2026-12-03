@@ -378,12 +378,14 @@ func (s *Set) Check(kind string, values ...string) *Refusal {
 	what := kind + ":" + s.written(kind, values[0])
 	var refused []string
 	var fixes []string
+	allowing := false // whether a layer would pass it with a line added
 	for _, layer := range s.Layers {
 		passes, denied := s.passes(layer, kind, values)
 		if passes {
 			continue
 		}
 		refused = append(refused, layer.Name)
+		allowing = allowing || denied == ""
 		switch {
 		case denied != "":
 			fixes = append(fixes, fmt.Sprintf("take the deny entry %s out of %s", denied, layer.Name))
@@ -397,7 +399,37 @@ func (s *Set) Check(kind string, values ...string) *Refusal {
 		s.note(what)
 		return nil
 	}
-	return &Refusal{What: what, Layer: strings.Join(refused, " and by "), Fix: strings.Join(fixes, "; and ")}
+	fix := strings.Join(fixes, "; and ")
+	if host, ok := unencryptedHost(kind, values[0]); ok && allowing {
+		fix += "; the connection to " + host + " is not encrypted, which a secret's net.unencrypted: entry for the host allows and its net: entry does not"
+	}
+	return &Refusal{What: what, Layer: strings.Join(refused, " and by "), Fix: fix}
+}
+
+// unencryptedHost gives the host a secret goes to over a connection that is
+// not encrypted, written NAME@net.unencrypted:host, or false for anything
+// else.
+func unencryptedHost(kind, value string) (string, bool) {
+	if kind != Secret {
+		return "", false
+	}
+	_, to, _ := strings.Cut(value, "@")
+	return strings.CutPrefix(to, Unencrypted+":")
+}
+
+// denyForms gives the values a deny entry is matched against: each value,
+// and for a secret going to a host over a connection that is not
+// encrypted, the same secret going to the host. A deny of a secret to a
+// host denies it over any connection.
+func denyForms(kind string, values []string) []string {
+	out := values
+	for _, value := range values {
+		if host, ok := unencryptedHost(kind, value); ok {
+			name, _, _ := strings.Cut(value, "@")
+			out = append(slices.Clone(out), name+"@"+Net+":"+host)
+		}
+	}
+	return out
 }
 
 // written gives a value that was checked as an entry writes it. A path in
@@ -477,7 +509,7 @@ func (s *Set) passes(layer Layer, kind string, values []string) (bool, string) {
 		if !s.readsDeny(entry) {
 			return false, entry
 		}
-		for _, value := range values {
+		for _, value := range denyForms(kind, values) {
 			if s.matches(entry, kind, value) {
 				return false, entry
 			}
@@ -943,7 +975,7 @@ func overlap(a, b string) bool {
 func (s *Set) Denied(kind, value string) *Refusal {
 	for _, layer := range s.Layers {
 		for _, entry := range layer.Deny {
-			if !s.readsDeny(entry) || s.matches(entry, kind, value) {
+			if !s.readsDeny(entry) || slices.ContainsFunc(denyForms(kind, []string{value}), func(v string) bool { return s.matches(entry, kind, v) }) {
 				return &Refusal{What: kind + ":" + value, Layer: layer.Name,
 					Fix: fmt.Sprintf("take the deny entry %s out of %s", entry, layer.Name)}
 			}

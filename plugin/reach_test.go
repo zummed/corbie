@@ -163,7 +163,7 @@ func reach(t *testing.T, dir string, forFiles bool) []string {
 			}
 			if call, ok := n.(*ast.CallExpr); ok {
 				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Port" && len(call.Args) == 0 {
-					say(n.Pos(), "the connection a web address is reached over is plugin.Connection's to say: a secret is revealed for that connection and no other")
+					say(n.Pos(), "the connection a web address is reached over is the Job's to say: a secret is revealed for that connection and no other, by RevealTo")
 				}
 			}
 			path, name, ok := used(n)

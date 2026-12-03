@@ -49,8 +49,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	over, encrypted := plugin.Connection(to)
-	headers, err := job.Headers(given, over, encrypted, own...)
+	headers, err := job.Headers(given, to, own...)
 	if err != nil {
 		return nil, err
 	}

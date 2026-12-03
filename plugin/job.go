@@ -565,6 +565,13 @@ func (j *Job) RevealOver(value any, address string, encrypted bool) (string, err
 	return j.reveal(value, permission.Net+":"+address, encrypted)
 }
 
+// RevealTo gives a value that is sent to a web address, as RevealOver does
+// for the connection the address is reached over, which the Job says.
+func (j *Job) RevealTo(value any, to *url.URL) (string, error) {
+	address, encrypted := connection(to)
+	return j.reveal(value, permission.Net+":"+address, encrypted)
+}
+
 func (j *Job) reveal(value any, destination string, encrypted bool) (string, error) {
 	switch v := value.(type) {
 	case nil:
@@ -582,18 +589,7 @@ func (j *Job) reveal(value any, destination string, encrypted bool) (string, err
 			destination = kind + ":" + program
 		}
 		if kind == permission.Net && !encrypted {
-			// A layer that denies the secret to this host denies it over
-			// any connection.
-			for _, name := range v.Names() {
-				if r := j.Perms.Denied(permission.Secret, name+"@"+destination); r != nil {
-					return "", r
-				}
-			}
-			if r := j.bound([]*Secret{v}, permission.Unencrypted+":"+address); r != nil {
-				r.Fix += "; the connection to " + address + " is not encrypted, which a secret's net.unencrypted: entry for the host allows and its net: entry does not"
-				return "", r
-			}
-			return v.reveal(j.Secrets, j.Note)
+			destination = permission.Unencrypted + ":" + address
 		}
 		if r := j.bound([]*Secret{v}, destination); r != nil {
 			return "", r

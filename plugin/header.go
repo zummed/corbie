@@ -19,15 +19,15 @@ import (
 // way.
 var framing = []string{"Host", "Content-Length", "Transfer-Encoding", "Trailer", "Connection"}
 
-// Headers gives the headers a script wrote for a web request that goes
-// over a connection to an address, host:port. Each is sent as written,
-// name and value, with a secret or without, and a value that holds secrets
-// is revealed for the connection, as RevealOver does it. A header that is
+// Headers gives the headers a script wrote for a web request to an
+// address. Each is sent as written, name and value, with a secret or
+// without, and a value that holds secrets is revealed for the address, as
+// RevealTo does it. A header that is
 // not sent as written is refused before any value is taken: the framing
 // ones, and those the plugin says are its own to write. So is a value that
 // holds a line break or a zero byte, which would start a header of its
 // own.
-func (j *Job) Headers(given *Ordered, address string, encrypted bool, own ...string) (http.Header, error) {
+func (j *Job) Headers(given *Ordered, to *url.URL, own ...string) (http.Header, error) {
 	notAScripts := slices.Concat(framing, own)
 	for name := range given.All() {
 		if !httpguts.ValidHeaderFieldName(name) {
@@ -43,7 +43,7 @@ func (j *Job) Headers(given *Ordered, address string, encrypted bool, own ...str
 		if err != nil {
 			return nil, err
 		}
-		text, err := j.RevealOver(value, address, encrypted)
+		text, err := j.RevealTo(value, to)
 		if err != nil {
 			return nil, err
 		}
@@ -77,11 +77,11 @@ func EscapedAddress(address string) string {
 	return out.String()
 }
 
-// Connection is the connection a web address is reached over: its host and
+// connection is the connection a web address is reached over: its host and
 // port, and whether it is encrypted. Over https and wss it always is:
 // nothing falls back to a plain connection. It is what a secret sent to the
 // address is revealed for.
-func Connection(u *url.URL) (address string, encrypted bool) {
+func connection(u *url.URL) (address string, encrypted bool) {
 	encrypted = u.Scheme == "https" || u.Scheme == "wss"
 	port := u.Port()
 	if port == "" {

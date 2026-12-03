@@ -75,8 +75,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	over, encrypted := plugin.Connection(to)
-	header, err := job.Headers(headers, over, encrypted, own...)
+	header, err := job.Headers(headers, to, own...)
 	if err != nil {
 		return nil, err
 	}
@@ -203,8 +202,7 @@ func (s *socket) send(job *plugin.Job, first any, opt plugin.Options) (any, erro
 	case string:
 		kind, data = websocket.MessageText, []byte(v)
 	case *plugin.Secret:
-		over, encrypted := plugin.Connection(s.to)
-		text, err := job.RevealOver(v, over, encrypted)
+		text, err := job.RevealTo(v, s.to)
 		if err != nil {
 			return nil, err
 		}

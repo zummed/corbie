@@ -171,144 +171,184 @@ func asked(id string, step *run.Step) *run.Cause {
 
 // carry carries out one thing a step asked for.
 func (p *pass) carry(id string, step *run.Step, ask *run.Ask) error {
-	st := &step.State
 	switch ask.Kind {
 	case run.AskWake:
-		_, err := p.store.Write(p.ctx, store.Wake(p.ctl, ask.At, id, ask.What), []byte("\n"), store.OnlyIfNew)
-		p.due(ask.At)
-		return err
-
+		return p.carryWake(id, ask)
 	case run.AskScript:
-		msg, to, failure, err := p.job(id, step, ask)
-		if err != nil {
-			return err
-		}
-		f := own(id, ask.Name, ask.Message+".failed")
-		if failure != nil {
-			return p.failJob(f, failure)
-		}
-		sent, err := p.sendOrFail(ask.Message, ask.At, msg, to, f, "the job could not be sent: ")
-		if err != nil || !sent {
-			return err
-		}
-		// The wake for the job's due time is written after the job.
-		_, err = p.store.Write(p.ctx, store.Wake(p.ctl, ask.At, id, ask.What), []byte("\n"), store.OnlyIfNew)
-		p.due(ask.At)
-		return err
-
+		return p.carryScript(id, step, ask)
 	case run.AskFail:
 		return p.failJob(own(id, ask.Name, ask.Message), ask.Error)
-
 	case run.AskChild:
-		msg := &run.Message{Kind: run.KindStart, Run: ask.Child, From: id, Cause: asked(id, step), Start: p.child(id, step, ask)}
-		f := own(id, ask.Name, ask.Message+".failed")
-		_, err := p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the machine could not be started: ")
-		return err
-
+		return p.carryChild(id, step, ask)
 	case run.AskCancel:
-		if ask.Runner != "" {
-			to, err := p.trusted(ask.Runner)
-			if err != nil || !to.Trusted() {
-				return err
-			}
-			msg := &run.Message{Kind: run.KindCancel, Run: id, Cancel: strings.TrimSuffix(ask.Message, cancelSuffix)}
-			_, err = p.send(store.Message(ask.Runner, p.ctl, ask.Message), ask.At, msg, to.Card)
-			return err
-		}
-		to := ask.Child
-		if ask.Run != "" {
-			to = ask.Run // a run a call started
-		}
-		msg := &run.Message{Kind: run.KindCancel, Run: to, From: id, Cause: asked(id, step)}
-		_, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
-		return err
-
+		return p.carryCancel(id, step, ask)
 	case run.AskCall:
-		return delivery.Carry(p.ctx, p.env(), originOf(id, st, step.Number, step.Time, ask.Message), ask)
-
+		return p.carryAddressed(id, step, ask)
 	case run.AskAnswer:
 		return p.giveAnswer(id, step, ask)
-
 	case run.AskResult:
 		return p.result(ask)
-
 	case run.AskTell:
-		msg := &run.Message{Kind: run.KindNote, Run: ask.To, From: id, Note: ask.Text, Cause: asked(id, step)}
-		_, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
-		return err
-
+		return p.carryTell(id, step, ask)
 	case run.AskCommand:
 		return p.carryCommand(id, step, ask)
-
 	case run.AskEvent:
-		if ask.Job != nil || ask.Location != "" || ask.Client != "" {
-			return delivery.Carry(p.ctx, p.env(), originOf(id, st, step.Number, step.Time, ask.Message), ask)
-		}
-		if ask.To == "" || ask.Undelivered {
-			return nil // written in the record, and nowhere else
-		}
-		// An event goes down to a child, or up from one: either way it
-		// belongs to the job the child is.
-		parent, child, job := id, ask.To, ""
-		if going := st.Jobs[ask.Name]; going != nil {
-			job = going.Full()
-		}
-		msg := &run.Message{Kind: run.KindEvent, Run: ask.To, From: id, Cause: asked(id, step), Event: ask.Event}
-		if ask.Name == "" {
-			// Up to the parent: what it carries is in the parent's record
-			// before the parent is told.
-			data, err := p.handUp(ask.Event.Data, ask.To)
-			if err != nil {
-				return err
-			}
-			parent, child, job = ask.To, id, st.Above.Job
-			msg = &run.Message{Kind: run.KindEmit, Run: ask.To, From: id, Cause: asked(id, step),
-				Emit: &run.EmitNote{Job: st.Above.Job, Name: ask.Event.Name, Index: ask.Attempt, Data: data}}
-		}
-		// An event that cannot be delivered fails the job it belongs to: the
-		// parent is given the failure in the event's place, and the child is
-		// cancelled as its parent would cancel it.
-		f := failing{to: parent, from: child, job: job, cause: asked(id, step), message: ask.Message + ".failed"}
-		sent, err := p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the event "+ask.Event.Name+" could not be sent: ")
-		if err != nil || sent {
-			return err
-		}
-		msg = &run.Message{Kind: run.KindCancel, Run: child, From: parent, Cause: asked(id, step)}
-		_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+cancelSuffix), noEnd, msg, p.c.ID.Card)
-		return err
-
+		return p.carryEvent(id, step, ask)
 	case run.AskEnd:
-		result := &run.Result{Job: ask.Name, Status: run.Done}
-		if st.Above.Parent != "" {
-			// What a child used is its parent's; a called run's is its own
-			// tree's.
-			result.Used = st.Used
-		}
-		output, err := p.handUp(ask.Output, ask.To)
-		if err != nil {
-			return err
-		}
-		result.Output = output
-		if ask.Error != nil {
-			e := *ask.Error
-			e.Output = nil
-			result.Status, result.Error = e.Status, &e
-		}
-		msg := &run.Message{Kind: run.KindResult, Run: ask.To, From: id, Cause: asked(id, step), Result: result}
-		// A result that cannot be delivered fails the job it belongs to.
-		f := failing{to: ask.To, from: id, job: ask.Name, cause: asked(id, step), message: ask.Message + ".failed"}
-		_, err = p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the result could not be given to its parent: ")
-		return err
-
+		return p.carryEnd(id, step, ask)
 	case run.AskReceipt:
-		if ask.Run != "" {
-			// A taken call's receipt is kept until its result has been
-			// written a day, and so has no end of its own.
-			return p.answer(ask.Sender, ask.Message, noEnd, ask.Receipt)
-		}
-		return p.writeReceipt(ask.Sender, ask.Message, ask.Receipt)
+		return p.carryReceipt(ask)
 	}
 	return nil
+}
+
+// carryWake writes a wake.
+func (p *pass) carryWake(id string, ask *run.Ask) error {
+	_, err := p.store.Write(p.ctx, store.Wake(p.ctl, ask.At, id, ask.What), []byte("\n"), store.OnlyIfNew)
+	p.due(ask.At)
+	return err
+}
+
+// carryScript sends a job to its runner, then writes the wake for its due time.
+func (p *pass) carryScript(id string, step *run.Step, ask *run.Ask) error {
+	msg, to, failure, err := p.job(id, step, ask)
+	if err != nil {
+		return err
+	}
+	f := own(id, ask.Name, ask.Message+".failed")
+	if failure != nil {
+		return p.failJob(f, failure)
+	}
+	sent, err := p.sendOrFail(ask.Message, ask.At, msg, to, f, "the job could not be sent: ")
+	if err != nil || !sent {
+		return err
+	}
+	return p.carryWake(id, ask)
+}
+
+// carryChild starts a child machine.
+func (p *pass) carryChild(id string, step *run.Step, ask *run.Ask) error {
+	msg := &run.Message{Kind: run.KindStart, Run: ask.Child, From: id, Cause: asked(id, step), Start: p.child(id, step, ask)}
+	f := own(id, ask.Name, ask.Message+".failed")
+	_, err := p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the machine could not be started: ")
+	return err
+}
+
+// carryCancel cancels a job on its runner, or the run a child or a call started.
+func (p *pass) carryCancel(id string, step *run.Step, ask *run.Ask) error {
+	if ask.Runner != "" {
+		to, err := p.trusted(ask.Runner)
+		if err != nil || !to.Trusted() {
+			return err
+		}
+		msg := &run.Message{Kind: run.KindCancel, Run: id, Cancel: strings.TrimSuffix(ask.Message, cancelSuffix)}
+		_, err = p.send(store.Message(ask.Runner, p.ctl, ask.Message), ask.At, msg, to.Card)
+		return err
+	}
+	to := ask.Child
+	if ask.Run != "" {
+		to = ask.Run // a run a call started
+	}
+	msg := &run.Message{Kind: run.KindCancel, Run: to, From: id, Cause: asked(id, step)}
+	_, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
+	return err
+}
+
+// carryAddressed carries out a send or a call to an address.
+func (p *pass) carryAddressed(id string, step *run.Step, ask *run.Ask) error {
+	return delivery.Carry(p.ctx, p.env(), originOf(id, &step.State, step.Number, step.Time, ask.Message), ask)
+}
+
+// carryTell writes a note into another run's record.
+func (p *pass) carryTell(id string, step *run.Step, ask *run.Ask) error {
+	msg := &run.Message{Kind: run.KindNote, Run: ask.To, From: id, Note: ask.Text, Cause: asked(id, step)}
+	_, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
+	return err
+}
+
+// carryEvent sends an event to an address, down to a child or up to the parent.
+func (p *pass) carryEvent(id string, step *run.Step, ask *run.Ask) error {
+	switch to := ask.Address(); {
+	case ask.Job != nil || to.At != "" || to.Client != "":
+		return p.carryAddressed(id, step, ask)
+	case ask.To == "" || ask.Undelivered:
+		return nil // written in the record, and nowhere else
+	case ask.Name == "":
+		return p.eventUp(id, step, ask)
+	}
+	return p.eventDown(id, step, ask)
+}
+
+// eventDown sends an event down to a child, for the job the child is.
+func (p *pass) eventDown(id string, step *run.Step, ask *run.Ask) error {
+	job := ""
+	if going := step.State.Jobs[ask.Name]; going != nil {
+		job = going.Full()
+	}
+	msg := &run.Message{Kind: run.KindEvent, Run: ask.To, From: id, Cause: asked(id, step), Event: ask.Event}
+	return p.sendEvent(ask, msg, failing{to: id, from: ask.To, job: job, cause: asked(id, step), message: ask.Message + ".failed"})
+}
+
+// eventUp sends an event up to the parent, for the job the run is.
+func (p *pass) eventUp(id string, step *run.Step, ask *run.Ask) error {
+	// What it carries is in the parent's record before the parent is told.
+	data, err := p.handUp(ask.Event.Data, ask.To)
+	if err != nil {
+		return err
+	}
+	job := step.State.Above.Job
+	msg := &run.Message{Kind: run.KindEmit, Run: ask.To, From: id, Cause: asked(id, step),
+		Emit: &run.EmitNote{Job: job, Name: ask.Event.Name, Index: ask.Attempt, Data: data}}
+	return p.sendEvent(ask, msg, failing{to: ask.To, from: id, job: job, cause: asked(id, step), message: ask.Message + ".failed"})
+}
+
+// sendEvent sends an event between a parent and its child, or fails its job.
+func (p *pass) sendEvent(ask *run.Ask, msg *run.Message, f failing) error {
+	sent, err := p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the event "+ask.Event.Name+" could not be sent: ")
+	if err != nil || sent {
+		return err
+	}
+	// The parent is given the failure in the event's place, and the child is
+	// cancelled as its parent would cancel it.
+	msg = &run.Message{Kind: run.KindCancel, Run: f.from, From: f.to, Cause: f.cause}
+	_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+cancelSuffix), noEnd, msg, p.c.ID.Card)
+	return err
+}
+
+// carryEnd gives a run's result to its parent, or to the run that called it.
+func (p *pass) carryEnd(id string, step *run.Step, ask *run.Ask) error {
+	st := &step.State
+	result := &run.Result{Job: ask.Name, Status: run.Done}
+	if st.Above.Parent != "" {
+		// What a child used is its parent's; a called run's is its own
+		// tree's.
+		result.Used = st.Used
+	}
+	output, err := p.handUp(ask.Output, ask.To)
+	if err != nil {
+		return err
+	}
+	result.Output = output
+	if ask.Error != nil {
+		e := *ask.Error
+		e.Output = nil
+		result.Status, result.Error = e.Status, &e
+	}
+	msg := &run.Message{Kind: run.KindResult, Run: ask.To, From: id, Cause: asked(id, step), Result: result}
+	// A result that cannot be delivered fails the job it belongs to.
+	f := failing{to: ask.To, from: id, job: ask.Name, cause: asked(id, step), message: ask.Message + ".failed"}
+	_, err = p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the result could not be given to its parent: ")
+	return err
+}
+
+// carryReceipt writes a client's receipt.
+func (p *pass) carryReceipt(ask *run.Ask) error {
+	if ask.Run != "" {
+		// A taken call's receipt is kept until its result has been
+		// written a day, and so has no end of its own.
+		return p.answer(ask.Sender, ask.Message, noEnd, ask.Receipt)
+	}
+	return p.writeReceipt(ask.Sender, ask.Message, ask.Receipt)
 }
 
 // handUp gives a value as its parent is to have it: every blob it refers

@@ -96,12 +96,12 @@ type arrival struct {
 	// For a message.
 	message string // its name in the inbox, without the inbox and sender
 	mark    store.Mark
-	msg    *run.Message
-	sender string
-	kind   identity.Kind // what the sender is
-	sent   time.Time
-	until  time.Time
-	value  identity.Value
+	msg     *run.Message
+	sender  string
+	kind    identity.Kind // what the sender is
+	sent    time.Time
+	until   time.Time
+	value   identity.Value
 
 	// job is, for a submit or an export a job's step asked for, the run
 	// of the job: the message is taken as one from the client that owns that

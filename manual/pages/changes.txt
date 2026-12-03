@@ -1,4 +1,4 @@
-Changes: what to change in definitions, scripts and commands written for an earlier version.
+Changes: what to change in definitions, scripts, commands and programs written for an earlier version.
 
 Each section lists what changed after one release, the newest first.
 `corbie version` prints the version of this binary. Nothing is kept backwards

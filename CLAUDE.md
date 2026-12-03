@@ -39,7 +39,7 @@ And these hold everywhere:
 - A requirement says nothing its overview does not. A constraint may state an implementation fact, with its reason and its test. If a behaviour is needed and no overview gives it, the overview changes first, and only after the author agrees.
 - A behaviour change updates its overview and its rules in the same commit as the code.
 - A rule keeps its number. An area's rules take its name as their prefix, a UI area's take `ui-` and its name, and a cut rule's number disappears.
-- A change that a user's definitions, scripts or commands must follow is added to `manual/pages/changes.txt` in the same commit, under the release it comes after.
+- A change that a user's definitions, scripts, commands, calls to the gateway or Go programs must follow is added to `manual/pages/changes.txt` in the same commit, under the release it comes after.
 - The author thinks visually. Worked examples and concrete runs help more than abstract description. Write as the next section says.
 
 ## Writing
@@ -133,3 +133,4 @@ Single-context: one `GLOSSARY.md` at the root. ADRs go in `docs/adr/` at the roo
 - The message starts with the area, and names the rule when one applies: `store: listing reads to the end (C-store-02)`.
 - Refactors and tooling need only the area.
 - Never push straight to `main`: push a branch.
+- CI runs on a push to `main` and on a pull request, not on a branch. After a push to `main`, read the `ci` check of the commit: `gh api repos/zummed/corbie/commits/<sha>/check-runs`.

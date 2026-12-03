@@ -262,8 +262,9 @@ ends and prints it. It reads no config and keeps nothing. It fails unless the
 run ends with status done.
 
 In this process only the runs send events, and nothing answers a ticket. When
-no run has a job, a timer, a timeout or a ticket outstanding, it prints each
-run still running and fails. It waits on a recurring timer until it is
+no run has a job, a timer or a timeout outstanding, it prints each run still
+running and fails, naming each send not delivered and each ticket a run waits
+on. It waits on a recurring timer until it is
 stopped, and a test file checks such a run with expect: { status: running }.
 Beside the run, it prints each other run that failed, and
 each run the submit or a send started at a singleton or keyed location. With --json

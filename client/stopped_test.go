@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 )
 
@@ -107,7 +108,7 @@ func Test_client_test_stops_when_nothing_can_move(t *testing.T) {
 		`,
 		"bad.js": `throw new Error("the worker broke")`,
 	}, "root.yaml")
-	if len(failed.Others) != 1 || failed.Others[0].Location != "/tree/worker" || failed.Others[0].Status != "failed" || failed.SentInTree {
+	if len(failed.Others) != 1 || failed.Others[0].Location != "/tree/worker" || failed.Others[0].Status != run.Failed || failed.SentInTree {
 		t.Errorf("a root waiting on a failed singleton gave %+v", failed)
 	}
 }

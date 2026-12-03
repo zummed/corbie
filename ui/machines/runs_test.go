@@ -11,7 +11,6 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/machine"
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/ui/page"
 	"github.com/zummed/corbie/ui/page/pagetest"
@@ -87,12 +86,11 @@ type house struct {
 func newHouse(t *testing.T, interval time.Duration) *house {
 	t.Helper()
 	ctx := context.Background()
-	l, err := client.NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, func(string, error) {})
+	l, err := client.NewTest(ctx, func(string, error) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.Close)
-	l.Controller.AnyRunner = true
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"room.yaml": room, "clean.js": "return 'clean'", "inner.yaml": inner})
 	tree, err := client.ReadTree(dir, "/house")

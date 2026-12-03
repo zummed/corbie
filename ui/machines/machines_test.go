@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/drawing"
@@ -60,12 +59,11 @@ type lab struct {
 // newLab sets a lab up with nothing recorded.
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	l, err := client.NewLocal(context.Background(), permission.Layer{Allow: []string{"all"}}, func(string, error) {})
+	l, err := client.NewTest(context.Background(), func(string, error) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.Close)
-	l.Controller.AnyRunner = true
 	return &lab{l: l, pages: New(Config{Controller: l.Controller.ID, Store: l.Controller.Store, Interval: time.Second, Shell: page.Shell{}})}
 }
 

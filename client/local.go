@@ -145,12 +145,12 @@ func (l *Local) pass(ctx context.Context) (time.Time, error) {
 	return l.Controller.Pass(ctx)
 }
 
-// Still and Timed say, between two passes of the controller, whether
+// Idle and Timed say, between two passes of the controller, whether
 // nothing but a message can move any run, and whether no job runs and
 // nothing but the clock or a message can move any run. Each job on the
 // runner has a wake for when its result is due. A run that waits on a
-// ticket is still: only a client answers one.
-func (l *Local) Still(ctx context.Context) (bool, error) {
+// ticket is idle: only a client answers one.
+func (l *Local) Idle(ctx context.Context) (bool, error) {
 	l.passing.Lock()
 	defer l.passing.Unlock()
 	return l.Controller.Idle(ctx)
@@ -177,13 +177,13 @@ func (l *Local) WhileMoving(ctx context.Context) (context.Context, context.Cance
 				return
 			case <-time.After(LocalInterval):
 			}
-			switch still, err := l.Still(moving); {
+			switch idle, err := l.Idle(moving); {
 			case moving.Err() != nil:
 				return
 			case err != nil:
 				cancel(err)
 				return
-			case still:
+			case idle:
 				cancel(ErrStill)
 				return
 			}
@@ -192,7 +192,7 @@ func (l *Local) WhileMoving(ctx context.Context) (context.Context, context.Cance
 	return moving, func() { cancel(nil) }
 }
 
-// Stopped is how the runs of a test stand once it stops.
+// Stopped is what corbie test prints once its runs stop.
 type Stopped struct {
 	// Others are the runs worth printing beside the test's own: each that
 	// failed, each the submit or a send started at a singleton or keyed
@@ -206,8 +206,8 @@ type Stopped struct {
 	SentInTree bool
 }
 
-// Stopped gives how the runs stand beside the run id at a location of a
-// tree, once a test of it stops. still says that nothing can move any run.
+// Stopped gives what corbie test prints beside the run id at a location of
+// a tree, once its runs stop. still says that nothing can move any run.
 func (l *Local) Stopped(ctx context.Context, tree *Tree, id string, still bool) (Stopped, error) {
 	var s Stopped
 	lifetimes := map[string]string{}
@@ -216,7 +216,7 @@ func (l *Local) Stopped(ctx context.Context, tree *Tree, id string, still bool) 
 	}
 	runs, err := l.List(ctx, Filter{Finished: true})
 	if err != nil {
-		return s, err
+		return Stopped{}, err
 	}
 	for _, other := range runs {
 		lifetime := lifetimes[other.Location]
@@ -227,15 +227,15 @@ func (l *Local) Stopped(ctx context.Context, tree *Tree, id string, still bool) 
 		}
 		shown, err := l.Show(ctx, other.ID)
 		if err != nil {
-			return s, err
+			return Stopped{}, err
 		}
 		s.Others = append(s.Others, shown)
 	}
 	if !still {
 		return s, nil
 	}
-	if s.Why, s.SentInTree, err = l.undelivered(ctx, tree.Prefix); err != nil {
-		return s, err
+	if s.Why, s.SentInTree, err = l.notDeliveredLines(ctx, tree.Prefix); err != nil {
+		return Stopped{}, err
 	}
 	for _, r := range runs {
 		if r.Status != run.Running {
@@ -248,9 +248,9 @@ func (l *Local) Stopped(ctx context.Context, tree *Tree, id string, still bool) 
 	return s, nil
 }
 
-// undelivered gives a line for each send of the runs that was not
+// notDeliveredLines gives a line for each send of the runs that was not
 // delivered, and whether one went to a location under a tree's prefix.
-func (l *Local) undelivered(ctx context.Context, prefix string) ([]string, bool, error) {
+func (l *Local) notDeliveredLines(ctx context.Context, prefix string) ([]string, bool, error) {
 	sends, err := l.Undelivered(ctx)
 	if err != nil {
 		return nil, false, err
@@ -262,6 +262,16 @@ func (l *Local) undelivered(ctx context.Context, prefix string) ([]string, bool,
 		inTree = inTree || strings.HasPrefix(send.Location, prefix+"/")
 	}
 	return lines, inTree, nil
+}
+
+// Indented gives each line on a line of its own, indented two spaces, to
+// follow another line.
+func Indented(lines []string) string {
+	text := ""
+	for _, line := range lines {
+		text += "\n  " + line
+	}
+	return text
 }
 
 // LocalInterval is how long a role in one process sleeps when nothing is

@@ -385,6 +385,8 @@ corbie test: each run still running waits on an event that nothing in this proce
   asker.yaml ran alone: give --in, the directory of the tree it is in
 ```
 
+A chart that waits on a ticket stops the same way:
+
 ```
 $ corbie test ask.yaml
 …

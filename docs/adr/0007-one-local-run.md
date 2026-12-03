@@ -5,13 +5,13 @@
 | Name | What it gives |
 |---|---|
 | `NewTest` | a `Local` whose ceilings allow everything and whose controller sends a job to any runner |
-| `Local.Still` | the one rule: nothing but a message can move any run, a ticket's answer included |
-| `Local.Stopped` | how a test's runs stand once it stops: the other runs worth printing, a line for each send not delivered and each ticket a run waits on, and whether a send went to another location of the tree |
+| `Local.Idle` | the one rule: nothing but a message can move any run, a ticket's answer included |
+| `Local.Stopped` | what `corbie test` prints once its runs stop: the other runs worth printing, a line for each send not delivered and each ticket a run waits on, and whether a send went to another location of the tree |
 
-- `corbie test` waits through `WhileMoving`, and a test case through its own steps; both stop at `Local.Still`.
+- `corbie test` waits through `WhileMoving`, and a test case through its own steps; both stop at `Local.Idle`.
 - Each says in its own words that a file run alone gives the directory of its tree: `--in` for `corbie test`, `in:` for a test file.
 
 ## Considered options
 
 - One function that runs a definition from its start to its stop. A test case sends, answers and moves the clock between its start and its stop, so it would use only the stop.
-- `Local.Still` that goes on while a run waits on a ticket. Nothing in a test's process answers a ticket, so the run would wait until the person stops it.
+- `Local.Idle` that goes on while a run waits on a ticket. Nothing in a test's process answers a ticket, so the run would wait until the person stops it.

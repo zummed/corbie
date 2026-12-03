@@ -22,7 +22,6 @@ import (
 	"github.com/zummed/corbie/client/cli"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
@@ -533,12 +532,11 @@ states:
 func local(t *testing.T) (*client.Local, *client.Client, string) {
 	t.Helper()
 	ctx := context.Background()
-	l, err := client.NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, func(string, error) {})
+	l, err := client.NewTest(ctx, func(string, error) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.Close)
-	l.Controller.AnyRunner = true
 	draft, err := machine.Parse([]byte(review), machine.Given(map[string]string{"write.js": "return 'a draft'"}))
 	if err != nil {
 		t.Fatal(err)
@@ -1585,12 +1583,11 @@ func narrowedTo(t *testing.T, q url.Values) narrowing {
 // run's steps is shown what `corbie run show` gives it, the head alone.
 func Test_ui_runs_a_listed_client_reads_the_run(t *testing.T) {
 	ctx := context.Background()
-	l, err := client.NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, func(string, error) {})
+	l, err := client.NewTest(ctx, func(string, error) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.Close)
-	l.Controller.AnyRunner = true
 	as := func(id *identity.Identity) *client.Client {
 		return client.New(id, l.Controller.ID.Card, l.Memory.As(store.Party{Kind: store.Client, Name: id.Name, Controller: l.Controller.ID.Name}))
 	}

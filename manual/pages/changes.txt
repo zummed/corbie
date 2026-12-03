@@ -90,8 +90,13 @@ prints the run, as before. A Go program reads each as a `client.RunReceipt`.
 `corbie test` stops and fails when a run waits on a ticket, since nothing in
 its process answers one. It waited until it was stopped. Below the line that
 each run still running waits on an event, it prints `the run <id> waits on
-the ticket <name>, which nothing in this process answers`. A Go program calls
-`client.Local.Still` in place of `Local.Idle`.
+the ticket <name>, which nothing in this process answers`.
+
+- `client.Local.Still` is gone. `Local.Idle` is the one rule for when nothing
+  but a message can move any run, and a run that waits on a ticket is idle.
+- `client.NewTest` gives the `Local` that `corbie test` and a test file run
+  in: its ceilings allow everything, and its controller sends a job to any
+  runner.
 
 After 0.47.0
 ------------

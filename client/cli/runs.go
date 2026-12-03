@@ -402,14 +402,11 @@ func cmdTest(e *Env, args []string) error {
 	}
 	switch {
 	case still:
-		text := ""
-		for _, line := range stopped.Why {
-			text += "\n  " + line
-		}
+		lines := stopped.Why
 		if in == "" && stopped.SentInTree {
-			text += fmt.Sprintf("\n  %s ran alone: give --in, the directory of the tree it is in", files[0])
+			lines = append(lines, files[0]+" ran alone: give --in, the directory of the tree it is in")
 		}
-		return fmt.Errorf("%w%s", client.ErrStill, text)
+		return fmt.Errorf("%w%s", client.ErrStill, client.Indented(lines))
 	case r.HasEnded() && r.Status != run.Done:
 		return errRunFailed
 	}

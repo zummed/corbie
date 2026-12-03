@@ -88,13 +88,13 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
 
+	// A script that says how the answer may be packed, or asks for a part
+	// of it, is sent that header alone and unpacks the answer itself. Each
+	// redirect is followed here, one at a time.
 	trusted, err := job.Trust(opt)
 	if err != nil {
 		return nil, err
 	}
-	// A script that says how the answer may be packed, or asks for a part
-	// of it, is sent that header alone and unpacks the answer itself. Each
-	// redirect is followed here, one at a time.
 	client := job.WebClient(trusted, given("Accept-Encoding") || given("Range"))
 
 	address := first
@@ -286,16 +286,13 @@ func addressOf(job *plugin.Job, address any, query *plugin.Ordered) (*url.URL, e
 		}
 		shape = probe
 	}
-	u, err := url.Parse(plugin.EscapedAddress(text))
 	// The secret was allowed for the place the address named without it.
-	if shape != nil && (err != nil || u.Scheme != shape.Scheme || u.Host != shape.Host || (u.User != nil) != (shape.User != nil)) {
+	if u, err := url.Parse(plugin.EscapedAddress(text)); shape != nil && (err != nil || u.Scheme != shape.Scheme || u.Host != shape.Host || (u.User != nil) != (shape.User != nil)) {
 		return nil, plugin.Errorf(plugin.BadInput, "a secret may not stand in the part of an address that says where the request goes: its scheme, host, port or user")
 	}
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, plugin.Errorf(plugin.BadInput, "the call takes a web address, starting http:// or https://, first")
-	}
-	if u.User != nil {
-		return nil, plugin.Errorf(plugin.BadInput, "an address may not hold a user name or a password: send a sign-in as a header")
+	u, err := plugin.WebAddress(text, "http", "https")
+	if err != nil {
+		return nil, err
 	}
 	// What the query option names is added after what the address already
 	// asks, which stays as it was written.

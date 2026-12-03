@@ -119,6 +119,20 @@ func (j *Job) WebClient(trusted *tls.Config, asSent bool) *http.Client {
 	}
 }
 
+// WebAddress reads a web address: one with a host, one of schemes, and no
+// user name or password, since a sign-in is sent as a header. What is said
+// of a wrong one does not hold the address, which may hold a secret.
+func WebAddress(text string, schemes ...string) (*url.URL, error) {
+	to, err := url.Parse(EscapedAddress(text))
+	if err != nil || to.Host == "" || !slices.Contains(schemes, to.Scheme) {
+		return nil, Errorf(BadInput, "the address is not a web address starting %s://", strings.Join(schemes, ":// or "))
+	}
+	if to.User != nil {
+		return nil, Errorf(BadInput, "a web address may not hold a user name or a password: send a sign-in as a header")
+	}
+	return to, nil
+}
+
 // Failure gives the error a call to another computer ended with, by its
 // cause. A permission's refusal and the plugin's own error pass as they
 // are, and so does a connection the Job's Dial could not open, which is

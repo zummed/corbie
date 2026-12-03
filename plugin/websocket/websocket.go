@@ -60,12 +60,9 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	to, err := url.Parse(plugin.EscapedAddress(address))
-	if err != nil || to.Host == "" || (to.Scheme != "ws" && to.Scheme != "wss") {
-		return nil, plugin.Errorf(plugin.BadInput, "the call takes an address, starting ws:// or wss://, first")
-	}
-	if to.User != nil {
-		return nil, plugin.Errorf(plugin.BadInput, "an address may not hold a user name or a password: send a sign-in as a header")
+	to, err := plugin.WebAddress(address, "ws", "wss")
+	if err != nil {
+		return nil, err
 	}
 	limit, err := opt.Duration("timeout", wait)
 	if err != nil {

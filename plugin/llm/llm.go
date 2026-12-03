@@ -14,7 +14,6 @@ import (
 	"errors"
 	"io"
 	nethttp "net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -472,12 +471,9 @@ type web struct {
 // to: a key bound to a host never goes over a plain connection. A call with
 // no key sends none.
 func (svc *web) send(ctx context.Context, job *plugin.Job, address string, key any, limit time.Duration, asked map[string]any, more map[string]string) (io.ReadCloser, error) {
-	target, err := url.Parse(strings.TrimSuffix(address, "/") + svc.path)
-	if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
-		return nil, plugin.Errorf(plugin.BadInput, "the model's address is not a web address")
-	}
-	if target.User != nil {
-		return nil, plugin.Errorf(plugin.BadInput, "the model's address may not hold a user name or a password")
+	target, err := plugin.WebAddress(strings.TrimSuffix(address, "/")+svc.path, "http", "https")
+	if err != nil {
+		return nil, err
 	}
 	revealed, err := job.RevealTo(key, target)
 	if err != nil {

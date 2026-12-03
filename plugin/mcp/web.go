@@ -20,24 +20,12 @@ import (
 // plugin's to write and not a script's.
 var own = []string{"Accept", "Content-Type", "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name", "Mcp-Session-Id"}
 
-// address reads a web address that the script or a server gave.
-func address(text string) (*url.URL, error) {
-	to, err := url.Parse(plugin.EscapedAddress(text))
-	if err != nil || to.Host == "" || (to.Scheme != "http" && to.Scheme != "https") {
-		return nil, plugin.Errorf(plugin.BadInput, "%q is not an address starting https:// or http://", text)
-	}
-	if to.User != nil {
-		return nil, plugin.Errorf(plugin.BadInput, "an address may not hold a user name or a password: send a sign-in as a header or as client")
-	}
-	return to, nil
-}
-
 func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	text, err := plugin.Text(first, "the server's address, starting https:// or http://")
 	if err != nil {
 		return nil, err
 	}
-	to, err := address(text)
+	to, err := plugin.WebAddress(text, "http", "https")
 	if err != nil {
 		return nil, err
 	}

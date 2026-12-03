@@ -47,15 +47,18 @@ type Shell struct {
 
 // Write writes a page, with its parts as JSON for its script to draw.
 // parts is a struct whose fields are the page's parts, each named by its
-// field's JSON name; a field left out of the JSON is no part.
-func Write(w http.ResponseWriter, s Shell, parts any) error {
+// field's JSON name; a field left out of the JSON is no part. Parts that
+// cannot be written as JSON are answered 500, with why.
+func Write(w http.ResponseWriter, s Shell, parts any) {
 	// Escaped for HTML, so no value ends the script element it is in.
 	data, err := json.Marshal(parts, json.Deterministic(true), jsontext.EscapeForHTML(true))
 	if err != nil {
-		return err
+		Error(w, http.StatusInternalServerError, "the page's parts cannot be written: "+err.Error())
+		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return layout.Execute(w, struct {
+	// An error here is the browser gone: nothing more can be written to it.
+	_ = layout.Execute(w, struct {
 		Shell
 		Data template.JS
 	}{s, template.JS(data)})

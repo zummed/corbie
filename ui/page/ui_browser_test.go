@@ -12,7 +12,7 @@ func TestInTheBrowser(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle("GET /assets/", http.StripPrefix("/assets", page.Assets()))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		_ = page.Write(w, page.Shell{Title: "Test", Stream: "/none"}, struct{}{})
+		page.Write(w, page.Shell{Title: "Test", Stream: "/none"}, struct{}{})
 	})
 	pagetest.Run(t, pagetest.Config{Handler: mux, Page: "/", Module: "page/ui_test.js"})
 }
@@ -23,7 +23,7 @@ func TestInTheBrowserWithTheShippedSolid(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle("GET /assets/", http.StripPrefix("/assets", page.Assets()))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		_ = page.Write(w, page.Shell{Title: "Test", Stream: "/none"}, struct{}{})
+		page.Write(w, page.Shell{Title: "Test", Stream: "/none"}, struct{}{})
 	})
 	pagetest.Run(t, pagetest.Config{Handler: mux, Page: "/", Module: "page/ui_test.js", Shipped: true})
 }

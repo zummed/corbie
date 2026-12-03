@@ -161,7 +161,7 @@ func (h *handler) listPage(w http.ResponseWriter, r *http.Request) {
 	v, _ := h.listOf(r.Context(), n)
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = "Runs", "Runs", "/runs/stream"+n.query(), "/runs/script.js"
-	_ = page.Write(w, s, listParts(v))
+	page.Write(w, s, listParts(v))
 }
 
 func (h *handler) listStream(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +205,7 @@ func (h *handler) runPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = v.Name, "Runs", "/run/"+id+"/stream", "/runs/script.js"
-	_ = page.Write(w, s, runParts(v))
+	page.Write(w, s, runParts(v))
 }
 
 // newestShown gives a run in a tree of the UI's client the drawing and the

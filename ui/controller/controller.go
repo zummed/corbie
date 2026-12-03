@@ -144,7 +144,7 @@ func (h *handler) show(w http.ResponseWriter, r *http.Request) {
 	}
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = "Controller", "Controller", "/controller/stream", "/controller/script.js"
-	_ = page.Write(w, s, parts)
+	page.Write(w, s, parts)
 }
 
 func (h *handler) stream(w http.ResponseWriter, r *http.Request) {

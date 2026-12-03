@@ -167,7 +167,7 @@ func (h *handler) show(w http.ResponseWriter, r *http.Request) {
 	}
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = "Machines", "Machines", "/machines/stream", "/machines/script.js"
-	_ = page.Write(w, s, MachinesParts{List: v.index, Runs: counted, View: &v})
+	page.Write(w, s, MachinesParts{List: v.index, Runs: counted, View: &v})
 }
 
 // viewPart answers the part "view" of the Machines page at the address its

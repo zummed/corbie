@@ -146,22 +146,25 @@ func (s *served) send(ctx context.Context, c call) (servedAnswer, error) {
 	wait := servedPause
 	for began := time.Now(); ; wait = min(wait*2, servedPauseMax) {
 		a, mayHaveActed, err := s.once(ctx, c)
+		// A value sent as it was read cannot be sent again.
+		read := c.read != nil && c.read()
+		twice := c.twice && !read
 		if err == nil && a.status >= http.StatusInternalServerError {
 			// The server's own word that it failed: asking again gets the
 			// same, and it may have got part of the way.
 			err, mayHaveActed = a.problem(), true
-			if c.twice {
+			if twice {
 				return servedAnswer{}, err
 			}
 		}
 		if err == nil {
 			return a, a.problem()
 		}
-		if mayHaveActed && !c.twice {
+		if mayHaveActed && !twice {
 			return servedAnswer{}, fmt.Errorf("%w: %w", ErrUnknown, err)
 		}
 		unreached := fmt.Errorf("%w: %w", ErrUnreachable, err)
-		if c.read != nil && c.read() {
+		if read {
 			return servedAnswer{}, unreached
 		}
 		if time.Since(began)+wait > servedPatience {
@@ -364,11 +367,7 @@ func (s *served) List(ctx context.Context, under string, most int) ([]Listed, er
 	if err := checkUnder(under); err != nil {
 		return nil, err
 	}
-	most = min(most, listMost)
-	if most < 0 {
-		return nil, nil
-	}
-	q := url.Values{"under": {under}, "most": {strconv.Itoa(most)}}
+	q := url.Values{"under": {under}, "most": {strconv.Itoa(wanted(most))}}
 	a, err := s.send(ctx, call{method: http.MethodGet, route: "/list", query: q, twice: true})
 	if err != nil || len(a.body) == 0 {
 		return nil, err

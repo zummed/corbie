@@ -316,7 +316,7 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 		done, err = limited.Delete(ctx, q.Get("name"), how)
 	case "GET /list":
 		most, merr := strconv.Atoi(q.Get("most"))
-		if merr != nil || most < 0 {
+		if merr != nil {
 			return said(http.StatusUnprocessableEntity, "no such number of names")
 		}
 		var listed []Listed

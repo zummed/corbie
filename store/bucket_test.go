@@ -379,6 +379,16 @@ func Test_store_bucket_resends_only_what_is_safe_twice(t *testing.T) {
 		t.Errorf("only-if-new with its answer lost: %v %v", done, err)
 	}
 	f.sees("only-if-new with its answer lost", map[string]int{fNew: 1})
+
+	// The last request of an overwrite in parts ends its upload, and is not
+	// sent again. The upload is given up, in case it did not end.
+	b.part = 4
+	f.took()
+	f.set(func() { f.lose[fEnd] = 1 })
+	if done, err := b.Write(ctx, "s/x", strings.NewReader("abcdefghij"), Overwrite); done || !errors.Is(err, ErrUnknown) {
+		t.Errorf("an overwrite in parts with its last answer lost: %v %v", done, err)
+	}
+	f.sees("an overwrite in parts with its last answer lost", map[string]int{fStart: 1, fPart: 3, fEnd: 1, fGiveUp: 1})
 }
 
 func same[T comparable](got, want T) error {

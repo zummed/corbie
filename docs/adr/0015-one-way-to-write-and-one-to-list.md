@@ -18,7 +18,7 @@ Each store reads a value's first piece, and writes it by whether the value ends 
 
 - The first names cost one look in every store: a bucket's `max-keys`, a directory read only as far as it needs, and one request to a served directory.
 - The served directory's wire is `/list?under=&most=`, and its server writes every value from the request's body, so a value that replaces another has no largest size.
-- A bucket ends an upload in parts with `If-None-Match`, `If-Match` or no condition, as a write of one request.
+- A bucket ends an upload in parts with `If-None-Match`, `If-Match` or no condition, as a write of one request. The request that ends it is never sent again: the bucket answers "no such upload" to a second.
 
 ## Considered options
 

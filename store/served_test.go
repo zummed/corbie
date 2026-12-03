@@ -361,28 +361,69 @@ func Test_store_served_directory_tries_outlast_a_restart(t *testing.T) {
 func Test_store_served_directory_half_sent_is_not_sent(t *testing.T) {
 	f := newServedDirectory(t)
 	s := f.as(Party{Kind: Client, Name: "cli", Controller: "ctl"})
-	var broken atomic.Bool
+	owner := f.as(Party{Kind: Owner, Name: "owner"})
+	type cutter = func(w http.ResponseWriter, r *http.Request, next http.Handler)
+	var cut atomic.Pointer[cutter]
+	cutWith := func(c cutter) { cut.Store(&c) }
+	var writes atomic.Int32
 	f.between = func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/write" && broken.CompareAndSwap(false, true) {
-				// Closed with the value unread: the party is still writing it.
-				conn, _, err := http.NewResponseController(w).Hijack()
-				if err == nil {
-					_ = conn.Close()
-				}
+			if r.URL.Path != "/write" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			writes.Add(1)
+			if c := cut.Swap(nil); c != nil {
+				(*c)(w, r, next)
 				return
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+	hangUp := func(w http.ResponseWriter) {
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}
 	value := bytes.Repeat([]byte("v"), 32<<20)
+
+	// Closed with the value unread, the write is sent again.
+	cutWith(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) { hangUp(w) })
 	if done, err := s.Write(ctx, "ctl/uploads/cli/a/big", bytes.NewReader(value), OnlyIfNew); !done || err != nil {
 		t.Fatalf("an only-if-new write cut off as it was sent: %v %v", done, err)
 	}
 	if got, _, err := f.directory.Read(ctx, "ctl/uploads/cli/a/big"); err != nil || !bytes.Equal(got, value) {
 		t.Fatalf("the value was written as %d bytes: %v", len(got), err)
 	}
+
+	// Closed with some of a long value read, the write cannot be sent again.
+	writes.Store(0)
+	cutWith(func(w http.ResponseWriter, r *http.Request, _ http.Handler) {
+		_, _ = io.CopyN(io.Discard, r.Body, 1<<20)
+		hangUp(w)
+	})
+	if done, err := owner.Write(ctx, "ctl/a", bytes.NewReader(value), Overwrite); done || !errors.Is(err, ErrUnreachable) {
+		t.Errorf("an overwrite cut off with some of it read: %v %v", done, err)
+	}
+	// Its answer lost, a long overwrite is not known to be done.
+	cutWith(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		next.ServeHTTP(unanswered{w.Header()}, r)
+		hangUp(w)
+	})
+	if done, err := owner.Write(ctx, "ctl/a", bytes.NewReader(value), Overwrite); done || !errors.Is(err, ErrUnknown) {
+		t.Errorf("an overwrite with its answer lost: %v %v", done, err)
+	}
+	if n := writes.Load(); n != 2 {
+		t.Errorf("the two long overwrites were sent %d times", n)
+	}
 }
+
+// unanswered takes an answer and sends none of it.
+type unanswered struct{ h http.Header }
+
+func (u unanswered) Header() http.Header         { return u.h }
+func (u unanswered) Write(p []byte) (int, error) { return len(p), nil }
+func (u unanswered) WriteHeader(int)             {}
 
 // What goes wrong on the serving machine is told to that machine. The party
 // is told only that something did, at once, and not as a store it cannot
@@ -414,12 +455,6 @@ func Test_store_served_directory_failure_names_nothing_of_the_machine(t *testing
 	}
 	f.server.Who = who
 
-	// A number of names that is no number drops no connection.
-	for kind, s := range map[string]Store{"served": f.as(Party{Kind: Owner, Name: "owner"}), "directory": f.directory} {
-		if names, err := Names(s.List(ctx, "ctl", -1)); err != nil || len(names) != 0 {
-			t.Errorf("%s: the first -1 names: %v %v", kind, names, err)
-		}
-	}
 	if part, err := f.as(Party{Kind: Owner, Name: "owner"}).ReadPart(ctx, "ctl", 0, 10); err != nil || part != nil {
 		t.Errorf("a part of a path that holds names: %q %v", part, err)
 	}

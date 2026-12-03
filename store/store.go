@@ -48,8 +48,8 @@ type Store interface {
 	// List gives the names under the path, in the order names sort, each
 	// with the mark a read of it gives: every name where most is 0, and
 	// otherwise the first most of them, no more than a thousand. The first
-	// names cost one look, however many names there are: what is owed to
-	// time is read this way, soonest first.
+	// names cost one look, however many names there are: the due wakes are
+	// read this way, soonest first.
 	List(ctx context.Context, under string, most int) ([]Listed, error)
 
 	// Notice gives a channel that is sent to when this process writes or
@@ -61,6 +61,15 @@ type Store interface {
 
 // listMost is the most names a listing of the first names gives.
 const listMost = 1000
+
+// wanted gives how many names a listing gives for most: 0 for every name,
+// otherwise no more than listMost.
+func wanted(most int) int {
+	if most <= 0 {
+		return 0
+	}
+	return min(most, listMost)
+}
 
 // piece is how much of a value a directory or a served directory reads at a
 // time. A value that ends within its first piece is held whole, and can be

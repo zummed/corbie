@@ -222,7 +222,9 @@ func (b *bucket) Copy(ctx context.Context, from, to string) (bool, error) {
 func (b *bucket) change(ctx context.Context, r request, how How) (bool, error) {
 	switch how.kind {
 	case overwrite:
-		r.twice = true
+		// The last request of an upload in parts ends the upload, and is
+		// answered "no such upload" when it is sent again.
+		r.twice = !r.query.Has("uploadId")
 	case onlyIfNew:
 		r.header = map[string]string{"If-None-Match": "*"}
 	case onlyIfUnchanged:
@@ -331,10 +333,7 @@ func (b *bucket) List(ctx context.Context, under string, most int) ([]Listed, er
 	if err := checkUnder(under); err != nil {
 		return nil, err
 	}
-	first := min(most, listMost)
-	if first < 0 {
-		return nil, nil
-	}
+	first := wanted(most)
 	prefix := b.prefix
 	if under != "" {
 		prefix += under + "/"

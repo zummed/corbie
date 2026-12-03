@@ -176,21 +176,20 @@ func (f *directory) Write(ctx context.Context, name string, value io.Reader, how
 	// ones, and a write can wait a long time for the lock. A value held
 	// whole is written again.
 	for range 3 {
-		var end func()
-		if end, err = startChange(ctx); err != nil {
+		var t turn
+		if err = t.take(ctx); err != nil {
 			return false, err
 		}
 		var tmp string
-		tmp, err = writeTemp(filepath.Dir(path), func(w io.Writer) (err error) {
-			end, err = fill(ctx, w, head, rest, end)
-			return err
+		tmp, err = writeTemp(filepath.Dir(path), func(w io.Writer) error {
+			return fill(ctx, w, head, rest, &t)
 		})
 		if err == nil {
 			tempWritten(tmp)
 			done, err = f.place(ctx, tmp, path, how)
 		}
-		end()
-		if !gone(err) || more {
+		t.give()
+		if !gone(err) || rest != nil {
 			break
 		}
 	}
@@ -200,29 +199,46 @@ func (f *directory) Write(ctx context.Context, name string, value io.Reader, how
 	return done, err
 }
 
-// fill writes head into w, and then the rest of the value, which r gives,
-// a piece at a time. It is called with a turn to change a directory, which
-// end ends. The turn is given back while each further piece is read: the
+// turn is one write's turn to change a directory.
+type turn struct{ end func() }
+
+// take waits for the turn.
+func (t *turn) take(ctx context.Context) (err error) {
+	t.end, err = startChange(ctx)
+	return err
+}
+
+// give gives the turn back, if it is held.
+func (t *turn) give() {
+	if t.end != nil {
+		t.end()
+		t.end = nil
+	}
+}
+
+// fill writes head into w, then the rest of the value, which r gives, a
+// piece at a time. It gives back its turn while it reads each piece: the
 // value can come from another computer, which sends it as slowly as it
-// likes. It gives the func that ends the turn it holds at the end, which is
-// kept until the value is placed.
-func fill(ctx context.Context, w io.Writer, head []byte, r io.Reader, end func()) (func(), error) {
+// likes. It holds the turn again when it returns without an error.
+func fill(ctx context.Context, w io.Writer, head []byte, r io.Reader, t *turn) error {
 	if _, err := w.Write(head); err != nil || r == nil {
-		return end, err
+		return err
 	}
 	buf := make([]byte, piece)
 	for {
-		end()
+		t.give()
 		n, rerr := io.ReadFull(r, buf)
-		if rerr != nil && rerr != io.EOF && rerr != io.ErrUnexpectedEOF {
-			return func() {}, rerr
+		if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+			return rerr
 		}
-		var err error
-		if end, err = startChange(ctx); err != nil {
-			return func() {}, err
+		if err := t.take(ctx); err != nil {
+			return err
 		}
-		if _, err = w.Write(buf[:n]); rerr != nil || err != nil {
-			return end, err
+		if _, err := w.Write(buf[:n]); err != nil {
+			return err
+		}
+		if rerr != nil {
+			return nil
 		}
 	}
 }
@@ -379,10 +395,10 @@ func (f *directory) Delete(ctx context.Context, name string, how How) (bool, err
 func (f *directory) List(ctx context.Context, under string, most int) ([]Listed, error) {
 	var names []string
 	var err error
-	if most == 0 {
+	if first := wanted(most); first == 0 {
 		names, err = f.names(ctx, under)
 	} else {
-		names, err = f.first(ctx, under, max(min(most, listMost), 0))
+		names, err = f.first(ctx, under, first)
 	}
 	if err != nil {
 		return nil, err

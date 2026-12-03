@@ -308,7 +308,7 @@ func (l link) List(ctx context.Context, under string, most int) ([]store.Listed,
 	if err := l.c.begin(under, false); err != nil {
 		return nil, err
 	}
-	return l.inner.List(context.WithoutCancel(ctx), under, 0)
+	return l.inner.List(context.WithoutCancel(ctx), under, most)
 }
 
 // A bucket does not tell a copy what another has written.

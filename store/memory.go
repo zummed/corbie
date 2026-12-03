@@ -146,8 +146,8 @@ func (s memoryAs) List(ctx context.Context, under string, most int) ([]Listed, e
 	}
 	slices.SortFunc(listed, func(a, b Listed) int { return strings.Compare(a.Name, b.Name) })
 	s.m.note(Op{Party: s.p, Act: ActList, Name: under, Done: true})
-	if most != 0 {
-		listed = listed[:max(min(len(listed), most, listMost), 0)]
+	if first := wanted(most); first > 0 {
+		listed = listed[:min(len(listed), first)]
 	}
 	return listed, nil
 }

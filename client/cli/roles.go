@@ -356,7 +356,7 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 							}
 						}
 						if !opened {
-							if s, err = e.Open(t.Store, id, t.Card); err != nil {
+							if s, err = e.Open(identity.Party{ID: id, Controller: t.Card, Store: t.Store}); err != nil {
 								return nil, fmt.Errorf("the store of the controller %q: %w", t.Card.Name, err)
 							}
 							stores[t.Store] = s

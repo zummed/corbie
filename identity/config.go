@@ -322,3 +322,62 @@ func (c Config) TrustList(kind Kind) ([]Trust, error) {
 	slices.SortFunc(all, func(a, b Trust) int { return strings.Compare(a.Card.Name, b.Card.Name) })
 	return all, nil
 }
+
+// A Party is a party of a config as it opens a store: its identity, nil for
+// a client with none, the controller it works with, and the address of that
+// controller's store the config records.
+type Party struct {
+	ID         *Identity
+	Controller Card
+	Store      string
+}
+
+// ErrTrustsNone is the error of a config whose client trusts no controller.
+var ErrTrustsNone = errors.New("this computer's client trusts no controller yet: corbie init sets one computer up, and corbie client trust takes a controller's card")
+
+// Party gives the config's controller, or its client with the controller it
+// trusts. A runner works with each controller it trusts, and is refused.
+func (c Config) Party(ctx context.Context, kind Kind) (Party, error) {
+	switch kind {
+	case Controller:
+		return c.controller(ctx)
+	case Client:
+		return c.client(ctx)
+	}
+	return Party{}, fmt.Errorf("a %s has a party for each controller it trusts, not one", kind)
+}
+
+// controller gives the config's controller at the store it records.
+func (c Config) controller(ctx context.Context) (Party, error) {
+	id, err := c.Load(ctx, Controller)
+	if err != nil {
+		return Party{}, err
+	}
+	address, err := c.ControllerStore()
+	if err != nil {
+		return Party{}, err
+	}
+	return Party{ID: id, Controller: id.Card, Store: address}, nil
+}
+
+// client gives the config's client with the controller it trusts, the last
+// by name where it trusts several. With no identity it is a viewer.
+func (c Config) client(ctx context.Context) (Party, error) {
+	trusted, err := c.TrustList(Client)
+	if err != nil {
+		return Party{}, err
+	}
+	var p Party
+	for _, t := range trusted {
+		if t.Trusted() {
+			p.Controller, p.Store = t.Card, t.Store
+		}
+	}
+	if p.Controller.IsZero() {
+		return Party{}, ErrTrustsNone
+	}
+	if c.Has(Client) {
+		p.ID, err = c.Load(ctx, Client)
+	}
+	return p, err
+}

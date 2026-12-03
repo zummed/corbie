@@ -550,13 +550,12 @@ func (e *Env) Address() string {
 	return e.asked[len(e.asked)-1]
 }
 
-// Open opens the store the command uses: the one --store names, or else
-// the one CORBIE_STORE names, or else recorded. It refuses a store whose
-// layout this Corbie does not know. A directory another computer serves is
-// opened as a party: as is the party's identity, and ctl the card of the
-// controller whose computer serves it.
-func (e *Env) Open(recorded string, as *identity.Identity, ctl identity.Card) (store.Store, error) {
-	address, err := e.address(recorded)
+// Open opens the store a party uses: the one --store names, or else the one
+// CORBIE_STORE names, or else the party's. It refuses a store whose layout
+// this Corbie does not know. A directory another computer serves is opened
+// as the party: with its identity, from the computer of its controller.
+func (e *Env) Open(p identity.Party) (store.Store, error) {
+	address, err := e.address(p.Store)
 	if err != nil {
 		return nil, err
 	}
@@ -567,33 +566,33 @@ func (e *Env) Open(recorded string, as *identity.Identity, ctl identity.Card) (s
 	}
 	var s store.Store
 	switch {
-	case store.IsDirectory(address) && as != nil && ctl.SignKey() != nil:
+	case store.IsDirectory(address) && p.ID != nil && p.Controller.SignKey() != nil:
 		// A party on the computer that holds a directory uses it as it is
 		// while it has one member, and through the members' servers once
 		// it has more.
 		var dir string
 		var proof tls.Certificate
 		if dir, err = store.DirectoryAt(address); err == nil {
-			if proof, err = as.Proof(); err == nil {
-				s, err = store.OpenLocal(dir, e.member(), as.Name, proof, ctl.SignKey())
+			if proof, err = p.ID.Proof(); err == nil {
+				s, err = store.OpenLocal(dir, e.member(), p.ID.Name, proof, p.Controller.SignKey())
 			}
 		}
 	case !store.IsServed(address):
 		s, err = store.Open(address)
-	case as == nil:
+	case p.ID == nil:
 		return nil, fmt.Errorf("a directory another computer serves is read only by a runner or a client with an identity: corbie client card makes one, to be enrolled")
-	case as.Kind == identity.Controller:
+	case p.ID.Kind == identity.Controller:
 		return nil, fmt.Errorf("a controller uses its directory directly, on the computer that serves it: its store is the directory, not %q", address)
 	default:
 		// The members' addresses, as a member names them, are saved where
 		// the address came from this party's trust.
 		var moved func(string)
-		if address == recorded {
-			moved = func(now string) { e.moved(as.Kind, ctl.Name, recorded, now) }
+		if address == p.Store {
+			moved = func(now string) { e.moved(p.ID.Kind, p.Controller.Name, p.Store, now) }
 		}
 		var proof tls.Certificate
-		if proof, err = as.Proof(); err == nil {
-			s, err = store.OpenServed(address, as.Name, proof, ctl.SignKey(), moved)
+		if proof, err = p.ID.Proof(); err == nil {
+			s, err = store.OpenServed(address, p.ID.Name, proof, p.Controller.SignKey(), moved)
 		}
 	}
 	if err != nil {
@@ -622,30 +621,15 @@ func (e *Env) Client() (*client.Client, error) {
 
 // clientOf gives the client of a config.
 func (e *Env) clientOf(cfg identity.Config) (*client.Client, error) {
-	trusted, err := cfg.TrustList(identity.Client)
+	p, err := cfg.Party(e.ctx, identity.Client)
 	if err != nil {
 		return nil, err
 	}
-	var held *identity.Trust
-	for i := range trusted {
-		if trusted[i].Trusted() {
-			held = &trusted[i]
-		}
-	}
-	if held == nil {
-		return nil, fmt.Errorf("this computer's client trusts no controller yet: corbie init sets one computer up, and corbie client trust takes a controller's card")
-	}
-	var id *identity.Identity
-	if cfg.Has(identity.Client) {
-		if id, err = cfg.Load(e.ctx, identity.Client); err != nil {
-			return nil, err
-		}
-	}
-	s, err := e.Open(held.Store, id, held.Card)
+	s, err := e.Open(p)
 	if err != nil {
 		return nil, err
 	}
-	return client.New(id, held.Card, s), nil
+	return client.New(p.ID, p.Controller, s), nil
 }
 
 // Controller gives the controller of this config and its store.
@@ -654,16 +638,12 @@ func (e *Env) Controller() (*identity.Identity, store.Store, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	id, err := cfg.Load(e.ctx, identity.Controller)
+	p, err := cfg.Party(e.ctx, identity.Controller)
 	if err != nil {
 		return nil, nil, err
 	}
-	recorded, err := cfg.ControllerStore()
-	if err != nil {
-		return nil, nil, err
-	}
-	s, err := e.Open(recorded, id, id.Card)
-	return id, s, err
+	s, err := e.Open(p)
+	return p.ID, s, err
 }
 
 // columns is how wide the help of corbie and of a group of commands is.

@@ -143,7 +143,7 @@ func (p *pass) noteCarried(id string, step, asks int) error {
 	if err != nil {
 		return err
 	}
-	_, _, err = store.WriteForward(p.ctx, p.store, at, data, func(there []byte) (bool, error) {
+	_, err = store.WriteForward(p.ctx, p.store, at, data, func(there []byte) (bool, error) {
 		var note carriedNote
 		_, err := identity.Read(there, at, p.c.ID.Card, nil, &note)
 		return err == nil && (note.Step > step || note.Step == step && note.Asks >= asks), nil
@@ -696,15 +696,14 @@ func (p *pass) head(id string, step *run.Step) error {
 
 // forward writes a head only-if-unchanged and only forward: a head already
 // at the step or past it stays. It says whether there was no head before.
-func (p *pass) forward(at string, head *run.Head) (made bool, err error) {
+func (p *pass) forward(at string, head *run.Head) (bool, error) {
 	signed, err := p.c.ID.Write(at, p.now, noEnd, head)
 	if err != nil {
 		return false, err
 	}
-	_, made, err = store.WriteForward(p.ctx, p.store, at, signed, func(there []byte) (bool, error) {
+	return store.WriteForward(p.ctx, p.store, at, signed, func(there []byte) (bool, error) {
 		var current run.Head
 		_, err := identity.Read(there, at, p.c.ID.Card, nil, &current)
 		return err == nil && current.Step >= head.Step, nil
 	})
-	return made, err
 }

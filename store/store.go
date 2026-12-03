@@ -118,25 +118,25 @@ func (h How) String() string {
 }
 
 // WriteForward writes value under name only forward: only-if-new where
-// nothing is there, and only-if-unchanged over a value asFar says is behind
-// it. A value asFar says is as far on stays. Where another write lands
-// between the read and the write, it reads again and asks asFar again. It
-// says whether it wrote, and made whether nothing was there before.
-func WriteForward(ctx context.Context, s Store, name string, value []byte, asFar func(there []byte) (bool, error)) (wrote, made bool, err error) {
+// nothing is there, and only-if-unchanged where keep gives false for the
+// value there. Where keep gives true, the value there stays as it is. Where
+// another value is written between the read and the write, it reads again
+// and asks keep again. It says whether nothing was there and it wrote value.
+func WriteForward(ctx context.Context, s Store, name string, value []byte, keep func(there []byte) (bool, error)) (bool, error) {
 	for {
 		there, mark, err := s.Read(ctx, name)
 		if err != nil {
-			return false, false, err
+			return false, err
 		}
 		how := OnlyIfNew
 		if mark != None {
-			if far, err := asFar(there); err != nil || far {
-				return false, false, err
+			if kept, err := keep(there); err != nil || kept {
+				return false, err
 			}
 			how = OnlyIfUnchanged(mark)
 		}
 		if wrote, err := s.Write(ctx, name, value, how); err != nil || wrote {
-			return wrote, wrote && mark == None, err
+			return wrote && mark == None, err
 		}
 	}
 }

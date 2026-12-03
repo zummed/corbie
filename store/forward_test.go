@@ -31,8 +31,8 @@ func (b *between) Write(ctx context.Context, name string, value []byte, how How)
 	return b.Store.Write(ctx, name, value, how)
 }
 
-// asFarAs says whether the number there is n or more.
-func asFarAs(n int) func(there []byte) (bool, error) {
+// keepFrom keeps a number there that is n or more.
+func keepFrom(n int) func(there []byte) (bool, error) {
 	return func(there []byte) (bool, error) {
 		at, err := strconv.Atoi(string(there))
 		return at >= n, err
@@ -41,18 +41,18 @@ func asFarAs(n int) func(there []byte) (bool, error) {
 
 func TestWriteForward(t *testing.T) {
 	cases := []struct {
-		name         string
-		there, lands string // what is there first, and what lands between the read and the write
-		wrote, made  bool
-		after        string
-		reads        int
+		name           string
+		there, between string // what is there first, and what is written between the read and the write
+		made           bool
+		after          string
+		reads          int
 	}{
-		{name: "nothing there", wrote: true, made: true, after: "2", reads: 1},
+		{name: "nothing there", made: true, after: "2", reads: 1},
 		{name: "as far on", there: "2", after: "2", reads: 1},
 		{name: "further on", there: "3", after: "3", reads: 1},
-		{name: "behind", there: "1", wrote: true, after: "2", reads: 1},
-		{name: "further on lands", there: "1", lands: "3", after: "3", reads: 2},
-		{name: "behind lands", lands: "1", wrote: true, after: "2", reads: 2},
+		{name: "behind", there: "1", after: "2", reads: 1},
+		{name: "further on written between", there: "1", between: "3", after: "3", reads: 2},
+		{name: "behind written between", between: "1", after: "2", reads: 2},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -62,15 +62,15 @@ func TestWriteForward(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if c.lands != "" {
-				s.value = []byte(c.lands)
+			if c.between != "" {
+				s.value = []byte(c.between)
 			}
-			wrote, made, err := WriteForward(ctx, s, "n", []byte("2"), asFarAs(2))
+			made, err := WriteForward(ctx, s, "n", []byte("2"), keepFrom(2))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if wrote != c.wrote || made != c.made {
-				t.Errorf("wrote %v, made %v; want %v, %v", wrote, made, c.wrote, c.made)
+			if made != c.made {
+				t.Errorf("made %v; want %v", made, c.made)
 			}
 			if s.reads != c.reads {
 				t.Errorf("read %d times; want %d", s.reads, c.reads)
@@ -83,14 +83,14 @@ func TestWriteForward(t *testing.T) {
 	}
 }
 
-func TestWriteForwardGivesTheTestsError(t *testing.T) {
+func TestWriteForwardGivesKeepsError(t *testing.T) {
 	s := NewMemory().As(Party{Kind: Owner})
 	if _, err := s.Write(ctx, "n", []byte("not a number"), Overwrite); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := WriteForward(ctx, s, "n", []byte("2"), asFarAs(2))
+	_, err := WriteForward(ctx, s, "n", []byte("2"), keepFrom(2))
 	var num *strconv.NumError
 	if !errors.As(err, &num) {
-		t.Fatalf("err %v; want the test's", err)
+		t.Fatalf("err %v; want keep's", err)
 	}
 }

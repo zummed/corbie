@@ -117,23 +117,27 @@ func keys(ctx context.Context, env Env, at string) ([]string, error) {
 // It gives the run that has the key where that is another and replace is
 // false: it is running, or its start is waiting. A file that names the
 // run is its own, and one whose run has ended, or never began, is replaced.
-func (w *writer) claim(id string, at slot, start string, replaces []string, replace bool) (holder string, err error) {
+func (w *writer) claim(id string, at slot, start string, replaces []string, replace bool) (string, error) {
 	name := store.Key(w.ctl, at.at, at.name)
 	data, err := w.env.ID.Write(name, w.env.Now, time.Time{}, keyFile{Key: at.name, Run: id, Start: start, Replaces: replaces}, w.env.ID.Card)
 	if err != nil {
 		return "", err
 	}
-	_, _, err = store.WriteForward(w.ctx, w.env.Store, name, data, func(there []byte) (bool, error) {
+	holder := ""
+	_, err = store.WriteForward(w.ctx, w.env.Store, name, data, func(there []byte) (bool, error) {
 		file, err := openKey(w.env, there, name, at.name)
 		switch {
 		case altered(err):
 			return false, nil
-		case err != nil || file.Run == id:
-			return true, err
+		case err != nil:
+			return false, err
+		case file.Run == id:
+			return true, nil
 		case replace:
 			return false, nil
 		}
 		live, err := w.live(file)
+		// A live holder is kept, which ends WriteForward's loop.
 		if live {
 			holder = file.Run
 		}

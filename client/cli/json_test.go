@@ -241,10 +241,18 @@ func Test_client_start_and_cancel_print_receipts_in_json(t *testing.T) {
 		out != `[{"taken":true,"id":`+b+`},{"taken":true,"id":`+a+`}]`+"\n" {
 		t.Fatalf("run cancel /d/door --json printed %q", out)
 	}
-	// A run cancelled a moment ago may still be listed as running, and its
-	// second cancel refused.
+	// With no run running there, the command says so on standard error.
 	until(t, "no run running at /d/door", func() bool {
-		status, out, _ := m.run("", "run", "cancel", "/d/door", "--json")
-		return status == 0 && out == "[]\n"
+		return !strings.Contains(m.ok("", "run", "ls"), "running")
 	})
+	for _, flags := range [][]string{{"--json"}, nil} {
+		status, out, said := m.run("", append([]string{"run", "cancel", "/d/door"}, flags...)...)
+		want := "[]\n"
+		if flags == nil {
+			want = ""
+		}
+		if status != 0 || out != want || said != "no run of this client's is running at /d/door\n" {
+			t.Errorf("run cancel /d/door %v with no run running ended %d, printed %q and said %q", flags, status, out, said)
+		}
+	}
 }

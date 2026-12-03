@@ -561,12 +561,15 @@ func refusal(a page.Answer) string {
 
 // receipt is an action's answer in words: taken, for an event whether the
 // machine acted on it and the run that took it, for a start the run it
-// started, and for a cancel at a location each run it cancelled.
+// started, and for a cancel at a location each run it cancelled, or what the
+// command said when it cancelled none.
 func receipt(a page.Answer) string {
 	each, list := receipts(a)
 	switch {
-	case list:
+	case list && len(each) > 0:
 		return eachRun(each)
+	case list:
+		return strings.TrimSpace(a.Said)
 	case len(each) == 1 && each[0].ID != "":
 		return "started " + each[0].ID
 	case len(each) == 1:

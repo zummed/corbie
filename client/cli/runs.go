@@ -1608,10 +1608,10 @@ func (e *Env) cancelAt(location, lifeText string) error {
 	if len(receipts) == 0 && keyed {
 		return fmt.Errorf("no run of this client's is running at %s", location)
 	}
+	if len(receipts) == 0 {
+		e.Say("no run of this client's is running at %s", location)
+	}
 	text := func() string {
-		if len(receipts) == 0 {
-			return "no run of this client's is running at " + location + "\n"
-		}
 		var lines strings.Builder
 		for _, r := range receipts {
 			lines.WriteString(r.ID + "  " + r.Text() + "\n")

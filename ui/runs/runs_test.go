@@ -406,7 +406,7 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 			return page.Answer{Status: 1, Out: `[{"taken":true,"id":"lab-client/5"},{"taken":false,"refused":"lab-client/6 has ended","id":"lab-client/6"}]`}
 		}
 		if c.Words[1] == "cancel" && c.Args[0] == "/home/rooms/empty" {
-			return page.Answer{Out: `[]`}
+			return page.Answer{Out: `[]`, Said: "no run of this client's is running at /home/rooms/empty\n"}
 		}
 		if c.Words[1] == "cancel" {
 			return page.Answer{Out: `[{"taken":true,"id":"lab-client/1"},{"taken":true,"id":"lab-client/2"}]`}

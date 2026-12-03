@@ -157,7 +157,7 @@ Following from a terminal is one flag, `--watch`. It prints what the command pri
 /home/chats#alice     the running run of key alice at a keyed location
 ```
 
-`run cancel <location>` prints a line for each run it cancelled, `<id>  taken` or `<id>  refused: <reason>`, and fails when one was refused. With `--json` it prints a list of their receipts, each with the run's ID as `id`, and an empty list when no run was running there.
+`run cancel <location>` prints a line for each run it cancelled, `<id>  taken` or `<id>  refused: <reason>`, and fails when one was refused. With `--json` it prints a list of their receipts, each with the run's ID as `id`. When no run is running there, it says `no run of this client's is running at <location>` on standard error, and with `--json` prints an empty list.
 
 `run send` to a key with no running run starts one, as the file's `lifetime: keyed` says, and `run send` to a transient location starts a new run of it. A client sends to the runs of its own trees with no `send:` entry, and only it cancels them. A send to another tree needs `send:` in the client's ceiling and `client:<its name>` in the receiver's `receive:` (see permission.md).
 
@@ -169,7 +169,7 @@ For a run a script's error failed, `run show` prints `thrown at:` and the place 
 - In `--json`, a listing's row and `run show` give `cause`, and each step of a record gives the cause of each event and the run's `state` (see run.md).
 - `run show` prints one step, one job's input and output, or the definition, saves a result's files to a directory, and with `--wait` stays until the run ends and prints its result.
 
-`run start <location>` sends a start. Once the start is taken it prints the run's ID; a refused start prints the refusal and fails. With `--json` it prints the start's receipt with the run's ID, as a gateway answers a start: `{"taken": true, "id": "<id>"}`, or `{"taken": false, "refused": "<reason>", "id": "<id>"}`. `run start --wait` then waits for the run and `run start --watch` follows it.
+`run start <location>` sends a start. Once the start is taken it prints the run's ID; a refused start prints the refusal and fails. With `--json` it prints the start's receipt with the run's ID, as a gateway answers a start: `{"taken": true, "id": "<id>"}`, or `{"taken": false, "refused": "<reason>", "id": "<id>"}`. `run start --wait` then waits for the run and `run start --watch` follows it, and with `--json` a taken start prints the run in place of its receipt.
 
 The tree's client starts a transient location with no `send:` entry. Another client's start is a call:
 

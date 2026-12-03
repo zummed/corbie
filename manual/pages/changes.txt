@@ -78,9 +78,14 @@ error of a `*client.Refused` give these lines.
 
 `corbie run start --json` prints `{"taken": true, "id": "<id>"}`, and for a
 refused start `{"taken": false, "refused": "<reason>", "id": "<id>"}`, as the
-gateway answers a start. `corbie run cancel <location> --json` prints a list
-of the same, one for each run it cancelled, in place of lines of text. A Go
-program reads each as a `client.RunReceipt`.
+gateway answers a start. With `--wait` or `--watch`, a start that is taken
+prints the run, as before. A Go program reads each as a `client.RunReceipt`.
+
+- `corbie run cancel <location> --json` prints a list of the same, one for
+  each run it cancelled, in place of lines of text.
+- With no run running at the location, `corbie run cancel <location>` says
+  `no run of this client's is running at <location>` on standard error, and
+  with `--json` prints `[]`.
 
 After 0.47.0
 ------------

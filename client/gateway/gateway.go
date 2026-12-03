@@ -382,13 +382,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 	if err != nil {
 		err = ofRun{id, err}
 	}
-	reply(w, started{receipt, id}, err)
-}
-
-// started is the answer to a start: its receipt, and the run's ID.
-type started struct {
-	*run.Receipt
-	ID string `json:"id"`
+	reply(w, client.RunReceipt{Receipt: receipt, ID: id}, err)
 }
 
 // waitLimit is the limit a wait gives itself, as ?wait=30s, or none.

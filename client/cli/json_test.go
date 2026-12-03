@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -203,4 +204,47 @@ states:
 			t.Errorf("corbie %s was not tried with --json", c.Name)
 		}
 	}
+}
+
+// run start --json prints the start's receipt with the run's ID, taken or
+// refused, and run cancel /location --json a list of them, one for each run
+// it cancelled.
+func Test_client_start_and_cancel_print_receipts_in_json(t *testing.T) {
+	m, _ := working(t, "all")
+	// A file with a problem leaves nothing recorded at its location, where a
+	// start is refused.
+	m.run("", "run", "submit", files(t, map[string]string{
+		"door.yaml":   "statechart: door\ninitial: closed\nstates:\n  closed: { on: { open: opened } }\n  opened: { end: done }\n",
+		"broken.yaml": "flow: broken\nstages: 3\n",
+	}), "--at", "/d")
+	id := regexp.MustCompile(`"box-client/[^"]+"`)
+	started := func(out string) string {
+		t.Helper()
+		if !regexp.MustCompile(`^\{"taken":true,"id":"box-client/[^"]+"\}\n$`).MatchString(out) {
+			t.Fatalf("a start taken printed %q", out)
+		}
+		return id.FindString(out)
+	}
+	a := started(m.ok("", "run", "start", "/d/door", "--json"))
+	b := started(m.ok("", "run", "start", "/d/door", "--json"))
+	for _, wait := range [][]string{nil, {"--wait"}} {
+		status, out, _ := m.run("", append([]string{"run", "start", "/d/broken", "--json"}, wait...)...)
+		if status != 1 || !regexp.MustCompile(`^\{"taken":false,"refused":"nothing is recorded at /d/broken[^"]*","id":"box-client/[^"]+"\}\n$`).MatchString(out) {
+			t.Errorf("a start refused, with %v, ended %d and printed %q", wait, status, out)
+		}
+	}
+	until(t, "both runs running", func() bool {
+		return strings.Count(m.ok("", "run", "ls"), "running") == 2
+	})
+	out := m.ok("", "run", "cancel", "/d/door", "--json")
+	if out != `[{"taken":true,"id":`+a+`},{"taken":true,"id":`+b+`}]`+"\n" &&
+		out != `[{"taken":true,"id":`+b+`},{"taken":true,"id":`+a+`}]`+"\n" {
+		t.Fatalf("run cancel /d/door --json printed %q", out)
+	}
+	// A run cancelled a moment ago may still be listed as running, and its
+	// second cancel refused.
+	until(t, "no run running at /d/door", func() bool {
+		status, out, _ := m.run("", "run", "cancel", "/d/door", "--json")
+		return status == 0 && out == "[]\n"
+	})
 }

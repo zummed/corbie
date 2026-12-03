@@ -595,13 +595,15 @@ func cmdRunStart(e *Env, args []string) error {
 // take a start sent with the life given. It prints the refusal, or the run's
 // ID, or with --wait or --watch stays until the run ends.
 func (e *Env) started(c *client.Client, sent client.Sent, s *starting, life time.Duration) error {
-	if _, err := e.taken(sent, life, receiptOf); err != nil {
+	id := sent.Run
+	withID := func(r *run.Receipt) any { return client.RunReceipt{Receipt: r, ID: id} }
+	receipt, err := e.taken(sent, life, withID)
+	if err != nil {
 		return err
 	}
-	id := sent.Run
 	if !s.wait && !s.watch {
 		// The ID and nothing else: other commands take it.
-		return e.Print(map[string]string{"id": id}, func() string { return id + "\n" })
+		return e.Print(withID(receipt), func() string { return id + "\n" })
 	}
 	e.Say("%s", id)
 	return e.await(c, id, s.watch, false)
@@ -1582,34 +1584,41 @@ func (e *Env) cancelAt(location, lifeText string) error {
 	if err != nil {
 		return err
 	}
-	var lines []string
+	receipts := []client.RunReceipt{}
 	refused := false
 	for _, r := range runs {
 		sent, err := c.Cancel(e.ctx, r.ID, life)
 		if err != nil {
 			return err
 		}
-		line := r.ID + "  taken"
-		err = e.waiting(life, func() error {
-			_, err := sent.Wait(e.ctx)
+		var receipt *run.Receipt
+		err = e.waiting(life, func() (err error) {
+			receipt, err = sent.Wait(e.ctx)
 			return err
 		})
 		var refusedCancel *client.Refused
 		switch {
 		case errors.As(err, &refusedCancel):
-			line, refused = r.ID+"  "+refusedCancel.Error(), true
+			receipt, refused = refusedCancel.Receipt, true
 		case err != nil:
 			return err
 		}
-		lines = append(lines, line)
+		receipts = append(receipts, client.RunReceipt{Receipt: receipt, ID: r.ID})
 	}
-	if len(lines) == 0 && keyed {
+	if len(receipts) == 0 && keyed {
 		return fmt.Errorf("no run of this client's is running at %s", location)
 	}
-	if len(lines) == 0 {
-		lines = []string{"no run of this client's is running at " + location}
+	text := func() string {
+		if len(receipts) == 0 {
+			return "no run of this client's is running at " + location + "\n"
+		}
+		var lines strings.Builder
+		for _, r := range receipts {
+			lines.WriteString(r.ID + "  " + r.Text() + "\n")
+		}
+		return lines.String()
 	}
-	if err := e.Print(lines, func() string { return strings.Join(lines, "\n") + "\n" }); err != nil {
+	if err := e.Print(receipts, text); err != nil {
 		return err
 	}
 	if refused {

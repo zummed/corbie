@@ -17,7 +17,6 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/page"
 )
@@ -550,14 +549,12 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request) {
 // gives, in words, for a cancel at a location each run's line, or its error
 // as it printed it.
 func refusal(a page.Answer) string {
-	out := []byte(strings.TrimSpace(a.Out))
-	var each []string
-	var got run.Receipt
+	each, list := receipts(a)
 	switch {
-	case json.Unmarshal(out, &each) == nil && len(each) > 0:
-		return strings.Join(each, "; ")
-	case json.Unmarshal(out, &got) == nil && !got.Taken && got.Refused != "":
-		return got.Text()
+	case list && len(each) > 0:
+		return eachRun(each)
+	case len(each) == 1 && !each[0].Taken:
+		return each[0].Text()
 	}
 	return a.Error()
 }
@@ -566,25 +563,41 @@ func refusal(a page.Answer) string {
 // machine acted on it and the run that took it, for a start the run it
 // started, and for a cancel at a location each run it cancelled.
 func receipt(a page.Answer) string {
-	var got struct {
-		ID    string `json:"id"`
-		Taken *bool  `json:"taken"`
-	}
-	var each []string
-	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &each) == nil {
-		return strings.Join(each, "; ")
-	}
-	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &got) != nil {
-		return strings.TrimSpace(a.Said + "\n" + a.Out)
-	}
-	var taken run.Receipt
+	each, list := receipts(a)
 	switch {
-	case got.ID != "":
-		return "started " + got.ID
-	case got.Taken != nil && json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &taken) == nil:
-		return taken.Text()
+	case list:
+		return eachRun(each)
+	case len(each) == 1 && each[0].ID != "":
+		return "started " + each[0].ID
+	case len(each) == 1:
+		return each[0].Text()
 	}
-	return strings.TrimSpace(a.Said)
+	return strings.TrimSpace(a.Said + "\n" + a.Out)
+}
+
+// receipts reads the receipts a command printed as JSON: one, with the
+// run's ID for a start, or a list of them, one for each run a cancel at a
+// location cancelled.
+func receipts(a page.Answer) (each []client.RunReceipt, list bool) {
+	out := []byte(strings.TrimSpace(a.Out))
+	if json.Unmarshal(out, &each) == nil {
+		return each, true
+	}
+	var one client.RunReceipt
+	if json.Unmarshal(out, &one) != nil || one.Receipt == nil {
+		return nil, false
+	}
+	return []client.RunReceipt{one}, false
+}
+
+// eachRun gives each run's receipt as the command prints it, its ID beside
+// its receipt in words, on one line.
+func eachRun(each []client.RunReceipt) string {
+	said := make([]string, len(each))
+	for i, r := range each {
+		said[i] = r.ID + "  " + r.Text()
+	}
+	return strings.Join(said, "; ")
 }
 
 // jsonOf reads a value typed as JSON and gives it written out again, so a

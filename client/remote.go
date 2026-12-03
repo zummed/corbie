@@ -224,14 +224,11 @@ func (r *remote) start(ctx context.Context, c *Client, start Start) (Sent, error
 	}
 	defer func() { _ = resp.Body.Close() }()
 	// The gateway answers with the start's receipt and the run's name.
-	var started struct {
-		run.Receipt
-		ID string `json:"id"`
-	}
+	var started RunReceipt
 	if err := json.UnmarshalRead(resp.Body, &started); err != nil {
 		return Sent{}, err
 	}
-	return Sent{Run: started.ID, c: c, answer: &started.Receipt}, nil
+	return Sent{Run: started.ID, c: c, answer: started.Receipt}, nil
 }
 
 func (r *remote) submit(ctx context.Context, c *Client, tree *Tree, life time.Duration) (Sent, error) {

@@ -403,19 +403,22 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 		}
 		calls = append(calls, c.String())
 		if c.Words[1] == "cancel" && c.Args[0] == "/home/rooms/stuck" {
-			return page.Answer{Status: 1, Out: `["lab-client/5  taken","lab-client/6  refused: lab-client/6 has ended"]`}
+			return page.Answer{Status: 1, Out: `[{"taken":true,"id":"lab-client/5"},{"taken":false,"refused":"lab-client/6 has ended","id":"lab-client/6"}]`}
+		}
+		if c.Words[1] == "cancel" && c.Args[0] == "/home/rooms/empty" {
+			return page.Answer{Out: `[]`}
 		}
 		if c.Words[1] == "cancel" {
-			return page.Answer{Out: `["lab-client/1  taken","lab-client/2  taken"]`}
+			return page.Answer{Out: `[{"taken":true,"id":"lab-client/1"},{"taken":true,"id":"lab-client/2"}]`}
 		}
 		if c.Words[1] == "start" && c.Args[0] == "/home/scenes/locked" {
-			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"send:/home/scenes/locked was refused","denied":{"status":"denied","error":"send:/home/scenes/locked was refused","refused":"send:/home/scenes/locked","layer":"the ceiling of the client \"lab-client\"","fix":"corbie controller enrol lab-client --allow send:/home/scenes/locked"}}`}
+			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"send:/home/scenes/locked was refused","denied":{"status":"denied","error":"send:/home/scenes/locked was refused","refused":"send:/home/scenes/locked","layer":"the ceiling of the client \"lab-client\"","fix":"corbie controller enrol lab-client --allow send:/home/scenes/locked"},"id":"lab-client/7"}`}
 		}
 		if c.Words[1] == "start" && c.Args[0] == "/home/scenes/marked" {
-			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"the definition failed its check","problems":[{"place":"stages.a","text":"a job needs approval"},{"place":"stages.b","text":"a job needs approval"}]}`}
+			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"the definition failed its check","problems":[{"place":"stages.a","text":"a job needs approval"},{"place":"stages.b","text":"a job needs approval"}],"id":"lab-client/8"}`}
 		}
 		if c.Words[1] == "start" {
-			return page.Answer{Out: `{"id":"lab-client/4"}`}
+			return page.Answer{Out: `{"taken":true,"id":"lab-client/4"}`}
 		}
 		if strings.HasSuffix(c.Args[0], "#full") {
 			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"/home/rooms/thermostat is at its limit of 3 runs"}`}
@@ -462,6 +465,10 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 	if w := post("cancel", url.Values{"at": {"/home/rooms/stuck"}}); w.Code != http.StatusConflict || w.Body.String() != "lab-client/5  taken; lab-client/6  refused: lab-client/6 has ended\n" {
 		t.Errorf("a refused Cancel every run here answered %d %q", w.Code, w.Body.String())
 	}
+	// A cancel at a location where no run is running cancels none.
+	if w := post("cancel", url.Values{"at": {"/home/rooms/empty"}}); w.Code != 200 || w.Body.String() != "no run of this client's is running at /home/rooms/empty" {
+		t.Errorf("Cancel every run here, with none running, answered %d %q", w.Code, w.Body.String())
+	}
 	want := []string{
 		"corbie run cancel /home/rooms/thermostat",
 		`corbie run send /home/rooms/thermostat#hall set {"target":20}`,
@@ -470,6 +477,7 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 		"corbie run start /home/scenes/locked",
 		"corbie run start /home/scenes/marked",
 		"corbie run cancel /home/rooms/stuck",
+		"corbie run cancel /home/rooms/empty",
 	}
 	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the actions ran\n%s", strings.Join(calls, "\n"))

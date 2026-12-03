@@ -630,6 +630,13 @@ type Sent struct {
 	answer *run.Receipt
 }
 
+// RunReceipt is the receipt of a message that names a run, with the run's
+// ID: a start's, and a cancel's.
+type RunReceipt struct {
+	*run.Receipt
+	ID string `json:"id"`
+}
+
 // Refused is a message the controller refused, with its receipt.
 type Refused struct {
 	Receipt *run.Receipt

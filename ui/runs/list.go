@@ -607,8 +607,13 @@ func (h *handler) atAct(w http.ResponseWriter, r *http.Request) {
 		page.Error(w, http.StatusConflict, refusal(answer))
 		return
 	}
+	said := receipt(answer)
+	if said == "" && r.PathValue("act") == "cancel" {
+		// A cancel at a location where no run is running cancels none.
+		said = "no run of this client's is running at " + at
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = fmt.Fprint(w, receipt(answer))
+	_, _ = fmt.Fprint(w, said)
 }
 
 // Steps keeps the latest step read of each run, by the step of its head it

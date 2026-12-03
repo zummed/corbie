@@ -76,6 +76,12 @@ lines under `refused:`, as `corbie run start` does. A start refused in the UI
 shows the same lines, or the definition's problems. `run.Receipt.Text` and the
 error of a `*client.Refused` give these lines.
 
+`corbie run start --json` prints `{"taken": true, "id": "<id>"}`, and for a
+refused start `{"taken": false, "refused": "<reason>", "id": "<id>"}`, as the
+gateway answers a start. `corbie run cancel <location> --json` prints a list
+of the same, one for each run it cancelled, in place of lines of text. A Go
+program reads each as a `client.RunReceipt`.
+
 After 0.47.0
 ------------
 

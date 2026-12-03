@@ -325,7 +325,10 @@ func Test_machine_definition_counted_as_stored(t *testing.T) {
 	if got := problems(t, src.String(), scripts); !strings.Contains(got, "the machine as it is stored is") {
 		t.Errorf("30,000 scripts: %.500s", got)
 	}
-	if took := time.Since(began); took > 2*time.Second {
+	// Refusing them takes under a second alone, and past 2 s on a shared
+	// runner beside the other packages' tests. Work that grows with the
+	// square of the scripts takes far longer than the bound.
+	if took := time.Since(began); took > 10*time.Second {
 		t.Errorf("refusing 30,000 scripts took %s", took)
 	}
 }

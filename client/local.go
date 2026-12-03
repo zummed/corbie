@@ -1,12 +1,14 @@
 package client
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -198,12 +200,27 @@ type Ticket struct {
 	Run, Name, Value string
 }
 
-// Unanswered gives each ticket a running run waits on.
+// Unanswered gives each ticket a running run waits on: a run's before
+// those of the runs below it, and an older run's before a newer one's.
 func (l *Local) Unanswered(ctx context.Context) ([]Ticket, error) {
 	runs, err := l.List(ctx, Filter{Status: run.Running})
 	if err != nil {
 		return nil, err
 	}
+	parent := map[string]string{}
+	for _, r := range runs {
+		parent[r.ID] = r.Parent
+	}
+	depth := func(id string) int {
+		n := 0
+		for p := parent[id]; p != ""; p = parent[p] {
+			n++
+		}
+		return n
+	}
+	slices.SortFunc(runs, func(a, b *Run) int {
+		return cmp.Or(cmp.Compare(depth(a.ID), depth(b.ID)), strings.Compare(a.ID, b.ID))
+	})
 	var tickets []Ticket
 	for _, r := range runs {
 		if len(r.Tickets) == 0 {

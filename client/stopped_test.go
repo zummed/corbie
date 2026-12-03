@@ -112,3 +112,31 @@ func Test_client_test_stops_when_nothing_can_move(t *testing.T) {
 		t.Errorf("a root waiting on a failed singleton gave %+v", failed)
 	}
 }
+
+// A run's ticket is given before the tickets of the runs it started, though
+// both were named in the same millisecond.
+func TestUnansweredParentFirst(t *testing.T) {
+	id, s := stopped(t, "/family", map[string]string{
+		"parent.yaml": `
+		statechart: parent
+		initial: waiting
+		states:
+		  waiting:
+		    ticket: a
+		    job: { machine: ./child.yaml }
+		    on: { a: finished }
+		  finished: { end: done }
+	`,
+		"child.yaml": `
+		statechart: child
+		initial: waiting
+		states:
+		  waiting:
+		    ticket: b
+		    on: { b: finished }
+		  finished: { end: done }
+	`}, "parent.yaml")
+	if len(s.Why) != 2 || !strings.Contains(s.Why[0], "the run "+id+" waits on the ticket a:") || !strings.Contains(s.Why[1], "waits on the ticket b:") {
+		t.Fatalf("a parent and its child waiting on tickets gave %q", s.Why)
+	}
+}

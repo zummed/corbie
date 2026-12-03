@@ -385,7 +385,7 @@ corbie test: each run still running waits on an event that nothing in this proce
   asker.yaml ran alone: give --in, the directory of the tree it is in
 ```
 
-At a terminal, and without `--json`, `corbie test` asks for a ticket's answer when nothing else can move its runs, replies with it, waits for the receipt, and goes on. It reads the answer as JSON where it parses and as text otherwise, as `corbie run reply` does, and an empty line answers with no value. It asks for one ticket at a time, since an earlier answer can end a run or move it out of the state that issued a ticket:
+At a terminal, and without `--json`, `corbie test` asks for a ticket's answer when nothing else can move its runs, replies with it, waits for the receipt, and goes on. It reads the answer as JSON where it parses and as text otherwise, as `corbie run reply` does, and an empty line answers with no value. It asks for one ticket at a time, since an earlier answer can end a run or move it out of the state that issued a ticket. A run's ticket comes before those of the runs below it, and an older run's before a newer one's:
 
 ```yaml
 statechart: ask

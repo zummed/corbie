@@ -32,10 +32,6 @@ A page is drawn in the browser by Solid, from the data of its parts. It shows wh
 
 The binary carries what a browser is given: the pages' scripts, the style, the fonts and Solid 2.0. There is no build step, and `go build` needs nothing but Go. A binary built with the tag `noui` leaves the UI out.
 
-The UI repeats code that Corbie's packages do not export. Each copy goes when its package exports it.
-
-- The name of the controller's note of a send in the sender's record: the send's message, then `.note` where it was not delivered, or `.moved.` and the end of the run's ID where its event went to another run.
-
 ## Reading these specs
 
 Each area below has an overview here, and the overviews are the authority. Its rules are in `rules/`, under the same headings, and say nothing the overview does not. Each area is one package of the code, under `ui/`.

@@ -10,6 +10,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -493,6 +494,64 @@ func (a *Ask) Why() string {
 		return ""
 	}
 	return cmp.Or(a.Text, "it is not running")
+}
+
+// NotDelivered joins what a note names and why it was not delivered, in the
+// controller's note to a sender that its send or its call was not delivered.
+const NotDelivered = " was not delivered: "
+
+// UndeliveredNote is the name of the controller's note to a sender that the
+// event or the call its message carried was not delivered.
+func UndeliveredNote(message string) string {
+	return message + ".note"
+}
+
+// MovedNote is the name of the controller's note to a sender that the event
+// its message carried went to the run with the ID, not the run it named.
+func MovedNote(message, to string) string {
+	return message + ".moved." + path.Base(to)
+}
+
+// A SendNote is the controller's note in a sender's record of an event the
+// sender sent to an address: why it was not delivered, or the run it went
+// to in place of the run the step named.
+type SendNote struct {
+	// Message is the message that sent the event.
+	Message string
+	// Why is why it was not delivered, or "".
+	Why string
+	// movedTo is the end of the ID of the run the event went to, or "".
+	movedTo string
+}
+
+// SendNote gives the note of a send that an event of a record is, or false
+// for any other event.
+func (a *Arrived) SendNote() (SendNote, bool) {
+	if !a.Own || a.Name != KindNote {
+		return SendNote{}, false
+	}
+	name := path.Base(a.Source)
+	if message, ok := strings.CutSuffix(name, ".note"); ok {
+		text, _ := a.Data.(string)
+		_, why, found := strings.Cut(text, NotDelivered)
+		if !found {
+			why = text
+		}
+		return SendNote{Message: message, Why: why}, true
+	}
+	if message, tail, ok := strings.Cut(name, ".moved."); ok {
+		return SendNote{Message: message, movedTo: tail}, true
+	}
+	return SendNote{}, false
+}
+
+// MovedTo gives the ID of the run the event went to, given the run the
+// step named, or "" for an event that did not go to another run.
+func (n SendNote) MovedTo(named string) string {
+	if n.movedTo == "" {
+		return ""
+	}
+	return named[:strings.LastIndexByte(named, '/')+1] + n.movedTo
 }
 
 // WakeTimer begins the name of a timer's wake: timer.<timer>~<step>, where

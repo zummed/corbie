@@ -221,15 +221,14 @@ func (c *Client) Undelivered(ctx context.Context) ([]Undelivered, error) {
 	var all []found
 	add := func(e Entry) {
 		for _, event := range e.Events {
-			text, _ := event.Data.(string)
-			if event.Own && event.Name == run.KindNote && strings.Contains(text, " was not delivered: ") {
-				name := event.Source[strings.LastIndexByte(event.Source, '/')+1:]
-				all = append(all, found{Undelivered: Undelivered{Text: text}, message: strings.TrimSuffix(name, ".note"), note: true})
+			if n, ok := event.SendNote(); ok && n.Why != "" {
+				text, _ := event.Data.(string)
+				all = append(all, found{Undelivered: Undelivered{Text: text}, message: n.Message, note: true})
 			}
 		}
 		for _, ask := range e.Asks {
 			if ask.Kind == run.AskEvent && ask.Undelivered {
-				text := fmt.Sprintf("the event %s sent to %s was not delivered: %s", ask.Event.Name, SentTo(&ask), ask.Why())
+				text := "the event " + ask.Event.Name + " sent to " + SentTo(&ask) + run.NotDelivered + ask.Why()
 				all = append(all, found{Undelivered: Undelivered{Text: text, Location: ask.Location}, message: ask.Message})
 			}
 		}

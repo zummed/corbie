@@ -18,7 +18,7 @@ func freePort(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	return l.Addr().String()
 }
 
@@ -100,7 +100,7 @@ func TestARunnerStartedBeforeItTrustsAController(t *testing.T) {
 	d, address := desk(t, "controller", "store")
 	gpu := machine{t, filepath.Join(t.TempDir(), "gpu")}
 	card := gpu.ok("", "runner", "card", "--name", "gpu")
-	said, _ := gpu.stays("start", "runner", "--interval", "20ms")
+	_, said := gpu.staying("start", "runner", "--interval", "20ms")
 	until(t, "the runner to say that it trusts no controller", func() bool {
 		return strings.Contains(said.String(), "trusts no controller yet")
 	})
@@ -126,7 +126,7 @@ func TestARunnerMadeAfterTheStart(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(d.config, "runner")); err != nil {
 		t.Fatal(err)
 	}
-	said, _ := d.stays("start")
+	_, said := d.staying("start")
 	until(t, "corbie start to say that the computer has no runner", func() bool {
 		return strings.Contains(said.String(), "has no runner yet")
 	})
@@ -156,6 +156,13 @@ func TestServingIsTheControllersComputersAndADirectorysOnly(t *testing.T) {
 	for _, listen := range []string{"[fe80::2013:aaff:fe7a:f91d%Ethernet4]:8372", "[fe80::1]:8372"} {
 		if status, _, said := plain.run("", "init", "store", "--listen", listen); status != 2 || !strings.Contains(said, "IPv6 link-local address") {
 			t.Fatalf("store --listen %s: %d %s", listen, status, said)
+		}
+	}
+	// One computer serves a directory: init store takes no other computer.
+	for _, flags := range [][]string{{"--card"}, {"--admit", "x"}, {"--join", "x"}, {"--remove", "x"}, {"--alone"}} {
+		args := append([]string{"init", "store"}, flags...)
+		if status, _, said := plain.run("", args...); status != 2 || !strings.Contains(said, "flag provided but not defined: "+flags[0][1:]) {
+			t.Fatalf("init store %s: %d %s", flags[0], status, said)
 		}
 	}
 	// A machine with no controller serves nothing, and is told that.
@@ -204,6 +211,12 @@ func TestServingIsTheControllersComputersAndADirectorysOnly(t *testing.T) {
 	viewer.ok(strings.TrimSpace(card)+" "+address, "client", "trust", "-")
 	if status, _, said := viewer.run("", "run", "ls"); status != 1 || !strings.Contains(said, "corbie client card makes one") {
 		t.Fatalf("a viewer with no identity on a served directory: %d %s", status, said)
+	}
+	// A served directory's address names one computer.
+	laptop := joins(t, d, address, "client", "laptop")
+	two := address + "," + strings.TrimPrefix(address, "corbie://")
+	if status, _, said := laptop.run("", "run", "ls", "--store", two); status != 1 || !strings.Contains(said, "a served directory's address reads corbie://host:port") {
+		t.Fatalf("a client given two addresses: %d %s", status, said)
 	}
 }
 
@@ -270,10 +283,14 @@ func TestTheStoreListensWhereItIsTold(t *testing.T) {
 	if c, err := net.Dial("tcp", elsewhere); err != nil {
 		t.Fatalf("nothing listens where --listen said: %v", err)
 	} else {
-		c.Close()
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if c, err := net.Dial("tcp", at); err == nil {
-		c.Close()
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
 		t.Fatalf("with --listen, something listens at %s as well", at)
 	}
 	if status, _, mistake := d.run("", "start", "controller", "--listen", elsewhere); status != 2 || !strings.Contains(mistake, "--listen is for the gateway or the store, not the controller") {

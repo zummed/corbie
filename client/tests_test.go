@@ -76,7 +76,7 @@ states:
 
 const pay = `return http.post("https://pay.example.com/refunds", { json: input, as: "json" }).body`
 
-func TestStandInsTakeAJobsPlace(t *testing.T) {
+func Test_client_stand_ins_take_a_jobs_place(t *testing.T) {
 	dir := written(t, map[string]string{
 		"refund.yaml": refund,
 		"pay.js":      pay,
@@ -227,7 +227,7 @@ cases:
 	})
 }
 
-func TestStepsWaitUntilTheRunTakesThem(t *testing.T) {
+func Test_client_steps_wait_until_the_run_takes_them(t *testing.T) {
 	dir := written(t, map[string]string{
 		"refund.yaml": refund,
 		"pay.js":      pay,
@@ -330,7 +330,7 @@ cases:
 	}
 }
 
-func TestTheCaseClockMovesTimers(t *testing.T) {
+func Test_client_the_case_clock_moves_timers(t *testing.T) {
 	dir := written(t, map[string]string{
 		"night.yaml": `statechart: night
 initial: day
@@ -390,7 +390,7 @@ cases:
 	})
 }
 
-func TestExpectChecksHowTheRunEnded(t *testing.T) {
+func Test_client_expect_checks_how_the_run_ended(t *testing.T) {
 	dir := written(t, map[string]string{
 		"refund.yaml": refund,
 		"pay.js":      pay,
@@ -455,7 +455,7 @@ cases:
 // A case whose run waits names each send that was not delivered, and a
 // machine tested alone that sent to a location of its tree is told to give
 // in:.
-func TestAWaitingCaseNamesTheSendNotDelivered(t *testing.T) {
+func Test_client_a_waiting_case_names_the_send_not_delivered(t *testing.T) {
 	const asker = `statechart: asker
 allow: [send:server]
 initial: asking
@@ -526,7 +526,7 @@ states:
 
 // A test file has no location: a tree's directory holds it, and no machine
 // of the tree is at its path.
-func TestTestFileHasNoLocation(t *testing.T) {
+func Test_machine_test_file_has_no_location(t *testing.T) {
 	dir := written(t, map[string]string{
 		"hello.yaml":           "flow: hello\nstages:\n  say: { job: { script: ./echo.js } }\n",
 		"echo.js":              "return input",
@@ -544,7 +544,7 @@ func TestTestFileHasNoLocation(t *testing.T) {
 
 // A test file for a script gives the script's job its permissions, and one
 // for a definition takes none.
-func TestAScriptsTestFileGivesItsPermissions(t *testing.T) {
+func Test_client_a_scripts_test_file_gives_its_permissions(t *testing.T) {
 	dir := written(t, map[string]string{
 		"reads.js":          `return fs.read(input.file)`,
 		"note.txt":          "hello",
@@ -587,7 +587,7 @@ func TestATestFileReadsAScriptOutsideItsDirectory(t *testing.T) {
 }
 
 // A case is named by its key as it is written, and keeps what it is given.
-func TestACaseIsNamedAsItsKeyIsWritten(t *testing.T) {
+func Test_client_a_case_is_named_as_its_key_is_written(t *testing.T) {
 	dir := written(t, map[string]string{
 		"echo.yaml": "flow: echo\ninput: { v: number }\nstages:\n  e: { job: { script: ./e.js, input: \"${input}\" } }\noutput: ${stages.e.output}\n",
 		"e.js":      "return input.v\n",

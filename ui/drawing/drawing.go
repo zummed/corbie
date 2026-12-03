@@ -170,7 +170,7 @@ type Rule struct {
 }
 
 // An Agent is its model with its mark and the turn it is on, how many turns
-// it has, its entries, its hooks, and where its file writes the model.
+// it has, its tools, its hooks, and where its file writes the model.
 type Agent struct {
 	Model, Mark string
 	ModelLine   string

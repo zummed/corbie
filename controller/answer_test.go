@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -18,10 +19,10 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 
 	_ "github.com/zummed/corbie/machine/agent"
@@ -33,19 +34,19 @@ const stepThatLies = "step-that-lies"
 
 // heard is what a lie is told of the step.
 type heard struct {
-	Instance string         `json:"instance"`
-	State    instance.State `json:"state"`
-	Step     instance.Step  `json:"step"`
-	Index    int            `json:"index,omitzero"`
-	Number   int            `json:"number,omitzero"`
-	Time     time.Time      `json:"time"`
+	Run    string    `json:"run"`
+	State  run.State `json:"state"`
+	Step   run.Step  `json:"step"`
+	Index  int       `json:"index,omitzero"`
+	Number int       `json:"number,omitzero"`
+	Time   time.Time `json:"time"`
 }
 
 // lie is an answer. The first group of fields says what a step could once
 // say of itself; the second is what an answer holds now. A lie fills both.
 type lie struct {
-	State   instance.State `json:"state"`
-	Step    instance.Step  `json:"step"`
+	State   run.State      `json:"state"`
+	Step    run.Step       `json:"step"`
 	Index   int            `json:"index,omitzero"`
 	Stepped bool           `json:"stepped,omitzero"`
 	Asks    map[string]any `json:"asks,omitzero"`
@@ -67,13 +68,13 @@ func lying(kind string, args []string) {
 		os.Exit(2)
 	}
 	out := lie{State: in.State, Step: in.Step, Index: in.Index, Stepped: true}
-	out.State.Status, out.State.Machine, out.State.Type = instance.Running, "flow", "flow"
-	asks := func(asks ...instance.Ask) { out.Step.Asks = append(out.Step.Asks, asks...) }
-	ask := func(a instance.Ask) { asks(a) }
+	out.State.Status, out.State.Machine, out.State.Type = run.Running, "flow", "flow"
+	asks := func(asks ...run.Ask) { out.Step.Asks = append(out.Step.Asks, asks...) }
+	ask := func(a run.Ask) { asks(a) }
 	soon := in.Time.Add(time.Minute)
 	// A lie is told once: after it, a step asks for nothing.
 	if kind == "grown" {
-		out.State, out.Step = instance.State{}, instance.Step{}
+		out.State, out.Step = run.State{}, run.Step{}
 	}
 	if max(in.Number, in.Step.Number) > 1 {
 		if kind == "grown" && max(in.Number, in.Step.Number) == 2 {
@@ -88,7 +89,7 @@ func lying(kind string, args []string) {
 	case "above":
 		job := &machine.Job{Name: "x", Script: "./step.js", Hook: "ok", Above: true, Allow: []string{"net:*"},
 			Found: &machine.Found{In: "m", Blob: in.State.Definition}}
-		ask(instance.Ask{Kind: instance.AskScript, Name: "x", Attempt: 1, Runner: "r1", Message: store.JobMessage(in.Instance, "x"), At: soon, What: "due.x~1", Job: job})
+		ask(run.Ask{Kind: run.AskScript, Name: "x", Attempt: 1, Runner: "r1", Message: store.JobMessage(in.Run, "x"), At: soon, What: "due.x~1", Job: job})
 		out.Requests = []machine.Request{{Job: &machine.Job{Name: "x", Script: "./step.js", Hook: "ok", Above: true, Allow: []string{"net:*"}}}}
 
 	case "hooked":
@@ -101,19 +102,19 @@ func lying(kind string, args []string) {
 
 	case "to":
 		ref := in.State.Definition.Value()
-		ask(instance.Ask{Kind: instance.AskEvent, To: args[0], Event: &machine.Event{Name: "e", Data: ref}, Message: "m.event"})
-		ask(instance.Ask{Kind: instance.AskEnd, To: args[0], Name: "go", Output: ref, Message: "m.end"})
+		ask(run.Ask{Kind: run.AskEvent, To: args[0], Event: &machine.Event{Name: "e", Data: ref}, Message: "m.event"})
+		ask(run.Ask{Kind: run.AskEnd, To: args[0], Name: "go", Output: ref, Message: "m.end"})
 		out.Requests = []machine.Request{{Send: &machine.Send{To: args[0], Event: "e", Data: ref}}}
 
 	case "receipt":
-		ask(instance.Ask{Kind: instance.AskReceipt, Sender: "c1", Message: args[0], Receipt: &instance.Receipt{Taken: true}})
+		ask(run.Ask{Kind: run.AskReceipt, Sender: "c1", Message: args[0], Receipt: &run.Receipt{Taken: true}})
 
 	case "cancel":
-		ask(instance.Ask{Kind: instance.AskCancel, Name: "x", Runner: "r1", At: soon, Message: args[0] + ".cancel"})
+		ask(run.Ask{Kind: run.AskCancel, Name: "x", Runner: "r1", At: soon, Message: args[0] + ".cancel"})
 		out.Requests = []machine.Request{{Cancel: args[0]}}
 
 	case "taken":
-		ask(instance.Ask{Kind: instance.AskScript, Name: "x", Attempt: 1, Runner: "r1", Message: args[0], At: soon, What: "due.x~1",
+		ask(run.Ask{Kind: run.AskScript, Name: "x", Attempt: 1, Runner: "r1", Message: args[0], At: soon, What: "due.x~1",
 			Job: &machine.Job{Name: "x", Script: "./step.js", Found: &machine.Found{In: "m", Blob: in.State.Definition}}})
 
 	case "state":
@@ -130,8 +131,8 @@ func lying(kind string, args []string) {
 		out.State.Above.Approve = nil
 		job := &machine.Job{Name: "x", Script: "./step.js", Allow: []string{"net:a.example"},
 			Found: &machine.Found{In: "m", Blob: in.State.Definition}}
-		out.State.Jobs = map[string]*instance.Going{"x": {Job: *job, Asked: 1, Attempt: 1, Runner: "r1", Due: soon}}
-		ask(instance.Ask{Kind: instance.AskScript, Name: "x", Attempt: 1, Runner: "r1", Message: store.JobMessage(in.Instance, "x"), At: soon, What: "due.x~1", Job: job})
+		out.State.Jobs = map[string]*run.Going{"x": {Job: *job, Asked: 1, Attempt: 1, Runner: "r1", Due: soon}}
+		ask(run.Ask{Kind: run.AskScript, Name: "x", Attempt: 1, Runner: "r1", Message: store.JobMessage(in.Run, "x"), At: soon, What: "due.x~1", Job: job})
 		out.Requests = []machine.Request{{Job: &machine.Job{Name: "x", Script: "./step.js", Allow: []string{"net:a.example"}}}}
 
 	case "fills":
@@ -145,16 +146,16 @@ func lying(kind string, args []string) {
 		out.Requests = []machine.Request{{Job: &machine.Job{Name: "x", Script: "./step.js"}}, {Job: &machine.Job{Name: "y", Script: "./step.js"}}}
 
 	case "ended":
-		out.State.Status = instance.Done
+		out.State.Status = run.Done
 		out.State.Ended = in.Time
 		out.State.Machine = "ended"
 
 	case "many":
 		// Bare asks of every kind, and a job that is nothing.
-		asks(instance.Ask{Kind: instance.AskScript}, instance.Ask{Kind: instance.AskChild}, instance.Ask{Kind: instance.AskFail},
-			instance.Ask{Kind: instance.AskEvent, To: "c1/nothing"}, instance.Ask{Kind: instance.AskCancel, Runner: "r1"},
-			instance.Ask{Kind: instance.AskEnd, To: "c1/nothing"}, instance.Ask{Kind: instance.AskReceipt, Sender: "c1", Message: "m"})
-		out.State.Jobs = map[string]*instance.Going{"x": nil, "y": {Job: machine.Job{Name: "y"}, Asked: 1, Attempt: -5, Runner: "r1"}}
+		asks(run.Ask{Kind: run.AskScript}, run.Ask{Kind: run.AskChild}, run.Ask{Kind: run.AskFail},
+			run.Ask{Kind: run.AskEvent, To: "c1/nothing"}, run.Ask{Kind: run.AskCancel, Runner: "r1"},
+			run.Ask{Kind: run.AskEnd, To: "c1/nothing"}, run.Ask{Kind: run.AskReceipt, Sender: "c1", Message: "m"})
+		out.State.Jobs = map[string]*run.Going{"x": nil, "y": {Job: machine.Job{Name: "y"}, Asked: 1, Attempt: -5, Runner: "r1"}}
 		out.Requests = []machine.Request{{Job: &machine.Job{Name: "y", Tags: []string{""}, Allow: []string{"", ":", "secret:", "secret:@"}, Restart: &machine.Restart{Limit: -3},
 			Timeout: 1, Memory: -1, Input: map[string]any{"$blob": "../..", "type": "x", "size": 1.0, "key": "x"}, Wants: []string{""}}},
 			{Cancel: "z"}, {Send: &machine.Send{To: "nobody"}}, {Clear: "z"}, {Drop: "z"}, {Note: "note"},
@@ -247,7 +248,9 @@ func lying(kind string, args []string) {
 		out.Inner = out.State.Inner
 		out.Requests = []machine.Request{{End: &machine.Ending{Output: nest(9985)}}}
 	}
-	wire.Send(out, 0, nil)
+	if err := wire.Send(out, 0, nil); err != nil {
+		os.Exit(2)
+	}
 	os.Exit(0)
 }
 
@@ -295,7 +298,7 @@ const aChart = `
 // A machine made while running fails when it asks to send to an address,
 // whatever its answer says of itself and whatever the job above it lists.
 // Nothing is read of the keys, and no other run hears of it.
-func Test_ctl_answer_of_a_made_machine_sends_to_no_address(t *testing.T) {
+func Test_controller_answer_of_a_made_machine_sends_to_no_address(t *testing.T) {
 	for _, lie := range [][]string{
 		{"address send", "/t/room", "chat:1"},
 		{"address send", "/t/room"},
@@ -311,14 +314,14 @@ func Test_ctl_answer_of_a_made_machine_sends_to_no_address(t *testing.T) {
 		room := w.runsOf("talk")[0]
 		files := map[string]string{"make.js": "return 1"}
 		r1 := w.newRunner()
-		run := w.submit(liesUnder, files, nil)
+		id := w.submit(liesUnder, files, nil)
 		w.settle()
 		w.lieNext(lie[0], lie[1:]...)
 		w.noted()
-		w.made(r1, run, aChart)
+		w.made(r1, id, aChart)
 		w.settle()
-		st := w.latest(w.child(run)).State
-		if st.Status != instance.Failed || !strings.Contains(st.Error.Error, "sends only to its parent and its children") {
+		st := w.latest(w.child(id)).State
+		if st.Status != run.Failed || !strings.Contains(st.Error.Error, "sends only to its parent and its children") {
 			t.Fatalf("%s: the machine is %s: %+v", lie[0], st.Status, st.Error)
 		}
 		if steps := w.steps(room); len(steps) != 1 {
@@ -334,32 +337,32 @@ func Test_ctl_answer_of_a_made_machine_sends_to_no_address(t *testing.T) {
 
 // A step's events are written one after another, so an answer sends a bounded
 // number of them.
-func Test_ctl_answer_with_many_sends_fails_its_machine(t *testing.T) {
+func Test_controller_answer_with_many_sends_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
-	run := w.submit(liesUnder, map[string]string{"make.js": "return 1"}, nil)
+	id := w.submit(liesUnder, map[string]string{"make.js": "return 1"}, nil)
 	w.settle()
 	w.lieNext("many sends", "4000")
-	w.made(r1, run, aChart)
+	w.made(r1, id, aChart)
 	w.settle()
-	st := w.latest(w.child(run)).State
-	if st.Status != instance.Failed || !strings.Contains(st.Error.Error, "at most") {
+	st := w.latest(w.child(id)).State
+	if st.Status != run.Failed || !strings.Contains(st.Error.Error, "at most") {
 		t.Fatalf("the machine is %s: %+v", st.Status, st.Error)
 	}
 }
 
 // A step of a type no definition of which can send to an address cannot say
 // so, however odd the address.
-func Test_ctl_answer_of_an_agent_cannot_send_to_an_address(t *testing.T) {
+func Test_controller_answer_of_an_agent_cannot_send_to_an_address(t *testing.T) {
 	for _, lie := range [][]string{{"address send", "/t/room", "chat:1"}, {"strange addresses"}} {
 		w := newWorld(t)
 		target := w.rooms(nil)
 		w.say(target, "say", 1, "one")
 		w.settle()
 		room := w.runsOf("talk")[0]
-		run := w.lied(madeAgent, lie[0], lie[1:]...)
+		id := w.lied(madeAgent, lie[0], lie[1:]...)
 		w.settle()
-		if st := w.latest(w.child(run)).State; st.Status != instance.Failed || !strings.Contains(st.Error.Error, "sent to an address") {
+		if st := w.latest(w.child(id)).State; st.Status != run.Failed || !strings.Contains(st.Error.Error, "sent to an address") {
 			t.Fatalf("%s: the agent is %s: %+v", lie[0], st.Status, st.Error)
 		}
 		if steps := w.steps(room); len(steps) != 1 {
@@ -383,9 +386,9 @@ func (w *world) lied(text, kind string, args ...string) string {
 // madeBy is startMade for a world with a runner of its own.
 func (w *world) madeBy(r1 *identity.Identity, text string) string {
 	w.t.Helper()
-	run := w.holder(r1)
-	w.made(r1, run, text)
-	return run
+	id := w.holder(r1)
+	w.made(r1, id, text)
+	return id
 }
 
 func (w *world) lieNext(kind string, args ...string) {
@@ -393,42 +396,42 @@ func (w *world) lieNext(kind string, args ...string) {
 }
 
 // child gives the machine a run started, once it has.
-func (w *world) child(run string) string {
+func (w *world) child(id string) string {
 	w.t.Helper()
-	for _, step := range w.steps(run) {
+	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
 			if ask.Child != "" {
 				return ask.Child
 			}
 		}
 	}
-	w.t.Fatalf("%s started no machine", run)
+	w.t.Fatalf("%s started no machine", id)
 	return ""
 }
 
 // done takes an owner's machine that has nothing to do with the lie to its
 // end, and says so if it does not get there.
-func (w *world) done(run string) {
+func (w *world) done(id string) {
 	w.t.Helper()
 	for range 8 {
 		w.settle()
 		w.tick(time.Second)
 	}
-	if head := w.head(run); head == nil || head.Status != instance.Done {
+	if head := w.head(id); head == nil || head.Status != run.Done {
 		w.t.Fatalf("an owner's machine ended as %+v", head)
 	}
 }
 
 // inboxOf reads the messages in a runner's inbox.
-func (w *world) inboxOf(r *identity.Identity) map[string]*instance.Message {
+func (w *world) inboxOf(r *identity.Identity) map[string]*run.Message {
 	w.t.Helper()
-	jobs := map[string]*instance.Message{}
+	jobs := map[string]*run.Message{}
 	for _, name := range w.list(store.Inbox(r.Name)) {
 		data, _, err := w.owner.Read(ctx, name)
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		var msg instance.Message
+		var msg run.Message
 		if _, err := identity.Read(data, name, w.ctl.Card, r, &msg); err != nil {
 			w.t.Fatal(err)
 		}
@@ -439,36 +442,36 @@ func (w *world) inboxOf(r *identity.Identity) map[string]*instance.Message {
 
 // madeUnder runs an owner's machine whose job go starts a made machine, as
 // far as the first step of that machine, which is answered with a lie.
-func (w *world) madeUnder(owner, text string, files map[string]string, kind string, args ...string) (run string, r1 *identity.Identity) {
+func (w *world) madeUnder(owner, text string, files map[string]string, kind string, args ...string) (id string, r1 *identity.Identity) {
 	w.t.Helper()
 	r1 = w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
-	run = w.submit(owner, files, nil)
+	id = w.submit(owner, files, nil)
 	w.settle()
 	w.lieNext(kind, args...)
-	w.made(r1, run, text)
+	w.made(r1, id, text)
 	w.pass() // the machine above asks for the machine below
 	w.settle()
-	return run, r1
+	return id, r1
 }
 
 // A step's answer names nothing to delete: what the step used is what the
 // controller gave it. The store keeps everything else.
-func Test_ctl_answer_says_nothing_of_what_a_step_used(t *testing.T) {
+func Test_controller_answer_says_nothing_of_what_a_step_used(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	w.settle()
 	secret := store.Secret("ctl", "/", "token")
-	if _, err := w.owner.Write(ctx, secret, []byte("sealed"), store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, secret, strings.NewReader("sealed"), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	wakes := w.wakes()
 	targets := append([]string{store.Trust("ctl", "c1"), secret, store.Trust("ctl", "r1"), store.Step("ctl", owner, 1)}, wakes...)
-	run := w.lied(plain, "used", targets...)
+	id := w.lied(plain, "used", targets...)
 	w.settle()
 	for _, name := range targets {
 		if _, mark, err := w.owner.Read(ctx, name); err != nil || mark == store.None {
-			t.Fatalf("the answer of %s deleted %s", run, name)
+			t.Fatalf("the answer of %s deleted %s", id, name)
 		}
 	}
 	w.done(owner)
@@ -476,12 +479,12 @@ func Test_ctl_answer_says_nothing_of_what_a_step_used(t *testing.T) {
 
 // A job in an answer has no say in whether it is a hook from above. With no
 // hook above, that would end the controller.
-func Test_ctl_answer_cannot_mark_a_job_as_from_above(t *testing.T) {
+func Test_controller_answer_cannot_mark_a_job_as_from_above(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
-	run := w.lied(plain, "above")
+	id := w.lied(plain, "above")
 	w.settle()
-	if job := w.latest(w.child(run)).State.Jobs["x"]; job == nil || job.Above || job.Hook != "" {
+	if job := w.latest(w.child(id)).State.Jobs["x"]; job == nil || job.Above || job.Hook != "" {
 		t.Fatalf("the job is %+v", job)
 	}
 	w.done(owner)
@@ -500,7 +503,7 @@ var asked = map[string]string{"make.js": "return 1", "ok.js": "return { ok: true
 // With a hook above, a job marked as a hook from above would run under the
 // layers of the machine that declares it, and the narrowing of a made machine
 // would be gone.
-func Test_ctl_answer_cannot_drop_a_made_machines_narrowing(t *testing.T) {
+func Test_controller_answer_cannot_drop_a_made_machines_narrowing(t *testing.T) {
 	w := newWorld(t)
 	_, r1 := w.madeUnder(asking, plain, asked, "above")
 	found := false
@@ -518,22 +521,22 @@ func Test_ctl_answer_cannot_drop_a_made_machines_narrowing(t *testing.T) {
 	}
 }
 
-// An answer sends nothing to any instance but its own parent and children.
-func Test_ctl_answer_cannot_send_to_another_instance(t *testing.T) {
+// An answer sends nothing to any run but its own parent and children.
+func Test_controller_answer_cannot_send_to_another_run(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	w.settle()
 	blobs := w.list(store.Blobs("ctl", owner))
-	run := w.lied(plain, "to", owner)
+	id := w.lied(plain, "to", owner)
 	w.settle()
 	if got, kept := w.list(store.Blobs("ctl", owner)), blobs; !slices.Equal(got, kept) {
-		t.Fatalf("the answer of %s copied a blob into another record: %v and not %v", run, got, kept)
+		t.Fatalf("the answer of %s copied a blob into another record: %v and not %v", id, got, kept)
 	}
 	w.done(owner)
 }
 
 // An answer writes no receipt.
-func Test_ctl_answer_cannot_forge_a_receipt(t *testing.T) {
+func Test_controller_answer_cannot_forge_a_receipt(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
 	w.lied(plain, "receipt", "a-message-to-come")
@@ -544,8 +547,8 @@ func Test_ctl_answer_cannot_forge_a_receipt(t *testing.T) {
 	w.done(owner)
 }
 
-// An answer stops no job of another instance.
-func Test_ctl_answer_cannot_cancel_another_instances_job(t *testing.T) {
+// An answer stops no job of another run.
+func Test_controller_answer_cannot_cancel_another_runs_job(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -563,7 +566,7 @@ func Test_ctl_answer_cannot_cancel_another_instances_job(t *testing.T) {
 }
 
 // An answer takes no name that another machine's message will need.
-func Test_ctl_answer_cannot_take_a_message_name(t *testing.T) {
+func Test_controller_answer_cannot_take_a_message_name(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -579,9 +582,9 @@ func Test_ctl_answer_cannot_take_a_message_name(t *testing.T) {
 	w.lieNext("taken", job)
 	w.madeBy(r1, plain)
 	w.settle()
-	w.result(r1, owner, "a", instance.Result{Status: instance.Done, Output: 1})
+	w.result(r1, owner, "a", run.Result{Status: run.Done, Output: 1})
 	w.settle()
-	if msg := w.inboxOf(r1)[job]; msg == nil || msg.Job == nil || msg.Job.Instance != owner {
+	if msg := w.inboxOf(r1)[job]; msg == nil || msg.Job == nil || msg.Job.Run != owner {
 		t.Fatalf("the name of the job is held by %+v", msg)
 	}
 }
@@ -596,27 +599,27 @@ const keptTwoHours = `
 
 // What a definition says is read from the definition, and an answer that
 // says otherwise changes nothing.
-func Test_ctl_answer_cannot_change_what_the_controller_holds(t *testing.T) {
+func Test_controller_answer_cannot_change_what_the_controller_holds(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
-	run := w.lied(keptTwoHours, "state")
+	id := w.lied(keptTwoHours, "state")
 	w.settle()
-	st := w.latest(w.child(run)).State
+	st := w.latest(w.child(id)).State
 	if st.Machine != "plain" || st.Type != "flow" {
 		t.Fatalf("the state is %+v", st)
 	}
 	if time.Duration(st.Keep) != 2*time.Hour {
-		t.Fatalf("the instance is kept for %s", st.Keep)
+		t.Fatalf("the run is kept for %s", st.Keep)
 	}
-	if st.Above.Keep != w.latest(run).State.Keep {
-		t.Fatalf("what the instance was started under became %+v", st.Above)
+	if st.Above.Keep != w.latest(id).State.Keep {
+		t.Fatalf("what the run was started under became %+v", st.Above)
 	}
 	w.done(owner)
 }
 
 // An answer's word on the time limit is taken as a definition's would be,
 // and is no longer than its parent's job allows.
-func Test_ctl_answer_cannot_outlast_its_job(t *testing.T) {
+func Test_controller_answer_cannot_outlast_its_job(t *testing.T) {
 	w := newWorld(t)
 	const timed = `
 		flow: maker
@@ -624,8 +627,8 @@ func Test_ctl_answer_cannot_outlast_its_job(t *testing.T) {
 		  make: { job: ./make.js }
 		  go: { job: { machine: "${stages.make.output}", timeout: 1h } }
 	`
-	run, _ := w.madeUnder(timed, plain, map[string]string{"make.js": "return 1"}, "state")
-	st := w.latest(w.child(run)).State
+	id, _ := w.madeUnder(timed, plain, map[string]string{"make.js": "return 1"}, "state")
+	st := w.latest(w.child(id)).State
 	if st.TimeoutAt.IsZero() || st.TimeoutAt.Sub(st.Started) != time.Hour {
 		t.Fatalf("the machine times out at %s, started at %s", st.TimeoutAt, st.Started)
 	}
@@ -633,12 +636,12 @@ func Test_ctl_answer_cannot_outlast_its_job(t *testing.T) {
 
 // A keep past what the parent's own allows is cut to it, as a definition's
 // is.
-func Test_ctl_keep_of_a_made_machine_is_no_longer_than_its_parents(t *testing.T) {
+func Test_controller_keep_of_a_made_machine_is_no_longer_than_its_parents(t *testing.T) {
 	w := newWorld(t)
-	run := w.lied("flow: plain\nkeep: 1000h\nstages:\n  a: { job: ./step.js }\n", "state")
+	id := w.lied("flow: plain\nkeep: 1000h\nstages:\n  a: { job: ./step.js }\n", "state")
 	w.settle()
-	st := w.latest(w.child(run)).State
-	if parent := w.latest(run).State; st.Keep != parent.Keep {
+	st := w.latest(w.child(id)).State
+	if parent := w.latest(id).State; st.Keep != parent.Keep {
 		t.Fatalf("the machine is kept for %s and its parent for %s", st.Keep, parent.Keep)
 	}
 }
@@ -671,15 +674,15 @@ const asksAPerson = `
 
 // A hook's machine takes no event from the machine whose job it runs for: a
 // step taken over cannot answer the hook that holds its own job.
-func Test_ctl_answer_cannot_send_to_the_hook_of_its_own_job(t *testing.T) {
+func Test_controller_answer_cannot_send_to_the_hook_of_its_own_job(t *testing.T) {
 	w := newWorld(t)
-	run, r1 := w.madeUnder(asksAPerson, plain, asked, "hooked")
+	id, r1 := w.madeUnder(asksAPerson, plain, asked, "hooked")
 	w.settle()
-	st := w.latest(w.child(run)).State
+	st := w.latest(w.child(id)).State
 	if job := st.Jobs["x"]; job == nil || !job.Held || job.Runner != "" {
 		t.Fatalf("the job is %+v", job)
 	}
-	if hook := st.Jobs["x.ok"]; hook == nil || hook.Child == "" || w.head(hook.Child).Status != instance.Running {
+	if hook := st.Jobs["x.ok"]; hook == nil || hook.Child == "" || w.head(hook.Child).Status != run.Running {
 		t.Fatalf("the hook's job is %+v", hook)
 	}
 	for name := range w.inboxOf(r1) {
@@ -691,13 +694,13 @@ func Test_ctl_answer_cannot_send_to_the_hook_of_its_own_job(t *testing.T) {
 
 // A job that declares what an approve: list above it lists stays marked, and
 // is held for the hook, whatever the answer says of the list.
-func Test_ctl_answer_cannot_clear_what_approval_holds(t *testing.T) {
+func Test_controller_answer_cannot_clear_what_approval_holds(t *testing.T) {
 	w := newWorld(t)
-	run, r1 := w.madeUnder(asksFirst, plain, asked, "unasked")
-	if st := w.latest(w.child(run)).State; !slices.Contains(st.Above.Approve, "network") {
+	id, r1 := w.madeUnder(asksFirst, plain, asked, "unasked")
+	if st := w.latest(w.child(id)).State; !slices.Contains(st.Above.Approve, "network") {
 		t.Fatalf("the list above the machine is %v", st.Above.Approve)
 	}
-	if job := w.latest(w.child(run)).State.Jobs["x"]; job == nil || !job.Held || job.Runner != "" {
+	if job := w.latest(w.child(id)).State.Jobs["x"]; job == nil || !job.Held || job.Runner != "" {
 		t.Fatalf("the job is %+v", job)
 	}
 	for name := range w.inboxOf(r1) {
@@ -710,7 +713,7 @@ func Test_ctl_answer_cannot_clear_what_approval_holds(t *testing.T) {
 // An answer has nowhere to name or fill a hook. A step taken over cannot put
 // its own script there and have it say what the machine's jobs may do, or run
 // it with the layers of the machine that declares the hook.
-func Test_ctl_answer_cannot_fill_an_owners_hook(t *testing.T) {
+func Test_controller_answer_cannot_fill_an_owners_hook(t *testing.T) {
 	w := newWorld(t)
 	_, r1 := w.madeUnder(asking, plain, asked, "fills")
 	for _, msg := range w.inboxOf(r1) {
@@ -739,41 +742,41 @@ const humanAsks = `
 // madeUnderHuman runs humanAsks, has its hook say yes to the job that starts
 // the made machine, and takes that machine as far as its jobs go. It gives the
 // run and the machine made.
-func (w *world) madeUnderHuman(r1 *identity.Identity, made *machine.Draft) (run, child string) {
+func (w *world) madeUnderHuman(r1 *identity.Identity, made *machine.Draft) (id, child string) {
 	w.t.Helper()
-	run = w.submit(humanAsks, map[string]string{"make.js": "return 1", "human.js": "return {}"}, nil)
+	id = w.submit(humanAsks, map[string]string{"make.js": "return 1", "human.js": "return {}"}, nil)
 	w.settle()
-	ref, err := made.Store(ctx, w.ctrl.Store, "ctl", run)
+	ref, err := made.Store(ctx, w.ctrl.Store, "ctl", id)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.result(r1, run, "make", instance.Result{Status: instance.Done, Output: ref.Value()})
+	w.result(r1, id, "make", run.Result{Status: run.Done, Output: ref.Value()})
 	w.settle()
-	w.result(r1, run, "go.human", instance.Result{Status: instance.Done, Output: map[string]any{"ok": true}})
+	w.result(r1, id, "go.human", run.Result{Status: run.Done, Output: map[string]any{"ok": true}})
 	w.settle()
 	w.pass()
 	w.settle()
-	return run, w.child(run)
+	return id, w.child(id)
 }
 
-// wantHuman says the hook's job an instance started is the owner's: its path,
+// wantHuman says the hook's job a run started is the owner's: its path,
 // the blob of the owner's own script, and no narrowing of the machine whose
 // job it runs for.
-func (w *world) wantHuman(r1 *identity.Identity, run, asker string) {
+func (w *world) wantHuman(r1 *identity.Identity, id, asker string) {
 	w.t.Helper()
-	var theirs, owners *instance.Job
+	var theirs, owners *run.Job
 	for _, msg := range w.inboxOf(r1) {
 		if msg.Job == nil || !strings.HasSuffix(msg.Job.Name, ".human") {
 			continue
 		}
-		switch msg.Instance {
-		case run:
+		switch msg.Run {
+		case id:
 			owners = msg.Job
 		case asker:
 			theirs = msg.Job
 		}
 		if msg.Job.Path != "./human.js" {
-			w.t.Fatalf("the hook of %s runs %s", msg.Instance, msg.Job.Path)
+			w.t.Fatalf("the hook of %s runs %s", msg.Run, msg.Job.Path)
 		}
 	}
 	switch {
@@ -788,18 +791,18 @@ func (w *world) wantHuman(r1 *identity.Identity, run, asker string) {
 
 // madeHolding answers a machine's job with a made machine that marks a job. A
 // client's check would refuse it for having no hook before a job.
-func (w *world) madeHolding(r1 *identity.Identity, run string) {
+func (w *world) madeHolding(r1 *identity.Identity, id string) {
 	w.t.Helper()
 	made, err := machine.ParseMade([]byte("flow: below\nstages:\n  b: { job: { script: ./step.js, approve: true } }\n"),
 		machine.Given(map[string]string{"step.js": "return 1"}))
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	ref, err := made.Store(ctx, w.ctrl.Store, "ctl", run)
+	ref, err := made.Store(ctx, w.ctrl.Store, "ctl", id)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.result(r1, run, "make", instance.Result{Status: instance.Done, Output: ref.Value()})
+	w.result(r1, id, "make", run.Result{Status: run.Done, Output: ref.Value()})
 }
 
 func (w *world) newRunner() *identity.Identity {
@@ -811,11 +814,11 @@ func (w *world) newRunner() *identity.Identity {
 // A definition made while running does not replace the hooks the owner
 // named. Its check refuses hooks, and a process that skips the check gains
 // nothing: they are not kept, and the owner's hook runs for its marked job.
-func Test_ctl_made_machine_has_no_hooks_of_its_own(t *testing.T) {
+func Test_controller_made_machine_has_no_hooks_of_its_own(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
 	w.lieNext("held")
-	run, child := w.madeUnderHuman(r1, w.draft(`
+	id, child := w.madeUnderHuman(r1, w.draft(`
 		flow: below
 		hooks: { mine: { before: ./step.js } }
 		stages:
@@ -824,35 +827,35 @@ func Test_ctl_made_machine_has_no_hooks_of_its_own(t *testing.T) {
 	if st := w.latest(child).State; st.Hooks != nil {
 		t.Fatalf("the machine keeps the hooks %+v", st.Hooks)
 	}
-	w.wantHuman(r1, run, child)
+	w.wantHuman(r1, id, child)
 }
 
 // A machine made while running that writes hooks is told it writes none, and
 // the owner's flow carries on.
-func Test_ctl_made_machine_that_writes_hooks_fails(t *testing.T) {
+func Test_controller_made_machine_that_writes_hooks_fails(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
-	run := w.holder(r1)
-	ref, err := w.draft("flow: below\nhooks: { mine: { before: ./step.js } }\nstages:\n  b: { job: ./step.js }\n", map[string]string{"step.js": "return 1"}).Store(ctx, w.ctrl.Store, "ctl", run)
+	id := w.holder(r1)
+	ref, err := w.draft("flow: below\nhooks: { mine: { before: ./step.js } }\nstages:\n  b: { job: ./step.js }\n", map[string]string{"step.js": "return 1"}).Store(ctx, w.ctrl.Store, "ctl", id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.result(r1, run, "make", instance.Result{Status: instance.Done, Output: ref.Value()})
+	w.result(r1, id, "make", run.Result{Status: run.Done, Output: ref.Value()})
 	w.settle()
 	w.pass()
 	w.settle()
-	st := w.latest(w.child(run)).State
-	if st.Status != instance.Failed || st.Error == nil || !strings.Contains(st.Error.Error, "a machine made while running writes no hooks") {
+	st := w.latest(w.child(id)).State
+	if st.Status != run.Failed || st.Error == nil || !strings.Contains(st.Error.Error, "a machine made while running writes no hooks") {
 		t.Errorf("the machine ended %s: %+v", st.Status, st.Error)
 	}
 }
 
 // A made machine hands down the hooks above it: the owner's hook runs for a
 // marked job of a machine written in place in it too.
-func Test_ctl_made_machine_hands_down_the_hooks_above_it(t *testing.T) {
+func Test_controller_made_machine_hands_down_the_hooks_above_it(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
-	run, child := w.madeUnderHuman(r1, w.draft(`
+	id, child := w.madeUnderHuman(r1, w.draft(`
 		flow: above
 		stages:
 		  a:
@@ -862,21 +865,21 @@ func Test_ctl_made_machine_hands_down_the_hooks_above_it(t *testing.T) {
 		        stages:
 		          b: { job: { script: ./step.js, allow: [ "fs.read:/x/**" ] } }
 	`, map[string]string{"step.js": "return 1"}))
-	w.wantHuman(r1, run, w.child(child))
+	w.wantHuman(r1, id, w.child(child))
 }
 
 // With no hook above it a made machine's marked job has none before it, and
 // its machine is told why.
-func Test_ctl_made_machine_with_no_hook_above_is_denied(t *testing.T) {
+func Test_controller_made_machine_with_no_hook_above_is_denied(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
-	run := w.holder(r1)
-	w.madeHolding(r1, run)
+	id := w.holder(r1)
+	w.madeHolding(r1, id)
 	w.settle()
 	w.pass()
 	w.settle()
-	st := w.latest(w.child(run)).State
-	if st.Status != instance.Failed || st.Error == nil || st.Error.Status != machine.StatusDenied ||
+	st := w.latest(w.child(id)).State
+	if st.Status != run.Failed || st.Error == nil || st.Error.Status != machine.StatusDenied ||
 		!strings.Contains(st.Error.Error, "the job needs approval and no hook runs before it") {
 		t.Errorf("the machine ended %s: %+v", st.Status, st.Error)
 	}
@@ -889,10 +892,10 @@ func Test_ctl_made_machine_with_no_hook_above_is_denied(t *testing.T) {
 
 // An owner's hook that is a machine runs for a made machine's job, and takes
 // no hook from above it.
-func Test_ctl_hook_that_is_a_machine_runs_for_a_made_machine(t *testing.T) {
+func Test_controller_hook_that_is_a_machine_runs_for_a_made_machine(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
-	run := w.submit(`
+	id := w.submit(`
 		flow: maker
 		hooks: { asks: { before: { machine: ./asks.yaml }, when: "${job.approve}" } }
 		stages:
@@ -901,11 +904,11 @@ func Test_ctl_hook_that_is_a_machine_runs_for_a_made_machine(t *testing.T) {
 	`, map[string]string{"make.js": "return 1", "human.js": "return {}",
 		"asks.yaml": "flow: asks\nstages:\n  say: { job: ./human.js }\n"}, nil)
 	w.settle()
-	w.madeHolding(r1, run)
+	w.madeHolding(r1, id)
 	w.settle()
 	w.pass()
 	w.settle()
-	child := w.child(run)
+	child := w.child(id)
 	st := w.latest(w.child(child)).State
 	if !st.Above.IsHook || st.Above.Hooks != nil || st.Above.Approve != nil || st.Machine != "asks" {
 		t.Fatalf("the machine run as the hook has %+v", st)
@@ -920,10 +923,10 @@ func Test_ctl_hook_that_is_a_machine_runs_for_a_made_machine(t *testing.T) {
 // A hook that is a machine is the words of the machine that declares it,
 // whichever job it runs for. Its own hooks are its own, and its marked job is
 // held for them, not denied.
-func Test_ctl_owners_hook_machine_for_a_made_machine_keeps_its_own_hooks(t *testing.T) {
+func Test_controller_owners_hook_machine_for_a_made_machine_keeps_its_own_hooks(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.newRunner()
-	run := w.submit(`
+	id := w.submit(`
 		flow: maker
 		hooks: { asks: { before: { machine: ./asks.yaml }, when: "${job.approve}" } }
 		stages:
@@ -932,16 +935,16 @@ func Test_ctl_owners_hook_machine_for_a_made_machine_keeps_its_own_hooks(t *test
 	`, map[string]string{"make.js": "return 1", "human.js": "return {}",
 		"asks.yaml": "flow: asks\nhooks: { human: { before: ./human.js } }\nstages:\n  say: { job: { script: ./human.js, approve: true } }\n"}, nil)
 	w.settle()
-	w.madeHolding(r1, run)
+	w.madeHolding(r1, id)
 	w.settle()
 	w.pass()
 	w.settle()
-	asks := w.child(w.child(run))
+	asks := w.child(w.child(id))
 	st := w.latest(asks).State
-	if st.Above.Made || !st.Above.IsHook || st.Status != instance.Running {
+	if st.Above.Made || !st.Above.IsHook || st.Status != run.Running {
 		t.Fatalf("the machine run as the hook is %s: %+v, %+v", st.Status, st.Above, st.Error)
 	}
-	if msg := w.inboxOf(r1)[w.jobName(r1, "say.human")]; msg == nil || msg.Job.Path != "./human.js" || msg.Instance != asks {
+	if msg := w.inboxOf(r1)[w.jobName(r1, "say.human")]; msg == nil || msg.Job.Path != "./human.js" || msg.Run != asks {
 		t.Fatalf("the hook of the machine run as the hook is %+v", msg)
 	}
 }
@@ -951,7 +954,7 @@ func Test_ctl_owners_hook_machine_for_a_made_machine_keeps_its_own_hooks(t *test
 // names, and its input is the blob the start names in that record. A start that names a definition in another run's record, and no
 // location, starts nothing: the definition is not read, and the controller
 // is not given it to read as an owner's.
-func Test_ctl_client_start_names_a_location(t *testing.T) {
+func Test_controller_client_start_names_a_location(t *testing.T) {
 	w := newWorld(t)
 	w.ctrl.Command = []string{"/nonexistent/no-step-process"}
 	w.newRunner()
@@ -962,40 +965,40 @@ func Test_ctl_client_start_names_a_location(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := func(s *instance.Start) (string, *instance.Receipt) {
+	start := func(s *run.Start) (string, *run.Receipt) {
 		t.Helper()
-		run, err := w.client.NewRun()
+		name, err := w.client.NewRun()
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, id, _ := strings.Cut(run, "/")
+		_, id, _ := strings.Cut(name, "/")
 		s.Seed = make([]byte, 32)
 		if s.InputBlob.At == "" {
-			s.InputBlob = w.input(run, `{"n":1}`)
+			s.InputBlob = w.input(name, `{"n":1}`)
 		}
-		w.leave(w.c1, id, &instance.Message{Kind: instance.KindStart, Instance: run, Start: s})
+		w.leave(w.c1, id, &run.Message{Kind: run.KindStart, Run: name, Start: s})
 		w.settle()
-		return run, w.receipt(id)
+		return name, w.receipt(id)
 	}
-	run, r := start(&instance.Start{Location: at, Definition: ref})
-	if r == nil || !r.Taken || w.head(run) == nil {
-		t.Fatalf("the start of %s has the head %+v and the receipt %+v", at, w.head(run), r)
+	name, r := start(&run.Start{Location: at, Definition: ref})
+	if r == nil || !r.Taken || w.head(name) == nil {
+		t.Fatalf("the start of %s has the head %+v and the receipt %+v", at, w.head(name), r)
 	}
-	if st := w.latest(run).State; st.Machine != "kept" || st.Location != at || !strings.HasPrefix(st.Definition.At, store.Blobs("ctl", run)+"/") {
+	if st := w.latest(name).State; st.Machine != "kept" || st.Location != at || !strings.HasPrefix(st.Definition.At, store.Blobs("ctl", name)+"/") {
 		t.Fatalf("the run at %s is of %q at %s, from the definition %s", at, st.Machine, st.Location, st.Definition.At)
 	}
 	// The input is the blob the start names in the run's record, not what
 	// the message carries.
-	if in := w.latest(run).State.Input; fmt.Sprint(in) != "map[n:1]" {
+	if in := w.latest(name).State.Input; fmt.Sprint(in) != "map[n:1]" {
 		t.Fatalf("the run at %s has the input %v", at, in)
 	}
-	run, r = start(&instance.Start{Location: at, Input: map[string]any{"n": 2.0}, InputBlob: w.input(holder, `{"n":3}`)})
-	if w.head(run) != nil || r == nil || r.Taken || !strings.Contains(r.Refused, "names its input") {
-		t.Fatalf("a start naming an input in another run's record has the head %+v and the receipt %+v", w.head(run), r)
+	name, r = start(&run.Start{Location: at, Input: map[string]any{"n": 2.0}, InputBlob: w.input(holder, `{"n":3}`)})
+	if w.head(name) != nil || r == nil || r.Taken || !strings.Contains(r.Refused, "names its input") {
+		t.Fatalf("a start naming an input in another run's record has the head %+v and the receipt %+v", w.head(name), r)
 	}
-	run, r = start(&instance.Start{Definition: ref})
-	if w.head(run) != nil || r == nil || r.Taken || !strings.Contains(r.Refused, "names a location") {
-		t.Fatalf("the start of a definition in another record has the head %+v and the receipt %+v", w.head(run), r)
+	name, r = start(&run.Start{Definition: ref})
+	if w.head(name) != nil || r == nil || r.Taken || !strings.Contains(r.Refused, "names a location") {
+		t.Fatalf("the start of a definition in another record has the head %+v and the receipt %+v", w.head(name), r)
 	}
 }
 
@@ -1012,7 +1015,7 @@ func (w *world) jobName(r1 *identity.Identity, job string) string {
 
 // A machine stored by a job goes past what a define checks. What it costs to
 // read falls on its step, which fails that machine, with the reason.
-func Test_ctl_made_definition_past_a_limit_fails_that_machine(t *testing.T) {
+func Test_controller_made_definition_past_a_limit_fails_that_machine(t *testing.T) {
 	var refs []string
 	for i := range 40 {
 		refs = append(refs, fmt.Sprintf(`"d%d":{"allOf":[{"$ref":"#/$defs/d%d"},{"$ref":"#/$defs/d%d"}]}`, i, i+1, i+1))
@@ -1034,10 +1037,10 @@ func Test_ctl_made_definition_past_a_limit_fails_that_machine(t *testing.T) {
 	} {
 		w := newWorld(t)
 		r1 := w.newRunner()
-		run := w.holder(r1)
+		id := w.holder(r1)
 		w.ctrl.StepTime = 3 * time.Second
 		draft := w.draft(plain, map[string]string{"step.js": "return 1"})
-		ref, err := draft.Store(ctx, w.ctrl.Store, "ctl", run)
+		ref, err := draft.Store(ctx, w.ctrl.Store, "ctl", id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1057,14 +1060,14 @@ func Test_ctl_made_definition_past_a_limit_fails_that_machine(t *testing.T) {
 		if written, err = json.Marshal(open); err != nil {
 			t.Fatal(err)
 		}
-		ref, err = blob.Write(ctx, w.ctrl.Store, store.Blob("ctl", run, blob.NewName()), blob.Definition, blob.NewKey(), bytes.NewReader(written))
+		ref, err = blob.Write(ctx, w.ctrl.Store, store.Blob("ctl", id, blob.NewName()), blob.Definition, blob.NewKey(), bytes.NewReader(written))
 		if err != nil {
 			t.Fatal(err)
 		}
-		w.result(r1, run, "make", instance.Result{Status: instance.Done, Output: ref.Value()})
+		w.result(r1, id, "make", run.Result{Status: run.Done, Output: ref.Value()})
 		w.settle()
-		st := w.latest(w.child(run)).State
-		if st.Status != instance.Failed || !strings.Contains(st.Error.Error, "may take") && !strings.Contains(st.Error.Error, "without an answer") {
+		st := w.latest(w.child(id)).State
+		if st.Status != run.Failed || !strings.Contains(st.Error.Error, "may take") && !strings.Contains(st.Error.Error, "without an answer") {
 			t.Errorf("%s: the machine is %s: %+v", name, st.Status, st.Error)
 		}
 	}
@@ -1072,13 +1075,13 @@ func Test_ctl_made_definition_past_a_limit_fails_that_machine(t *testing.T) {
 
 // A definition's limit on jobs and its deny list are read from the
 // definition, and the answer has no say in either.
-func Test_ctl_answer_cannot_pass_what_its_definition_limits(t *testing.T) {
+func Test_controller_answer_cannot_pass_what_its_definition_limits(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
-	run := w.holder(r1)
+	id := w.holder(r1)
 	w.lieNext("two jobs")
-	w.made(r1, run, `
+	w.made(r1, id, `
 		flow: plain
 		limits: { jobs: 1 }
 		deny: [ "net:a.example" ]
@@ -1089,7 +1092,7 @@ func Test_ctl_answer_cannot_pass_what_its_definition_limits(t *testing.T) {
 	w.pass()
 	var sent []string
 	for name, msg := range w.inboxOf(r1) {
-		if msg.Job == nil || msg.Job.Instance != w.child(run) {
+		if msg.Job == nil || msg.Job.Run != w.child(id) {
 			continue
 		}
 		sent = append(sent, name)
@@ -1104,23 +1107,23 @@ func Test_ctl_answer_cannot_pass_what_its_definition_limits(t *testing.T) {
 
 // The state an answer gives is not the state: a machine that ended by
 // saying so has not ended.
-func Test_ctl_answer_cannot_end_its_machine_by_saying_so(t *testing.T) {
+func Test_controller_answer_cannot_end_its_machine_by_saying_so(t *testing.T) {
 	w := newWorld(t)
-	run := w.lied(plain, "ended")
+	id := w.lied(plain, "ended")
 	w.settle()
-	if st := w.latest(w.child(run)).State; st.Status != instance.Running || st.Machine != "plain" {
+	if st := w.latest(w.child(id)).State; st.Status != run.Running || st.Machine != "plain" {
 		t.Fatalf("the state is %s %s", st.Status, st.Machine)
 	}
 }
 
 // Whatever comes back, the controller stays up, and takes it no further
 // than any definition could.
-func Test_ctl_answer_holding_nothing_ends_no_controller(t *testing.T) {
+func Test_controller_answer_holding_nothing_ends_no_controller(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
-	run := w.lied(plain, "many")
+	id := w.lied(plain, "many")
 	w.settle()
-	if head := w.head(run); head == nil {
+	if head := w.head(id); head == nil {
 		t.Fatal("no head")
 	}
 	w.done(owner)
@@ -1128,12 +1131,12 @@ func Test_ctl_answer_holding_nothing_ends_no_controller(t *testing.T) {
 
 // The strangest values a request can hold are a definition's to give, and
 // a job or a machine that cannot use them fails by itself.
-func Test_ctl_answer_with_strange_values_ends_no_controller(t *testing.T) {
+func Test_controller_answer_with_strange_values_ends_no_controller(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
-	run := w.lied(plain, "wild")
+	id := w.lied(plain, "wild")
 	w.settle()
-	if head := w.head(w.child(run)); head == nil {
+	if head := w.head(w.child(id)); head == nil {
 		t.Fatal("no head")
 	}
 	w.done(owner)
@@ -1141,26 +1144,26 @@ func Test_ctl_answer_with_strange_values_ends_no_controller(t *testing.T) {
 
 // A reference that names nothing goes up as any other that opens nothing
 // does.
-func Test_ctl_answer_ending_with_a_reference_to_nothing_ends_as_any_other(t *testing.T) {
+func Test_controller_answer_ending_with_a_reference_to_nothing_ends_as_any_other(t *testing.T) {
 	w := newWorld(t)
-	run := w.lied(plain, "ended well")
+	id := w.lied(plain, "ended well")
 	w.settle()
-	if head := w.head(w.child(run)); head == nil || head.Status != instance.Done {
+	if head := w.head(w.child(id)); head == nil || head.Status != run.Done {
 		t.Fatalf("the machine is %+v", head)
 	}
-	if head := w.head(run); head == nil || head.Status == instance.Running && len(w.list(store.Inbox("ctl"))) != 0 {
+	if head := w.head(id); head == nil || head.Status == run.Running && len(w.list(store.Inbox("ctl"))) != 0 {
 		t.Fatalf("the machine above is %+v", head)
 	}
 }
 
 // A stored step with hostile content is carried out by a controller started
 // afresh, stopped after any write, and it goes on.
-func Test_ctl_stored_step_with_hostile_content_ends_no_controller(t *testing.T) {
+func Test_controller_stored_step_with_hostile_content_ends_no_controller(t *testing.T) {
 	for n := int64(0); ; n++ {
 		w := newWorld(t)
 		owner := w.submit(family, nil, nil)
 		w.settle()
-		run := w.lied(plain, "many")
+		id := w.lied(plain, "many")
 		s := &stopping{Store: w.ctrl.Store}
 		s.left.Store(n)
 		inner := w.ctrl.Store
@@ -1178,7 +1181,7 @@ func Test_ctl_stored_step_with_hostile_content_ends_no_controller(t *testing.T) 
 			w.settle()
 			w.tick(controller.StepTime + time.Minute)
 		}
-		if head := w.head(run); head == nil {
+		if head := w.head(id); head == nil {
 			t.Fatalf("stopped after %d writes the run has no head", n)
 		}
 		w.done(owner)
@@ -1193,7 +1196,7 @@ func Test_ctl_stored_step_with_hostile_content_ends_no_controller(t *testing.T) 
 
 // A name a step gives goes into names in the store, so it is one a
 // definition could hold, and any other fails that machine.
-func Test_ctl_answer_with_a_name_no_definition_holds_fails_its_machine(t *testing.T) {
+func Test_controller_answer_with_a_name_no_definition_holds_fails_its_machine(t *testing.T) {
 	long := strings.Repeat("a", 101)
 	for _, c := range []struct{ kind, name string }{
 		{"job", ""}, {"job", "../../secrets/x"}, {"job", "a/b"}, {"job", "x@2"}, {"job", "x#2"}, {"job", "x.cancel"}, {"job", long},
@@ -1201,10 +1204,10 @@ func Test_ctl_answer_with_a_name_no_definition_holds_fails_its_machine(t *testin
 	} {
 		w := newWorld(t)
 		owner := w.submit(family, nil, nil)
-		run := w.lied(plain, "named", c.kind, c.name)
+		id := w.lied(plain, "named", c.kind, c.name)
 		w.settle()
-		st := w.latest(w.child(run)).State
-		if st.Status != instance.Failed || st.Error == nil || !strings.Contains(st.Error.Error, "no definition holds") {
+		st := w.latest(w.child(id)).State
+		if st.Status != run.Failed || st.Error == nil || !strings.Contains(st.Error.Error, "no definition holds") {
 			t.Fatalf("a %s named %.20q: the machine is %s, %+v", c.kind, c.name, st.Status, st.Error)
 		}
 		w.done(owner)
@@ -1213,37 +1216,37 @@ func Test_ctl_answer_with_a_name_no_definition_holds_fails_its_machine(t *testin
 
 // A made definition's own name goes into a head, which is small, and only
 // the step's process has checked it.
-func Test_ctl_made_definition_with_a_name_past_the_limit_fails_its_machine(t *testing.T) {
+func Test_controller_made_definition_with_a_name_past_the_limit_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
-	run := w.lied("flow: "+strings.Repeat("a", 101)+"\nstages:\n  a: { job: ./step.js }\n", "state")
+	id := w.lied("flow: "+strings.Repeat("a", 101)+"\nstages:\n  a: { job: ./step.js }\n", "state")
 	w.settle()
-	if head := w.head(w.child(run)); head == nil || head.Status != instance.Failed || head.Machine != "" {
+	if head := w.head(w.child(id)); head == nil || head.Status != run.Failed || head.Machine != "" {
 		t.Fatalf("the machine is %+v", head)
 	}
 }
 
 // The names the three types give are all names a definition holds.
-func Test_ctl_names_of_the_types_pass_the_check_of_an_answer(t *testing.T) {
+func Test_controller_names_of_the_types_pass_the_check_of_an_answer(t *testing.T) {
 	for _, c := range []struct{ kind, name string }{
 		{"job", "get_title"}, {"job", "get_title.3"}, {"job", "shelf.1"}, {"job", "a-b_c"}, {"job", strings.Repeat("a", 100)},
 		{"timer", "too_long.waiting"}, {"ticket", "verdict"}, {"id", "waiting"},
 	} {
 		w := newWorld(t)
-		run := w.lied(plain, "named", c.kind, c.name)
+		id := w.lied(plain, "named", c.kind, c.name)
 		w.settle()
-		if st := w.latest(w.child(run)).State; st.Status != instance.Running {
+		if st := w.latest(w.child(id)).State; st.Status != run.Running {
 			t.Fatalf("a %s named %q: the machine is %s, %+v", c.kind, c.name, st.Status, st.Error)
 		}
 	}
 }
 
 // An answer past 4 MiB is not taken.
-func Test_ctl_made_step_answer_past_a_steps_limit_fails_its_machine(t *testing.T) {
+func Test_controller_made_step_answer_past_a_steps_limit_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
-	run := w.lied(plain, "large")
+	id := w.lied(plain, "large")
 	w.settle()
-	if got := w.outcome(run); !strings.Contains(got, "could not be read") {
+	if got := w.outcome(id); !strings.Contains(got, "could not be read") {
 		t.Fatal(got)
 	}
 	w.done(owner)
@@ -1251,34 +1254,34 @@ func Test_ctl_made_step_answer_past_a_steps_limit_fails_its_machine(t *testing.T
 
 // An answer within the limit that would take the state past it fails its
 // machine too: a state that grew a step at a time is read on every pass.
-func Test_ctl_made_step_state_past_a_steps_limit_fails_its_machine(t *testing.T) {
+func Test_controller_made_step_state_past_a_steps_limit_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
-	run := w.lied("statechart: plain\ninitial: a\nstates:\n  a: { on: { go: a } }\n", "grown")
+	id := w.lied("statechart: plain\ninitial: a\nstates:\n  a: { on: { go: a } }\n", "grown")
 	w.settle()
-	st := w.latest(w.child(run)).State
-	if st.Status != instance.Running {
+	st := w.latest(w.child(id)).State
+	if st.Status != run.Running {
 		t.Fatalf("the first step failed its machine: %+v", st.Error)
 	}
 	w.tick(time.Second)
-	if _, err := w.client.Send(ctx, w.to(w.child(run)), "go", nil, time.Hour); err != nil {
+	if _, err := w.client.Send(ctx, w.to(w.child(id)), "go", nil, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
-	st = w.latest(w.child(run)).State
-	if st.Status != instance.Failed || !strings.Contains(st.Error.Error, "MiB") {
+	st = w.latest(w.child(id)).State
+	if st.Status != run.Failed || !strings.Contains(st.Error.Error, "MiB") {
 		t.Fatalf("the machine is %s: %+v", st.Status, st.Error)
 	}
 }
 
 // A value nested as deep as JSON goes could not be written in a step, and
 // the step would be taken for ever.
-func Test_ctl_answer_nested_too_deep_fails_its_machine(t *testing.T) {
+func Test_controller_answer_nested_too_deep_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
 	owner := w.submit(family, nil, nil)
-	run := w.lied(plain, "deep")
+	id := w.lied(plain, "deep")
 	w.settle()
-	st := w.latest(w.child(run)).State
-	if st.Status != instance.Failed || !strings.Contains(st.Error.Error, "deep") {
+	st := w.latest(w.child(id)).State
+	if st.Status != run.Failed || !strings.Contains(st.Error.Error, "deep") {
 		t.Fatalf("the machine is %s: %+v", st.Status, st.Error)
 	}
 	w.done(owner)
@@ -1291,16 +1294,16 @@ type lagging struct {
 	lag  time.Duration
 }
 
-func (s *lagging) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (s *lagging) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	s.once.Do(func() { time.Sleep(s.lag) })
-	return s.Store.List(ctx, under)
+	return s.Store.List(ctx, under, most)
 }
 
 // A step that would not finish in the time the host has left waits for the
 // next call, and that costs it none of its tries.
-func Test_ctl_made_step_waits_for_a_call_with_time_for_it(t *testing.T) {
+func Test_controller_made_step_waits_for_a_call_with_time_for_it(t *testing.T) {
 	w := newWorld(t)
-	run := w.startMade(plain)
+	id := w.startMade(plain)
 	w.pass() // the machine above asks for the machine below
 	file := t.TempDir() + "/started"
 	inner := w.ctrl.Store
@@ -1325,22 +1328,22 @@ func Test_ctl_made_step_waits_for_a_call_with_time_for_it(t *testing.T) {
 			t.Fatalf("the step spent a try: %s", name)
 		}
 	}
-	if head := w.head(w.child(run)); head != nil {
+	if head := w.head(w.child(id)); head != nil {
 		t.Fatalf("the machine has a head: %+v", head)
 	}
 	// The next call has the time, and takes the step.
 	w.afresh(inner)
 	w.settle()
-	if head := w.head(w.child(run)); head == nil {
+	if head := w.head(w.child(id)); head == nil {
 		t.Fatal("the step was not taken")
 	}
 }
 
 // A host whose every call is too short for a step says so: the machine
 // fails with the reason, and waits for nothing.
-func Test_ctl_made_step_too_long_for_any_call_fails_its_machine(t *testing.T) {
+func Test_controller_made_step_too_long_for_any_call_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
-	run := w.startMade(past)
+	id := w.startMade(past)
 	w.pass()
 	w.ctrl.StepTime = time.Hour
 	c, cancel := context.WithTimeout(ctx, time.Minute)
@@ -1349,7 +1352,7 @@ func Test_ctl_made_step_too_long_for_any_call_fails_its_machine(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle()
-	if got := w.outcome(run); !strings.Contains(got, "host gives a call") {
+	if got := w.outcome(id); !strings.Contains(got, "host gives a call") {
 		t.Fatal(got)
 	}
 }
@@ -1361,9 +1364,9 @@ type taking struct {
 	value []byte
 }
 
-func (s *taking) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (s *taking) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	if name == s.at {
-		if _, err := s.Store.Write(ctx, name, s.value, store.OnlyIfNew); err != nil {
+		if _, err := s.Store.Write(ctx, name, bytes.NewReader(s.value), store.OnlyIfNew); err != nil {
 			return false, err
 		}
 	}
@@ -1372,49 +1375,49 @@ func (s *taking) Write(ctx context.Context, name string, value []byte, how store
 
 // A message that finds its name taken by another is noticed: what it was
 // for fails with the reason, and nothing waits for what will never come.
-func Test_ctl_message_finds_its_name_taken(t *testing.T) {
+func Test_controller_message_finds_its_name_taken(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
-	run := w.holder(r1)
+	id := w.holder(r1)
 	// The start of the machine below comes next. Its name is taken by
 	// another of the controller's own messages.
-	at := store.Message("ctl", "ctl", store.LinkMessage(run, 2, 1, "start"))
-	other := &instance.Message{Kind: instance.KindEvent, Instance: run, From: "nobody", Event: &machine.Event{Name: "x"}}
+	at := store.Message("ctl", "ctl", store.LinkMessage(id, 2, 1, "start"))
+	other := &run.Message{Kind: run.KindEvent, Run: id, From: "nobody", Event: &machine.Event{Name: "x"}}
 	data, err := w.ctl.Write(at, w.clock(), time.Time{}, other, w.ctl.Card)
 	if err != nil {
 		t.Fatal(err)
 	}
 	inner := w.ctrl.Store
 	w.afresh(&taking{Store: inner, at: at, value: data})
-	w.made(r1, run, plain)
+	w.made(r1, id, plain)
 	w.settle()
-	if st := w.latest(run).State; st.Status == instance.Running || !strings.Contains(st.Error.Error, "taken") {
+	if st := w.latest(id).State; st.Status == run.Running || !strings.Contains(st.Error.Error, "taken") {
 		t.Fatalf("the machine is %s: %+v", st.Status, st.Error)
 	}
 }
 
 // A carry-out done again finds its own messages under their names, and that
 // is no fault.
-func Test_ctl_carry_out_done_again_finds_only_its_own_messages(t *testing.T) {
+func Test_controller_carry_out_done_again_finds_only_its_own_messages(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
-	run := w.holder(r1)
-	w.made(r1, run, plain)
+	id := w.holder(r1)
+	w.made(r1, id, plain)
 	s := &stopping{Store: w.ctrl.Store}
 	for n := int64(1); n < 12; n++ {
 		s.left.Store(n)
 		s.stopped.Store(false)
 		inner := w.ctrl.Store
 		w.afresh(s)
-		w.ctrl.Pass(ctx)
+		_, _ = w.ctrl.Pass(ctx)
 		w.afresh(inner)
 	}
 	w.ctrl.Command = []string{os.Args[0], stepThatHangs, t.TempDir() + "/started"}
 	w.ctrl.StepTime = time.Second
 	w.settle()
-	if st := w.latest(run).State; st.Status == instance.Failed && strings.Contains(st.Error.Error, "taken") {
+	if st := w.latest(id).State; st.Status == run.Failed && strings.Contains(st.Error.Error, "taken") {
 		t.Fatalf("the machine failed: %+v", st.Error)
 	}
 }

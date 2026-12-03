@@ -30,7 +30,7 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			os.Stderr.WriteString(text)
+			_, _ = os.Stderr.WriteString(text)
 			os.Exit(7)
 			return nil, nil
 		}},
@@ -84,7 +84,7 @@ func holds(text, value string) string {
 	return ""
 }
 
-func Test_sec_mask_errors_and_refusals(t *testing.T) {
+func Test_secret_mask_errors_and_refusals(t *testing.T) {
 	const value = "tok-en-1234567890abcdef"
 	secrets := map[string]string{"TOKEN": value}
 	said := func(r *client.Run) string { return strings.Join([]string{r.Error, r.Refused, r.Fix}, " | ") }
@@ -97,7 +97,7 @@ func Test_sec_mask_errors_and_refusals(t *testing.T) {
 			return
 		}
 		_, sent, _ := conn.Read(r.Context())
-		conn.Close(websocket.StatusPolicyViolation, "no such key: "+string(sent))
+		_ = conn.Close(websocket.StatusPolicyViolation, "no such key: "+string(sent))
 	}))
 	defer closes.Close()
 	host := strings.TrimPrefix(closes.URL, "http://")
@@ -157,7 +157,7 @@ func Test_sec_mask_errors_and_refusals(t *testing.T) {
 	}
 }
 
-func Test_sec_mask_untyped_body_as_text(t *testing.T) {
+func Test_secret_mask_untyped_body_as_text(t *testing.T) {
 	const value = "tok-en-1234567890abcdef"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// No type is stated, and none is worked out from the body.
@@ -165,7 +165,7 @@ func Test_sec_mask_untyped_body_as_text(t *testing.T) {
 		if r.URL.Path == "/bytes" {
 			w.Header().Set("Content-Type", "application/octet-stream")
 		}
-		io.WriteString(w, "you sent "+r.Header.Get("Authorization"))
+		_, _ = io.WriteString(w, "you sent "+r.Header.Get("Authorization"))
 	}))
 	defer server.Close()
 	host := strings.TrimPrefix(server.URL, "http://")
@@ -194,7 +194,7 @@ func Test_sec_mask_untyped_body_as_text(t *testing.T) {
 	}
 }
 
-func Test_sec_nothing_prints_a_value(t *testing.T) {
+func Test_secret_nothing_prints_a_value(t *testing.T) {
 	const value = "tok-en-1234567890abcdef"
 	l := local(t, "all")
 	r, logged := withSecrets(t, l, `
@@ -245,7 +245,7 @@ func Test_sec_nothing_prints_a_value(t *testing.T) {
 	}
 }
 
-func Test_sec_name_splits_one_way(t *testing.T) {
+func Test_secret_name_splits_one_way(t *testing.T) {
 	l := local(t, "all")
 	const def = `
 		flow: one

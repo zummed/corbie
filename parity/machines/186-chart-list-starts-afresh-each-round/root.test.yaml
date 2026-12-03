@@ -1,4 +1,4 @@
-# R-chart-39, R-chart-86: an output stays until its state gives another, so a
+# R-statechart-39, R-statechart-86: an output stays until its state gives another, so a
 # list started in the state each round enters first holds only that round's
 # items.
 test: root.yaml

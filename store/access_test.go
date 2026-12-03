@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,7 +43,7 @@ func newTable(t *testing.T, open func(Party) Store) table {
 		"ctl/locations/home/boiler/+/values/v1", "ctl/locations/home/rooms/+/keys/k1", "ctl/uploads/c1/m1/f1", "ctl/uploads/c2/m1/f1",
 		"r1/inbox/ctl/j1", "r1/taken/j1", "r2/inbox/ctl/j2", "r2/taken/j2",
 	} {
-		if _, err := w.owner.Write(ctx, name, []byte("was"), Overwrite); err != nil {
+		if _, err := w.owner.Write(ctx, name, strings.NewReader("was"), Overwrite); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -52,7 +53,7 @@ func newTable(t *testing.T, open func(Party) Store) table {
 func (w table) allowed(s Store, how How, names ...string) {
 	w.t.Helper()
 	for _, name := range names {
-		if done, err := s.Write(ctx, name, []byte("new"), how); err != nil || !done {
+		if done, err := s.Write(ctx, name, strings.NewReader("new"), how); err != nil || !done {
 			w.t.Errorf("write %s %s: %v %v", how, name, done, err)
 		}
 	}
@@ -61,7 +62,7 @@ func (w table) allowed(s Store, how How, names ...string) {
 func (w table) refused(s Store, how How, names ...string) {
 	w.t.Helper()
 	for _, name := range names {
-		if _, err := s.Write(ctx, name, []byte("bad"), how); !errors.Is(err, ErrRefused) {
+		if _, err := s.Write(ctx, name, strings.NewReader("bad"), how); !errors.Is(err, ErrRefused) {
 			w.t.Errorf("write %s %s: %v, want refused", how, name, err)
 		}
 		if v, _, _ := w.owner.Read(ctx, name); string(v) == "bad" {
@@ -103,7 +104,7 @@ func (w table) noRead(s Store, names ...string) {
 func (w table) lists(s Store, paths ...string) {
 	w.t.Helper()
 	for _, path := range paths {
-		if names, err := Names(s.List(ctx, path)); err != nil || len(names) == 0 {
+		if names, err := Names(s.List(ctx, path, 0)); err != nil || len(names) == 0 {
 			w.t.Errorf("list %s: %v %v", path, names, err)
 		}
 	}
@@ -112,7 +113,7 @@ func (w table) lists(s Store, paths ...string) {
 func (w table) noList(s Store, paths ...string) {
 	w.t.Helper()
 	for _, path := range paths {
-		if names, err := Names(s.List(ctx, path)); !errors.Is(err, ErrRefused) || names != nil {
+		if names, err := Names(s.List(ctx, path, 0)); !errors.Is(err, ErrRefused) || names != nil {
 			w.t.Errorf("list %s: %v %v, want refused", path, names, err)
 		}
 	}
@@ -254,7 +255,7 @@ func Test_store_refused_read_is_not_there_refused_write_stays_refused(t *testing
 
 func refusedReadRefusedWrite(t *testing.T, w table) {
 	w.noRead(w.c1, "ctl/trust/r1", "ctl/trust/nothing")
-	if done, err := w.c1.Write(ctx, "ctl/trust/r1", []byte("x"), OnlyIfNew); done || !errors.Is(err, ErrRefused) {
+	if done, err := w.c1.Write(ctx, "ctl/trust/r1", strings.NewReader("x"), OnlyIfNew); done || !errors.Is(err, ErrRefused) {
 		t.Fatalf("a refused only-if-new write over a value: %v %v", done, err)
 	}
 	if done, err := w.c1.Delete(ctx, "ctl/trust/nothing", Overwrite); done || !errors.Is(err, ErrRefused) {
@@ -288,6 +289,29 @@ func Test_store_policy_limited_party_cannot_replace(t *testing.T) {
 					t.Errorf("the %s's policy lets it replace or delete %s", who, resource)
 				}
 			}
+		}
+	}
+}
+
+// The patterns are what a bucket's policy is printed from: written from
+// the layout's makers, they are these strings.
+func TestGrantsGiveEachPartysPatterns(t *testing.T) {
+	all := ActRead | ActList | ActAdd | ActRewrite | ActDelete
+	want := map[Kind][]grant{
+		Owner:      {{all, "**"}},
+		Controller: {{ActRead | ActAdd, "version"}, {all, "ctl/**"}, {ActAdd, "*/inbox/ctl/*"}},
+		Runner: {{ActRead, "version"}, {ActAdd, "ctl/inbox/r1/*"}, {ActAdd, "ctl/records/*/*/emits/**"},
+			{ActAdd | ActRead, "ctl/records/*/*/blobs/*"}, {all, "r1/inbox/**"}, {all, "r1/taken/**"}},
+		Client: {{ActRead, "version"}, {ActAdd, "ctl/inbox/c1/*"}, {ActAdd, "ctl/uploads/c1/*/*"},
+			{ActAdd, "ctl/records/c1/*/blobs/*"}, {ActRead | ActList, "ctl/receipts/c1/**"},
+			{ActRead | ActList, "ctl/running/**"}, {ActRead | ActList, "ctl/finished/**"}, {ActRead | ActList, "ctl/records/**"}},
+		Viewer: {{ActRead, "version"}, {ActRead | ActList, "ctl/running/**"}, {ActRead | ActList, "ctl/finished/**"}},
+		Nobody: {{ActRead, "version"}},
+	}
+	names := map[Kind]string{Controller: "ctl", Runner: "r1", Client: "c1"}
+	for kind, grants := range want {
+		if got := (Party{Kind: kind, Name: names[kind], Controller: "ctl"}).grants(); !slices.Equal(got, grants) {
+			t.Errorf("party %d is given %v, want %v", kind, got, grants)
 		}
 	}
 }

@@ -368,7 +368,7 @@ func (s *stepper) enterOne(name string) error {
 	if st.Ticket != "" {
 		s.tickets++
 		mac := hmac.New(sha256.New, s.in.Seed)
-		fmt.Fprintf(mac, "ticket\x00%s\x00%d", name, s.tickets)
+		_, _ = fmt.Fprintf(mac, "ticket\x00%s\x00%d", name, s.tickets)
 		// In hex: a value a person can write as it is after a command.
 		value := hex.EncodeToString(mac.Sum(nil)[:18])
 		if s.st.Tickets == nil {
@@ -393,7 +393,7 @@ func (s *stepper) enterOne(name string) error {
 		}
 		w, err := parseAt(text)
 		if err != nil {
-			return fmt.Errorf("%s: %v", place, err)
+			return fmt.Errorf("%s: %w", place, err)
 		}
 		timer := timerName + "." + name
 		at := w.next(s.in.Time)

@@ -1,4 +1,4 @@
-# R-ctl-128, R-perm-67: a call the receiver's receive: refuses fails the call
+# R-controller-128, R-permission-67: a call the receiver's receive: refuses fails the call
 # job.
 test: root.yaml
 in: .

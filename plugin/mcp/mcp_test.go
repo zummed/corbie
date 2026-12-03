@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "the notes file is missing")
 		os.Exit(3)
 	case "silent":
-		io.Copy(io.Discard, os.Stdin)
+		_, _ = io.Copy(io.Discard, os.Stdin)
 	}
 	os.Exit(0)
 }
@@ -154,7 +154,9 @@ func TestEveryVersionOverEveryWay(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(found, map[string]any{"content": []any{"2 notes: tea at 4, tea at 5"}}) {
 			t.Fatalf("%s, %q: the call gave %v, %v", w.name, w.legacy, found, err)
 		}
-		server.Close()
+		if err := server.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := on(job, server, "tools", nil, nil); codeOf(err) != plugin.BadInput {
 			t.Errorf("%s, %q: a closed server gave %v", w.name, w.legacy, err)
 		}
@@ -287,12 +289,12 @@ func TestServerAsToolkit(t *testing.T) {
 	}
 	for _, w := range ways(t, "") {
 		opened, err := toolkit(t, w, map[string]any{"do": "open"})
-		entries, _ := opened["entries"].([]any)
-		if err != nil || opened["instructions"] != "Notes are kept on shelves." || len(entries) < 7 {
+		tools, _ := opened["tools"].([]any)
+		if err != nil || opened["instructions"] != "Notes are kept on shelves." || len(tools) < 7 {
 			t.Fatalf("%s: open gave %v, %v", w.name, opened, err)
 		}
-		if first := entries[0].(map[string]any); first["kind"] != "tool" || first["name"] != "add_note" || first["description"] != "Add a note" || first["args"] == nil {
-			t.Errorf("%s: the first entry was %v", w.name, first)
+		if first := tools[0].(map[string]any); first["kind"] != "tool" || first["name"] != "add_note" || first["description"] != "Add a note" || first["args"] == nil {
+			t.Errorf("%s: the first tool was %v", w.name, first)
 		}
 		found, err := toolkit(t, w, map[string]any{"do": "call", "tool": "find_notes", "args": map[string]any{"text": "tea"}})
 		if err != nil || !reflect.DeepEqual(found, result("2 notes: tea at 4, tea at 5")) {
@@ -378,7 +380,7 @@ func TestServerAsToolkit(t *testing.T) {
 	// to resume. server.call takes no task: the server answers it at once.
 	for _, w := range ways(t, "2025-11-25") {
 		opened, err := toolkit(t, w, map[string]any{"do": "open"})
-		if err != nil || len(opened["entries"].([]any)) < 7 {
+		if err != nil || len(opened["tools"].([]any)) < 7 {
 			t.Errorf("%s: open of an earlier server gave %v, %v", w.name, opened, err)
 		}
 		exported, err := toolkit(t, w, map[string]any{"do": "call", "tool": "export_notes"})
@@ -475,6 +477,8 @@ type signIn struct {
 	secret string
 	key    ed25519.PublicKey
 	token  string
+	// garbled says it answers a token with text that is not JSON.
+	garbled bool
 	// asked are the forms it was sent.
 	asked []map[string]string
 }
@@ -484,10 +488,12 @@ func newSignIn(t *testing.T, token string) *signIn {
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/.well-known/oauth-authorization-server":
-			json.NewEncoder(w).Encode(map[string]any{"issuer": s.URL, "token_endpoint": s.URL + "/token",
+			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": s.URL, "token_endpoint": s.URL + "/token",
 				"token_endpoint_auth_methods_supported": []any{"client_secret_basic", "private_key_jwt"}})
 		case "/token":
-			r.ParseForm()
+			if err := r.ParseForm(); err != nil {
+				t.Error(err)
+			}
 			form := map[string]string{}
 			for k := range r.PostForm {
 				form[k] = r.PostForm.Get(k)
@@ -500,10 +506,14 @@ func newSignIn(t *testing.T, token string) *signIn {
 			}
 			if !good || form["grant_type"] != "client_credentials" {
 				w.WriteHeader(401)
-				json.NewEncoder(w).Encode(map[string]any{"error": "invalid_client", "error_description": "the client is not known"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": "invalid_client", "error_description": "the client is not known"})
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{"access_token": s.token, "token_type": "Bearer"})
+			if s.garbled {
+				_, _ = w.Write([]byte("access_token=" + s.token))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": s.token, "token_type": "Bearer"})
 		default:
 			http.NotFound(w, r)
 		}
@@ -523,7 +533,9 @@ func (s *signIn) checks(assertion, id, audience string) bool {
 	}
 	var claims map[string]any
 	text, _ := base64.RawURLEncoding.DecodeString(parts[1])
-	json.Unmarshal(text, &claims)
+	if err := json.Unmarshal(text, &claims); err != nil {
+		return false
+	}
 	return claims["iss"] == id && claims["sub"] == id && claims["aud"] == audience && claims["exp"].(float64) > float64(time.Now().Unix())
 }
 
@@ -540,7 +552,7 @@ func TestSignIn(t *testing.T) {
 	t.Cleanup(web.Close)
 	notes.Metadata = web.URL + "/.well-known/oauth-protected-resource/mcp"
 	mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"resource": web.URL + "/mcp", "authorization_servers": []any{signIn.URL}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"resource": web.URL + "/mcp", "authorization_servers": []any{signIn.URL}})
 	})
 	address := web.URL + "/mcp"
 	server, signer := strings.TrimPrefix(web.URL, "http://"), strings.TrimPrefix(signIn.URL, "http://")
@@ -585,6 +597,11 @@ func TestSignIn(t *testing.T) {
 	if err := works(job, plugin.Options{"client": client}); codeOf(err) != plugin.Refused || !strings.Contains(err.Error(), "the client is not known") {
 		t.Errorf("a wrong secret gave %v", err)
 	}
+	signIn.secret, signIn.garbled = secrets["CLIENT_SECRET"], true
+	if err := works(job, plugin.Options{"client": client}); codeOf(err) != plugin.Failed || !strings.Contains(err.Error(), "is not JSON") {
+		t.Errorf("an answer that is not JSON gave %v", err)
+	}
+	signIn.garbled = false
 
 	// A client's key, which the plugin signs with: a key is used only when
 	// it may go anywhere.
@@ -613,20 +630,20 @@ func TestSignIn(t *testing.T) {
 // with its name and description, an open of one gives its SKILL.md as the
 // instructions and the tool read, and read gives a file the skill lists.
 // A file that differs from the digest its skill lists is refused.
-func TestServerSkillsAreToolkits(t *testing.T) {
+func Test_plugin_server_skills_are_toolkits(t *testing.T) {
 	for _, w := range ways(t, "") {
 		if w.server == nil {
 			continue
 		}
 		w.server.Skills = true
 		opened, err := toolkit(t, w, map[string]any{"do": "open"})
-		entries, _ := opened["entries"].([]any)
-		if err != nil || len(entries) == 0 {
+		tools, _ := opened["tools"].([]any)
+		if err != nil || len(tools) == 0 {
 			t.Fatalf("open gave %v, %v", opened, err)
 		}
-		last := entries[len(entries)-1].(map[string]any)
+		last := tools[len(tools)-1].(map[string]any)
 		if want := map[string]any{"kind": "toolkit", "name": "code-review", "description": "Review code using the team's checklist."}; !reflect.DeepEqual(last, want) {
-			t.Errorf("the skill's entry was %v", last)
+			t.Errorf("the skill's tool was %v", last)
 		}
 		in := []any{"code-review"}
 		skill, err := toolkit(t, w, map[string]any{"do": "open", "toolkit": in})
@@ -634,7 +651,7 @@ func TestServerSkillsAreToolkits(t *testing.T) {
 		if err != nil || !strings.Contains(text, "Read `references/checklist.md`, then review the diff.") {
 			t.Fatalf("the open of the skill gave %v, %v", skill, err)
 		}
-		read := skill["entries"].([]any)[0].(map[string]any)
+		read := skill["tools"].([]any)[0].(map[string]any)
 		paths := read["args"].(map[string]any)["properties"].(map[string]any)["path"].(map[string]any)["enum"]
 		if read["name"] != "read" || !reflect.DeepEqual(paths, []any{"references/checklist.md"}) {
 			t.Errorf("the skill's tool was %v", read)

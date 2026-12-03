@@ -1,4 +1,4 @@
-# R-mach-160: a hook's job that calls a keyed location keeps its key, and
+# R-machine-160: a hook's job that calls a keyed location keeps its key, and
 # the answer of the run for the key is the hook's result.
 test: root.yaml
 in: .

@@ -53,7 +53,7 @@ func step(t *testing.T, src string, request any, events ...machine.Event) *machi
 	return out
 }
 
-func TestToolkitDefinitionIsChecked(t *testing.T) {
+func Test_toolkit_definition_is_checked(t *testing.T) {
 	for _, c := range []struct{ change, with, problem string }{
 		{"description: Notes kept on shelves.\n", "", "description: a toolkit says what it is for"},
 		{"tools:", "job: { script: ./add.js }\ntools:", "job: a toolkit has job:, which answers every request, or instructions: and tools:, and not both"},
@@ -77,7 +77,7 @@ func TestToolkitDefinitionIsChecked(t *testing.T) {
 	}
 }
 
-func TestToolkitRefusesARequestItCannotRead(t *testing.T) {
+func Test_toolkit_refuses_a_request_it_cannot_read(t *testing.T) {
 	for _, c := range []struct {
 		request any
 		problem string
@@ -120,8 +120,8 @@ func TestToolkitJobIsGivenTheRequest(t *testing.T) {
 	}
 }
 
-func Test_toolkit_entry_keeps_only_its_four_fields(t *testing.T) {
-	answer := map[string]any{"instructions": "Ask.", "at": "/elsewhere", "entries": []any{
+func Test_toolkit_tool_keeps_only_its_four_fields(t *testing.T) {
+	answer := map[string]any{"instructions": "Ask.", "at": "/elsewhere", "tools": []any{
 		map[string]any{"kind": "tool", "name": "find", "description": "Find a note.", "args": map[string]any{"type": "object"},
 			"job": map[string]any{"call": "/elsewhere"}, "call": "/elsewhere", "approve": false},
 		map[string]any{"kind": "toolkit", "name": "review", "description": "How to review.", "args": map[string]any{"type": "object"}, "input": 1},
@@ -131,22 +131,22 @@ func Test_toolkit_entry_keeps_only_its_four_fields(t *testing.T) {
 		t.Fatalf("the answer gave %+v", out.Requests)
 	}
 	got, _ := json.Marshal(out.Requests[0].End.Output, json.Deterministic(true))
-	want := `{"entries":[{"args":{"type":"object"},"description":"Find a note.","kind":"tool","name":"find"},` +
-		`{"description":"How to review.","kind":"toolkit","name":"review"}],"instructions":"Ask."}`
+	want := `{"instructions":"Ask.","tools":[{"args":{"type":"object"},"description":"Find a note.","kind":"tool",` +
+		`"name":"find"},{"description":"How to review.","kind":"toolkit","name":"review"}]}`
 	if string(got) != want {
 		t.Fatalf("the open gives\n%s\nwant\n%s", got, want)
 	}
 	for _, c := range []struct {
-		entries []any
+		tools   []any
 		problem string
 	}{
-		{[]any{map[string]any{"kind": "job", "name": "find"}}, "entries[0].kind: an entry's kind is tool or toolkit"},
-		{[]any{map[string]any{"kind": "tool"}}, "entries[0].name: an entry has a name"},
-		{[]any{map[string]any{"kind": "tool", "name": "a"}, map[string]any{"kind": "toolkit", "name": "a"}}, `entries[1].name: two entries are named "a"`},
+		{[]any{map[string]any{"kind": "job", "name": "find"}}, "tools[0].kind: an item's kind is tool or toolkit"},
+		{[]any{map[string]any{"kind": "tool"}}, "tools[0].name: an item has a name"},
+		{[]any{map[string]any{"kind": "tool", "name": "a"}, map[string]any{"kind": "toolkit", "name": "a"}}, `tools[1].name: two items are named "a"`},
 	} {
-		out := step(t, server, map[string]any{"do": "open"}, machine.Event{Name: machine.Done, From: answerJob, Data: map[string]any{"entries": c.entries}})
+		out := step(t, server, map[string]any{"do": "open"}, machine.Event{Name: machine.Done, From: answerJob, Data: map[string]any{"tools": c.tools}})
 		if end := out.Requests[0].End; end == nil || end.Error == nil || !strings.Contains(end.Error.Error, c.problem) {
-			t.Errorf("the entries %v gave %+v, want a failure holding %q", c.entries, end, c.problem)
+			t.Errorf("the tools %v gave %+v, want a failure holding %q", c.tools, end, c.problem)
 		}
 	}
 }
@@ -156,8 +156,8 @@ func Test_toolkit_entry_keeps_only_its_four_fields(t *testing.T) {
 // other does.
 func Test_toolkit_shape_from_a_job_is_not_compiled(t *testing.T) {
 	huge := map[string]any{"type": 4, "pattern": strings.Repeat("(a{1000})", 3000)}
-	entries := []any{map[string]any{"kind": "tool", "name": "a", "args": map[string]any{"allOf": []any{huge, huge, huge, huge}}}}
-	out := step(t, server, map[string]any{"do": "open"}, machine.Event{Name: machine.Done, From: answerJob, Data: map[string]any{"entries": entries}})
+	tools := []any{map[string]any{"kind": "tool", "name": "a", "args": map[string]any{"allOf": []any{huge, huge, huge, huge}}}}
+	out := step(t, server, map[string]any{"do": "open"}, machine.Event{Name: machine.Done, From: answerJob, Data: map[string]any{"tools": tools}})
 	end := out.Requests[0].End
 	if end == nil || end.Error != nil {
 		t.Fatalf("the open ended %+v", end)
@@ -228,7 +228,7 @@ func parseOrders(src string) (*machine.Definition, error) {
 		}
 		return []byte(text), nil
 	}
-	draft, err := machine.ParseAt("kits/orders.yaml", []byte(src), load, func(string) bool { return true })
+	draft, err := machine.ParseAt("kits/orders.yaml", []byte(src), load, true)
 	if err != nil {
 		return nil, err
 	}
@@ -279,10 +279,10 @@ func TestToolkitToolNamesAMachine(t *testing.T) {
 }
 
 // What a tool that names a machine is refused for, each at its place.
-func TestToolkitToolThatNamesAMachineIsChecked(t *testing.T) {
+func Test_toolkit_tool_that_names_a_machine_is_checked(t *testing.T) {
 	for _, c := range []struct{ tool, problem string }{
 		{"{ call: files/read, description: Reads. }", "tools.t.description: a tool with machine: or call: has no description"},
-		{"{ call: files/read, machine: ./change.yaml }", "tools.t: a tool names its machine by its file with machine:, or by its location with call:, and not both"},
+		{"{ call: files/read, machine: ./change.yaml }", "tools.t: a tool or toolkit names its machine by its file with machine:, or by its location with call:, and not both"},
 		{"{ call: /other/files/read }", "tools.t.call: a toolkit's tool names a location of its own tree"},
 		{"{ call: files/none }", "tools.t.call: there is no machine at files/none"},
 		{"{ call: kits/notes }", "tools.t.call: the machine at kits/notes is a toolkit"},
@@ -292,7 +292,7 @@ func TestToolkitToolThatNamesAMachineIsChecked(t *testing.T) {
 		{"{ call: kits/all }", "tools.t.call: the input of the machine at kits/all is written with anyOf"},
 		{"{ call: files/read, input: { branch: main } }", `tools.t.input.branch: the machine at files/read takes no input named "branch"`},
 		{"{ call: files/read, input: { project: \"${args.path}\" } }", "tools.t.input.project: in ${args.path}: it reads \"args\""},
-		{"{ description: Adds., args: {}, job: { script: ./add.js }, approve: true }", "tools.t.approve: approve: belongs to a tool with machine: or call:"},
+		{"{ description: Adds., args: {}, job: { script: ./add.js }, approve: true }", "tools.t.approve: approve: belongs to a tool or toolkit with machine: or call:"},
 	} {
 		_, err := parseOrders("toolkit: orders\ndescription: The orders app.\ntools:\n  t: " + c.tool + "\n")
 		if err == nil || !strings.Contains(err.Error(), c.problem) {

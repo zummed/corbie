@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -30,7 +31,7 @@ func (k *kept) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && there:
 		w.Header().Set("ETag", `"1"`)
-		w.Write(old)
+		_, _ = w.Write(old)
 	case r.Method == http.MethodGet:
 		w.WriteHeader(http.StatusNotFound)
 	case r.Method == http.MethodPut && r.Header.Get("If-None-Match") != "*":
@@ -90,7 +91,9 @@ func TestIdentityInBucket(t *testing.T) {
 	}
 	// A bucket that holds none is said, and nothing is made by a load.
 	empty := Config{Dir: t.TempDir()}
-	empty.SetIdentityAddress(Runner, address)
+	if err := empty.SetIdentityAddress(Runner, address); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := empty.Load(ctx, Runner); err == nil || !strings.Contains(err.Error(), "holds none") || len(k.objects) != 1 {
 		t.Fatalf("loading an identity the bucket does not hold: %v", err)
 	}
@@ -100,11 +103,13 @@ func TestIdentityInBucket(t *testing.T) {
 	}
 }
 
-func Test_id_identity_in_bucket_never_replaced(t *testing.T) {
+func Test_identity_identity_in_bucket_never_replaced(t *testing.T) {
 	ctx := context.Background()
 	k, address := keeping(t)
 	first := Config{Dir: t.TempDir()}
-	first.SetIdentityAddress(Controller, address)
+	if err := first.SetIdentityAddress(Controller, address); err != nil {
+		t.Fatal(err)
+	}
 	id, err := first.Make(ctx, Controller, "ctl")
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +117,9 @@ func Test_id_identity_in_bucket_never_replaced(t *testing.T) {
 	// Made again, from this config or from another that names the address,
 	// it is the identity that is there, whatever name is asked for.
 	second := Config{Dir: t.TempDir()}
-	second.SetIdentityAddress(Controller, address)
+	if err := second.SetIdentityAddress(Controller, address); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []Config{first, second} {
 		again, err := c.Make(ctx, Controller, "other")
 		if err != nil || again.Name != "ctl" || !again.Same(id.Card) {
@@ -131,13 +138,13 @@ func Test_id_identity_in_bucket_never_replaced(t *testing.T) {
 	}
 	data, _ := late.encode()
 	s, _ := second.bucket(Controller)
-	if written, err := s.Write(ctx, Kept(Controller), data, store.OnlyIfNew); err != nil || !written {
+	if written, err := s.Write(ctx, Kept(Controller), bytes.NewReader(data), store.OnlyIfNew); err != nil || !written {
 		t.Fatalf("writing where nothing is: %v", err)
 	}
 	k.mu.Lock()
 	k.objects["/keys/billing/controller/identity"] = raced
 	k.mu.Unlock()
-	if written, _ := s.Write(ctx, Kept(Controller), data, store.OnlyIfNew); written {
+	if written, _ := s.Write(ctx, Kept(Controller), bytes.NewReader(data), store.OnlyIfNew); written {
 		t.Fatal("a write replaced the identity the bucket held")
 	}
 	if k.plain != 0 {
@@ -149,7 +156,7 @@ func Test_id_identity_in_bucket_never_replaced(t *testing.T) {
 	}
 }
 
-func Test_id_config_with_file_and_address_refused(t *testing.T) {
+func Test_identity_config_with_file_and_address_refused(t *testing.T) {
 	ctx := context.Background()
 	_, address := keeping(t)
 	c := Config{Dir: t.TempDir()}
@@ -162,7 +169,9 @@ func Test_id_config_with_file_and_address_refused(t *testing.T) {
 	}
 	// One that holds both, however it came to, is refused, and the refusal
 	// says which two.
-	os.WriteFile(filepath.Join(c.Dir, "runner", "identity-address"), []byte(address+"\n"), 0o600)
+	if err := os.WriteFile(filepath.Join(c.Dir, "runner", "identity-address"), []byte(address+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for what, err := range map[string]error{
 		"load": func() error { _, err := c.Load(ctx, Runner); return err }(),
 		"make": func() error { _, err := c.Make(ctx, Runner, "r1"); return err }(),
@@ -177,7 +186,9 @@ func TestDamagedIdentityInBucketShowsNoKey(t *testing.T) {
 	ctx := context.Background()
 	k, address := keeping(t)
 	c := Config{Dir: t.TempDir()}
-	c.SetIdentityAddress(Client, address)
+	if err := c.SetIdentityAddress(Client, address); err != nil {
+		t.Fatal(err)
+	}
 	k.objects["/keys/billing/client/identity"] = []byte(`{"name":"c1","kind":"client","sign":"c2VjcmV0LXNlZWQ","seal":"!"}`)
 	if _, err := c.Load(ctx, Client); err == nil || strings.Contains(err.Error(), "c2VjcmV0") {
 		t.Fatalf("a damaged identity in the bucket: %v", err)

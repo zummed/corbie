@@ -1,4 +1,4 @@
-# R-ctl-122, R-chart-78: a send the sender's own layers refuse fails the chart
+# R-controller-122, R-statechart-78: a send the sender's own layers refuse fails the chart
 # as denied.
 test: root.yaml
 in: .

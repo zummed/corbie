@@ -1,6 +1,8 @@
 # Runs
 
-The Runs page lists runs, and a run's page shows one. A run has Corbie's one shape for a run and the words `corbie run show` prints, wherever the UI shows it. The UI's client reads a run in one of its trees, and a run whose file's `read:` lists it, as `corbie run show` does; of any other run the UI shows what a listing gives. A run whose steps the client's key does not open, as after its key was replaced, is shown as any other run is. The UI reads a step only through the client package, which gives a run's state after a step with every value as it is shown.
+The Runs page lists runs, and a run's page shows one. A run has Corbie's one shape for a run and the words `corbie run show` prints, wherever the UI shows it.
+
+The UI's client reads a run in one of its trees, and a run whose file's `read:` lists it, as `corbie run show` does; of any other run the UI shows what a listing gives. A run whose steps the client's key does not open, as after its key was replaced, is shown as any other run is. The UI reads a step only through the client package, which gives a run's state after a step with every value as it is shown.
 
 ## Names
 
@@ -154,7 +156,10 @@ failed (error) at stage wait
 
 Where the UI offers Machines and a submit has changed the definition recorded at the run's location since the run started, as `update: drain` leaves it, a line says `a submit changed the definition since this run started`, and opens to the lines that differ.
 
-The path goes up from the run, by parent, to its root, and down to the deepest running run, by the newest running child at each level. Where a send or a call started the root, the run that sent or called comes first, with `⇢`; its tooltip says which, where the UI's client reads the root. The run itself is in bold, and the run of the step selected is lit. Holding the pointer over a run shows its title, its address and its ID, as over a name.
+The path goes up from the run, by parent, to its root, and down to the deepest running run, by the newest running child at each level. Where a send or a call started the root, the run that sent or called comes first, with `⇢`; its tooltip says which, where the UI's client reads the root.
+
+- The run itself is in bold, and the run of the step selected is lit.
+- Holding the pointer over a run shows its title, its address and its ID, as over a name.
 
 On the left are four tabs: Steps, Waiting on, Output and Children. On the right are the drawing and the details of the step selected.
 
@@ -184,16 +189,17 @@ Sends and calls between runs read:
 ```
 
 - A row that ends a job says how long the job took, from the step that asked for it: `stage asker done · 3.2s`.
-- An event from a run that the machine had no rule for is not marked, since its run's record does not say so.
+- An event from a run that the machine had no rule for is not marked, since its run's record does not record it.
 - Holding the pointer over a row's machine shows its run's title, its address and its ID.
 - A child's rows are under the row that started it, one level in, with a faint line at each level. Rows deeper than four levels are drawn at the fourth, and the path gives their depth.
 - A send and an event from a run have a dashed mark.
 - An undelivered send's row is in the colour of a failure.
 - The controller notes in the sender's record a send that was not delivered, or whose event went to another run, as when another send took the key first. The send's row says it, and the note has no row of its own.
 - An undelivered send gives the reason in its details: the receiver's `receive:` does not list the sender, no run is running there, the location's limit of runs is reached, the run is a flow or an agent, which takes no events, the run was cancelled while it kept the event under `defer:`, or the address is a client, which has no inbox.
-- A send a layer of the sender refused is `denied`: a send job's row says so, and a statechart's send ends its run `failed (denied)`, whose details give what was refused, the layer and the fix.
+- A send a layer of the sender refused is `denied`: a send job's row shows `denied`, and a statechart's send ends its run `failed (denied)`, whose details give what was refused, the layer and the fix.
 - The row that started a child ends with the child's title where it has one, its status, its steps and those of the runs under it, and how long it took: `state answering started turn · running · 22 steps`. The child's rows fold into that row.
 - An ended child is folded, and a running one open. Open all and Fold all fold every group.
+- When the UI can no longer follow the record, Steps shows the error under the rows.
 - On the page of a run in another client's tree, there are no Steps.
 
 ### Following a request
@@ -225,7 +231,15 @@ On the trip's page, `⇢ called /lab/weather · weather` unfolds to every row of
 
 ### Selecting a row
 
-One row is selected. On a running run it is the newest row, or the first row of the folded group it is in, until the person selects another; on a failed run it is the deepest row that failed, and on any other ended run the last. While a running run's selection is not the newest row, the head of Steps offers Follow, which selects the newest row and follows each new row until the person selects another. Folding the group of the selected row selects the group's first row. Rows of a send's or a call's group are never the newest row.
+One row is selected:
+
+```
+a running run         the newest row, or the first row of the folded group it is in, until the person selects another
+a failed run          the deepest row that failed
+any other ended run   the last row
+```
+
+While a running run's selection is not the newest row, the head of Steps offers Follow, which selects the newest row and follows each new row until the person selects another. Folding the group of the selected row selects the group's first row. Rows of a send's or a call's group are never the newest row.
 
 The keys act when the list has the focus, or nothing else on the page has it:
 
@@ -268,7 +282,7 @@ a run at its own location   the machine recorded at that location: /home/devices
 a child                     its root's machine, unfolded down the cards of the jobs that started each child: /home/schedules/away › pause
 ```
 
-- The Machines page shows the definition recorded at the location now, which a submit may have changed since the run started. The run's drawing is the definition it runs, and the link's tooltip says so. Where they differ, the line under the title says so.
+- The Machines page shows the definition recorded at the location now, which a submit may have changed since the run started. The run's drawing is the definition it runs, and the link's tooltip states both. Where they differ, the line under the title says `a submit changed the definition since this run started`.
 - There is no link where the UI offers no Machines page, where no machine is recorded at the root's location, where a machine on the way was made while running, and on a run in another client's tree.
 
 The details of a row have four tabs, and Open opens the row's run's page:
@@ -298,10 +312,18 @@ Send     sends the run an event, with data                corbie run send <id> <
 Cancel   cancels the run                                  corbie run cancel <id>
 ```
 
-With a client among the UI's parties, Send is on the page of every running statechart. The run's `receive:` decides whether a run in another client's tree takes it, and the receipt says.
+With a client among the UI's parties, Send is on the page of every running statechart. Whether a run in another client's tree takes the event is set by the run's `receive:`, and the receipt says which.
 
 On a run the UI's client reads, each ticket's value is filled in. On any other running run, Reply takes a ticket's value typed in, as a client that was handed one answers it. An answer and an event's data are typed as JSON.
 
 Cancel is on every running run in a tree of the UI's client. With the controller among the UI's parties, it is on every running run's page, and on a run in another client's tree it is `corbie controller cancel <id>`.
 
-The page shows the answer the command prints. For Start it is the ID of the run it started. For Reply, Send and Cancel it is the receipt: taken, or refused with the reason, for an event whether the machine acted on it, and for a send the run that took it. `corbie controller cancel` does not wait for a receipt, and the page says the cancel is in the controller's inbox.
+The page shows the answer the command prints:
+
+```
+Start                      the ID of the run it started
+Reply, Send, Cancel        the receipt: taken, for an event whether the machine acted on it, and for a send the run that took it
+corbie controller cancel   that the cancel is in the controller's inbox, since the command does not wait for a receipt
+```
+
+A refused action shows the refusal as the command prints it: the reason, and the layer and the fix of a permission, or a definition's problems.

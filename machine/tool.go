@@ -1,6 +1,6 @@
 package machine
 
-// A ToolSpec is a tool as an agent's entry and a toolkit's tool both write
+// A ToolSpec is a tool as an agent's tools: and a toolkit's both write
 // it: in place, with a description, arguments and a job, or by the machine
 // it names, whose description and input give them.
 type ToolSpec struct {
@@ -17,12 +17,11 @@ type ToolSpec struct {
 func (t *ToolSpec) Named() bool { return t.Machine != "" || t.Call != "" }
 
 // OnlyNamed reads fields that belong to a tool that names a machine, in a
-// tool written in place, and notes each as a problem. what is the tool as
-// its machine's type knows it: "an entry" or "a tool".
-func (p *Parser) OnlyNamed(tf *Fields, place, what string, fields ...string) {
+// tool written in place, and notes each as a problem.
+func (p *Parser) OnlyNamed(tf *Fields, place string, fields ...string) {
 	for _, field := range fields {
 		if tf.Has(field) {
-			p.Problem(place+"."+field, "%s: belongs to %s with machine: or call:; a tool with job: writes its input, approve and meta in the job", field, what)
+			p.Problem(place+"."+field, "%s: belongs to a tool or toolkit with machine: or call:; a tool with job: writes its input, approve and meta in the job", field)
 		}
 		// Each is read as its own kind, so that the reader's account of a
 		// tool's fields holds.
@@ -36,8 +35,8 @@ func (p *Parser) OnlyNamed(tf *Fields, place, what string, fields ...string) {
 
 // Tool reads a tool written in place: its description, its arguments in the
 // short form of the place, and its job.
-func (p *Parser) Tool(tf *Fields, place, what string, form ShortForm) ToolSpec {
-	p.OnlyNamed(tf, place, what, "input", "approve", "meta")
+func (p *Parser) Tool(tf *Fields, place string, form ShortForm) ToolSpec {
+	p.OnlyNamed(tf, place, "input", "approve", "meta")
 	tool := ToolSpec{Description: tf.Text("description")}
 	args, _ := tf.Map("args")
 	tool.Args = p.Args(place+".args", form, args)

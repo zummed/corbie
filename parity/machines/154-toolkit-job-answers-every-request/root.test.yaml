@@ -1,5 +1,5 @@
-# R-kit-05, C-kit-01: a toolkit's job is given the toolkit's input and answers
-# the request; an entry keeps its kind, name, description and args, and an
+# R-toolkit-05, C-toolkit-01: a toolkit's job is given the toolkit's input and answers
+# the request; a tool keeps its kind, name, description and args, and an
 # answer of any other form fails the run.
 test: root.yaml
 in: .
@@ -10,7 +10,7 @@ cases:
       output:
         open:
           instructions: Ask for the shelf a.
-          entries:
+          tools:
             - kind: tool
               name: find
               description: Find a note.

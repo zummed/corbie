@@ -110,7 +110,7 @@ func TestLocationScopes(t *testing.T) {
 	}
 }
 
-func TestWhereLocationsAreWritten(t *testing.T) {
+func Test_permission_where_locations_are_written(t *testing.T) {
 	// In a definition: send relative or in full, and at in full, for a job
 	// that submits a tree.
 	for _, entry := range []string{"send:thermostats/*", "send:/work/**", "send:${input.to}", "send:.work/*", "at:/home", "at:/**"} {
@@ -152,10 +152,14 @@ func TestWhereLocationsAreWritten(t *testing.T) {
 	}
 }
 
-func Test_perm_location_is_not_a_path(t *testing.T) {
+func Test_permission_location_is_not_a_path(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
-	os.MkdirAll(filepath.Join(dir, "real"), 0o755)
-	os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "link"))
+	if err := os.MkdirAll(filepath.Join(dir, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
 	// A location is a name, compared as it is written: no link on the disk
 	// is followed, and case counts.
 	s := &Set{Layers: []Layer{allow("send:" + filepath.ToSlash(dir) + "/link/*")}}
@@ -170,7 +174,7 @@ func Test_perm_location_is_not_a_path(t *testing.T) {
 	}
 }
 
-func Test_perm_location_climbs_nowhere(t *testing.T) {
+func Test_permission_location_climbs_nowhere(t *testing.T) {
 	for _, entry := range []string{"send:../x", "send:a/../b", "send:./x", "send:", "send:a//b", "send:a/", "send:/", "send:a/+/b", "send:/work/..", "at:/home/../work", "at:/",
 		"send:/a#b", "send:../${input.x}", "send:a/../${input.x}", "send:${input.x}/", "send:${input.x}/../b"} {
 		if readable(entry) == nil {
@@ -258,7 +262,7 @@ func TestLayers(t *testing.T) {
 	}
 }
 
-func Test_perm_unreadable_deny_refuses_all(t *testing.T) {
+func Test_permission_unreadable_deny_refuses_all(t *testing.T) {
 	s := set(Layer{Name: "one", Allow: []string{"all"}, Deny: []string{"fs.raed:/x"}})
 	if s.Check(Net, "x.example:1") == nil || s.Check(Env, "HOME") == nil {
 		t.Fatal("a layer with a deny entry that cannot be read let something through")
@@ -274,7 +278,7 @@ func Test_perm_unreadable_deny_refuses_all(t *testing.T) {
 	}
 }
 
-func Test_perm_program_name_is_not_a_path(t *testing.T) {
+func Test_permission_program_name_is_not_a_path(t *testing.T) {
 	if set(allow("exec:git")).Check(Exec, "/tmp/x/git") == nil {
 		t.Fatal("exec:git allowed a path")
 	}
@@ -289,7 +293,7 @@ func Test_perm_program_name_is_not_a_path(t *testing.T) {
 	}
 }
 
-func Test_perm_host_one_spelling_before_match(t *testing.T) {
+func Test_permission_host_one_spelling_before_match(t *testing.T) {
 	s := set(Layer{Name: "one", Allow: []string{"network"}, Deny: []string{"net:Meta.Internal.example", "net:169.254.169.254"}})
 	for _, spelling := range []string{"meta.internal.example:80", "META.INTERNAL.EXAMPLE:80", "meta.internal.example.:80",
 		"169.254.169.254:80", "[::ffff:169.254.169.254]:80"} {
@@ -302,7 +306,7 @@ func Test_perm_host_one_spelling_before_match(t *testing.T) {
 	}
 }
 
-func Test_perm_odd_host_name_refused_before_lookup(t *testing.T) {
+func Test_permission_odd_host_name_refused_before_lookup(t *testing.T) {
 	for _, host := range []string{"a b.example", "x.example/path", "user@x.example", "", "x.example\n"} {
 		if CheckHost(host) == nil {
 			t.Errorf("%q passed as a host's name", host)
@@ -315,7 +319,7 @@ func Test_perm_odd_host_name_refused_before_lookup(t *testing.T) {
 	}
 }
 
-func Test_perm_host_scope_not_an_address(t *testing.T) {
+func Test_permission_host_scope_not_an_address(t *testing.T) {
 	for _, entry := range []string{"net:https://api.github.com", "net:api.github.com/v1", "net:user@host.example"} {
 		if err := CheckWritten(entry); err == nil || !strings.Contains(err.Error(), "host alone") {
 			t.Errorf("%s: %v", entry, err)
@@ -334,7 +338,7 @@ func Test_perm_host_scope_not_an_address(t *testing.T) {
 	}
 }
 
-func Test_perm_address_scope_has_four_parts(t *testing.T) {
+func Test_permission_address_scope_has_four_parts(t *testing.T) {
 	for _, scope := range []string{"10.*", "169.254.*", "*.*", "*.*.*", "**", "1*", "127.*.1", "10.*.*.*.*", "10.*:8080", "10"} {
 		for _, entry := range []string{"net:" + scope, "secret:K@net:" + scope, "secret:K@net.unencrypted:" + scope} {
 			if err := CheckWritten(entry); err == nil || !strings.Contains(err.Error(), "net:10.*.*.*") {
@@ -353,10 +357,14 @@ func Test_perm_address_scope_has_four_parts(t *testing.T) {
 	}
 }
 
-func Test_perm_scope_leading_part_resolved(t *testing.T) {
+func Test_permission_scope_leading_part_resolved(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
-	os.MkdirAll(filepath.Join(dir, "real", "sub"), 0o755)
-	os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "link"))
+	if err := os.MkdirAll(filepath.Join(dir, "real", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
 	// A scope written through a link matches the real location of what is
 	// under it, since a value is checked where it really points.
 	s := set(allow("fs.read:" + filepath.Join(dir, "link") + "/**"))
@@ -368,8 +376,12 @@ func Test_perm_scope_leading_part_resolved(t *testing.T) {
 	}
 	// A scope with no * that names a link matches where it points, and the
 	// link itself, as a removal or a move checks it.
-	os.WriteFile(filepath.Join(dir, "real", "file"), nil, 0o644)
-	os.Symlink(filepath.Join(dir, "real", "file"), filepath.Join(dir, "real", "to-file"))
+	if err := os.WriteFile(filepath.Join(dir, "real", "file"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "real", "file"), filepath.Join(dir, "real", "to-file")); err != nil {
+		t.Fatal(err)
+	}
 	s = set(allow("fs.write:" + filepath.Join(dir, "link", "to-file")))
 	for _, value := range []string{filepath.Join(dir, "real", "file"), filepath.Join(dir, "real", "to-file")} {
 		if r := s.Check(Write, value); r != nil {
@@ -383,11 +395,17 @@ func Test_perm_scope_leading_part_resolved(t *testing.T) {
 	}
 }
 
-func Test_perm_resolved_name_is_not_a_pattern(t *testing.T) {
+func Test_permission_resolved_name_is_not_a_pattern(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
-	os.MkdirAll(filepath.Join(dir, "x*"), 0o755)
-	os.MkdirAll(filepath.Join(dir, "xyz"), 0o755)
-	os.Symlink(filepath.Join(dir, "x*"), filepath.Join(dir, "link"))
+	if err := os.MkdirAll(filepath.Join(dir, "x*"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "xyz"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "x*"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
 	// The directory the link points to is called x*: its name is taken as it
 	// is, and does not widen the scope to xyz.
 	s := set(allow("fs.read:" + filepath.Join(dir, "link") + "/**"))
@@ -399,7 +417,7 @@ func Test_perm_resolved_name_is_not_a_pattern(t *testing.T) {
 	}
 }
 
-func Test_perm_address_scope_matches_only_an_address(t *testing.T) {
+func Test_permission_address_scope_matches_only_an_address(t *testing.T) {
 	s := set(allow("net:10.*.*.*", "secret:K@net:10.*.*.*"))
 	if r := s.Check(Net, "10.0.3.7:443"); r != nil {
 		t.Fatalf("an address pattern refused an address: %v", r)
@@ -447,31 +465,41 @@ func Test_perm_address_scope_matches_only_an_address(t *testing.T) {
 	}
 }
 
-func Test_perm_dangling_link_followed(t *testing.T) {
+func Test_permission_dangling_link_followed(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
-	os.MkdirAll(filepath.Join(dir, "out"), 0o755)
-	os.Symlink(filepath.Join(dir, "elsewhere", "target"), filepath.Join(dir, "out", "report"))
+	if err := os.MkdirAll(filepath.Join(dir, "out"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "elsewhere", "target"), filepath.Join(dir, "out", "report")); err != nil {
+		t.Fatal(err)
+	}
 	// A link to a place that does not exist yet points there all the
 	// same, and writing the link makes the file there.
 	if got, err := RealPath(filepath.Join(dir, "out", "report")); err != nil || got != filepath.Join(dir, "elsewhere", "target") {
 		t.Fatalf("a dangling link resolves to %s (%v)", got, err)
 	}
-	os.Symlink("../elsewhere", filepath.Join(dir, "out", "rel"))
+	if err := os.Symlink("../elsewhere", filepath.Join(dir, "out", "rel")); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := RealPath(filepath.Join(dir, "out", "rel", "sub", "a")); err != nil || got != filepath.Join(dir, "elsewhere", "sub", "a") {
 		t.Fatalf("a relative dangling link resolves to %s (%v)", got, err)
 	}
 }
 
-func Test_perm_link_ring_refused(t *testing.T) {
+func TestLinkRingRefused(t *testing.T) {
 	dir := t.TempDir()
-	os.Symlink(filepath.Join(dir, "b"), filepath.Join(dir, "a"))
-	os.Symlink(filepath.Join(dir, "a"), filepath.Join(dir, "b"))
+	if err := os.Symlink(filepath.Join(dir, "b"), filepath.Join(dir, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "a"), filepath.Join(dir, "b")); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := RealPath(filepath.Join(dir, "a", "file")); err == nil {
 		t.Fatal("a path through a ring of links was given a real location")
 	}
 }
 
-func Test_perm_scratch_needs_an_entry(t *testing.T) {
+func TestScratchNeedsAnEntry(t *testing.T) {
 	if set(allow("fs.read:/srv/**")).Check(Write, "/scratch/job/notes.txt") == nil {
 		t.Fatal("the scratch directory was written with no entry for it")
 	}
@@ -483,7 +511,7 @@ func Test_perm_scratch_needs_an_entry(t *testing.T) {
 	}
 }
 
-func Test_perm_refusal_line_pastes(t *testing.T) {
+func TestRefusalLinePastes(t *testing.T) {
 	s := set(allow())
 	for kind, value := range map[string]string{Read: "/srv/a b/c", Net: "api.github.com:443", Exec: "git", Env: "HOME", Send: "/home/thermostats/kitchen"} {
 		r := s.Check(kind, value)
@@ -504,10 +532,12 @@ func Test_perm_refusal_line_pastes(t *testing.T) {
 	}
 }
 
-func Test_perm_refused_call_notes_nothing(t *testing.T) {
+func TestRefusedCallNotesNothing(t *testing.T) {
 	s := set(allow("net:api.github.com"))
 	mark := s.Mark()
-	s.Check(Net, "api.github.com:443")
+	if err := s.Check(Net, "api.github.com:443"); err != nil {
+		t.Fatal(err)
+	}
 	if s.Check(Secret, "TOKEN@net:api.github.com:443") == nil {
 		t.Fatal("a secret with no entry passed")
 	}
@@ -573,11 +603,17 @@ func TestAllowsSecret(t *testing.T) {
 	}
 }
 
-func Test_perm_used_entries_paste(t *testing.T) {
+func TestUsedEntriesPaste(t *testing.T) {
 	s := set(allow("all"))
-	s.Check(Read, "/srv/a")
-	s.Check(Net, "api.github.com:443")
-	s.Check(Secret, "TOKEN@net:api.github.com:443")
+	if err := s.Check(Read, "/srv/a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(Net, "api.github.com:443"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(Secret, "TOKEN@net:api.github.com:443"); err != nil {
+		t.Fatal(err)
+	}
 	for _, used := range s.Used() {
 		if err := CheckWritten(used); err != nil {
 			t.Errorf("%s, noted as used, cannot be pasted into a list: %v", used, err)
@@ -632,12 +668,15 @@ func TestEntryForAScratchPathWorksInTheNextJob(t *testing.T) {
 		}
 	}
 	// A path outside the scratch directory is written whole.
-	if first.Check(Read, "/scratch/jobs/a"); !strings.Contains(strings.Join(first.Used(), " "), "fs.read:/scratch/jobs/a") {
+	if err := first.Check(Read, "/scratch/jobs/a"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(first.Used(), " "), "fs.read:/scratch/jobs/a") {
 		t.Fatalf("a path beside the scratch directory is noted as %v", first.Used())
 	}
 }
 
-func Test_perm_all_only_in_a_list(t *testing.T) {
+func Test_permission_all_only_in_a_list(t *testing.T) {
 	// A layer with nothing in its lists allows nothing: there is no flag
 	// or setting beside the lists.
 	if (&Set{Layers: []Layer{{Name: "empty"}}}).Check(Env, "HOME") == nil {
@@ -662,7 +701,7 @@ func TestMatchLocationRefusesWhatTheStoreRefuses(t *testing.T) {
 
 // A secret's entry allows its destination, in every layer, and one bound to
 // anywhere allows none. An approve: entry for the destination holds the job.
-func TestSecretEntryAllowsItsDestination(t *testing.T) {
+func Test_secret_entry_allows_its_destination(t *testing.T) {
 	set := &Set{Layers: []Layer{
 		{Name: "the job", Allow: []string{"secret:GITHUB_TOKEN@net:api.github.com", "secret:HOME@net.unencrypted:192.0.2.8:8123", "secret:DEPLOY@exec:deploy", "secret:TG_BOT@*"}},
 		{Name: "the ceiling", Allow: []string{"secret:*@net:*.github.com", "secret:HOME@net.unencrypted:192.0.2.8", "exec", "secret:*@*"}},
@@ -693,7 +732,7 @@ func TestSecretEntryAllowsItsDestination(t *testing.T) {
 }
 
 // An at: entry is a send: entry for every location at or under its prefix.
-func TestAtEntryAllowsSendsUnderItsPrefix(t *testing.T) {
+func Test_permission_at_entry_allows_sends_under_its_prefix(t *testing.T) {
 	set := &Set{Layers: []Layer{{Name: "the ceiling", Allow: []string{"at:/work", "at:/labs/*"}}}}
 	for location, passes := range map[string]bool{"/work": true, "/work/a": true, "/work/b/c": true, "/labs/x/a": true,
 		"/shop/a": false, "/workshop": false, "/labs": false} {
@@ -709,7 +748,7 @@ func TestAtEntryAllowsSendsUnderItsPrefix(t *testing.T) {
 // A runs entry allows reading the runs at its prefix and under it, and an
 // at entry is a runs entry for its prefix. Neither is in a group but all,
 // and a runner's ceiling takes neither.
-func TestRunsMatchesAtAndUnderAPrefix(t *testing.T) {
+func Test_permission_runs_matches_at_and_under_a_prefix(t *testing.T) {
 	for _, c := range []struct {
 		allow string
 		at    string

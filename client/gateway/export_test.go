@@ -61,11 +61,11 @@ func Test_client_gateway_gives_a_trees_files(t *testing.T) {
 		t.Errorf("the submit was answered %d %s", status, text)
 	}
 	// The package asks the gateway for the files.
-	tree, err := client.Remote(edits.url, "edits").Export(context.Background(), "/house", 0, 0)
+	tree, err := client.Remote(edits.url, "edits").Export(context.Background(), "/house", 0)
 	if err != nil || tree.Version == version || string(tree.Files["README"]) != "changed\n" || string(tree.Files["logo.bin"]) != files["logo.bin"] {
 		t.Errorf("the package's export gave %+v: %v", tree, err)
 	}
-	if _, err := client.Remote(views.url, "views").Export(context.Background(), "/house", 0, 0); err == nil || !strings.Contains(err.Error(), "at:/house was refused by the ceiling of the client") {
+	if _, err := client.Remote(views.url, "views").Export(context.Background(), "/house", 0); err == nil || !strings.Contains(err.Error(), "at:/house was refused by the ceiling of the client") {
 		t.Errorf("the viewer's export through the package gave %v", err)
 	}
 }

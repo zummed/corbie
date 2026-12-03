@@ -459,6 +459,7 @@ function Steps() {
       <span class="acts"><button class="btn sm" type="button" data-play title="play through the rows from the one selected; press again to play faster, a third time to stop; Space plays and stops" onClick=${() => steps.play()}>${() => ["Play", "Faster", "Stop"][steps.playing()]}</button><Show when=${() => !s().Ended && steps.picked()}><button class="btn sm" type="button" title="select the newest row, and go on selecting each new row" onClick=${() => steps.follow()}>Follow</button></Show><button class="btn sm" type="button" onClick=${() => steps.all(true)}>Open all</button><button class="btn sm" type="button" onClick=${() => steps.all(false)}>Fold all</button></span>
     </div>
     <ol class=${() => ["steplist", { dated: s().Dated }]} tabindex="0"><${Rows} nodes=${top} /><Show when=${() => !s().Rows.length}><li class="dim none">nothing yet</li></Show></ol>
+    <Show when=${() => s().Failed}><p class="unfollowed">${() => s().Failed}</p></Show>
   </div>`;
 }
 

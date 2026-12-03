@@ -33,10 +33,12 @@ type Parser struct {
 	draft    *Draft
 	inline   int
 	limits   *Fields // the definition's limits, for a type to read its own
-	// located says whether a file of the context, by its path from it, is
-	// a machine at a location of the tree being read. It is nil for a
-	// definition read with no tree.
-	located func(file string) bool
+	// inTree says the definition is a file of a tree being read, whose
+	// other files are machines at locations as NoLocation gives them.
+	inTree bool
+	// noType says the file of a tree being read names no type: it is no
+	// machine.
+	noType bool
 	// inPlace says the definition being read is written in place, and made
 	// that it was made while a machine runs: neither is a file at a
 	// location.
@@ -50,36 +52,36 @@ type Parser struct {
 // the contents of a file the definition names, by its path. A definition
 // that marks a job for approval and has no hook before a job is refused.
 func Parse(src []byte, load func(path string) ([]byte, error)) (*Draft, error) {
-	return parse(src, "", load, nil, true, false)
+	return parse(src, "", load, false, true, false)
 }
 
 // ParseIn is Parse for a definition kept in a file of the context, by its
 // path from the context. load gives a file by its path from the context.
 func ParseIn(file string, src []byte, load func(path string) ([]byte, error)) (*Draft, error) {
-	return parse(src, file, load, nil, true, false)
+	return parse(src, file, load, false, true, false)
 }
 
 // ParseAt is ParseIn for a file at a location in a tree. Whether its marked
 // jobs have a hook before them is settled when a run starts there: the file
 // may run only as another machine's child, under that machine's hooks.
-// located says whether a file of the context, by its path from it, is a
-// machine at a location of the tree; it is nil for a file read alone, as a
-// tree of its own.
-func ParseAt(file string, src []byte, load func(path string) ([]byte, error), located func(file string) bool) (*Draft, error) {
-	return parse(src, file, load, located, false, false)
+// inTree says the context is the tree's directory, whose files are machines
+// at locations; it is false for a file read alone, as a tree of its own. A
+// file of a tree that names no type gives errNoType.
+func ParseAt(file string, src []byte, load func(path string) ([]byte, error), inTree bool) (*Draft, error) {
+	return parse(src, file, load, inTree, false, false)
 }
 
 // ParseMade is Parse for a definition made while a machine runs. Whether
 // its marked jobs have a hook before them is left open: that is settled by
 // what is above it when a job is asked for.
 func ParseMade(src []byte, load func(path string) ([]byte, error)) (*Draft, error) {
-	return parse(src, "", load, nil, false, true)
+	return parse(src, "", load, false, false, true)
 }
 
 // parse reads a definition. root says one whose marked jobs have no hook
 // before them is refused, and made that it was made while a machine runs.
-func parse(src []byte, file string, load func(path string) ([]byte, error), located func(string) bool, root, made bool) (*Draft, error) {
-	p := &Parser{load: load, dir: path.Dir(file), top: file, source: file, noted: map[Problem]bool{}, includes: new(int), reads: map[string]*read{}, located: located, made: made}
+func parse(src []byte, file string, load func(path string) ([]byte, error), inTree, root, made bool) (*Draft, error) {
+	p := &Parser{load: load, dir: path.Dir(file), top: file, source: file, noted: map[Problem]bool{}, includes: new(int), reads: map[string]*read{}, inTree: inTree, made: made}
 	if file == "" {
 		p.dir = ""
 	} else {
@@ -89,11 +91,22 @@ func parse(src []byte, file string, load func(path string) ([]byte, error), loca
 	if draft != nil && needsHook && root {
 		p.Problem("", "a job needs approval, by approve: true or a permission listed in approve:, and no hook runs before it: give the definition a hook with before:")
 	}
-	if len(p.problems) > 0 {
+	switch {
+	case p.noType:
+		return nil, errNoType
+	case len(p.problems) > 0:
 		return nil, p.problems
 	}
 	return draft, nil
 }
+
+// errNoType is given for a file of a tree that names no type, in itself or
+// in a file it includes: it is no machine, and has no location.
+var errNoType = errors.New("the file names no type")
+
+// treeFile says whether the definition being read at a place is a file of
+// a tree, which is a machine only when it names its type.
+func (p *Parser) treeFile(place string) bool { return place == "" && p.inTree }
 
 // Problem notes one thing wrong, at a place in the file being read, with
 // the file and the line of the value written nearest it.
@@ -127,18 +140,27 @@ func (p *Parser) note(problem Problem) {
 // that takes its hooks from it, marks a job for approval with no hook before
 // a job.
 func (p *Parser) parse(src []byte, place string) (draft *Draft, needsHook bool) {
-	n, err := readYAML(src, p.source, p.noMachine())
-	if err != nil {
+	n, err := readYAML(src, p.source)
+	switch {
+	case (errors.Is(err, errEmpty) || errors.Is(err, errNoMapping)) && p.treeFile(place):
+		p.noType = true
+		return nil, false
+	case err != nil:
 		p.Problem(place, "%v", err)
 		return nil, false
 	}
 	types := p.typesOf(n, p.chain)
 	if len(types) != 1 {
 		// Written out as it is, the mapping says what its includes cannot
-		// give. With that said, no type is no news.
+		// give. With that said, no type is no news. A file of a tree whose
+		// includes are read and give no type is no machine.
 		before := len(p.problems)
 		p.mapping(n, func(string) *Field { return nil }, "", p.chain)
-		if len(types) > 1 || len(p.problems) == before {
+		switch {
+		case len(p.problems) > before && len(types) == 0:
+		case len(types) == 0 && p.treeFile(place):
+			p.noType = true
+		default:
 			p.untyped(place, types)
 		}
 		return nil, false
@@ -419,7 +441,7 @@ func (p *Parser) Job(place string, written any) *JobSpec {
 	s.Restart = p.restart(f.at("restart"), f.Fields("restart"))
 	s.Memory = f.Size("memory")
 	s.Tags = f.Strings("tags")
-	s.Client = f.Text("client")
+	s.Command = f.Text("command")
 	s.Meta, _ = f.Value("meta")
 	if _, isList := f.m["approve"].([]any); isList {
 		f.take("approve", KindFlag)
@@ -531,8 +553,8 @@ func (p *Parser) MachineNamed(name string) *Definition {
 // approve: and its meta:, and the machine it names, by its file or by its
 // location. One written call: holds send: for the location. The machine is
 // nil where it cannot be read, and for a location in full, which no tree
-// read gives. what is the tool as a problem names it: "an entry" or "a tool".
-func (p *Parser) Named(tf *Fields, place, what string) (job *JobSpec, file, at string, target *Definition) {
+// read gives.
+func (p *Parser) Named(tf *Fields, place string) (job *JobSpec, file, at string, target *Definition) {
 	job = &JobSpec{Approve: tf.Bool("approve")}
 	job.Meta, _ = tf.Value("meta")
 	if written, ok := tf.Value("input"); ok {
@@ -551,7 +573,7 @@ func (p *Parser) Named(tf *Fields, place, what string) (job *JobSpec, file, at s
 	}
 	switch {
 	case byFile && at != "":
-		p.Problem(place, "%s names its machine by its file with machine:, or by its location with call:, and not both", what)
+		p.Problem(place, "a tool or toolkit names its machine by its file with machine:, or by its location with call:, and not both")
 		return job, "", "", nil
 	case byFile:
 		file = p.Machine(place+".machine", file)
@@ -584,13 +606,13 @@ func (p *Parser) MachineAt(place, at string) *Definition {
 		return nil
 	case CheckLocation(at) != nil, strings.HasPrefix(at, "/"):
 		return nil // the check says what is wrong with it, or the run reads it
-	case p.located == nil:
+	case !p.inTree:
 		p.Problem(place, "the machine at %s is read from the tree this file is in: give the tree's directory, as in corbie test <file> --in <dir>", at)
 		return nil
 	}
 	file := at + ".yaml"
-	if !p.located(file) {
-		p.Problem(place, "there is no machine at %s: .corbieignore lists %s", at, file)
+	if why := NoLocation(file); why != "" {
+		p.Problem(place, "there is no machine at %s: %s %s", at, file, why)
 		return nil
 	}
 	r := p.loaded(file)
@@ -599,9 +621,19 @@ func (p *Parser) MachineAt(place, at string) *Definition {
 		return nil
 	}
 	n, err := r.yaml(file)
+	read := &Parser{load: p.load, dir: path.Dir(file), top: file, source: file, chain: []string{file},
+		noted: map[Problem]bool{}, includes: new(int), reads: p.reads}
 	types := []typed{}
 	if err == nil && n.isMap() {
-		types = p.typesOf(n, []string{file})
+		types = p.typesOf(n, read.chain)
+		if len(types) == 0 {
+			// Written out, the mapping says what its includes cannot give.
+			read.mapping(n, func(string) *Field { return nil }, "", read.chain)
+		}
+	}
+	if err == nil && len(types) == 0 && len(read.problems) == 0 {
+		p.Problem(place, "there is no machine at %s: %s names no type", at, file)
+		return nil
 	}
 	if len(types) != 1 {
 		p.Problem(place, "the machine at %s cannot be read: %s has problems of its own", at, file)
@@ -609,8 +641,6 @@ func (p *Parser) MachineAt(place, at string) *Definition {
 	}
 	t := types[0].t
 	shape := whole(t)
-	read := &Parser{load: p.load, dir: path.Dir(file), top: file, source: file, chain: []string{file},
-		noted: map[Problem]bool{}, includes: new(int), reads: p.reads}
 	written, _ := plain(read.mapping(n, func(name string) *Field {
 		if name == "description" || name == "input" || name == "lifetime" {
 			return shape.field(name)
@@ -805,7 +835,7 @@ func (p *Parser) child(place, name string, read func(*Parser) (*Draft, bool), di
 	p.draft.Definition.Machines[name] = blob.Ref{}
 	chain := p.reading(place)
 	sub := &Parser{load: p.load, dir: dir, top: p.top, source: p.source, chain: chain, includes: p.includes, reads: p.reads,
-		problems: p.problems, noted: p.noted, inline: p.inline * 100, located: p.located, made: p.made}
+		problems: p.problems, noted: p.noted, inline: p.inline * 100, inTree: p.inTree, made: p.made}
 	if file != "" {
 		sub.source, sub.chain = file, append(chain, file)
 	}
@@ -1171,29 +1201,25 @@ func describe(v any) string {
 }
 
 // readYAML reads a written definition, from a file, into its values: mappings,
-// lists, text, numbers, true and false. It gives the top mapping. The error
-// of a file that is empty or no mapping ends with noMachine.
-func readYAML(src []byte, file, noMachine string) (*node, error) {
+// lists, text, numbers, true and false. It gives the top mapping, or
+// errEmpty or errNoMapping.
+func readYAML(src []byte, file string) (*node, error) {
 	n, top, err := nodeYAML(src, file)
 	switch {
 	case err != nil:
 		return nil, err
 	case top == nil:
-		return nil, errors.New("the definition is empty" + noMachine)
+		return nil, errEmpty
 	case !n.isMap() || len(n.keys) == 0:
-		return nil, errors.New("a definition is a mapping" + noMachine)
+		return nil, errNoMapping
 	}
 	return n, nil
 }
 
-// noMachine gives the line .corbieignore takes for the file being read, where
-// that file is a machine at a location of the tree being read.
-func (p *Parser) noMachine() string {
-	if p.located == nil || !p.located(p.source) {
-		return ""
-	}
-	return fmt.Sprintf("; if it is no machine, add the line %s to .corbieignore", p.source)
-}
+var (
+	errEmpty     = errors.New("the definition is empty")
+	errNoMapping = errors.New("a definition is a mapping")
+)
 
 // nodeYAML reads one YAML document of a file into its values, as a
 // definition is read: a date stays the text written. It gives its top node,

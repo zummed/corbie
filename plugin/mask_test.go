@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ import (
 
 func job(secrets map[string]string) *Job { return &Job{Secrets: secrets} }
 
-func Test_sec_mask_knows_every_form(t *testing.T) {
+func Test_secret_mask_knows_every_form(t *testing.T) {
 	value := "s3cr3t/value+with=odd&chars \"and\\more"
 	j := job(map[string]string{"TOKEN": value})
 	inJSON, _ := inJSON(value)
@@ -48,7 +49,7 @@ func Test_sec_mask_knows_every_form(t *testing.T) {
 	}
 }
 
-func Test_sec_escaped_at_most_twice(t *testing.T) {
+func TestSecretEscapedAtMostTwice(t *testing.T) {
 	value := "s3cr3t/value+with=odd&chars \"and\\more"
 	ways := []string{"base64", "url", "json"}
 	for _, first := range ways {
@@ -92,7 +93,7 @@ func Test_sec_escaped_at_most_twice(t *testing.T) {
 	}
 }
 
-func Test_sec_mask_short_value_only_as_it_is(t *testing.T) {
+func Test_secret_mask_short_value_only_as_it_is(t *testing.T) {
 	j := job(map[string]string{"PIN": "abc"})
 	if got := j.Mask("the pin abc was echoed"); got != "the pin [secret PIN] was echoed" {
 		t.Fatalf("a short value as it is: %q", got)
@@ -115,7 +116,7 @@ func TestValueOfOneOrTwoCharactersIsNotSearchedFor(t *testing.T) {
 	}
 }
 
-func Test_sec_mask_longest_form_first(t *testing.T) {
+func Test_secret_mask_longest_form_first(t *testing.T) {
 	// One secret's value is the start of another's.
 	j := job(map[string]string{"SHORT": "abcdefgh", "LONG": "abcdefghijklmnop"})
 	if got := j.Mask("echo abcdefghijklmnop"); got != "echo [secret LONG]" {
@@ -123,7 +124,7 @@ func Test_sec_mask_longest_form_first(t *testing.T) {
 	}
 }
 
-func Test_sec_mask_each_line_of_a_value_of_several(t *testing.T) {
+func TestMaskEachLineOfAValueOfSeveral(t *testing.T) {
 	key := "-----BEGIN KEY-----\nAAAABBBBCCCCDDDDEEEE\nFFFFGGGGHHHHIIII\n-----END KEY-----"
 	j := job(map[string]string{"KEY": key})
 	if got := j.Mask("error near line: FFFFGGGGHHHHIIII"); strings.Contains(got, "FFFFGGGG") {
@@ -164,14 +165,18 @@ func TestSecretHandles(t *testing.T) {
 type said struct {
 	Channel
 	pieces []string
+	failed error // what each emit gives, when set
 }
 
 func (s *said) Emit(name string, data any) error {
+	if s.failed != nil {
+		return s.failed
+	}
 	s.pieces = append(s.pieces, data.(string))
 	return nil
 }
 
-func Test_sec_mask_across_pieces(t *testing.T) {
+func Test_secret_mask_across_pieces(t *testing.T) {
 	value := "s3cr3t/value+with=odd&chars"
 	text := "the server echoed " + value + " and then " + base64.StdEncoding.EncodeToString([]byte(value)) + " — and no more."
 	// However the text is cut into pieces, no piece and no join shows the
@@ -183,9 +188,13 @@ func Test_sec_mask_across_pieces(t *testing.T) {
 		j.Channel = out
 		telling := j.Telling("text")
 		for at := 0; at < len(text); at += size {
-			telling.Add(text[at:min(at+size, len(text))])
+			if err := telling.Add(text[at:min(at+size, len(text))]); err != nil {
+				t.Fatal(err)
+			}
 		}
-		telling.End()
+		if err := telling.End(); err != nil {
+			t.Fatal(err)
+		}
 		if got := strings.Join(out.pieces, ""); got != want {
 			t.Fatalf("in pieces of %d the text went out as %q", size, got)
 		}
@@ -196,15 +205,35 @@ func Test_sec_mask_across_pieces(t *testing.T) {
 	j := job(map[string]string{"TOKEN": value})
 	j.Channel = out
 	telling := j.Telling("text")
-	telling.Add(strings.Repeat("word ", 20))
+	if err := telling.Add(strings.Repeat("word ", 20)); err != nil {
+		t.Fatal(err)
+	}
 	if len(out.pieces) != 1 || len(out.pieces[0]) < 50 {
 		t.Fatalf("before the end, %q had gone out", out.pieces)
 	}
 	// With no secret nothing is held back.
 	out = &said{}
 	plain := &Job{Channel: out}
-	plain.Telling("text").Add("at once")
+	if err := plain.Telling("text").Add("at once"); err != nil {
+		t.Fatal(err)
+	}
 	if len(out.pieces) != 1 || out.pieces[0] != "at once" {
 		t.Fatalf("with no secret, %q went out", out.pieces)
+	}
+	// An emit that fails is the error of the piece that sent it, and of
+	// the end.
+	lost := errors.New("the runner is gone")
+	failing := &Job{Channel: &said{failed: lost}}
+	told := failing.Telling("text")
+	if err := told.Add("at once"); !errors.Is(err, lost) {
+		t.Errorf("a piece whose emit failed gave %v", err)
+	}
+	failing = &Job{Channel: &said{failed: lost}, Secrets: map[string]string{"TOKEN": value}}
+	told = failing.Telling("text")
+	if err := told.Add("held"); err != nil {
+		t.Fatal(err)
+	}
+	if err := told.End(); !errors.Is(err, lost) {
+		t.Errorf("an end whose emit failed gave %v", err)
 	}
 }

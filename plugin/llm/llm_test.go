@@ -60,7 +60,9 @@ func newStandIn(t *testing.T, events ...string) *standIn {
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var sent map[string]any
 		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &sent)
+		if err := json.Unmarshal(body, &sent); err != nil {
+			t.Error(err)
+		}
 		s.sent = append(s.sent, sent)
 		s.paths = append(s.paths, r.URL.Path)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -72,7 +74,7 @@ func newStandIn(t *testing.T, events ...string) *standIn {
 				}
 				continue
 			}
-			fmt.Fprintf(w, "data: %s\n\n", event)
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", event)
 			w.(http.Flusher).Flush()
 		}
 	}))
@@ -417,13 +419,15 @@ func newDecisions(t *testing.T, answer string) *decisions {
 	d.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var sent map[string]any
 		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &sent)
+		if err := json.Unmarshal(body, &sent); err != nil {
+			t.Error(err)
+		}
 		d.sent = append(d.sent, sent)
 		d.paths = append(d.paths, r.URL.Path)
 		d.headers = append(d.headers, r.Header)
 		time.Sleep(d.delay)
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, answer)
+		_, _ = io.WriteString(w, answer)
 	}))
 	t.Cleanup(d.Close)
 	d.job = &plugin.Job{Context: context.Background(),
@@ -478,7 +482,9 @@ func TestQuestionsReachTheModelAndAnswersComeBackAsWritten(t *testing.T) {
 		t.Fatalf("the service was sent %s\n at %s with %q", got, d.paths[0], d.headers[0].Get("Authorization"))
 	}
 	var sent map[string]any
-	json.Unmarshal([]byte(answered), &sent)
+	if err := json.Unmarshal([]byte(answered), &sent); err != nil {
+		t.Fatal(err)
+	}
 	if text(out["answers"]) != text(sent["answers"]) || out["model"] != "jev-1.13.0" || text(out["usage"]) != `{"input":428,"output":73}` {
 		t.Fatalf("the call gave %s", text(out))
 	}
@@ -743,7 +749,7 @@ func TestChatTakesItsServiceFromTheModelsName(t *testing.T) {
 // A part's content and a tool's result are text, or data written as JSON:
 // a blob in them as its type and size, as anywhere data is written. A
 // secret there fails the call, and nothing is sent.
-func TestContentAndResultsAreWrittenAsData(t *testing.T) {
+func Test_model_content_and_results_are_written_as_data(t *testing.T) {
 	said := []any{
 		map[string]any{"role": "user", "content": map[string]any{"q": "weather?"}},
 		map[string]any{"role": "assistant", "content": "", "calls": []any{map[string]any{"id": "c1", "name": "w", "args": map[string]any{}}}},
@@ -800,7 +806,7 @@ func TestChatRefusesAPartOfAnotherRoleAndAFileThatIsNoBlob(t *testing.T) {
 
 // A call the model makes with arguments that are not a JSON object fails,
 // naming the tool, for every service.
-func TestACallWhoseArgumentsAreNotJSONFails(t *testing.T) {
+func Test_model_a_call_whose_arguments_are_not_json_fails(t *testing.T) {
 	for service, events := range map[string][]string{
 		"anthropic": {
 			`{"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":10}}}`,
@@ -828,7 +834,7 @@ func TestACallWhoseArgumentsAreNotJSONFails(t *testing.T) {
 
 // A reply the model stops because it will not give it fails the call, for
 // every service, and is not taken as finished or cut at its limit.
-func TestAReplyTheModelRefusedFails(t *testing.T) {
+func Test_model_a_reply_the_model_refused_fails(t *testing.T) {
 	for service, events := range map[string][]string{
 		"anthropic": {
 			`{"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":10}}}`,
@@ -876,7 +882,7 @@ func TestAnAnswerThatIsNoEventStreamIsRefused(t *testing.T) {
 	s := newStandIn(t)
 	s.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"status":"completed","output":[]}`)
+		_, _ = fmt.Fprint(w, `{"status":"completed","output":[]}`)
 	})
 	_, err := s.ask(t, "openai", nil)
 	if codeOf(err) != plugin.Refused || err.Error() != "the model service's answer is not an event stream" {

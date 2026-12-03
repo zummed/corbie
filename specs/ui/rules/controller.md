@@ -1,20 +1,20 @@
 # Controller
 
-The rules behind [the Controller overview](../controller.md). Area code: `controller`.
+The rules behind [the Controller overview](../controller.md). Area code: `ui-controller`.
 
 ## Runners and clients
 
-**R-controller-01** The page lists each runner and client the controller trusts with its card's fingerprint, a runner's prefixes and tags, a client's ceiling and deny list, and whether it was removed, read as `corbie controller parties` reads them; and the secrets by name and the values with their text, each at the location it is set at, read as `corbie controller secret list` and `corbie controller value list` read them. *Test:* `controller_lists_parties_secrets_and_values`
+**R-ui-controller-01** The page lists each runner and client the controller trusts with its card's fingerprint, a runner's prefixes and tags, a client's ceiling and deny list, and whether it was removed, read as `corbie controller parties` reads them; and the secrets by name and the values with their text, each at the location it is set at, read as `corbie controller secret list` and `corbie controller value list` read them. *Test:* `Test_ui_controller_lists_parties_secrets_and_values`
 
-**R-controller-02** Enrol, Tags, Prefixes, Ceiling, Remove, a value's Set and a secret's or a value's Remove run their `corbie controller` commands, a runner's prefixes as `--at` once for each, a secret's and a value's at the location given, `/` by default, and Enrol shows the controller's card and the store's address that the command printed back. *Test:* `controller_actions_run_their_commands`
+**R-ui-controller-02** Enrol, Tags, Prefixes, Ceiling, Remove, a value's Set and a secret's or a value's Remove run their `corbie controller` commands, a runner's prefixes as `--at` once for each, a secret's and a value's at the location given, `/` by default, and Enrol shows the controller's card and the store's address that the command printed back. *Test:* `Test_ui_controller_actions_run_their_commands`
 
-**R-controller-03** Check runs `corbie check`, and shows each part of the setup it checked, whether it responded, how long it took, and why where it did not. *Test:* `controller_check_gives_each_part_of_the_setup`, `controller_check_runs_corbie_check`, `controller_check_shows_each_part_of_the_setup`
+**R-ui-controller-03** Check runs `corbie check`, and shows each part of the setup it checked, whether it responded, how long it took, and why where it did not. *Test:* `Test_ui_controller_check_gives_each_part_of_the_setup`, `Test_ui_controller_check_runs_corbie_check`, `Test_ui_controller_check_shows_each_part_of_the_setup`
 
-**C-controller-01** A removed party's line offers only Enrol. `corbie controller enrol <name>` writes a new trust for the name, which trusts a removed party again. *Test:* `controller_removed_party_offers_only_enrol`
+**C-ui-controller-01** A removed party's line offers only Enrol. `corbie controller enrol <name>` writes a new trust for the name, which trusts a removed party again. *Test:* `Test_ui_controller_removed_party_offers_only_enrol`
 
 ## Secrets and values
 
-**C-controller-02** A secret's value goes to its command on standard input, and no page and no answer carries it. On a command line it would be seen by every process on this computer. *Test:* `controller_secret_value_goes_on_standard_input_only`
+**C-ui-controller-02** A secret's value goes to its command on standard input, and no page and no answer carries it. On a command line it would be seen by every process on this computer. *Test:* `Test_ui_controller_secret_value_goes_on_standard_input_only`
 
 ## Interfaces
 

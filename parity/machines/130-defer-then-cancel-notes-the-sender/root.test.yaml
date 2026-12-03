@@ -1,4 +1,4 @@
-# R-chart-81: events a cancelled chart kept under defer: are noted as
+# R-statechart-81: events a cancelled chart kept under defer: are noted as
 # undelivered in each sender's record.
 test: root.yaml
 in: .

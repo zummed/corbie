@@ -32,7 +32,7 @@ A page is drawn in the browser by Solid, from the data of its parts. It shows wh
 
 The binary carries what a browser is given: the pages' scripts, the style, the fonts and Solid 2.0. There is no build step, and `go build` needs nothing but Go. A binary built with the tag `noui` leaves the UI out.
 
-The UI repeats what Corbie's packages keep to themselves. Each goes when the package gives it out.
+The UI repeats code that Corbie's packages do not export. Each copy goes when its package exports it.
 
 - Corbie's command line opens a config's parties to read the store.
 - `corbie run show` prints the words of a run and of its record.

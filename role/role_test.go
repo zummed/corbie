@@ -145,10 +145,12 @@ func TestEachRoleHasWhatIsLeftOfTheCall(t *testing.T) {
 	// With less than two margins left, a pass has half of what there is.
 	stop := time.Time{}
 	left := time.Now().Add(HostMargin)
-	Once(context.Background(), left, HostMargin, func(ctx context.Context) (time.Time, error) {
+	if _, err := Once(context.Background(), left, HostMargin, func(ctx context.Context) (time.Time, error) {
 		stop, _ = ctx.Deadline()
 		return time.Time{}, nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if until := left.Sub(stop); until < HostMargin/2-time.Second || until > HostMargin/2 {
 		t.Fatalf("with %s left, a pass was told to stop %s before the host's limit", HostMargin, until)
 	}

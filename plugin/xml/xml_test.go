@@ -39,7 +39,7 @@ const feed = `<?xml version="1.0"?>
   <item id="a2"><title>Sun</title><empty/></item>
 </rss>`
 
-func Test_xml_element_text_and_attribute(t *testing.T) {
+func TestElementTextAndAttribute(t *testing.T) {
 	doc, err := call(t, "parse", feed, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func Test_xml_element_text_and_attribute(t *testing.T) {
 	}
 }
 
-func Test_xml_bytes_in_another_character_set(t *testing.T) {
+func TestBytesInAnotherCharacterSet(t *testing.T) {
 	doc, err := call(t, "parse", plugin.Bytes("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>caf\xe9</a>"), nil)
 	if err != nil || doc.(map[string]any)["text"] != "café" {
 		t.Fatalf("parse gave %v, %v", doc, err)
@@ -81,7 +81,7 @@ func Test_xml_bytes_in_another_character_set(t *testing.T) {
 	}
 }
 
-func Test_xml_not_well_formed(t *testing.T) {
+func TestNotWellFormed(t *testing.T) {
 	for document, why := range map[string]string{
 		"<a><b></a>":                   "line 1: </a> closes <b>",
 		"<a>\n<b>":                     "line 2: <b> is not closed",
@@ -103,7 +103,7 @@ func Test_xml_not_well_formed(t *testing.T) {
 	}
 }
 
-func Test_xml_write(t *testing.T) {
+func TestWriteEscapesAndIndents(t *testing.T) {
 	tree := map[string]any{
 		"tag": "order", "attrs": map[string]any{"id": 7.0, "paid": true, "note": `a "b" <c>`},
 		"children": []any{
@@ -124,7 +124,7 @@ func Test_xml_write(t *testing.T) {
 	}
 }
 
-func Test_xml_written_reads_back_the_same(t *testing.T) {
+func TestWrittenReadsBackTheSame(t *testing.T) {
 	first, err := call(t, "parse", `<a x="1&amp;2"><b>one &lt; two</b><c><d k="v"/></c><:e f·g="1"/><g·h/></a>`, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func Test_xml_written_reads_back_the_same(t *testing.T) {
 	}
 }
 
-func Test_xml_write_refuses_names_that_are_markup(t *testing.T) {
+func TestWriteRefusesNamesThatAreMarkup(t *testing.T) {
 	for _, tree := range []any{
 		"text",
 		map[string]any{"text": "no tag"},
@@ -165,7 +165,7 @@ func Test_xml_write_refuses_names_that_are_markup(t *testing.T) {
 // write refuses an element with a field it does not know, attrs that is not
 // a map and children that is not a list, where it wrote the element without
 // them.
-func Test_xml_write_refuses_an_unknown_field_and_a_wrong_value(t *testing.T) {
+func TestWriteRefusesAnUnknownFieldAndAWrongValue(t *testing.T) {
 	for want, tree := range map[string]any{
 		`<a>: an element is { tag, attrs, text, children }, and has no field "attr"`: map[string]any{"tag": "a", "attr": map[string]any{"x": 1.0}},
 		`<a>: children is a list, and this is text`:                                  map[string]any{"tag": "a", "children": "x"},
@@ -187,7 +187,7 @@ func Test_xml_write_refuses_an_unknown_field_and_a_wrong_value(t *testing.T) {
 
 // An element's attributes are written in the order the script wrote them,
 // and a document's are read in the order it writes them.
-func Test_plug_map_written_out_in_its_order(t *testing.T) {
+func Test_plugin_map_written_out_in_its_order(t *testing.T) {
 	tree := plugin.NewOrdered().Set("tag", "manifest").Set("attrs", plugin.NewOrdered().Set("xmlns", "urn:x").Set("version", 2.0).Set("id", "m"))
 	got, err := call(t, "write", tree, nil)
 	if want := `<manifest xmlns="urn:x" version="2" id="m"></manifest>`; err != nil || got != want {

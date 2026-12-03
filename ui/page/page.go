@@ -155,7 +155,7 @@ func Stream(w http.ResponseWriter, r *http.Request, every time.Duration, changed
 	if err != nil {
 		return
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 	ctx := conn.CloseRead(r.Context())
 	send := func(v any) error {
 		data, err := json.Marshal(v, json.Deterministic(true))
@@ -211,5 +211,5 @@ func Stream(w http.ResponseWriter, r *http.Request, every time.Duration, changed
 func Error(w http.ResponseWriter, status int, text string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
-	fmt.Fprintln(w, text)
+	_, _ = fmt.Fprintln(w, text)
 }

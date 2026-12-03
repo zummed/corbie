@@ -6,7 +6,7 @@ import "testing"
 // .git or of the config directory, and holds the names a directory has.
 func TestTreePathRefusesNamesAnotherFileSystemTakesForAnother(t *testing.T) {
 	for _, bad := range []string{".git/config", ".GIT/config", "sub/.Git/hooks/x", ".corbie/key", ".CORBIE/key", ".git./config", ".git /config",
-		"GIT~1/config", "corbie~1/key", ".git::$INDEX_ALLOCATION/config", ".g‌it/config", "a:b", "notes.", "a/../b", "/a.yaml", `a\b`, ""} {
+		"GIT~1/config", "corbie~1/key", ".git::$INDEX_ALLOCATION/config", ".g\u200cit/config", "a:b", "notes.", "a/../b", "/a.yaml", `a\b`, ""} {
 		if TreePath(bad) == nil {
 			t.Errorf("the path %q is taken", bad)
 		}

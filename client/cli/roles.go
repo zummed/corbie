@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
@@ -78,7 +79,7 @@ func items(e *Env, args []string) (own []string, named []item, err error) {
 				}
 				continue
 			}
-		} else if name(word) {
+		} else if name(e.table, word) {
 			named = append(named, item{name: word})
 			continue
 		}
@@ -98,19 +99,19 @@ func boolean(f *flag.Flag) bool {
 
 // name says whether a word on corbie start's line is a name: a role's, or a
 // program's.
-func name(word string) bool {
+func name(t table, word string) bool {
 	if slices.Contains(roles, word) {
 		return true
 	}
-	_, _, err := programOf(word)
+	_, _, err := programOf(t, word)
 	return err == nil
 }
 
 // programOf finds the program corbie start runs under a name: this binary
-// with the name as its first word, for a command that runs beside the
-// roles, or else corbie-<name> on PATH.
-func programOf(word string) (path string, args []string, err error) {
-	if cmd, rest := own().find([]string{word}); cmd != nil && len(rest) == 0 && cmd.Beside {
+// with the name as its first word, for a command of the table that runs
+// beside the roles, or else corbie-<name> on PATH.
+func programOf(t table, word string) (path string, args []string, err error) {
+	if cmd, rest := t.find([]string{word}); cmd != nil && len(rest) == 0 && cmd.Beside {
 		path, err = os.Executable()
 		return path, []string{word}, err
 	}
@@ -134,10 +135,6 @@ type setting struct {
 	oidc              oidc
 	listened          bool // --listen was written, if empty
 	timeout           time.Duration
-	join, remove      string // corbie init store --join and --remove
-	alone             bool   // corbie init store --alone
-	card              bool   // corbie init store --card
-	admit             string // corbie init store --admit
 }
 
 // roleFlags gives the flags written after a role, which set what the role
@@ -167,11 +164,6 @@ func roleFlags(role string, set *setting, every *string) *flag.FlagSet {
 	case "store":
 		flags.StringVar(&set.listen, "listen", "", "")
 		flags.DurationVar(&set.timeout, "timeout", time.Minute, "")
-		flags.StringVar(&set.join, "join", "", "")
-		flags.StringVar(&set.remove, "remove", "", "")
-		flags.BoolVar(&set.alone, "alone", false, "")
-		flags.BoolVar(&set.card, "card", false, "")
-		flags.StringVar(&set.admit, "admit", "", "")
 	}
 	return flags
 }
@@ -266,7 +258,7 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 			}
 			continue
 		}
-		path, first, err := programOf(it.name)
+		path, first, err := programOf(e.table, it.name)
 		if err != nil {
 			return Mistake("%q is not a role, and no program corbie-%s is on PATH: the roles are controller, runner, gateway and store", it.name, it.name)
 		}
@@ -284,20 +276,17 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 			return err
 		}
 		if own != cfg.Dir {
-			defer os.RemoveAll(own)
+			defer func() { _ = os.RemoveAll(own) }()
 		}
 		cfg.Dir, e.config = own, own
 	}
 	var running []role.Role
 	var programs []program
-	// The store's server starts first: in a directory with members, the
-	// other roles read the store through the members' servers.
+	// The store's server starts first: its line prints first, and a port
+	// in use fails before anything else listens.
 	for i, it := range named {
 		if it.name != "store" {
 			continue
-		}
-		if sets[i].join != "" || sets[i].remove != "" || sets[i].alone || sets[i].card || sets[i].admit != "" {
-			return Mistake("store: --card, --admit, --join, --remove and --alone change the store's members, with corbie init store")
 		}
 		stop, err := e.serve(sets[i].listen, sets[i].timeout)
 		if err != nil {
@@ -315,7 +304,8 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 			}
 			notice, stop := s.Notice(store.Inbox(id.Name))
 			defer stop()
-			pass := e.warned(name, set.interval, controller.New(id, s).Pass, map[string]store.Store{"": s})
+			ctl := controller.New(id, s, client.Reads())
+			pass := e.warned(name, set.interval, ctl.Pass, map[string]store.Store{"": s})
 			running = append(running, role.Role{Name: name, Pass: pass, Interval: set.interval, Notice: notice})
 			e.Say("controller %s  (%s)", id.Name, id.Fingerprint())
 		case "runner":
@@ -344,17 +334,7 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 						}
 						s, opened := stores[t.Store]
 						if !opened {
-							// The address the members now have, saved in the
-							// trust, is the store opened at the one before.
-							for at, was := range stores {
-								if store.ServedAddress(was) == t.Store {
-									delete(stores, at)
-									stores[t.Store], s, opened = was, was, true
-								}
-							}
-						}
-						if !opened {
-							if s, err = e.Open(t.Store, id, t.Card); err != nil {
+							if s, err = e.Open(identity.Party{ID: id, Controller: t.Card, Store: t.Store}); err != nil {
 								return nil, fmt.Errorf("the store of the controller %q: %w", t.Card.Name, err)
 							}
 							stores[t.Store] = s
@@ -408,9 +388,7 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 				return pass(ctx)
 			}, stores)})
 		case "gateway":
-			e.listen, e.tokenFile, e.clients = set.listen, set.tokenFile, set.clients
-			e.oidc, e.site, e.serves = set.oidc, set.serve, set.served
-			gateway, err := e.gateway()
+			gateway, err := e.gateway(set)
 			if err != nil {
 				return err
 			}
@@ -605,12 +583,17 @@ func cmdManualWeb(e *Env, args []string) error {
 		return err
 	}
 	server := &http.Server{Handler: manual.Site(), ReadHeaderTimeout: 10 * time.Second}
-	go server.Serve(listener)
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
 	e.Say("the manual is at http://%s until this is stopped", listener.Addr())
-	<-e.ctx.Done()
+	select {
+	case err := <-served:
+		return err
+	case <-e.ctx.Done():
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	server.Shutdown(ctx)
+	_ = server.Shutdown(ctx)
 	return nil
 }
 
@@ -626,13 +609,18 @@ func cmdVersion(e *Env, args []string) error {
 }
 
 func init() {
-	// The manual's pages for commands are made from the one table.
-	manual.Add(func() []manual.Page {
-		var pages []manual.Page
-		for i := range Commands {
-			c := &Commands[i]
-			pages = append(pages, manual.Page{Name: "corbie " + c.Name, Group: "Commands", Summary: c.Summary, Text: own().helpOf(c)})
-		}
-		return pages
-	})
+	manual.Add(func() []manual.Page { return Pages(Commands) })
+}
+
+// Pages are the manual's pages of commands, each the command's help. The
+// binary adds the pages of its commands beside Corbie's own, such as
+// corbie ui's, to the manual with these.
+func Pages(commands []Command) []manual.Page {
+	var pages []manual.Page
+	t := own(commands)
+	for i := range commands {
+		c := &commands[i]
+		pages = append(pages, manual.Page{Name: "corbie " + c.Name, Group: "Commands", Summary: c.Summary, Text: t.helpOf(c)})
+	}
+	return pages
 }

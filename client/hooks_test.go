@@ -7,7 +7,7 @@ import (
 
 func TestHookSaysYesToSomeOfAStepsJobs(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: approvals
 		hooks:
 		  small:
@@ -30,7 +30,7 @@ func TestHookSaysYesToSomeOfAStepsJobs(t *testing.T) {
 
 func TestDenialNobodyHandlesFailsTheMachineAsDenied(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: refused
 		hooks: { never: { before: ./no.js } }
 		stages:
@@ -49,7 +49,7 @@ func TestHookThatFailsOrGivesNoAnswerRefuses(t *testing.T) {
 		`return "maybe"`:        "the hook check gave neither { ok: true } nor { ok: false, note }",
 		`return { ok: "yes" }`:  "the hook check gave neither { ok: true } nor { ok: false, note }",
 	} {
-		r := run(t, l, `
+		r := runToEnd(t, l, `
 			flow: undecided
 			hooks: { check: { before: ./hook.js, when: "${job.approve}" } }
 			stages:
@@ -68,7 +68,7 @@ func TestHookThatFailsOrGivesNoAnswerRefuses(t *testing.T) {
 
 func TestAPermissionThatNeedsAYesHoldsTheJob(t *testing.T) {
 	l := local(t, "all")
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: needs-a-yes
 		hooks: { never: { before: ./no.js, when: "${job.approve}" } }
 		approve: [exec]
@@ -117,7 +117,7 @@ func TestHookThatIsAMachineWaitsForAPerson(t *testing.T) {
 	check(t, r.Status, r.Output, "done", `42`)
 }
 
-func Test_mach_denial_says_why_a_hook_refused(t *testing.T) {
+func Test_machine_denial_says_why_a_hook_refused(t *testing.T) {
 	l := local(t)
 	for hook, want := range map[string]string{
 		`return { ok: false, note: "not today" }`: "the hook check refused it: not today",
@@ -125,7 +125,7 @@ func Test_mach_denial_says_why_a_hook_refused(t *testing.T) {
 		`throw new Error("no")`:                   "the hook check failed: ",
 		`return "maybe"`:                          "the hook check gave neither { ok: true } nor { ok: false, note }",
 	} {
-		r := run(t, l, `
+		r := runToEnd(t, l, `
 			flow: why
 			hooks: { check: { before: ./hook.js } }
 			stages:
@@ -138,7 +138,7 @@ func Test_mach_denial_says_why_a_hook_refused(t *testing.T) {
 	}
 }
 
-func Test_mach_hook_from_above_filled_from_declaring_machine(t *testing.T) {
+func Test_machine_hook_from_above_filled_from_declaring_machine(t *testing.T) {
 	const def = `
 		flow: declares
 		input: { who: any, variable: any }
@@ -172,18 +172,18 @@ func Test_mach_hook_from_above_filled_from_declaring_machine(t *testing.T) {
 	l := local(t, "all")
 	// The hook, run for the child's job, has the input and the permissions
 	// the parent's input gave it, and nothing from the child's.
-	r := run(t, l, strings.Replace(def, "WORK", "add.js", 1), files, input)
+	r := runToEnd(t, l, strings.Replace(def, "WORK", "add.js", 1), files, input)
 	check(t, r.Status, r.Output, "done", `{"n": 2}`)
 	// What the hook is allowed goes into the hook's job and into no other job
 	// of the machine below.
-	r = run(t, l, strings.Replace(def, "WORK", "sneak.js", 1), files, input)
+	r = runToEnd(t, l, strings.Replace(def, "WORK", "sneak.js", 1), files, input)
 	if r.Failure != "denied" || r.Refused != "env:HOME" {
 		t.Fatalf("a job of the child that reads what only the hook may: %s/%s refused %q: %s", r.Status, r.Failure, r.Refused, r.Error)
 	}
 }
 
 // A hook writes one of before: and after:, and its name is a name.
-func Test_mach_a_hook_writes_before_or_after(t *testing.T) {
+func Test_machine_a_hook_writes_before_or_after(t *testing.T) {
 	for hooks, want := range map[string]string{
 		`{ both: { before: ./add.js, after: ./add.js } }`:                                                    "hooks.both: a hook writes one of before: and after:",
 		`{ neither: { when: "${job.approve}" } }`:                                                            "hooks.neither: a hook writes one of before: and after:",
@@ -205,9 +205,9 @@ func Test_mach_a_hook_writes_before_or_after(t *testing.T) {
 
 // A hook reads the meta: of a job its owner wrote, and none of a job of a
 // machine made while running, which a script wrote.
-func Test_mach_made_machine_gives_hooks_no_meta(t *testing.T) {
+func Test_machine_made_machine_gives_hooks_no_meta(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: top
 		hooks:
 		  see:
@@ -235,8 +235,8 @@ func Test_mach_made_machine_gives_hooks_no_meta(t *testing.T) {
 // A hook a machine below takes from above is a job of the definition that
 // declares it: it has the allow list written for the whole of that
 // definition, and its expressions read the run of that machine.
-func Test_mach_hook_from_above_is_a_job_of_the_declaring_definition(t *testing.T) {
-	r := run(t, local(t, "all"), `
+func Test_machine_hook_from_above_is_a_job_of_the_declaring_definition(t *testing.T) {
+	r := runToEnd(t, local(t, "all"), `
 		flow: declares
 		allow: ["env:HOME"]
 		hooks:
@@ -264,8 +264,8 @@ func Test_mach_hook_from_above_is_a_job_of_the_declaring_definition(t *testing.T
 
 // A job that restarts after it ended well has again the input it was first
 // given, and its hooks run for that input.
-func Test_mach_restarted_job_has_the_input_first_given(t *testing.T) {
-	r := run(t, local(t), `
+func Test_machine_restarted_job_has_the_input_first_given(t *testing.T) {
+	r := runToEnd(t, local(t), `
 		flow: again
 		hooks:
 		  more:
@@ -282,8 +282,8 @@ func Test_mach_restarted_job_has_the_input_first_given(t *testing.T) {
 
 // A hook whose when: cannot be evaluated refuses the job, as one that cannot
 // be filled in does.
-func Test_mach_hook_whose_when_cannot_be_evaluated_denies(t *testing.T) {
-	r := run(t, local(t), `
+func Test_machine_hook_whose_when_cannot_be_evaluated_denies(t *testing.T) {
+	r := runToEnd(t, local(t), `
 		flow: guarded
 		hooks:
 		  team:
@@ -299,10 +299,10 @@ func Test_mach_hook_whose_when_cannot_be_evaluated_denies(t *testing.T) {
 
 // A hook refused a permission fails its job as denied, with the refusal
 // unchanged, which names the hook as the place the line goes.
-func TestAHooksDenialPassesUp(t *testing.T) {
+func Test_permission_a_hooks_denial_passes_up(t *testing.T) {
 	l := local(t, "all")
 	for _, when := range []string{"before", "after"} {
-		r := run(t, l, `
+		r := runToEnd(t, l, `
 			flow: f
 			hooks: { look: { `+when+`: ./look.js } }
 			stages:

@@ -32,7 +32,7 @@ func wrapped(t *testing.T, l *client.Local, name string) (read func() string) {
 	}
 }
 
-func Test_run_exec_wrapper_fronts_programs_a_plugin_starts(t *testing.T) {
+func Test_runner_exec_wrapper_fronts_programs_a_plugin_starts(t *testing.T) {
 	l := local(t, "all")
 	// Named with no path, the wrapper is found where the runner looks for
 	// programs.
@@ -59,7 +59,7 @@ func Test_run_exec_wrapper_fronts_programs_a_plugin_starts(t *testing.T) {
 		}
 	}
 	// Programs are started in one place, so there is no way round it.
-	filepath.WalkDir("../plugin", func(path string, d os.DirEntry, err error) error {
+	if err := filepath.WalkDir("../plugin", func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || path == "../plugin/job.go" {
 			return err
 		}
@@ -70,10 +70,12 @@ func Test_run_exec_wrapper_fronts_programs_a_plugin_starts(t *testing.T) {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func Test_run_job_cannot_change_or_skip_exec_wrapper(t *testing.T) {
+func Test_runner_job_cannot_change_or_skip_exec_wrapper(t *testing.T) {
 	l := local(t, "all")
 	read := wrapped(t, l, "")
 	r := script(t, l, `
@@ -119,7 +121,7 @@ func Test_run_job_cannot_change_or_skip_exec_wrapper(t *testing.T) {
 	}
 }
 
-func Test_run_exec_checked_against_program_the_script_named(t *testing.T) {
+func Test_runner_exec_checked_against_program_the_script_named(t *testing.T) {
 	l := local(t, "all")
 	read := wrapped(t, l, "")
 	r := script(t, l, `return exec.run("echo", { args: ["allowed"] }).out.trim()`, `timeout: 10s, allow: ["exec:echo"]`)

@@ -76,7 +76,7 @@ func New(c Config) http.Handler {
 	mux.HandleFunc("GET /controller/script.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		data, _ := files.ReadFile("controller.js")
-		w.Write(data)
+		_, _ = w.Write(data)
 	})
 	mux.HandleFunc("POST /controller/{act}", h.act)
 	return mux
@@ -148,7 +148,7 @@ func (h *handler) show(w http.ResponseWriter, r *http.Request) {
 	}
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = "Controller", "Controller", "/controller/stream", "/controller/script.js"
-	page.Write(w, s, parts)
+	_ = page.Write(w, s, parts)
 }
 
 func (h *handler) stream(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +225,7 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request) {
 			}
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(status)
-			io.WriteString(w, text)
+			_, _ = io.WriteString(w, text)
 			return
 		}
 	}
@@ -234,7 +234,7 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	io.WriteString(w, said(answer))
+	_, _ = io.WriteString(w, said(answer))
 }
 
 // legSays is what each leg of `corbie check` is, in Corbie's words for it:

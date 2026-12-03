@@ -14,10 +14,10 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/plugin"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -28,7 +28,7 @@ type supervised struct {
 	r   *Runner
 	s   Served
 	w   *waiting
-	job *instance.Job
+	job *run.Job
 	ctx context.Context
 
 	mu   sync.Mutex
@@ -58,7 +58,7 @@ func (j *supervised) stop(why *machine.Error) {
 	if !first || proc == nil {
 		return
 	}
-	wire{proc.Wire}.send(&piece{Op: opStop, Why: why}, nil)
+	_ = wire{proc.Wire}.send(&piece{Op: opStop, Why: why}, nil)
 	time.AfterFunc(role.Grace, proc.Kill)
 }
 
@@ -70,25 +70,25 @@ func (j *supervised) stopped() *machine.Error {
 
 // execute runs the job and gives its result. However the job ends, there
 // is a result.
-func (j *supervised) execute() *instance.Result {
+func (j *supervised) execute() *run.Result {
 	result := j.run()
-	if why := j.stopped(); why != nil && result.Status != instance.Done {
+	if why := j.stopped(); why != nil && result.Status != run.Done {
 		result = failed(why)
 	}
 	result.Job, result.Attempt = j.job.Name, j.job.Attempt
 	// A job's result is written only after every emit of that job.
 	if err := j.emits.flush(j); err != nil {
-		return &instance.Result{Job: j.job.Name, Attempt: j.job.Attempt, Status: machine.StatusError,
+		return &run.Result{Job: j.job.Name, Attempt: j.job.Attempt, Status: machine.StatusError,
 			Error: &machine.Error{Status: machine.StatusError, Error: "what the job emitted could not be written: " + err.Error()}}
 	}
 	return result
 }
 
-func jobError(format string, args ...any) *instance.Result {
+func jobError(format string, args ...any) *run.Result {
 	return failed(&machine.Error{Status: machine.StatusError, Error: fmt.Sprintf(format, args...)})
 }
 
-func (j *supervised) run() *instance.Result {
+func (j *supervised) run() *run.Result {
 	job, st := j.job, j.s.Store
 	script, err := blob.ReadAll(j.ctx, st, job.Script, scriptLimit)
 	if err != nil {
@@ -110,7 +110,7 @@ func (j *supervised) run() *instance.Result {
 	if err != nil {
 		return jobError("no scratch directory could be made: %v", err)
 	}
-	defer os.RemoveAll(scratch)
+	defer func() { _ = os.RemoveAll(scratch) }()
 
 	j.masks = &plugin.Job{Secrets: job.Secrets}
 	said := &tail{limit: 8 << 10, mask: j.masks.Mask}
@@ -191,7 +191,7 @@ func (j *supervised) serve(w wire, p *piece) error {
 	}
 	switch p.Op {
 	case opEmit:
-		return j.emits.add(j, instance.Emitted{Name: p.Name, Data: p.Data, At: j.r.Now().UTC()})
+		return j.emits.add(j, run.Emitted{Name: p.Name, Data: p.Data, At: j.r.Now().UTC()})
 	case opEnv:
 		value, set := os.LookupEnv(p.Name)
 		return w.send(&piece{Op: opAnswer, Value: strings.ToValidUTF8(value, "\uFFFD"), Set: set}, nil)
@@ -205,17 +205,19 @@ func (j *supervised) serve(w wire, p *piece) error {
 		}
 		part := make([]byte, min(p.Length, max(p.Ref.Size-p.From, 0)))
 		if len(part) > 0 {
-			if _, err := reader.ReadAt(part, p.From); err != nil && err != io.EOF {
+			if _, err := reader.ReadAt(part, p.From); err != nil && !errors.Is(err, io.EOF) {
 				return fail(err)
 			}
 		}
 		return w.send(&piece{Op: opAnswer, Size: int64(len(part))}, bytes.NewReader(part))
 	case opBlob:
 		// A blob the job made: its bytes follow, and go into the record of
-		// the instance the job is for.
+		// the run the job is for.
 		contents := io.LimitReader(w.R, p.Size)
-		ref, err := blob.Write(j.ctx, st, store.Blob(ctl, j.job.Instance, blob.NewName()), p.Type, blob.NewKey(), contents)
-		io.Copy(io.Discard, contents)
+		ref, err := blob.Write(j.ctx, st, store.Blob(ctl, j.job.Run, blob.NewName()), p.Type, blob.NewKey(), contents)
+		if _, drained := io.Copy(io.Discard, contents); drained != nil {
+			return drained
+		}
 		if err != nil {
 			return fail(err)
 		}
@@ -254,12 +256,12 @@ func (t *tail) String() string {
 	return strings.Join(strings.Fields(string(t.buf)), " ")
 }
 
-// emits gathers what a job emits and writes it to the instance's record a
+// emits gathers what a job emits and writes it to the run's record a
 // few values at a time: when a batch is full, or a short time after its
 // first value, whichever comes first.
 type emits struct {
 	mu      sync.Mutex
-	batch   []instance.Emitted
+	batch   []run.Emitted
 	entries int            // how many entries have been written
 	counts  map[string]int // how many values of each name the job has emitted
 	timer   *time.Timer
@@ -271,7 +273,7 @@ const (
 	emitWait  = 200 * time.Millisecond
 )
 
-func (e *emits) add(j *supervised, value instance.Emitted) error {
+func (e *emits) add(j *supervised, value run.Emitted) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.err != nil {
@@ -319,8 +321,8 @@ func (e *emits) write(j *supervised) error {
 	e.batch = nil
 	e.entries++
 	r, job, ctl := j.r, j.job, j.s.Controller
-	at := store.Emit(ctl.Name, job.Instance, job.Number, e.entries)
-	entry := &instance.Emit{Job: job.Name, Number: e.entries, Values: batch}
+	at := store.Emit(ctl.Name, job.Run, job.Number, e.entries)
+	entry := &run.Emit{Job: job.Name, Number: e.entries, Values: batch}
 	data, err := r.ID.Write(at, r.Now(), noEnd, entry, append([]identity.Card{ctl}, job.Readers...)...)
 	if err != nil {
 		return err
@@ -337,8 +339,8 @@ func (e *emits) write(j *supervised) error {
 			continue
 		}
 		name := store.Message(ctl.Name, r.ID.Name, r.sender.Next(r.Now()))
-		msg := &instance.Message{Kind: instance.KindEmit, Instance: job.Instance,
-			Emit: &instance.EmitNote{Job: job.Name, Name: value.Name, Index: e.counts[value.Name], Data: value.Data}}
+		msg := &run.Message{Kind: run.KindEmit, Run: job.Run,
+			Emit: &run.EmitNote{Job: job.Name, Name: value.Name, Index: e.counts[value.Name], Data: value.Data}}
 		note, err := r.ID.Write(name, r.Now(), noEnd, msg, ctl)
 		if err != nil {
 			return err
@@ -360,5 +362,5 @@ func wanted(wants []string, name string) bool {
 	if slices.Contains(wants, name) {
 		return true
 	}
-	return slices.Contains(wants, "*") && name != instance.EmitLog && name != instance.EmitProgress
+	return slices.Contains(wants, "*") && name != run.EmitLog && name != run.EmitProgress
 }

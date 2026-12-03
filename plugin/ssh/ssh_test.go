@@ -87,7 +87,7 @@ func (m *machine) start(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	go func() {
 		for {
 			conn, err := l.Accept()
@@ -102,7 +102,7 @@ func (m *machine) start(t *testing.T) string {
 }
 
 func serve(conn net.Conn, config *ssh.ServerConfig) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_, channels, requests, err := ssh.NewServerConn(conn, config)
 	if err != nil {
 		return
@@ -110,7 +110,7 @@ func serve(conn net.Conn, config *ssh.ServerConfig) {
 	go ssh.DiscardRequests(requests)
 	for asked := range channels {
 		if asked.ChannelType() != "session" {
-			asked.Reject(ssh.UnknownChannelType, "only sessions")
+			_ = asked.Reject(ssh.UnknownChannelType, "only sessions")
 			continue
 		}
 		channel, requests, err := asked.Accept()
@@ -118,17 +118,17 @@ func serve(conn net.Conn, config *ssh.ServerConfig) {
 			return
 		}
 		go func() {
-			defer channel.Close()
+			defer func() { _ = channel.Close() }()
 			for request := range requests {
 				if request.Type != "exec" {
-					request.Reply(false, nil)
+					_ = request.Reply(false, nil)
 					continue
 				}
 				var exec struct{ Command string }
-				ssh.Unmarshal(request.Payload, &exec)
-				request.Reply(true, nil)
+				_ = ssh.Unmarshal(request.Payload, &exec)
+				_ = request.Reply(true, nil)
 				status := command(exec.Command, channel)
-				channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
+				_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
 				return
 			}
 		}()
@@ -139,15 +139,15 @@ func serve(conn net.Conn, config *ssh.ServerConfig) {
 func command(written string, channel ssh.Channel) uint32 {
 	switch written {
 	case "echo hello":
-		io.WriteString(channel, "hello\n")
+		_, _ = io.WriteString(channel, "hello\n")
 	case "cat":
-		io.Copy(channel, channel)
+		_, _ = io.Copy(channel, channel)
 	case "head":
-		io.CopyN(channel, channel, 10)
+		_, _ = io.CopyN(channel, channel, 10)
 	case "sleep":
 		time.Sleep(3 * time.Second)
 	default:
-		io.WriteString(channel.Stderr(), written+": not found\n")
+		_, _ = io.WriteString(channel.Stderr(), written+": not found\n")
 		return 127
 	}
 	return 0
@@ -192,7 +192,7 @@ func with(opt plugin.Options, changes plugin.Options) plugin.Options {
 	return out
 }
 
-func Test_ssh_runs_a_command(t *testing.T) {
+func TestRunsACommand(t *testing.T) {
 	signer, private := newKey(t)
 	m := &machine{key: signer.PublicKey()}
 	address := m.start(t)
@@ -230,7 +230,7 @@ func Test_ssh_runs_a_command(t *testing.T) {
 	}
 }
 
-func Test_ssh_refused_without_permission(t *testing.T) {
+func Test_plugin_refused_without_permission(t *testing.T) {
 	signer, private := newKey(t)
 	m := &machine{key: signer.PublicKey()}
 	address := m.start(t)
@@ -253,7 +253,7 @@ func Test_ssh_refused_without_permission(t *testing.T) {
 	}
 }
 
-func Test_plug_ssh_host_key_given_or_waived_outright(t *testing.T) {
+func Test_plugin_ssh_host_key_given_or_waived_outright(t *testing.T) {
 	signer, private := newKey(t)
 	other, _ := newKey(t)
 	m := &machine{key: signer.PublicKey()}
@@ -299,7 +299,7 @@ func Test_plug_ssh_host_key_given_or_waived_outright(t *testing.T) {
 	}
 }
 
-func Test_plug_ssh_sign_in_as_handle_both_ways(t *testing.T) {
+func Test_plugin_ssh_sign_in_as_handle_both_ways(t *testing.T) {
 	signer, private := newKey(t)
 	secrets := map[string]string{"BUILD_KEY": private, "BUILD_PASSWORD": "correct horse", "WRONG": "battery staple"}
 	opt := plugin.Options{"user": "deploy", "hostKey": "unchecked", "command": "echo hello"}
@@ -347,7 +347,7 @@ func Test_plug_ssh_sign_in_as_handle_both_ways(t *testing.T) {
 	}
 }
 
-func Test_plug_every_wait_has_a_deadline(t *testing.T) {
+func Test_plugin_every_wait_has_a_deadline(t *testing.T) {
 	wait = 200 * time.Millisecond
 	t.Cleanup(func() { wait = time.Minute })
 	signer, private := newKey(t)
@@ -363,14 +363,14 @@ func Test_plug_every_wait_has_a_deadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	go func() {
 		for {
 			conn, err := l.Accept()
 			if err != nil {
 				return
 			}
-			go io.Copy(io.Discard, conn)
+			go func() { _, _ = io.Copy(io.Discard, conn) }()
 		}
 	}()
 	if _, err := runOn(job, l.Addr().String(), opt); code(err) != plugin.TimedOut {
@@ -378,7 +378,7 @@ func Test_plug_every_wait_has_a_deadline(t *testing.T) {
 	}
 }
 
-func Test_plug_wrapped_library_makes_no_lookup(t *testing.T) {
+func Test_plugin_wrapped_library_makes_no_lookup(t *testing.T) {
 	// A name reaches the check as it was written, not looked up, with the
 	// port a machine is reached on unless the address says another.
 	opt := plugin.Options{"user": "deploy", "password": plugin.NewSecret("P"), "hostKey": "unchecked", "command": "uptime"}

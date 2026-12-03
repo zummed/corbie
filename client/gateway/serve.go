@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 )
 
 // A Site answers every request as a page of one location: it starts a run
@@ -25,8 +25,9 @@ type Site struct {
 	Client *client.Client
 	// At is the location a run is started at.
 	At string
-	// Interval is how often a wait looks again at a store that cannot tell
-	// it when something was written.
+	// Interval is how often a wait for a run to end looks again at a store
+	// that cannot tell it when something was written. The Client's Interval
+	// is how often a wait for the start's receipt looks again.
 	Interval time.Duration
 	// MaxBody is the most bytes of a request's body; zero is 16 MiB.
 	MaxBody int64
@@ -46,7 +47,7 @@ type page struct {
 func said(w http.ResponseWriter, status int, text string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
-	io.WriteString(w, text+"\n")
+	_, _ = io.WriteString(w, text+"\n")
 }
 
 // ServeHTTP answers one request.
@@ -61,33 +62,34 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		interval = time.Second
 	}
 	ctx := r.Context()
-	id, err := s.Client.Start(ctx, client.Start{At: s.At, Input: input})
+	sent, err := s.Client.Start(ctx, client.Start{At: s.At, Input: input})
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	receipt, err := s.Client.WaitReceipt(ctx, client.StartMessage(id), 0, interval)
+	id := sent.Run
+	_, err = sent.Wait(ctx)
 	switch {
 	case ctx.Err() != nil || errors.Is(err, client.ErrNotTaken):
 		w.WriteHeader(http.StatusGatewayTimeout)
 		return
+	case errors.Is(err, client.ErrRefused):
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
 	case err != nil:
 		w.WriteHeader(http.StatusInternalServerError)
 		return
-	case !receipt.Taken:
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return
 	}
-	run, err := s.Client.Wait(ctx, id, interval)
+	shown, err := s.Client.Wait(ctx, id, interval)
 	switch {
 	case ctx.Err() != nil:
 		w.WriteHeader(http.StatusGatewayTimeout)
-	case err != nil || run.Status != instance.Done:
+	case err != nil || shown.Status != run.Done:
 		// Why a run failed is in its record, and is not the caller's to
 		// read.
 		w.WriteHeader(http.StatusInternalServerError)
 	default:
-		s.respond(w, r, id, run.Output)
+		s.respond(w, r, id, shown.Output)
 	}
 }
 
@@ -207,7 +209,7 @@ func (s *Site) respond(w http.ResponseWriter, r *http.Request, id string, output
 	}
 	maps.Copy(w.Header(), headers)
 	w.WriteHeader(p.Status)
-	io.Copy(w, contents)
+	_, _ = io.Copy(w, contents)
 }
 
 // headerValues gives a header's values: a text, or each text of a list.

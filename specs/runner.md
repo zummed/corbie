@@ -10,19 +10,40 @@ A runner takes a job only of a run at or under one of the prefixes it gave that 
 
 A runner takes a job by writing its mark, only-if-new. Only one copy of a runner can write that mark, so a job is run once. A copy that finds the mark there leaves the job alone.
 
-A copy reads only what it can act on. It reads every cancel, and it reads a job only when it has a place for one and no copy has marked it, which the names of the marks tell it. So a copy among many, before an inbox of a thousand jobs, reads a few and not all of them. Among the jobs that are free it picks at random, so copies that look at the same moment seldom reach for the same one. A mark's name carries its job's due time, and marks whose time has passed are cleared from the listing alone.
+A copy reads only what it can act on, so a copy among many, before an inbox of a thousand jobs, reads a few and not all of them.
+
+- It reads every cancel.
+- It reads a job only when it has a place for one and no copy has marked it, which the names of the marks tell it.
+- Among the jobs that are free it picks at random, so copies that look at the same moment seldom pick the same one.
+- A mark's name carries its job's due time, and marks whose time has passed are cleared from the listing alone.
 
 A runner runs several jobs at once, up to a number its owner sets, and leaves the rest waiting. It does not take a job it could not finish in the time its host has left, and leaves it for a copy with more time. A job that may take longer than the host gives any call can never be taken, so the runner fails it at once and says which of the two to change: the job's time limit or the host's.
 
 ## Running it
 
-Each job runs in a process of its own, so it can be stopped at its time limit, held to a memory limit if it has one, and cannot bring the runner down. A script may run for five minutes unless its job says otherwise. The process starts with nothing of the runner's: no files, no environment. What it then reaches is what the job is permitted, and nothing else is kept from it.
+Each job runs in a process of its own, so it can be stopped at its time limit, held to a memory limit if it has one, and cannot bring the runner down. A script may run for five minutes by default. The process starts with nothing of the runner's, no files and no environment, and can then use what the job is permitted; nothing else is kept from it.
 
-The job names its script, the script's files and its input, and the runner reads them from the instance's record.
+The job names its script, the script's files and its input, and the runner reads them from the run's record.
 
-Every job has a scratch directory of its own, made for it and removed when it ends. A runner that starts removes the scratch directories left by one that was killed before it could. A path a script writes without a leading `/`, or on Windows without a drive, is in that directory; on Windows one with a leading `/` and no drive is refused. Everything a job starts is stopped when the job ends, however it ends.
+Every job has a scratch directory of its own, made for it and removed when it ends, and a runner that starts removes the scratch directories left by one that was killed before it could. A path a script writes without a leading `/`, or on Windows without a drive, is in that directory; on Windows one with a leading `/` and no drive is refused. Everything a job starts is stopped when the job ends, however it ends.
 
-When the script returns, the runner writes any blobs in the output into the instance's record and sends the output to the controller as the job's result, along with the permissions it used. If the script throws, the result's status is `error`; if it is refused something, `denied`; if it runs out of time, `timeout`. A promise rejected with no handler, as by an `async` function that throws, fails the job as a throw does. A thrown error's text is its `message`, as Node's `err.message` has it, and nothing more, so a machine reads the message as the script threw it. The runner writes where it was thrown as a line of the job's log, which `--watch` and the record print, and `run show` prints for a run the job failed: `thrown at line 3, column 9` in the script, and `thrown at lib.js line 11, column 22` in a file the script loads, named by its path in the job's `files:` without the leading `./`. A call inside a plugin's own library, or in code the script makes as it runs, is given as the line that made it. A script, or a file it loads, that cannot be read gives the line and column in its error, as it was written: `return (` gives `Unexpected end at line 1, column 9`. Everything a job writes for the controller is under a name that is that job's alone, so a write whose answer was lost is sent again. Only when the result is written does the runner delete the job from its inbox. It removes the mark once the job's due time has passed.
+When the script returns, the runner writes any blobs in the output into the run's record and sends the output to the controller as the job's result, along with the permissions it used. The result's status is one of these:
+
+```
+error     the script throws, or a promise is rejected with no handler, as by an async function that throws
+denied    the script is refused something
+timeout   the script runs out of time
+```
+
+A thrown error's text is its `message`, as Node's `err.message` has it, and nothing more, so a machine reads the message as the script threw it. The runner writes where it was thrown as a line of the job's log, which `--watch` and the record print, and `run show` prints for a run the job failed:
+
+- In the script, the line is `thrown at line 3, column 9`.
+- In a file the script loads, the line is `thrown at lib.js line 11, column 22`, the file named by its path in the job's `files:` without the leading `./`.
+- A call inside a plugin's own library, or in code the script makes as it runs, is given as the line that made it.
+
+A script, or a file it loads, that cannot be read gives the line and column in its error, as it was written: `return (` gives `Unexpected end at line 1, column 9`.
+
+Everything a job writes for the controller is under a name that is that job's alone, so a write whose answer was lost is sent again. Only when the result is written does the runner delete the job from its inbox, and it removes the mark once the job's due time has passed.
 
 A result, and an emitted value the machine acts on, each go to the controller as a message of at most 256 KiB. One that is larger fails the job with an error that says to put the value in a blob. An emitted value the machine does not act on goes only into the record, with no limit.
 
@@ -31,21 +52,24 @@ A result, and an emitted value the machine acts on, each go to the controller as
 1. A script calls `machines.define`.
 2. The job's process fills out and checks the definition, under the job's time and memory limits.
 3. It sends each file and each stored definition to the runner as a blob the job makes.
-4. The runner writes each one into the instance's record, as it writes any blob.
+4. The runner writes each one into the run's record, as it writes any blob.
 
 The runner reads no definition, so what reading one costs falls on that job alone. A job's process can store anything as a definition, as a script can with `blobs.make`, so the check that counts is the controller's, when a job starts the machine (see Machines).
 
 ## A tree a script builds
 
-1. A script calls `trees.build` with the files a job with `client: export` gave, and its changes.
-2. The job's process reads each of those files from the instance's record, puts the changes over them, and fills out and checks every machine, under the job's time and memory limits.
-3. It sends each changed file, each stored definition and the tree written out to the runner as blobs the job makes, and the runner writes each one into the instance's record.
+1. A script calls `trees.build` with the files a job with `command: export` gave, and its changes.
+2. The job's process reads each of those files from the run's record, puts the changes over them, and fills out and checks every machine, under the job's time and memory limits.
+3. It sends each changed file, each stored definition and the tree written out to the runner as blobs the job makes, and the runner writes each one into the run's record.
 
 The runner reads no definition and records no tree. The controller checks the tree when a job submits it, and takes nothing the job's process said on trust (see [Controller](controller.md)).
 
 ## Cancelling
 
-The controller cancels a job by leaving a cancel for it in the runner's inbox. The copy of the runner that is running the job looks for one every few seconds, stops the job and everything it started, and sends a result saying it was cancelled. A copy that is not running that job leaves the cancel where it is, and it goes when it is no longer good. A cancel stops only a job of the instance it names.
+The controller cancels a job by writing a cancel for it in the runner's inbox, and a cancel stops only a job of the run it names.
+
+- The copy of the runner that is running the job looks for one every few seconds, stops the job and everything it started, and sends a result saying it was cancelled.
+- A copy that is not running that job leaves the cancel where it is, and it goes when it is no longer good.
 
 ## What a script is
 
@@ -57,7 +81,7 @@ emit("fetched", { url: input.url, size: page.body.length })
 return { title: html.parse(page.body).find("title").text }
 ```
 
-A script starts with nothing: no files, no network, no environment. Everything it can do is a call to a plugin, and every call that reaches outside is checked (see Permissions). Calls wait for their answer, so a script reads from top to bottom with no callbacks.
+A script starts with nothing: no files, no network, no environment. Everything it can do is a call to a plugin, and every call that goes outside the script is checked (see Permissions). Calls wait for their answer, so a script reads from top to bottom with no callbacks.
 
 Besides plugins, a script has JavaScript's own objects, such as `Math`, `JSON`, `Date` and `Map`, and `URL`, whose fields are read only. It has none of a browser's or Node's others: no `console`, `TextEncoder` or `setTimeout`. It has a few things of its own:
 
@@ -67,15 +91,20 @@ Besides plugins, a script has JavaScript's own objects, such as `Math`, `JSON`, 
 
 Inside a job a map keeps its keys in the order they were written: in the script, in a map a plugin gives it, and in a map it gives a plugin. A job's input and output pass through the store as JSON, so the next job is given their maps with their keys sorted.
 
-A value a script returns, emits or gives a plugin is data: text, a number, `true` or `false`, `null`, a list, a map, bytes, or a handle a plugin gave. A map is a plain object, as an instance of a class is, and bytes are a buffer or a view of one. `undefined` becomes `null`, and a `Date` becomes text. `NaN`, `Infinity`, a BigInt, a Symbol, a function, an invalid `Date` and any other object, such as a `Map`, a `Set`, an `Error` or a `Promise`, are not data: the job fails with status `error`, and the error names the value and its place in the value, as `a Map is not data` or `k.deep[1].x: -Infinity is not data`. A value nested more than 200 levels deep, or one that holds itself, fails the job the same way.
+A value a script returns, emits or gives a plugin is data: text, a number, `true` or `false`, `null`, a list, a map, bytes, or a handle a plugin gave.
+
+- A map is a plain object, as an instance of a class is, and bytes are a buffer or a view of one.
+- `undefined` becomes `null`, and a `Date` becomes text.
+- `NaN`, `Infinity`, a BigInt, a Symbol, a function, an invalid `Date` and any other object, such as a `Map`, a `Set`, an `Error` or a `Promise`, are not data: the job fails with status `error`, and the error names the value and its place in the value, as `a Map is not data` or `k.deep[1].x: -Infinity is not data`.
+- A value nested more than 200 levels deep, or one that holds itself, fails the job the same way.
 
 `Date` is the clock of the runner's computer, and its local time is UTC on every runner.
 
-A script cannot start a job. Deciding what runs is a machine's work.
+A script cannot start a job, and a machine sets which jobs run.
 
 ## Programs a job starts
 
-A script that is permitted may start programs. Corbie checks the start: which program it is, and which secrets go to it. What the program then does is the program's own business. It runs as the runner's user and can read, write and connect as that user can.
+A script that is permitted may start programs, and Corbie checks the start: which program it is, and which secrets go to it. Corbie does not check what the program then does: it runs as the runner's user and can read, write and connect as that user can.
 
 A runner's owner can change that with one setting, the **exec wrapper**: a command put in front of every program a job starts. It is given when the runner is started.
 
@@ -86,12 +115,12 @@ the script asks for      git status
 the runner starts        bwrap --ro-bind /usr /usr … -- /usr/bin/git status
 ```
 
-The wrapper can be a sandbox tool or a container, and so the owner sets what a started program can reach. Corbie passes it the job's scratch directory and permissions, in case it wants them, and claims nothing about what it does. A program finds its files in the scratch directory, so a wrapper must show that directory, and the programs, at the paths they have outside.
+The wrapper can be a sandbox tool or a container, and so the owner sets what a started program can use. Corbie passes it the job's scratch directory and permissions, in case it wants them, and claims nothing about what it does. A program finds its files in the scratch directory, so a wrapper must show that directory, and the programs, at the paths they have outside.
 
-Nothing a script chooses reaches the wrapper itself. It is started with the scratch directory, the permissions and the runner's own search path, and no other variable. The variables a script gives a program are handed to the program inside, by the standard `env` tool, which the wrapper must be able to find; they then show in the computer's list of processes, as a program's arguments do.
+Nothing a script chooses is given to the wrapper itself. It is started with the scratch directory, the permissions and the runner's own search path, and no other variable. The variables a script gives a program are handed to the program inside, by the standard `env` tool, which the wrapper must be able to find; they then show in the computer's list of processes, as a program's arguments do.
 
 ## One runner is one box
 
-Everything on a runner shares that runner: its user, its key, its computer. A job that is permitted to read the runner's files can read its key. Scratch directories are removed, but jobs on one runner are not walled off from each other, and on a serverless host the jobs that land on one warm copy share it in the same way.
+Everything on a runner shares that runner: its user, its key, its computer. A job that is permitted to read the runner's files can read its key. Scratch directories are removed, but jobs on one runner are not kept apart from each other, and on a serverless host the jobs that run on one warm copy share it in the same way.
 
 Jobs that must be kept apart go to different runners. A runner is cheap to set apart: a container, a user of its own, or a function of its own. Enrolled with `--at`, it is sent only the jobs of runs at or under its prefixes.

@@ -1394,7 +1394,7 @@ function paintTools(d, box, columns, hookItems) {
 }
 
 // drawAgent draws three things, one below another: the model, its
-// entries, and its reply. The entries are in columns.
+// tools, and its reply. The tools are in columns.
 function drawAgent(a) {
   const columns = columnsOf(a.Tools ?? []);
   const hookItems = (a.Hooks ?? []).map(h => ({ hook: h, item: itemOf(h.Card) }));

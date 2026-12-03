@@ -31,7 +31,7 @@ type troubled struct {
 }
 
 // The definition recorded at the location of fails differs from the one its
-// run started with, as the Machines page gives it: a value by its path, and
+// newRun started with, as the Machines page gives it: a value by its path, and
 // a script.
 func differs(ctx context.Context, location string, def blob.Ref) ([]string, error) {
 	if location != "/trouble/fails" || def == (blob.Ref{}) {
@@ -60,7 +60,7 @@ func newTrouble(t *testing.T) *troubled {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids[name] = id
+		ids[name] = id.Run
 	}
 	for _, name := range []string{"fails", "denied", "slow-child", "logs"} {
 		finished(t, l.Client, ids[name])
@@ -74,7 +74,9 @@ func newTrouble(t *testing.T) *troubled {
 	// The slow stage's second attempt is going, and has logged.
 	for deadline := time.Now().Add(20 * time.Second); ; {
 		var logged bool
-		l.Client.Record(ctx, ids["slow"], func(e client.Entry) { logged = logged || e.Job == "work@2" })
+		if _, err := l.Client.Record(ctx, ids["slow"], func(e client.Entry) { logged = logged || e.Job == "work@2" }); err != nil {
+			t.Fatal(err)
+		}
 		if logged {
 			break
 		}
@@ -109,9 +111,9 @@ func (b *troubled) viewOf(t *testing.T, name string) runView {
 	return v
 }
 
-func Test_runs_trouble_in_the_browser(t *testing.T) {
+func TestTroubleInTheBrowser(t *testing.T) {
 	b := newTrouble(t)
-	t.Run("runs_why_follows_the_record", func(t *testing.T) {
+	t.Run("Test_ui_runs_why_follows_the_record", func(t *testing.T) {
 		names := func(facts []fact) string {
 			var out []string
 			for _, f := range facts {

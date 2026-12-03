@@ -53,6 +53,15 @@ func Reserved(name string) bool {
 	return name == Start || name == Done || name == Failed || name == Timer || name == Call
 }
 
+// Unsendable says why no event can be sent under a name, or "": Corbie gives
+// a machine that name itself.
+func Unsendable(name string) string {
+	if !Reserved(name) {
+		return ""
+	}
+	return fmt.Sprintf("no event can be sent under the name %q, which Corbie gives a machine itself", name)
+}
+
 // The ways a job fails.
 const (
 	StatusError     = "error"
@@ -136,9 +145,9 @@ type Job struct {
 	Restart *Restart `json:"restart,omitzero"`
 	Memory  int64    `json:"memory,omitzero"`
 	Tags    []string `json:"tags,omitzero"`
-	// Client is an act of a client, which the controller carries out as the
-	// client of the run's tree.
-	Client  string `json:"client,omitzero"`
+	// Command is one of Corbie's commands, which the controller carries out
+	// as the client of the run's tree.
+	Command string `json:"command,omitzero"`
 	Approve bool   `json:"approve,omitzero"`
 	// Meta is data the job's hooks read, and nothing else does.
 	Meta any `json:"meta,omitzero"`
@@ -173,8 +182,8 @@ func (r *Job) IsMachine() bool { return r.Machine != "" || isDefinition(r.Stored
 func (r *Job) IsSend() bool { return r.Send != nil }
 func (r *Job) IsCall() bool { return r.Call != nil }
 
-// IsClient says whether the job is a client's act.
-func (r *Job) IsClient() bool { return r.Client != "" }
+// IsCommand says whether the job is a command.
+func (r *Job) IsCommand() bool { return r.Command != "" }
 
 // An Address names a run: the run of a singleton location, the run for a key
 // at a keyed location, or one run by its ID. As the sender of an event it may
@@ -201,7 +210,7 @@ func (a *Address) Check() error {
 	case a.Job != "" && a.Run == "":
 		return errors.New("an address that names a job names its run")
 	case a.Run != "":
-		if err := store.CheckInstance(a.Run); err != nil {
+		if err := store.CheckRun(a.Run); err != nil {
 			return err
 		}
 	}
@@ -413,20 +422,15 @@ type Recorded struct {
 type Wrong struct{ At, Text string }
 
 // Named says what is wrong with the machine for a tool that names it: it
-// has no description, which is the tool's, or a tool that calls it finds it
-// at a location that is not transient. what is the tool as its machine's
-// type knows it: "entry" for an agent's, "tool" for a toolkit's.
-func (m Recorded) Named(at, the, what string, call bool) []Wrong {
+// has no description, which the model is shown, or a call: finds it
+// at a location that is not transient.
+func (m Recorded) Named(at, the string, call bool) []Wrong {
 	var out []Wrong
 	if m.Description == "" {
-		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s has no description:, which is the %s's", the, what)})
+		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s has no description:, which the model is shown", the)})
 	}
 	if call && m.Lifetime != LifetimeTransient {
-		article := "a"
-		if strings.ContainsRune("aeiou", rune(what[0])) {
-			article = "an"
-		}
-		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s is %s: %s %s calls a transient location only", the, m.Lifetime, article, what)})
+		out = append(out, Wrong{At: at, Text: fmt.Sprintf("%s is %s: call: names a transient location only", the, m.Lifetime)})
 	}
 	return out
 }

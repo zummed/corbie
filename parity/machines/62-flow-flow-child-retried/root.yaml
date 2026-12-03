@@ -1,6 +1,6 @@
 # A stage that runs a child flow, with restarts. The child fails on the
 # first attempt and works on the second, a second later. Each attempt is a
-# new instance of the child.
+# new run of the child.
 flow: parent
 stages:
   kid:

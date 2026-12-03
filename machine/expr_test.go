@@ -80,7 +80,7 @@ func TestMistakeInAnExpressionGivesNoPlaceThatMeansNothing(t *testing.T) {
 	}
 }
 
-func Test_mach_expression_cannot_alter_shared_names(t *testing.T) {
+func Test_machine_expression_cannot_alter_shared_names(t *testing.T) {
 	e := eval(t)
 	scope := Scope{"input": map[string]any{"list": []any{1.0}, "o": map[string]any{"a": 1.0}}}
 	for _, src := range []string{"input.list.push(2)", "(input.o.a = 5)", "(Array.prototype.x = 1)", "(Object.prototype.y = 2)",
@@ -109,8 +109,12 @@ func TestTimeAndRandom(t *testing.T) {
 		t.Fatal("two expressions got the same random number")
 	}
 	// The step taken again sees the same.
-	b.Eval("Date.now()", scope)
-	b.Eval("new Date().getTime()", scope)
+	if _, err := b.Eval("Date.now()", scope); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Eval("new Date().getTime()", scope); err != nil {
+		t.Fatal(err)
+	}
 	s1, _ := b.Eval("Math.random()", scope)
 	s2, _ := b.Eval("Math.random()", scope)
 	if r1 != s1 || r2 != s2 {
@@ -161,7 +165,7 @@ func TestLocalTimeIsUTC(t *testing.T) {
 	}
 }
 
-func Test_mach_expression_timeout_stops_one_expression(t *testing.T) {
+func Test_machine_expression_timeout_stops_one_expression(t *testing.T) {
 	e := eval(t)
 	scope := Scope{"input": map[string]any{"n": 1.0}}
 	start := time.Now()
@@ -177,7 +181,7 @@ func Test_mach_expression_timeout_stops_one_expression(t *testing.T) {
 	}
 }
 
-func Test_mach_thrown_value_is_shown_within_the_limit(t *testing.T) {
+func Test_machine_thrown_value_is_shown_within_the_limit(t *testing.T) {
 	e := eval(t)
 	start := time.Now()
 	_, err := e.Eval("(() => { throw { toString() { for (;;) {} } } })()", Scope{"input": nil})
@@ -193,7 +197,7 @@ func Test_mach_thrown_value_is_shown_within_the_limit(t *testing.T) {
 	}
 }
 
-func Test_mach_expression_value_that_is_not_data_fails(t *testing.T) {
+func Test_machine_expression_value_that_is_not_data_fails(t *testing.T) {
 	e := eval(t)
 	scope := Scope{"input": map[string]any{"items": []any{map[string]any{"price": 4.0, "qty": 2.0}, map[string]any{"price": 3.0}}}}
 	for text, want := range map[string]string{
@@ -226,7 +230,7 @@ func Test_mach_expression_value_that_is_not_data_fails(t *testing.T) {
 	}
 }
 
-func Test_mach_expression_depth_is_bounded(t *testing.T) {
+func Test_machine_expression_depth_is_bounded(t *testing.T) {
 	e := eval(t)
 	_, err := e.Eval("(function f() { return f() })()", Scope{"input": nil})
 	if err == nil || !strings.Contains(err.Error(), "without end") {
@@ -237,7 +241,7 @@ func Test_mach_expression_depth_is_bounded(t *testing.T) {
 	}
 }
 
-func Test_mach_expression_reads_deeply_nested_data(t *testing.T) {
+func Test_machine_expression_reads_deeply_nested_data(t *testing.T) {
 	e := eval(t)
 	var deep any = 1.0
 	for range 1000 {
@@ -275,7 +279,7 @@ func Test_flow_reference_spellings_draw_the_same_arrow(t *testing.T) {
 	}
 }
 
-func Test_perm_filled_scope_refuses_missing_empty_nontext_nested(t *testing.T) {
+func Test_permission_filled_scope_refuses_missing_empty_nontext_nested(t *testing.T) {
 	e := eval(t)
 	scope := Scope{"input": map[string]any{"dir": "/srv/reports", "n": 5.0, "empty": "", "list": []any{"a"}, "nested": "${input.dir}",
 		"up": "..", "climb": "a/../..", "star": "*", "dots": "a..b"}}
@@ -297,7 +301,7 @@ func Test_perm_filled_scope_refuses_missing_empty_nontext_nested(t *testing.T) {
 	}
 }
 
-func Test_mach_step_reports_every_failing_expression(t *testing.T) {
+func Test_machine_step_reports_every_failing_expression(t *testing.T) {
 	spec := &JobSpec{Script: "./a.js", Timeout: "${input.t.s}", Input: map[string]any{
 		"y": "${input.c.d}", "x": "${input.a.b}", "ok": "${input.n}",
 		"list": []any{"${1n}", "at ${input.e.f} and ${input.g.h}"}}}

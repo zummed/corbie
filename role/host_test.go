@@ -38,7 +38,7 @@ func (h *host) until(what string, holds func() bool) {
 	}
 }
 
-func Test_role_standin_host_freezes_kills_and_counts(t *testing.T) {
+func TestStandinHostFreezesKillsAndCounts(t *testing.T) {
 	h := newHost(t)
 	owner := h.mem.As(store.Party{Kind: store.Owner})
 	there := func(name string) bool {
@@ -49,7 +49,7 @@ func Test_role_standin_host_freezes_kills_and_counts(t *testing.T) {
 		return mark != store.None
 	}
 	write := func(s store.Store, name string) error {
-		_, err := s.Write(context.Background(), name, []byte("x"), store.OnlyIfNew)
+		_, err := s.Write(context.Background(), name, strings.NewReader("x"), store.OnlyIfNew)
 		return err
 	}
 
@@ -129,7 +129,7 @@ func Test_role_standin_host_freezes_kills_and_counts(t *testing.T) {
 		}
 	}
 	c = h.call("heedless", heedless)
-	wrote, _ := store.Names(owner.List(ctx, "heedless"))
+	wrote, _ := store.Names(owner.List(ctx, "heedless", 0))
 	if !c.killed || h.killed() != 1 || len(wrote) != 5+grace || told == nil {
 		t.Fatalf("a copy that went on after its time was up: killed: %v, having written %d values; its pass was told: %v", c.killed, len(wrote), told)
 	}
@@ -146,7 +146,7 @@ func Test_role_standin_host_freezes_kills_and_counts(t *testing.T) {
 		}
 	}
 	c = h.call("heeds", heeds)
-	wrote, _ = store.Names(owner.List(ctx, "heeds"))
+	wrote, _ = store.Names(owner.List(ctx, "heeds", 0))
 	if c.killed || h.killed() != 1 || len(wrote) != 5 {
 		t.Fatalf("a copy that stopped when its time was up: killed: %v, having written %d values", c.killed, len(wrote))
 	}
@@ -161,7 +161,7 @@ func Test_role_standin_host_freezes_kills_and_counts(t *testing.T) {
 	if !c.killed || there("heedless/"+fmt.Sprintf("%03d", 5+grace+1)) {
 		t.Fatal("a copy the host killed went on")
 	}
-	wrote, _ = store.Names(owner.List(ctx, "heedless"))
+	wrote, _ = store.Names(owner.List(ctx, "heedless", 0))
 	if len(wrote) != 5+grace {
 		t.Fatalf("a copy killed at a write that finds its values already there: %d values", len(wrote))
 	}
@@ -237,7 +237,7 @@ func unbroken(t *testing.T) string {
 	return want
 }
 
-func Test_role_kill_controller_pass_at_every_write(t *testing.T) {
+func Test_controller_kill_pass_at_every_write(t *testing.T) {
 	want := unbroken(t)
 	// The copy that makes the k-th of all the controller's writes is killed
 	// there, and fresh copies carry on.
@@ -297,7 +297,7 @@ func Test_role_copy_frozen_at_every_write_and_thawed_harms_nothing(t *testing.T)
 		if left := w.list(store.Running("ctl")); len(left) != 0 {
 			return true, fmt.Sprintf("thawed at write %d, the copy left a head among the running for a run that has ended: %v", k, left)
 		}
-		// Nothing of any instance has changed, and what it wrote anew is
+		// Nothing of any run has changed, and what it wrote anew is
 		// dropped by the passes that follow, once its time is past.
 		w.h.tick(12 * time.Minute)
 		w.work(2, w.play)
@@ -361,7 +361,7 @@ func Test_role_copy_frozen_at_every_write_and_thawed_harms_nothing(t *testing.T)
 	}
 }
 
-func Test_role_host_limit_at_every_point_kills_nothing(t *testing.T) {
+func TestHostLimitAtEveryPointKillsNothing(t *testing.T) {
 	want := unbroken(t)
 	// The time of the copy that makes the k-th of the controller's requests
 	// is up there. It finishes what it has in hand and answers; the calls
@@ -413,7 +413,9 @@ func Test_role_minute_call_takes_waiting_messages(t *testing.T) {
 	// lost: no call comes for them. The timer's time passes too.
 	second := w.submit(strings.Replace(waits, "timers: { too_long: 30s }", "", 1), nil, nil)
 	to, _ := w.client.Address(ctx, first)
-	w.client.Send(ctx, to, "tick", nil, 0)
+	if _, err := w.client.Send(ctx, to, "tick", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.h.tick(time.Minute)
 	w.h.call("ctl", w.controller) // the call once a minute
 	if head := w.head(second); head == nil || head.Step != 1 {
@@ -554,7 +556,7 @@ func Test_role_kill_runner_pass_at_every_write(t *testing.T) {
 	})
 }
 
-func Test_role_runner_pass_waits_for_its_jobs(t *testing.T) {
+func TestRunnerPassWaitsForItsJobs(t *testing.T) {
 	w := newWorld(t)
 	run := w.submit(`
 		statechart: slow
@@ -581,7 +583,7 @@ func Test_role_runner_pass_waits_for_its_jobs(t *testing.T) {
 	}
 }
 
-func Test_role_runner_never_holds_a_job_at_the_host_limit(t *testing.T) {
+func TestRunnerNeverHoldsAJobAtTheHostLimit(t *testing.T) {
 	// A job whose script may run for twenty seconds, and a call that the
 	// host lets run for four seconds, for eight, and so on up to a minute.
 	const timeout = 20 * time.Second
@@ -677,11 +679,11 @@ type away struct {
 	out atomic.Bool
 }
 
-func (a *away) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (a *away) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	if a.out.Load() {
 		return nil, fmt.Errorf("%w: no answer", store.ErrUnreachable)
 	}
-	return a.Store.List(ctx, under)
+	return a.Store.List(ctx, under, most)
 }
 
 func Test_role_loop_survives_store_out_of_reach(t *testing.T) {
@@ -689,7 +691,7 @@ func Test_role_loop_survives_store_out_of_reach(t *testing.T) {
 	run := w.submit(everything, map[string]string{"work.js": "return 1"}, nil)
 	s := &away{Store: w.h.mem.As(store.Party{Kind: store.Controller, Name: "ctl"})}
 	s.out.Store(true)
-	made := controller.New(w.ctl, s)
+	made := controller.New(w.ctl, s, controller.Reads{})
 	made.Now = w.h.clock
 	loop, stop := context.WithCancel(ctx)
 	reported, over := make(chan error, 1000), make(chan struct{})

@@ -54,7 +54,7 @@ func code(err error) string {
 	return ""
 }
 
-func Test_compress_gzip_there_and_back(t *testing.T) {
+func TestGzipThereAndBack(t *testing.T) {
 	data := plugin.Bytes(strings.Repeat("bytes \x00\xff ", 1000))
 	packed := must(t, "gzip", data, nil).(plugin.Bytes)
 	if len(packed) >= len(data) {
@@ -73,7 +73,7 @@ func Test_compress_gzip_there_and_back(t *testing.T) {
 	}
 }
 
-func Test_compress_unpacks_what_the_usual_tool_packed(t *testing.T) {
+func TestUnpacksWhatTheUsualToolPacked(t *testing.T) {
 	// printf 'packed by the usual tool\n' | gzip -n -9
 	packed, _ := hex.DecodeString("1f8b08000000000002032b484cce4e4d5148aa5428c94855282d2e4dcc5128c9cfcfe1020004221d4b19000000")
 	if text := must(t, "gunzip", plugin.Bytes(packed), plugin.Options{"as": "text"}); text != "packed by the usual tool\n" {
@@ -84,7 +84,7 @@ func Test_compress_unpacks_what_the_usual_tool_packed(t *testing.T) {
 	}
 }
 
-func Test_compress_archive_list_and_read(t *testing.T) {
+func TestArchiveListAndRead(t *testing.T) {
 	files := map[string]any{"a.txt": "one", "notes/b.bin": plugin.Bytes{0, 1, 2, 3}}
 	want := []any{
 		map[string]any{"name": "a.txt", "size": 3.0},
@@ -113,7 +113,7 @@ func Test_compress_archive_list_and_read(t *testing.T) {
 	}
 }
 
-func Test_compress_entry_has_a_fixed_date_and_mode(t *testing.T) {
+func TestEntryHasAFixedDateAndMode(t *testing.T) {
 	zipped := must(t, "archive", map[string]any{"a.txt": "one"}, nil).(plugin.Bytes)
 	z, err := zip.NewReader(bytes.NewReader(zipped), int64(len(zipped)))
 	if err != nil {
@@ -129,15 +129,21 @@ func Test_compress_entry_has_a_fixed_date_and_mode(t *testing.T) {
 	}
 }
 
-func Test_compress_one_entry_read_without_the_rest(t *testing.T) {
+func TestOneEntryReadWithoutTheRest(t *testing.T) {
 	// The second file's contents are broken; the first is still read.
 	var out bytes.Buffer
 	z := zip.NewWriter(&out)
 	w, _ := z.Create("good.txt")
-	w.Write([]byte("good"))
+	if _, err := w.Write([]byte("good")); err != nil {
+		t.Fatal(err)
+	}
 	w, _ = z.Create("bad.txt")
-	w.Write([]byte(strings.Repeat("something that packs ", 100)))
-	z.Close()
+	if _, err := w.Write([]byte(strings.Repeat("something that packs ", 100))); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
 	data := out.Bytes()
 	at := bytes.Index(data, []byte("bad.txt")) + len("bad.txt")
 	data[at+3] ^= 0xff
@@ -159,12 +165,22 @@ func Test_blob_archive_item_name_cannot_leave_its_directory(t *testing.T) {
 		var zipped, tarred bytes.Buffer
 		z := zip.NewWriter(&zipped)
 		w, _ := z.Create(name)
-		w.Write([]byte("x"))
-		z.Close()
+		if _, err := w.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
 		tw := tar.NewWriter(&tarred)
-		tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: 1})
-		tw.Write([]byte("x"))
-		tw.Close()
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
 		for format, data := range map[string][]byte{"zip": zipped.Bytes(), "tar": tarred.Bytes()} {
 			if _, err := call(t, "list", plugin.Bytes(data), nil); code(err) != plugin.BadInput {
 				t.Fatalf("listing a %s with %q gave %v", format, name, err)
@@ -186,14 +202,24 @@ func Test_blob_archive_item_name_cannot_leave_its_directory(t *testing.T) {
 	must(t, "archive", map[string]any{"notes..txt": "x", "a/..b/c": "y"}, nil)
 }
 
-func Test_compress_only_files_are_entries(t *testing.T) {
+func TestOnlyFilesAreEntries(t *testing.T) {
 	var out bytes.Buffer
 	tw := tar.NewWriter(&out)
-	tw.WriteHeader(&tar.Header{Name: "directory/", Typeflag: tar.TypeDir, Mode: 0o755})
-	tw.WriteHeader(&tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})
-	tw.WriteHeader(&tar.Header{Name: "directory/file.txt", Mode: 0o644, Size: 2})
-	tw.Write([]byte("hi"))
-	tw.Close()
+	if err := tw.WriteHeader(&tar.Header{Name: "directory/", Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "directory/file.txt", Mode: 0o644, Size: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
 	want := []any{map[string]any{"name": "directory/file.txt", "size": 2.0}}
 	if got := must(t, "list", plugin.Bytes(out.Bytes()), nil); !reflect.DeepEqual(got, want) {
 		t.Fatalf("list gave %v", got)
@@ -203,7 +229,7 @@ func Test_compress_only_files_are_entries(t *testing.T) {
 	}
 }
 
-func Test_compress_unknown_option(t *testing.T) {
+func TestUnknownOption(t *testing.T) {
 	_, err := call(t, "gzip", "x", plugin.Options{"levle": 9.0})
 	if code(err) != plugin.BadInput || !strings.Contains(err.Error(), `"levle"`) {
 		t.Fatalf("an unknown option gave %v", err)
@@ -243,9 +269,13 @@ func Test_blob_item_read_on_demand(t *testing.T) {
 		if i == 3 {
 			want = file
 		}
-		w.Write(file)
+		if _, err := w.Write(file); err != nil {
+			t.Fatal(err)
+		}
 	}
-	z.Close()
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
 	store := &kept{contents: packed.Bytes()}
 	job := newJob(t)
 	job.Channel = store
@@ -275,9 +305,13 @@ func TestLargeAnswerGoesIntoABlobAsItIsMade(t *testing.T) {
 	z := gzip.NewWriter(&packed)
 	zeros := make([]byte, 1<<20)
 	for range 70 {
-		z.Write(zeros)
+		if _, err := z.Write(zeros); err != nil {
+			t.Fatal(err)
+		}
 	}
-	z.Close()
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
 	job := newJob(t)
 	t.Cleanup(job.End)
 	module, _ := plugin.Find("compress")
@@ -300,7 +334,7 @@ func TestLargeAnswerGoesIntoABlobAsItIsMade(t *testing.T) {
 
 // An archive's entries are in the order the script wrote the files, so one
 // whose format wants a file first, as an EPUB wants mimetype, can be made.
-func Test_plug_map_written_out_in_its_order(t *testing.T) {
+func Test_plugin_map_written_out_in_its_order(t *testing.T) {
 	files := plugin.NewOrdered().Set("mimetype", "application/epub+zip").Set("META-INF/container.xml", "<container/>").Set("book.opf", "<package/>")
 	for _, format := range []string{"zip", "tar", "tar.gz"} {
 		var names []string

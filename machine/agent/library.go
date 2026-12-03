@@ -30,18 +30,18 @@ if (/^text\/|^application\/jsonl?$/.test(blob.type)) {
 }
 return { blob, items, preview }
 `
-	// The job that stores a toolkit's list too large to show: its entries
+	// The job that stores a toolkit's list too large to show: its tools
 	// as one blob, and their names, as they are where they fit in what the
 	// model is shown, and as a blob with its preview where they do not.
 	listScript = "corbie:list.js"
-	listSource = `const entries = blobs.make(input.entries)
-const names = input.entries.map(e => ({ kind: e.kind, name: e.name, description: e.description }))
-if (JSON.stringify(names).length <= input.limit) return { entries, names }
-return { entries, blob: blobs.make(names), items: names.length, preview: names.slice(0, 5) }
+	listSource = `const tools = blobs.make(input.tools)
+const names = input.tools.map(t => ({ kind: t.kind, name: t.name, description: t.description }))
+if (JSON.stringify(names).length <= input.limit) return { tools, names }
+return { tools, blob: blobs.make(names), items: names.length, preview: names.slice(0, 5) }
 `
-	// The job that reads one entry of a stored list, by its name.
-	entryScript = "corbie:entry.js"
-	entrySource = `for (const entry of blobs.items(input.entries)) if (entry.name === input.name) return entry
+	// The job that reads one tool of a stored list, by its name.
+	toolScript = "corbie:tool.js"
+	toolSource = `for (const tool of blobs.items(input.tools)) if (tool.name === input.name) return tool
 return null
 `
 )
@@ -51,13 +51,13 @@ return null
 // the toolkit's instructions, which the step fills in and gives it.
 const (
 	// openTool is the tool that opens a toolkit, and toolkitsList the list
-	// of the toolkits the agent's entries name.
+	// of the toolkits in the agent's tools:.
 	openTool     = "open"
 	toolkitsList = "toolkits"
 	// resumeTool is the tool that carries on a call that has not ended.
 	resumeTool        = "resume"
 	resumeDescription = "Carry on a call that has not ended, by the name of the task its result gave. It waits for the work, and returns its result, or working again. Give responses, by the names of the requests, to a call that asked for input. With cancel: true it cancels the call."
-	openDescription   = "Open a toolkit from a list, by its name. Its instructions are the result, and its tools are offered to you from your next turn, each under the toolkit's name and its own. You are shown each list you can open from: its toolkits, the names of its entries, or a blob of those names to search. From a list of names, open a tool by its name before you call it."
+	openDescription   = "Open a toolkit from a list, by its name. Its instructions are the result, and its tools are offered to you from your next turn, each under the toolkit's name and its own. You are shown each list you can open from: its toolkits, the names of its tools and toolkits, or a blob of those names to search. From a list of names, call open with a tool's name before you call the tool."
 )
 
 const large = `

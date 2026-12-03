@@ -7,122 +7,220 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/controller/internal/delivery"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
 // noEnd is the time until which something is good that is good for ever.
 var noEnd time.Time
 
-// taken is what came of giving an instance's waiting messages and wakes to
+// taken is what came of giving a run's waiting messages and wakes to
 // a step.
 type taken struct {
-	step    *instance.Step // the step to write; nil if nothing led to one
-	used    []*arrival     // what the step used
-	dropped []dropped      // what was refused or dropped without a step
-	rest    []*arrival     // what waits for the step after
+	step    *run.Step  // the step to write; nil if nothing led to one
+	used    []*arrival // what the step used
+	dropped []dropped  // what was refused or dropped without a step
+	rest    []*arrival // what waits for the step after
+	// claim is the key's file a run's first step takes before it is
+	// written, and start what started the run.
+	claim *delivery.Claim
+	start *arrival
+	// left says the step is left for a later pass, and more that the next
+	// pass is to begin at once.
+	left, more bool
+	// due is when the run is next to be looked at, where a first step
+	// waits.
+	due time.Time
+	// copy is the location's file a first step copies into the run's
+	// record, before the key's file is taken.
+	copy *blob.Ref
 }
 
 // dropped is a message or a wake that led to no step. A client's message
 // that is refused gets a receipt saying why.
 type dropped struct {
 	a       *arrival
-	receipt *instance.Receipt
+	receipt *run.Receipt
 	// move says it is an event sent to { at } or { at, key }, which goes on
 	// to the run that has the key.
 	move bool
-	// note says why an event sent to an address was not delivered: its
-	// sender is told.
-	note string
-	// failed says why the run a call job called did not start: the job
-	// fails.
-	failed string
+	// undelivered says why an event sent to an address, or the start of a
+	// run a call starts, was not delivered: delivery tells its sender.
+	undelivered string
+	// call is a client's call of a location in another client's tree: it
+	// is carried out, and then the start is deleted.
+	call *clientCall
 }
 
-// The names of what a wake is for.
+// The names of what a wake is for. A timer's is run.WakeTimer.
 const (
 	wakeTimeout = "timeout"
-	wakeTimer   = "timer."
 	wakeDue     = "due."
 	wakeAnswer  = "answer."
 	wakeAgain   = "again."
 )
 
-// build is one step being worked out from the state before and what
-// arrived. It changes nothing in the store.
+// build is one attempt at a step, worked out from the state before, what
+// arrived and the facts read so far. It changes nothing in the store.
 type build struct {
-	p    *pass
-	inst string
+	basis
+	id   string
 	def  *machine.Definition
-	st   *instance.State
-	step *instance.Step
+	st   *run.State
+	step *run.Step
 	time time.Time
 
 	out     taken
-	events  []machine.Event       // those for the machine
-	sources []*arrival            // where each came from
-	index   int                   // how many messages the step has named
-	read    *stepOut              // what the step read of the definition
-	targets map[addressed]*target // what each key a step sends to has
+	events  []machine.Event // those for the machine
+	sources []*arrival      // where each came from
+	index   int             // how many messages the step has named
+	read    *stepOut        // what the step read of the definition
+	// facts are what the step has read, and needs what it looked up and
+	// found not read.
+	facts *facts
+	needs needs
+	// delivery is the attempt's view of what each address the step sends
+	// to or calls has.
+	delivery delivery.Facts
 	// fromLocation says the run starts from its location's file, which its
 	// first step copies into its record.
 	fromLocation bool
-	// err is the store failing while the step was worked out: the step is
-	// not one that failed, and nothing is written for it.
-	err error
 }
 
-// take gives what is waiting for an instance to its next step. A start is
-// taken by itself; a cancel or a passed timeout is acted on first and
-// nothing after it is given to the machine.
-func (p *pass) take(inst string, latest *instance.Step, waiting []*arrival) (*taken, error) {
+// basis is what every step of a pass is worked out with, beside its facts.
+type basis struct {
+	ctl       *identity.Identity // the controller
+	now       time.Time          // the time of the pass
+	anyRunner bool               // a job is carried out whatever tags it names
+}
+
+// take gives what is waiting for a run to its next step. It reads the run's
+// definition, or the file recorded at the location its first step starts
+// from, works the step out, and while the step lacks facts, reads them, or
+// runs the step's process, and works it out again. It then copies the
+// location's file a first step names into the run's record.
+func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, error) {
 	// Messages are taken before wakes, whatever order they were found in: a
 	// result that has arrived wins over its own due time.
 	slices.SortStableFunc(waiting, func(x, y *arrival) int {
 		switch {
-		case x.wake == y.wake:
+		case (x.class == wake) == (y.class == wake):
 			return 0
-		case y.wake:
+		case y.class == wake:
 			return -1
 		}
 		return 1
 	})
-	if latest == nil {
-		return p.begin(inst, waiting)
+	f, client, first := newFacts(), store.RunClient(id), &needs{}
+	switch {
+	case latest == nil:
+		first.locations = startsAt(id, waiting)
+	case latest.State.Status == run.Running:
+		first.defs = []blob.Ref{latest.State.Definition}
 	}
-	b := &build{p: p, inst: inst}
+	if err := p.fill(f, first, client); err != nil {
+		return nil, err
+	}
+	for n := 1; ; n++ {
+		t, lacks, err := attempt(basis{p.c.ID, p.now, p.c.AnyRunner}, id, latest, waiting, f)
+		switch {
+		case err != nil:
+			return nil, err
+		case lacks.none() && t.copy == nil:
+			return t, nil
+		case lacks.none():
+			// The copy is made once the step is worked out. A file gone
+			// meanwhile is a fact, and the step is worked out again.
+			if f.fileGone, err = p.copyFile(id, *t.copy); err != nil {
+				return nil, err
+			}
+			if !f.fileGone {
+				return t, nil
+			}
+			continue
+		case n == maxAttempts:
+			return nil, fmt.Errorf("the step of the run %s was worked out %d times and still lacked what it reads: a fault in the controller", id, maxAttempts)
+		}
+		if lacks.made != nil {
+			if left, err := p.fillMade(f, lacks.made); err != nil || left != nil {
+				return left, err
+			}
+			continue
+		}
+		if err := p.fill(f, lacks, client); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// startsAt gives the location whose file a run's first step starts from,
+// as the start that is waiting names it, where there is one.
+func startsAt(id string, waiting []*arrival) []string {
+	for _, a := range waiting {
+		if !a.starts(id) {
+			continue
+		}
+		if s := a.msg.Start; a.fromLocation() && store.CheckLocation(s.Location) == nil {
+			return []string{s.Location}
+		}
+		return nil
+	}
+	return nil
+}
+
+// attempt works a run's next step out from the facts, and gives what it
+// lacked. A start is taken by itself; a cancel or a passed timeout is acted
+// on first and nothing after it is given to the machine.
+func attempt(on basis, id string, latest *run.Step, waiting []*arrival, f *facts) (*taken, *needs, error) {
+	b := &build{basis: on, id: id, facts: f, delivery: f.delivery.Step()}
+	var t *taken
+	var err error
+	if latest == nil {
+		t, err = b.initial(waiting)
+	} else {
+		t, err = b.next(latest, waiting)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return t, &b.needs, nil
+}
+
+// next works out the step after the latest.
+func (b *build) next(latest *run.Step, waiting []*arrival) (*taken, error) {
+	id := b.id
 	st := latest.State
 	if err := clone(&latest.State, &st); err != nil {
 		return nil, err
 	}
 	b.st = &st
-	b.step = &instance.Step{Number: latest.Number + 1}
+	b.step = &run.Step{Number: latest.Number + 1}
 	b.time = latest.Time
 
-	if st.Status != instance.Running {
+	if st.Status != run.Running {
 		// A run that has ended takes nothing more but the controller's
 		// notes, such as that an event it sent was not delivered: they are
 		// written in its record after its end.
 		b.step.Time = b.time
 		for _, a := range waiting {
 			switch {
-			case a.isSend() && (heard(&st, a) || ownStart(&st, inst, a)):
+			case a.isSend() && (heard(&st, a) || ownStart(&st, id, a)):
 				b.drop(a)
-			case a.movable():
+			case a.class == sendToKey:
 				b.move(a)
 			case a.isSend():
-				b.undeliver(a, fmt.Sprintf("the run %s has ended", inst))
-			case !a.wake && a.kind == identity.Controller && a.msg.Kind == instance.KindNote:
+				b.undeliver(a, fmt.Sprintf("the run %s has ended", id))
+			case a.class == forRun && a.kind == identity.Controller && a.msg.Kind == run.KindNote:
 				b.note(a)
 				if at := a.time(); at.After(b.step.Time) {
 					b.step.Time = at
@@ -134,13 +232,13 @@ func (p *pass) take(inst string, latest *instance.Step, waiting []*arrival) (*ta
 		return b.done()
 	}
 	for _, a := range waiting {
-		if at := a.time(); a.good(p.now) && at.After(b.time) {
+		if at := a.time(); a.good(b.now) && at.After(b.time) {
 			b.time = at
 		}
 	}
 	b.step.Time = b.time
 
-	// An instance that is to end must not first start work on the strength
+	// A run that is to end must not first start work on the strength
 	// of an event that happened to sort ahead.
 	for i, a := range waiting {
 		status, text := b.ending(a)
@@ -149,11 +247,11 @@ func (p *pass) take(inst string, latest *instance.Step, waiting []*arrival) (*ta
 		}
 		b.use(a)
 		b.record(machine.Event{Name: a.label()}, a, true)
-		if !a.wake && a.kind == identity.Client {
-			b.ask(instance.Ask{Kind: instance.AskReceipt, Sender: a.sender, Message: a.name, Receipt: &instance.Receipt{Taken: true}})
+		if a.class != wake && a.kind == identity.Client {
+			b.ask(run.Ask{Kind: run.AskReceipt, Sender: a.sender, Message: a.name, Receipt: &run.Receipt{Taken: true}})
 		}
 		b.end(status, nil, &machine.Error{Status: text.status, Error: text.text})
-		if status == instance.Cancelled {
+		if status == run.Cancelled {
 			b.unkept()
 		}
 		b.out.rest = append(slices.Clone(waiting[:i]), waiting[i+1:]...)
@@ -163,7 +261,7 @@ func (p *pass) take(inst string, latest *instance.Step, waiting []*arrival) (*ta
 	// before it can end the run with the event given and not acted on. One
 	// sent to the run by its ID is the run's to take, acted on or not.
 	for i, a := range waiting {
-		if a.movable() && len(b.out.used) > 0 {
+		if a.class == sendToKey && len(b.out.used) > 0 {
 			b.out.rest = waiting[i:]
 			break
 		}
@@ -181,9 +279,6 @@ func (p *pass) take(inst string, latest *instance.Step, waiting []*arrival) (*ta
 
 // done closes the step: its receipts are asked for and the entry is whole.
 func (b *build) done() (*taken, error) {
-	if b.err != nil {
-		return nil, b.err
-	}
 	if len(b.out.used) == 0 {
 		return &b.out, nil
 	}
@@ -192,16 +287,21 @@ func (b *build) done() (*taken, error) {
 	}
 	// What this step refused or dropped is part of the entry: it is
 	// answered and deleted only once the entry is the one that was written.
+	// An event that moves on, a send or a call not delivered and a client's
+	// call are acted on by delivery outside the step, as when they are
+	// dropped alone.
+	var alone []dropped
 	for _, d := range b.out.dropped {
+		if d.move || d.undelivered != "" || d.call != nil {
+			alone = append(alone, d)
+			continue
+		}
 		b.step.Used = append(b.step.Used, d.a.name)
-		switch client, message, _ := d.a.client(); {
-		case d.note != "":
-			b.told(d.a, d.note)
-		case d.receipt != nil:
-			b.ask(instance.Ask{Kind: instance.AskReceipt, Sender: client, Message: message, Receipt: d.receipt})
+		if client, message, _ := d.a.client(); d.receipt != nil {
+			b.ask(run.Ask{Kind: run.AskReceipt, Sender: client, Message: message, Receipt: d.receipt})
 		}
 	}
-	b.out.dropped = nil
+	b.out.dropped = alone
 	b.step.Used = slices.Compact(slices.Sorted(slices.Values(b.step.Used)))
 	b.step.State = *b.st
 	b.out.step = b.step
@@ -209,7 +309,7 @@ func (b *build) done() (*taken, error) {
 }
 
 func (a *arrival) time() time.Time {
-	if a.wake {
+	if a.class == wake {
 		return a.at
 	}
 	return a.sent
@@ -218,7 +318,7 @@ func (a *arrival) time() time.Time {
 // label is what an arrival that is the controller's own to act on is
 // called in the record.
 func (a *arrival) label() string {
-	if a.wake {
+	if a.class == wake {
 		return a.what
 	}
 	return a.msg.Kind
@@ -226,26 +326,26 @@ func (a *arrival) label() string {
 
 type endText struct{ status, text string }
 
-// ending says whether an arrival ends the instance: a cancel from one who
+// ending says whether an arrival ends the run: a cancel from one who
 // may cancel it, or its timeout having passed.
 func (b *build) ending(a *arrival) (string, endText) {
 	switch {
-	case a.wake && a.what == wakeTimeout && sameTime(b.st.TimeoutAt, a.at):
-		return instance.Failed, endText{machine.StatusTimeout, "the run ran past its timeout"}
-	case !a.wake && a.msg.Kind == instance.KindCancel && a.good(b.p.now) && b.mayCancel(a):
-		return instance.Cancelled, endText{machine.StatusCancelled, "cancelled"}
+	case a.class == wake && a.what == wakeTimeout && sameTime(b.st.TimeoutAt, a.at):
+		return run.Failed, endText{machine.StatusTimeout, "the run ran past its timeout"}
+	case a.class != wake && a.msg.Kind == run.KindCancel && a.good(b.now) && b.mayCancel(a):
+		return run.Cancelled, endText{machine.StatusCancelled, "cancelled"}
 	}
 	return "", endText{}
 }
 
-// mayCancel says whether a cancel is from one who may cancel the instance:
+// mayCancel says whether a cancel is from one who may cancel the run:
 // the client that owns its root's tree, the controller's owner with the
 // controller's own key, the controller for a submit, or the controller on
-// behalf of the instance above or of the run whose call started it.
+// behalf of the run above or of the run whose call started it.
 func (b *build) mayCancel(a *arrival) bool {
 	switch a.kind {
 	case identity.Client:
-		return a.sender == store.InstanceClient(b.inst)
+		return a.sender == store.RunClient(b.id)
 	case identity.Controller:
 		return a.msg.From == "" || a.msg.From == b.st.Above.Parent || b.st.Above.CallJob != "" && a.msg.From == b.st.Above.Cause.Run
 	}
@@ -262,7 +362,7 @@ func (b *build) drop(a *arrival) { b.out.dropped = append(b.out.dropped, dropped
 func (b *build) refuse(a *arrival, format string, args ...any) {
 	d := dropped{a: a}
 	if _, _, ok := a.client(); ok {
-		d.receipt = &instance.Receipt{Refused: fmt.Sprintf(format, args...)}
+		d.receipt = &run.Receipt{Refused: fmt.Sprintf(format, args...)}
 	}
 	b.out.dropped = append(b.out.dropped, d)
 }
@@ -270,22 +370,22 @@ func (b *build) refuse(a *arrival, format string, args ...any) {
 // record notes an event in the entry. own says the controller acted on it
 // itself and the machine was not consulted.
 func (b *build) record(event machine.Event, a *arrival, own bool) {
-	b.step.Events = append(b.step.Events, instance.Arrived{Event: event, Source: a.name, Cause: b.cause(a), Own: own})
+	b.step.Events = append(b.step.Events, run.Arrived{Event: event, Source: a.name, Cause: b.cause(a), Own: own})
 }
 
 // cause gives what sent a message: a client's message, with the principal the
 // client sent it for, or the step of a run that asked the controller for it.
 // A wake and a runner's message have none.
-func (b *build) cause(a *arrival) instance.Cause {
+func (b *build) cause(a *arrival) run.Cause {
 	switch {
-	case a.wake:
-		return instance.Cause{}
+	case a.class == wake:
+		return run.Cause{}
 	case a.kind == identity.Client:
-		return instance.Cause{Client: a.sender, Message: a.name[strings.LastIndexByte(a.name, '/')+1:], Principal: a.msg.Principal}
+		return run.Cause{Client: a.sender, Message: a.message, Principal: a.msg.Principal}
 	case a.kind == identity.Controller && a.msg.Cause != nil:
 		return *a.msg.Cause
 	}
-	return instance.Cause{}
+	return run.Cause{}
 }
 
 // give hands an event to the machine.
@@ -298,47 +398,47 @@ func (b *build) give(event machine.Event, a *arrival) {
 	b.sources = append(b.sources, a)
 }
 
-// arrive works out what one message or wake means for the instance, by its
-// kind and by who sent it, checked against the instance's state.
+// arrive works out what one message or wake means for the run, by its
+// kind and by who sent it, checked against the run's state.
 func (b *build) arrive(a *arrival) error {
-	if a.wake {
-		b.wake(a)
-		return nil
+	if a.class == wake {
+		return b.wake(a)
 	}
-	if !a.good(b.p.now) {
+	if !a.good(b.now) {
 		b.refuse(a, "%s", tooLate(a))
 		return nil
 	}
 	msg := a.msg
 	switch msg.Kind {
-	case instance.KindCancel:
-		b.refuse(a, "the run is in a tree of the client %s, and only that client cancels it", store.InstanceClient(b.inst))
-	case instance.KindEvent:
+	case run.KindCancel:
+		b.refuse(a, "the run is in a tree of the client %s, and only that client cancels it", store.RunClient(b.id))
+	case run.KindEvent:
 		b.eventFrom(a)
-	case instance.KindAnswer:
+	case run.KindAnswer:
 		b.answer(a)
-	case instance.KindResult:
-		if job := b.jobOf(a, msg.Result.Job); job != nil {
-			b.result(a, job, msg.Result)
-		} else {
+	case run.KindResult:
+		job := b.jobOf(a, msg.Result.Job)
+		if job == nil {
 			b.refuse(a, "a result comes from the runner its job was sent to")
+			return nil
 		}
-	case instance.KindEmit:
+		return b.result(a, job, msg.Result)
+	case run.KindEmit:
 		b.emit(a)
-	case instance.KindSend:
+	case run.KindSend:
 		if a.isSend() {
 			b.sent(a)
 		} else {
 			b.drop(a)
 		}
-	case instance.KindNote:
+	case run.KindNote:
 		if a.kind != identity.Controller {
 			b.drop(a)
 			return nil
 		}
 		b.note(a)
 	default:
-		// A start for an instance that exists, or a kind that is not for a
+		// A start for a run that exists, or a kind that is not for a
 		// controller.
 		b.drop(a)
 	}
@@ -364,10 +464,10 @@ func (b *build) note(a *arrival) {
 	}
 	b.use(a)
 	b.record(machine.Event{Name: a.label(), Data: a.msg.Note}, a, true)
-	b.ask(instance.Ask{Kind: instance.AskNote, Text: a.msg.Note})
+	b.ask(run.Ask{Kind: run.AskNote, Text: a.msg.Note})
 }
 
-// eventFrom takes a named event a parent sent the instance. Any other
+// eventFrom takes a named event a parent sent the run. Any other
 // sender sends to a run by its address.
 func (b *build) eventFrom(a *arrival) {
 	msg := a.msg
@@ -375,8 +475,8 @@ func (b *build) eventFrom(a *arrival) {
 		b.refuse(a, "the event has no name")
 		return
 	}
-	if machine.Reserved(msg.Event.Name) {
-		b.refuse(a, "no event can be sent under the name %q, which Corbie gives a machine itself", msg.Event.Name)
+	if why := machine.Unsendable(msg.Event.Name); why != "" {
+		b.refuse(a, "%s", why)
 		return
 	}
 	if a.kind != identity.Controller || msg.From == "" || msg.From != b.st.Above.Parent {
@@ -400,9 +500,9 @@ func (b *build) hear(a *arrival) bool {
 		return false
 	}
 	from := senderOf(a.msg)
-	b.st.Heard = slices.DeleteFunc(b.st.Heard, func(last instance.Heard) bool { return last.From == from })
-	b.st.Heard = append(b.st.Heard, instance.Heard{From: from, Message: a.name[strings.LastIndexByte(a.name, '/')+1:]})
-	if len(b.st.Heard) > instance.MaxHeard {
+	b.st.Heard = slices.DeleteFunc(b.st.Heard, func(last run.Heard) bool { return last.From == from })
+	b.st.Heard = append(b.st.Heard, run.Heard{From: from, Message: a.message})
+	if len(b.st.Heard) > run.MaxHeard {
 		b.st.Heard = b.st.Heard[1:]
 	}
 	return true
@@ -410,9 +510,9 @@ func (b *build) hear(a *arrival) bool {
 
 // heard says whether a message does not sort after the last one taken from
 // its sender.
-func heard(st *instance.State, a *arrival) bool {
-	name, from := a.name[strings.LastIndexByte(a.name, '/')+1:], senderOf(a.msg)
-	return slices.ContainsFunc(st.Heard, func(last instance.Heard) bool { return last.From == from && name <= last.Message })
+func heard(st *run.State, a *arrival) bool {
+	from := senderOf(a.msg)
+	return slices.ContainsFunc(st.Heard, func(last run.Heard) bool { return last.From == from && a.message <= last.Message })
 }
 
 // answer takes an answer to a ticket. The ticket is the authority: any
@@ -449,10 +549,10 @@ func mark(ticket string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// jobOf finds the job a result or an emit is for: one the instance is
+// jobOf finds the job a result or an emit is for: one the run is
 // still waiting on, from the runner the job was sent to, or from the child
 // or the called run that is the job.
-func (b *build) jobOf(a *arrival, full string) *instance.Going {
+func (b *build) jobOf(a *arrival, full string) *run.Going {
 	for _, job := range b.st.Jobs {
 		if job.Full() != full || job.Held || job.Outcome != nil {
 			continue
@@ -463,10 +563,10 @@ func (b *build) jobOf(a *arrival, full string) *instance.Going {
 				return job
 			}
 		case identity.Controller:
-			// From a child that is the job, or from the instance itself for
+			// From a child that is the job, or from the run itself for
 			// a job that failed before anything was sent.
 			// A call's answer comes from whichever run took the call.
-			if a.msg.From == b.inst || (job.Child != "" && job.Child == a.msg.From) || (job.Called != "" && job.Called == a.msg.From) || job.Answer {
+			if a.msg.From == b.id || (job.Child != "" && job.Child == a.msg.From) || (job.Called != "" && job.Called == a.msg.From) || job.Answer {
 				return job
 			}
 		}
@@ -481,18 +581,17 @@ func (b *build) used(entries ...string) {
 
 // result takes the outcome of a job. Where an attempt failed and another
 // is due, the machine is not consulted: the step is the controller's own.
-func (b *build) result(a *arrival, job *instance.Going, res *instance.Result) {
+func (b *build) result(a *arrival, job *run.Going, res *run.Result) error {
 	b.used(res.Used...)
-	if res.Status == instance.Done {
+	if res.Status == run.Done {
 		event := machine.Event{Name: machine.Done, From: job.Name, Data: res.Output}
 		if job.Restart == nil || !job.Restart.Always || job.Hook != "" || !b.mayRestart(job) {
-			b.settle(job, event, a)
-			return
+			return b.settle(job, event, a)
 		}
 		event.From = job.Full()
 		job.Anew = true
 		b.restart(job, event, a)
-		return
+		return nil
 	}
 	e := res.Error
 	if e == nil {
@@ -504,14 +603,14 @@ func (b *build) result(a *arrival, job *instance.Going, res *instance.Result) {
 	// Only an error or a timeout restarts a job.
 	again := (e.Status == machine.StatusError || e.Status == machine.StatusTimeout) && job.Restart != nil && !res.Final && b.mayRestart(job)
 	if !again {
-		b.settle(job, machine.Event{Name: machine.Failed, From: job.Name, Data: e.Value()}, a)
-		return
+		return b.settle(job, machine.Event{Name: machine.Failed, From: job.Name, Data: e.Value()}, a)
 	}
 	b.restart(job, machine.Event{Name: machine.Failed, From: job.Full(), Data: e.Value()}, a)
+	return nil
 }
 
 // mayRestart says whether a job's limit leaves it a restart.
-func (b *build) mayRestart(job *instance.Going) bool {
+func (b *build) mayRestart(job *run.Going) bool {
 	r := job.Restart
 	if r.Limit == 0 {
 		return true
@@ -525,7 +624,7 @@ func (b *build) mayRestart(job *instance.Going) bool {
 
 // restart takes the end of a job that runs again. The machine is not
 // consulted: the step is the controller's own, and the event is only recorded.
-func (b *build) restart(job *instance.Going, event machine.Event, a *arrival) {
+func (b *build) restart(job *run.Going, event machine.Event, a *arrival) {
 	b.use(a)
 	b.record(event, a, true)
 	b.unwakeJob(job)
@@ -542,38 +641,37 @@ func (b *build) restart(job *instance.Going, event machine.Event, a *arrival) {
 	job.Runner, job.Child, job.Called, job.Due, job.Answer = "", "", "", noEnd, false
 	job.Again = b.time.Add(wait)
 	job.Wake = b.wakeFor(wakeAgain, job.Key())
-	b.ask(instance.Ask{Kind: instance.AskWake, At: job.Again, What: job.Wake})
+	b.ask(run.Ask{Kind: run.AskWake, At: job.Again, What: job.Wake})
 }
 
 // renew starts a job that ended well as a new job. The machine takes no step
 // here, so what a step would have read is read for it. An expression of a
 // machine made while running is never evaluated in the controller, and such a
 // machine's hooks are those above it, which need none of this.
-func (b *build) renew(job *instance.Going) {
-	if err := b.load(true); err != nil {
-		if b.err == nil {
-			b.breach(nil, b.p.failf("%v", err))
-		}
-		return
+func (b *build) renew(job *run.Going) error {
+	known, err := b.load(true)
+	switch {
+	case !known:
+		return nil
+	case err != nil:
+		b.breach(nil, failf("%v", err))
+		return nil
 	}
 	// A job restarts with the input it was first given, and its hooks run
 	// for that input.
 	if job.Changed {
 		job.Input = job.Given
 	}
-	if err := b.begin(&job.Job, job); err != nil {
-		b.err = err
-	}
+	return b.begin(&job.Job, job)
 }
 
 // settle gives the machine a job's final outcome, once the hooks after it
 // have run. The outcome of a hook's job is the controller's own to act on.
-func (b *build) settle(job *instance.Going, event machine.Event, a *arrival) {
+func (b *build) settle(job *run.Going, event machine.Event, a *arrival) error {
 	b.unwakeJob(job)
 	if job.For != "" {
 		b.forget(job)
-		b.hookEnded(job, event, a)
-		return
+		return b.hookEnded(job, event, a)
 	}
 	if !job.Began.IsZero() && event.Name == machine.Done {
 		// The hooks after a job that ended done run before the machine is
@@ -581,28 +679,28 @@ func (b *build) settle(job *instance.Going, event machine.Event, a *arrival) {
 		job.Outcome = &event
 		refs, err := b.hooksFor(job, true)
 		if err != nil {
-			event = machine.Event{Name: machine.Failed, From: job.Name, Data: b.p.failf("%v", err).Value()}
+			event = machine.Event{Name: machine.Failed, From: job.Name, Data: failf("%v", err).Value()}
 		} else if len(refs) > 0 {
 			b.use(a)
 			b.record(machine.Event{Name: event.Name, From: job.Full(), Data: event.Data}, a, true)
 			job.Hooks, job.Runner, job.Child, job.Called = refs, "", "", ""
-			b.startHook(job, a)
-			return
+			return b.startHook(job, a)
 		}
 	}
 	b.forget(job)
 	b.give(event, a)
+	return nil
 }
 
-// forget takes a job out of what the instance waits on.
-func (b *build) forget(job *instance.Going) {
+// forget takes a job out of what the run waits on.
+func (b *build) forget(job *run.Going) {
 	delete(b.st.Jobs, job.Key())
 	b.forgetEmitted(job)
 }
 
 // forgetEmitted lets the next attempt's values count from the start, so each
 // is delivered.
-func (b *build) forgetEmitted(job *instance.Going) {
+func (b *build) forgetEmitted(job *run.Going) {
 	for key := range b.st.Emitted {
 		if strings.HasPrefix(key, job.Name+"\x00") {
 			delete(b.st.Emitted, key)
@@ -618,7 +716,7 @@ func (b *build) wakeFor(kind, name string) string {
 
 // unwakeJob names a job's wake, for its due time or its next attempt, as
 // no longer wanted.
-func (b *build) unwakeJob(job *instance.Going) {
+func (b *build) unwakeJob(job *run.Going) {
 	at := job.Due
 	if at.IsZero() {
 		at = job.Again
@@ -636,12 +734,12 @@ func (b *build) unwake(at time.Time, what string) {
 	if at.IsZero() {
 		return
 	}
-	asked := func(a instance.Ask) bool { return a.Kind == instance.AskWake && a.At.Equal(at) && a.What == what }
+	asked := func(a run.Ask) bool { return a.Kind == run.AskWake && a.At.Equal(at) && a.What == what }
 	if slices.ContainsFunc(b.step.Asks, asked) {
 		b.step.Asks = slices.DeleteFunc(b.step.Asks, asked)
 		return
 	}
-	b.step.Used = append(b.step.Used, store.Wake(b.p.ctl, at, b.inst, what))
+	b.step.Used = append(b.step.Used, store.Wake(b.ctl.Name, at, b.id, what))
 }
 
 // emit takes a value a job sent up. The n-th value of a name from a job is
@@ -674,15 +772,14 @@ func (b *build) emit(a *arrival) {
 	b.give(machine.Event{Name: note.Name, From: job.Name, Data: note.Data}, a)
 }
 
-// wake acts on a wake that has come due. One for something the instance no
+// wake acts on a wake that has come due. One for something the run no
 // longer waits on is deleted and changes nothing.
-func (b *build) wake(a *arrival) {
-	if name, ok := strings.CutPrefix(a.what, wakeTimer); ok {
-		name = name[:max(strings.LastIndexByte(name, '~'), 0)]
+func (b *build) wake(a *arrival) error {
+	if name, ok := run.TimerOf(a.what); ok {
 		if t, set := b.st.Timers[name]; set && t.Wake == a.what && sameTime(t.At, a.at) {
 			delete(b.st.Timers, name)
 			b.give(machine.Event{Name: machine.Timer, From: name, Data: t.At.UTC().Format(time.RFC3339Nano)}, a)
-			return
+			return nil
 		}
 	}
 	for _, key := range sortedKeys(b.st.Jobs) {
@@ -698,22 +795,20 @@ func (b *build) wake(a *arrival) {
 			}
 			b.cancel(job)
 			job.Due, job.Wake = noEnd, ""
-			b.result(a, job, &instance.Result{Job: full, Status: machine.StatusTimeout, Error: &machine.Error{
+			return b.result(a, job, &run.Result{Job: full, Status: machine.StatusTimeout, Error: &machine.Error{
 				Status: machine.StatusTimeout, Error: fmt.Sprintf("no %s came within the job's time (%s)", what, timeout(job))}})
-			return
 		case sameTime(job.Again, a.at):
 			b.use(a)
 			b.record(machine.Event{Name: "again", From: job.Full()}, a, true)
 			job.Again, job.Wake = noEnd, ""
 			if job.Anew {
-				b.renew(job)
-			} else {
-				b.launch(job)
+				return b.renew(job)
 			}
-			return
+			return b.launch(job)
 		}
 	}
 	b.drop(a)
+	return nil
 }
 
 // sameTime says whether a time in the state is the time in a wake's name,
@@ -722,7 +817,7 @@ func sameTime(at, wake time.Time) bool {
 	return !at.IsZero() && store.Stamp(at) == store.Stamp(wake)
 }
 
-func timeout(job *instance.Going) machine.Duration {
+func timeout(job *run.Going) machine.Duration {
 	if job.Timeout > 0 {
 		return job.Timeout
 	}
@@ -734,18 +829,18 @@ func timeout(job *instance.Going) machine.Duration {
 // stands before what the step asked for, so it is asked for first and
 // filled in once the machine has acted.
 func (b *build) machine() error {
-	sent := map[int]*instance.Receipt{}
+	sent := map[int]*run.Receipt{}
 	for i, a := range b.sources {
 		client, message, ok := a.client()
 		if !ok {
 			continue
 		}
-		receipt := &instance.Receipt{Taken: true}
+		receipt := &run.Receipt{Taken: true}
 		if a.isSend() {
-			receipt.Run = b.inst
+			receipt.Run = b.id
 			sent[i] = receipt
 		}
-		b.ask(instance.Ask{Kind: instance.AskReceipt, Sender: client, Message: message, Receipt: receipt})
+		b.ask(run.Ask{Kind: run.AskReceipt, Sender: client, Message: message, Receipt: receipt})
 	}
 	ignored, stepped, err := b.consult()
 	if err != nil || !stepped {
@@ -760,14 +855,15 @@ func (b *build) machine() error {
 }
 
 // consult gives the machine its events and applies what it asks for. If
-// the step itself fails, the instance fails, and stepped is false. ignored
+// the step itself fails, the run fails, and stepped is false. ignored
 // lists the events the machine had no rule for.
 func (b *build) consult() (ignored []int, stepped bool, err error) {
-	if err := b.load(false); err != nil {
-		if b.err != nil {
-			return nil, false, b.err
-		}
-		b.breach(nil, b.p.failf("%v", err))
+	known, err := b.load(false)
+	switch {
+	case !known:
+		return nil, false, nil
+	case err != nil:
+		b.breach(nil, failf("%v", err))
 		return nil, false, nil
 	}
 	read, err := b.readStep(nil, nil)
@@ -777,20 +873,37 @@ func (b *build) consult() (ignored []int, stepped bool, err error) {
 	return b.follow(read)
 }
 
-// readStep gives what a step reads of a definition: in a process of its own
-// for a machine made while running, and here for any other. s and start are the start of an instance's first step. It gives
-// nothing where the machine ended instead.
-func (b *build) readStep(s *instance.Start, start *arrival) (*stepOut, error) {
-	if b.st.Above.Made {
-		return b.apart(s, start)
+// readStep gives what a step reads of a definition: what its process
+// answered for a machine made while running, and read here for any other.
+// s and start are the start of a run's first step. It gives nothing where
+// the machine ended instead, or the answer is not read.
+func (b *build) readStep(s *run.Start, start *arrival) (*stepOut, error) {
+	if !b.st.Above.Made {
+		return b.readDefinition(s), nil
 	}
-	return b.readDefinition(s), nil
+	in := &stepIn{Run: b.id, Definition: b.def, State: *b.st, Number: b.step.Number, Time: b.time, Events: b.events}
+	if s != nil {
+		in.First, in.Input = true, s.Input
+	}
+	made, read, err := b.made(in)
+	if err != nil || !read {
+		return nil, err
+	}
+	why := made.why
+	if why == nil {
+		why = b.wrong(made.out, made.size)
+	}
+	if why != nil {
+		b.breach(start, why)
+		return nil, nil
+	}
+	return made.out, nil
 }
 
 // readDefinition is the part of a step that reads the definition: everything
 // that compiles or evaluates. What it gives is a function of the definition,
-// the state and the events. s is the start of an instance's first step.
-func (b *build) readDefinition(s *instance.Start) *stepOut {
+// the state and the events. s is the start of a run's first step.
+func (b *build) readDefinition(s *run.Start) *stepOut {
 	st, read := b.st, &stepOut{}
 	if s != nil {
 		problems, marks := machine.Check(b.def)
@@ -847,18 +960,18 @@ func (b *build) readDefinition(s *instance.Start) *stepOut {
 	return read
 }
 
-// run is what an expression reads of the instance.
-func (b *build) run() machine.Run { return runOf(b.inst, b.st) }
+// run is what an expression reads of the run.
+func (b *build) run() machine.Run { return runOf(b.id, b.st) }
 
-// runOf is what an expression reads of an instance in a state. Only a run
+// runOf is what an expression reads of a run in a state. Only a run
 // at a keyed location has a key.
-func runOf(inst string, st *instance.State) machine.Run {
-	run := machine.Run{ID: inst, Location: st.Location, Context: st.Above.Context, Tree: st.Tree, Principal: st.Above.Cause.Principal, Values: st.Above.Values, Recorded: st.Recorded}
+func runOf(id string, st *run.State) machine.Run {
+	r := machine.Run{ID: id, Location: st.Location, Context: st.Above.Context, Tree: st.Tree, Principal: st.Above.Cause.Principal, Values: st.Above.Values, Recorded: st.Recorded}
 	if st.Lifetime == machine.LifetimeKeyed {
 		key := st.Key
-		run.Key = &key
+		r.Key = &key
 	}
-	return run
+	return r
 }
 
 // readAllow fills in the allow list written for the whole definition, for
@@ -877,7 +990,7 @@ func (b *build) readAllow(read *stepOut) {
 // what the machine asked for is taken as any machine's is.
 func (b *build) follow(read *stepOut) (ignored []int, stepped bool, err error) {
 	if read.Failure != "" {
-		b.end(instance.Failed, nil, b.p.failf("%s", read.Failure))
+		b.end(run.Failed, nil, failf("%s", read.Failure))
 		return nil, false, nil
 	}
 	b.read, b.st.Inner = read, read.Inner
@@ -887,7 +1000,7 @@ func (b *build) follow(read *stepOut) (ignored []int, stepped bool, err error) {
 	return read.Ignored, true, nil
 }
 
-// seed gives a secret that follows from the instance's own and from what
+// seed gives a secret that follows from the run's own and from what
 // it is for.
 func (b *build) seed(what ...string) []byte {
 	mac := hmac.New(sha256.New, b.st.Seed)
@@ -899,25 +1012,36 @@ func (b *build) seed(what ...string) []byte {
 }
 
 // ask adds to what the step asks for.
-func (b *build) ask(a instance.Ask) { b.step.Asks = append(b.step.Asks, a) }
+func (b *build) ask(a run.Ask) { b.step.Asks = append(b.step.Asks, a) }
 
 // message names the next message the step asks to be written to the
 // controller's own inbox. The names of one step sort in the order asked,
-// after those of every earlier step of the instance.
+// after those of every earlier step of the run.
 func (b *build) message(what string) string {
 	b.index++
-	return store.LinkMessage(b.inst, b.step.Number, b.index, what)
+	return store.LinkMessage(b.id, b.step.Number, b.index, what)
 }
 
 // apply turns what a machine asked for into what the controller will do.
 func (b *build) apply(requests []machine.Request) error {
 	if b.st.Above.Made && slices.ContainsFunc(requests, addresses) {
-		b.end(instance.Failed, nil, b.p.failf("a machine made while running sends only to its parent and its children, calls nothing and does no act of a client"))
+		b.end(run.Failed, nil, failf("a machine made while running sends only to its parent and its children, calls nothing and runs no command"))
 		return nil
 	}
-	if err := b.readAddresses(requests); err != nil {
-		return err
+	// What each send action, send job and call job of the step needs is
+	// listed together, to be read once, side by side.
+	var to []machine.Address
+	for _, r := range requests {
+		switch {
+		case sendsTo(r):
+			to = append(to, b.resolved(r.Send.At))
+		case r.Job != nil && r.Job.IsSend():
+			to = append(to, b.resolved(r.Job.Send.At))
+		case r.Job != nil && r.Job.IsCall():
+			to = append(to, b.resolved(r.Job.Call))
+		}
 	}
+	b.addressed(to)
 	// A send to a child waits until the step's jobs have been taken: one
 	// made on entering a state, to that state's own child, is for the child
 	// the same step starts.
@@ -940,10 +1064,11 @@ func (b *build) apply(requests []machine.Request) error {
 				b.stop(job)
 			}
 		case sendsTo(r):
-			if b.sendTo(r.Send) {
-				// The run was denied the send: nothing after it is done.
+			stopped, err := b.sendTo(r.Send)
+			if err != nil || stopped {
+				// Nothing after the send is done.
 				down = nil
-				return nil
+				return err
 			}
 		case r.Send != nil && r.Send.To != machine.Parent:
 			down = append(down, r.Send)
@@ -951,14 +1076,14 @@ func (b *build) apply(requests []machine.Request) error {
 			b.send(r.Send)
 		case r.Timer != nil:
 			if b.st.Timers == nil {
-				b.st.Timers = map[string]instance.Timer{}
+				b.st.Timers = map[string]run.Timer{}
 			}
 			if old, set := b.st.Timers[r.Timer.Name]; set {
 				b.unwake(old.At, old.Wake)
 			}
-			timer := instance.Timer{At: r.Timer.At, Wake: b.wakeFor(wakeTimer, r.Timer.Name)}
+			timer := run.Timer{At: r.Timer.At, Wake: b.wakeFor(run.WakeTimer, r.Timer.Name)}
 			b.st.Timers[r.Timer.Name] = timer
-			b.ask(instance.Ask{Kind: instance.AskWake, At: timer.At, What: timer.Wake})
+			b.ask(run.Ask{Kind: run.AskWake, At: timer.At, What: timer.Wake})
 		case r.Clear != "":
 			if old, set := b.st.Timers[r.Clear]; set {
 				b.unwake(old.At, old.Wake)
@@ -966,19 +1091,19 @@ func (b *build) apply(requests []machine.Request) error {
 			delete(b.st.Timers, r.Clear)
 		case r.Ticket != nil:
 			if b.st.Tickets == nil {
-				b.st.Tickets = map[string]instance.Ticket{}
+				b.st.Tickets = map[string]run.Ticket{}
 			}
-			b.st.Tickets[r.Ticket.ID] = instance.Ticket{Name: r.Ticket.Name, Value: r.Ticket.Value}
+			b.st.Tickets[r.Ticket.ID] = run.Ticket{Name: r.Ticket.Name, Value: r.Ticket.Value}
 		case r.Drop != "":
 			delete(b.st.Tickets, r.Drop)
 		case r.Note != "":
-			b.ask(instance.Ask{Kind: instance.AskNote, Text: r.Note})
+			b.ask(run.Ask{Kind: run.AskNote, Text: r.Note})
 		case r.End != nil:
 			flush()
 			if r.End.Error != nil {
-				b.end(instance.Failed, r.End.Error.Output, r.End.Error)
+				b.end(run.Failed, r.End.Error.Output, r.End.Error)
 			} else {
-				b.end(instance.Done, r.End.Output, nil)
+				b.end(run.Done, r.End.Output, nil)
 			}
 			return nil
 		}
@@ -987,13 +1112,13 @@ func (b *build) apply(requests []machine.Request) error {
 }
 
 // start takes a machine's request for a job: it is counted against the
-// instance's limits and then launched.
+// run's limits and then launched.
 func (b *build) start(req *machine.Job) error { return b.begin(req, nil) }
 
 // begin starts a job. earlier is the job it follows, for one restarted after it
 // ended well: the job is new, with what its limit and its delay have counted so
 // far, and its lists were joined to the definition's when it first started.
-func (b *build) begin(req *machine.Job, earlier *instance.Going) error {
+func (b *build) begin(req *machine.Job, earlier *run.Going) error {
 	if old, ok := b.st.Jobs[req.Name]; ok {
 		b.stop(old)
 	}
@@ -1001,7 +1126,7 @@ func (b *build) begin(req *machine.Job, earlier *instance.Going) error {
 		b.st.Asked = map[string]int{}
 	}
 	b.st.Asked[req.Name]++
-	job := &instance.Going{Job: *req, Asked: b.st.Asked[req.Name], Attempt: 1}
+	job := &run.Going{Job: *req, Asked: b.st.Asked[req.Name], Attempt: 1}
 	if earlier != nil {
 		job.Restarts, job.Restarted, job.Doubled = earlier.Restarts, earlier.Restarted, earlier.Doubled
 	}
@@ -1015,39 +1140,39 @@ func (b *build) begin(req *machine.Job, earlier *instance.Going) error {
 	// The job's permissions are the lists written for the whole definition
 	// and, with them, those written for the job.
 	if b.st.Jobs == nil {
-		b.st.Jobs = map[string]*instance.Going{}
+		b.st.Jobs = map[string]*run.Going{}
 	}
 	b.st.Jobs[job.Name] = job
 	home := &jobHome{def: b.def, beside: b.st.Definition, allow: b.read.Allow, unfilled: b.read.Unfilled, join: earlier == nil}
-	if failure := b.admit(job, home); failure != nil || b.err != nil {
-		if b.err == nil {
-			b.deny(job, failure)
-		}
+	failure, known := b.admit(job, home)
+	switch {
+	case !known:
+		return nil
+	case failure != nil:
+		b.deny(job, failure)
 		return nil
 	}
-	{
-		// The hooks before the job run first, one at a time. The job is held
-		// before anything of it exists: no message to a runner, and no child.
-		// A job marked for approval starts only after one of them.
-		refs, err := b.hooksFor(job, false)
-		switch {
-		case err != nil:
-			// A hook whose when: cannot be evaluated refuses the job.
-			b.deny(job, &machine.Error{Status: machine.StatusDenied, Error: err.Error()})
-		case len(refs) > 0:
-			job.Held, job.Hooks = true, refs
-			b.ask(instance.Ask{Kind: instance.AskHold, Name: job.Full(), Job: &job.Job})
-			b.startHook(job, nil)
-		case b.marked(job):
-			b.deny(job, &machine.Error{Status: machine.StatusDenied, Error: "the job needs approval and no hook runs before it: give a hook with before: a when: that holds for it"})
-		default:
-			b.launch(job)
-		}
+	// The hooks before the job run first, one at a time. The job is held
+	// before anything of it exists: no message to a runner, and no child.
+	// A job marked for approval starts only after one of them.
+	refs, err := b.hooksFor(job, false)
+	switch {
+	case err != nil:
+		// A hook whose when: cannot be evaluated refuses the job.
+		b.deny(job, &machine.Error{Status: machine.StatusDenied, Error: err.Error()})
+	case len(refs) > 0:
+		job.Held, job.Hooks = true, refs
+		b.ask(run.Ask{Kind: run.AskHold, Name: job.Full(), Job: &job.Job})
+		return b.startHook(job, nil)
+	case b.marked(job):
+		b.deny(job, &machine.Error{Status: machine.StatusDenied, Error: "the job needs approval and no hook runs before it: give a hook with before: a when: that holds for it"})
+	default:
+		return b.launch(job)
 	}
 	return nil
 }
 
-// A jobHome is the definition a job is written in: the instance's own, or
+// A jobHome is the definition a job is written in: the run's own, or
 // for a hook taken from above, the definition that declares the hook.
 type jobHome struct {
 	def      *machine.Definition
@@ -1061,67 +1186,56 @@ type jobHome struct {
 // route every job starts by, a hook's included. It gives the job the lists
 // written for the whole of its definition, checks what it sends, calls or
 // does as a client against every layer, finds its script or its machine,
-// and counts it against the instance's limit of jobs and the root's limit
-// of levels. It gives why the job does not start.
-func (b *build) admit(job *instance.Going, home *jobHome) *machine.Error {
+// and counts it against the run's limit of jobs and the root's limit
+// of levels. It gives why the job does not start; known is false where
+// what it checks against has not been read.
+func (b *build) admit(job *run.Going, home *jobHome) (failure *machine.Error, known bool) {
 	b.st.JobsStarted++
 	if home.join && !job.Alone && !job.IsMachine() {
 		// The lists written for the whole definition are for the scripts
 		// it runs. A machine it starts has its own. A scope that cannot be
 		// filled fails the job before anything is sent.
 		if home.unfilled != "" {
-			return b.p.failf("%s", home.unfilled)
+			return failf("%s", home.unfilled), true
 		}
 		job.Allow = append(slices.Clone(home.allow), job.Allow...)
 		job.Deny = append(slices.Clone(home.def.Deny), job.Deny...)
 	}
-	// A send, a call and a client's act are checked against every layer of
+	// A send, a call and a command are checked against every layer of
 	// the run and the job's own lists, while the step is worked out.
-	var failure *machine.Error
-	var err error
+	known = true
 	switch {
-	case job.IsSend():
-		failure, err = b.sendJobTo(job, home.def.Name)
-	case job.IsCall():
-		var at string
-		if at, failure, err = b.callTo(job, home.def.Name); failure == nil && err == nil {
-			call := *job.Call
-			call.At = at
-			job.Call = &call
-		}
-	case job.IsClient():
-		failure, err = b.actFor(job, home.def.Name)
+	case job.IsSend() || job.IsCall():
+		failure, known = b.jobTo(job, home.def.Name)
+	case job.IsCommand():
+		failure, known = b.commandFor(job, home.def.Name)
 	default:
+		var err error
 		if job.Found, err = found(&job.Job, home.def, home.beside); err != nil {
-			failure, err = b.p.failf("%v", err), nil
+			failure = failf("%v", err)
 		}
 	}
-	if err != nil {
-		b.err = err
-		return nil
+	if !known || failure != nil {
+		return failure, known
 	}
-	if failure != nil {
-		return failure
-	}
-	if bad := b.load(false); bad != nil {
-		if b.err != nil {
-			return nil
-		}
-		return b.p.failf("%v", bad)
-	}
+	known, bad := b.load(false)
 	switch {
+	case !known:
+		return nil, false
+	case bad != nil:
+		return failf("%v", bad), true
 	case b.def.Jobs > 0 && b.st.JobsStarted > b.def.Jobs:
-		return b.p.failf("job limit reached: this instance may start %d jobs", b.def.Jobs)
+		return failf("job limit reached: this run may start %d jobs", b.def.Jobs), true
 	case job.IsMachine() && b.st.Above.Depth+1 > b.st.Above.MaxDepth:
-		return b.p.failf("depth limit reached: a root may have %d levels of machines below it", b.st.Above.MaxDepth)
+		return failf("depth limit reached: a root may have %d levels of machines below it", b.st.Above.MaxDepth), true
 	}
-	return nil
+	return nil, true
 }
 
 // deny fails a job that does not start: nothing of it was sent.
-func (b *build) deny(job *instance.Going, failure *machine.Error) {
+func (b *build) deny(job *run.Going, failure *machine.Error) {
 	job.Runner, job.Child, job.Called = "", "", ""
-	b.ask(instance.Ask{Kind: instance.AskFail, Name: job.Full(), Message: b.message("fail"), Error: failure})
+	b.ask(run.Ask{Kind: run.AskFail, Name: job.Full(), Message: b.message("fail"), Error: failure})
 }
 
 // found says where a job's script or machine is, in the definition that
@@ -1159,16 +1273,16 @@ func found(job *machine.Job, def *machine.Definition, beside blob.Ref) (*machine
 }
 
 // definitionAllow gives the allow list written for the whole definition,
-// its scopes filled from the instance's input.
+// its scopes filled from the run's input.
 func (b *build) definitionAllow() ([]string, error) {
 	return b.allowOf(b.def, b.st.Input, b.run(), b.seed("allow"))
 }
 
 // allowOf gives the allow list written for the whole of a definition, its
-// scopes filled from the input and the run of an instance of it.
-func (b *build) allowOf(def *machine.Definition, input any, run machine.Run, seed []byte) ([]string, error) {
+// scopes filled from the input and from what an expression reads of the run.
+func (b *build) allowOf(def *machine.Definition, input any, r machine.Run, seed []byte) ([]string, error) {
 	var allow []string
-	eval := machine.NewEvaluator(b.time, seed, run)
+	eval := machine.NewEvaluator(b.time, seed, r)
 	for i, entry := range def.Allow {
 		filled, err := eval.Entry(entry, machine.Scope{"input": input}, fmt.Sprintf("allow[%d]", i))
 		if err != nil {
@@ -1182,71 +1296,56 @@ func (b *build) allowOf(def *machine.Definition, input any, run machine.Run, see
 // fail fails a job before anything is sent. The failure reaches the
 // machine as a result does, as a message the carry-out writes, and the job
 // is not tried again.
-func (b *build) fail(job *instance.Going, format string, args ...any) {
-	b.deny(job, b.p.failf(format, args...))
+func (b *build) fail(job *run.Going, format string, args ...any) {
+	b.deny(job, failf(format, args...))
 }
 
 // launch sends a job on its way: a script to a runner, a machine as a
 // child of the controller's.
-func (b *build) launch(job *instance.Going) {
+func (b *build) launch(job *run.Going) error {
 	full := job.Full()
 	job.Began = b.time
-	if job.IsCall() {
-		b.used(permission.Send + ":" + job.Call.At)
-		b.call(job)
-		return
-	}
-	if job.IsClient() {
-		b.act(job)
-		return
-	}
-	if job.IsSend() {
-		// Its result, done with no output, follows the event, delivered or
-		// not.
-		at, why := b.addressAt(job.Send.At)
-		if why == "" && job.Send.At.Job == "" {
-			b.used(permission.Send + ":" + at)
-		}
-		ask := instance.Ask{Kind: instance.AskEvent, Name: full, Job: &job.Job, Message: b.message("send"),
-			Event: &machine.Event{Name: job.Send.Event, Data: job.Send.Data}}
-		b.aim(&ask, job.Send, at, why)
-		return
-	}
-	if job.IsMachine() {
-		job.Child = store.ChildInstance(b.inst, b.time, full)
-		b.ask(instance.Ask{Kind: instance.AskChild, Name: full, Job: &job.Job, Attempt: job.Attempt, Child: job.Child,
+	switch {
+	case job.IsCall():
+		return b.call(job)
+	case job.IsCommand():
+		b.command(job)
+		return nil
+	case job.IsSend():
+		return b.sendJob(job)
+	case job.IsMachine():
+		job.Child = store.ChildRun(b.id, b.time, full)
+		b.ask(run.Ask{Kind: run.AskChild, Name: full, Job: &job.Job, Attempt: job.Attempt, Child: job.Child,
 			Message: b.message("start")})
-		return
+		return nil
 	}
-	runners, err := b.p.runners()
-	if err != nil {
-		// The trusted runners could not be read: the pass ends, and the job
-		// does not fail for a moment's trouble.
-		b.err = err
-		return
+	runners, known := b.runners()
+	if !known {
+		return nil
 	}
 	runner, card, err := b.pick(job, runners)
 	if err != nil {
 		// Which runner a job goes to is settled here, once; with no runner
 		// it fails before anything is sent.
 		b.fail(job, "%v", err)
-		return
+		return nil
 	}
 	job.Runner = runner
 	job.Due = b.sendTime().Add(time.Duration(timeout(job)) + dueGrace)
 	job.Wake = b.wakeFor(wakeDue, full)
 	b.st.Scripts++
 	// The job, and then the wake for when its result is due.
-	b.ask(instance.Ask{Kind: instance.AskScript, Name: full, Job: &job.Job, Attempt: job.Attempt, Number: b.st.Scripts, Runner: runner, Card: card,
-		At: job.Due, What: job.Wake, Message: store.JobMessage(b.inst, full)})
+	b.ask(run.Ask{Kind: run.AskScript, Name: full, Job: &job.Job, Attempt: job.Attempt, Number: b.st.Scripts, Runner: runner, Card: card,
+		At: job.Due, What: job.Wake, Message: store.JobMessage(b.id, full)})
+	return nil
 }
 
 // sendTime is when a job the step asks for is sent: the step's time, or the
 // controller's clock when that is later, so a step taken late does not use up
 // its job's time.
 func (b *build) sendTime() time.Time {
-	if b.p.now.After(b.time) {
-		return b.p.now
+	if b.now.After(b.time) {
+		return b.now
 	}
 	return b.time
 }
@@ -1260,11 +1359,11 @@ const dueGrace = 30 * time.Second
 // job names. It takes no account of load: the same attempt always goes to
 // the same runner, and a later attempt to a different one where more than
 // one qualifies.
-func (b *build) pick(job *instance.Going, runners []identity.Trust) (string, identity.Card, error) {
+func (b *build) pick(job *run.Going, runners []identity.Trust) (string, identity.Card, error) {
 	location := b.st.Location
 	var at, fit []identity.Card
 	for _, r := range runners {
-		if b.p.c.AnyRunner {
+		if b.anyRunner {
 			at, fit = append(at, r.Card), append(fit, r.Card)
 			continue
 		}
@@ -1283,24 +1382,24 @@ func (b *build) pick(job *instance.Going, runners []identity.Trust) (string, ide
 	case len(fit) == 0:
 		return "", identity.Card{}, fmt.Errorf("no runner that is sent the jobs of runs at %s has the tags the job names: %s", location, strings.Join(job.Tags, ", "))
 	}
-	sum := sha256.Sum256([]byte(b.inst + "\x00" + machine.JobName(job.Name, job.Asked, 1)))
+	sum := sha256.Sum256([]byte(b.id + "\x00" + machine.JobName(job.Name, job.Asked, 1)))
 	card := fit[(binary.BigEndian.Uint64(sum[:8])+uint64(job.Attempt-1))%uint64(len(fit))]
 	return card.Name, card, nil
 }
 
 // cancel asks for a job that is going to be stopped: a script by a message
 // to its runner, a child by a message to itself.
-func (b *build) cancel(job *instance.Going) {
+func (b *build) cancel(job *run.Going) {
 	switch {
 	case job.Runner != "":
-		b.ask(instance.Ask{Kind: instance.AskCancel, Name: job.Full(), Runner: job.Runner, At: job.Due,
-			Message: store.JobMessage(b.inst, job.Full()) + cancelSuffix})
+		b.ask(run.Ask{Kind: run.AskCancel, Name: job.Full(), Runner: job.Runner, At: job.Due,
+			Message: store.JobMessage(b.id, job.Full()) + cancelSuffix})
 	case job.Child != "":
-		b.ask(instance.Ask{Kind: instance.AskCancel, Name: job.Full(), Child: job.Child, Message: b.message("cancel")})
+		b.ask(run.Ask{Kind: run.AskCancel, Name: job.Full(), Child: job.Child, Message: b.message("cancel")})
 	case job.Called != "":
 		// The run a call started is no child: it is named by Run, which
 		// nothing that removes what is below a run follows.
-		b.ask(instance.Ask{Kind: instance.AskCancel, Name: job.Full(), Run: job.Called, Message: b.message("cancel")})
+		b.ask(run.Ask{Kind: run.AskCancel, Name: job.Full(), Run: job.Called, Message: b.message("cancel")})
 	}
 }
 
@@ -1311,7 +1410,7 @@ func (b *build) cancel(job *instance.Going) {
 func (b *build) send(s *machine.Send) {
 	event := &machine.Event{Name: s.Event, Data: s.Data}
 	if s.To == machine.Parent {
-		ask := instance.Ask{Kind: instance.AskEvent, Event: event}
+		ask := run.Ask{Kind: run.AskEvent, Event: event}
 		if b.st.Above.Parent != "" {
 			b.st.Sent++
 			ask.To, ask.Attempt, ask.Message = b.st.Above.Parent, b.st.Sent, b.message("emit")
@@ -1323,13 +1422,13 @@ func (b *build) send(s *machine.Send) {
 	job, ok := b.st.Jobs[s.To]
 	// A hook's machine takes no event from the machine whose job it runs for.
 	if !ok || job.Child == "" || job.Hook != "" {
-		b.ask(instance.Ask{Kind: instance.AskEvent, Name: s.To, Event: event, Undelivered: true})
+		b.ask(run.Ask{Kind: run.AskEvent, Name: s.To, Event: event, Undelivered: true})
 		return
 	}
-	b.ask(instance.Ask{Kind: instance.AskEvent, Name: s.To, To: job.Child, Event: event, Message: b.message("event")})
+	b.ask(run.Ask{Kind: run.AskEvent, Name: s.To, To: job.Child, Event: event, Message: b.message("event")})
 }
 
-// end ends the instance. Everything still going below it is cancelled, and
+// end ends the run. Everything still going below it is cancelled, and
 // its parent is told last, after any events the step sent.
 func (b *build) end(status string, output any, e *machine.Error) {
 	st := b.st
@@ -1343,48 +1442,48 @@ func (b *build) end(status string, output any, e *machine.Error) {
 		b.unwake(st.Timers[name].At, st.Timers[name].Wake)
 	}
 	b.unwake(st.TimeoutAt, wakeTimeout)
-	unanswered := fmt.Sprintf("the run %s ended without answering the call", b.inst)
+	unanswered := fmt.Sprintf("the run %s ended without answering the call", b.id)
 	if e != nil {
-		unanswered = fmt.Sprintf("the run %s ended %s without answering the call: %s", b.inst, status, e.Error)
+		unanswered = fmt.Sprintf("the run %s ended %s without answering the call: %s", b.id, status, e.Error)
 	}
 	for len(st.Callers) > 0 {
 		b.unanswered(st.Callers[0], unanswered)
 	}
 	st.Jobs, st.Timers, st.Tickets, st.Emitted = nil, nil, nil, nil
-	// When its keep has passed, the instance is due to be removed: a moment
+	// When its keep has passed, the run is due to be removed: a moment
 	// sooner for each machine above it, so that what is below is due first.
 	gone := b.time.Add(time.Duration(st.Keep) - time.Duration(st.Above.Depth)*time.Millisecond)
-	b.ask(instance.Ask{Kind: instance.AskWake, At: gone, What: wakeRemove})
+	b.ask(run.Ask{Kind: run.AskWake, At: gone, What: wakeRemove})
 	switch {
 	case st.Above.Parent != "":
-		b.ask(instance.Ask{Kind: instance.AskEnd, To: st.Above.Parent, Name: st.Above.Job, Output: output, Error: e,
+		b.ask(run.Ask{Kind: run.AskEnd, To: st.Above.Parent, Name: st.Above.Job, Output: output, Error: e,
 			Message: b.message("result")})
 	case st.Above.CallJob != "":
 		// A called run's end is its call job's result.
-		b.ask(instance.Ask{Kind: instance.AskEnd, To: st.Above.Cause.Run, Name: st.Above.CallJob, Output: output, Error: e,
+		b.ask(run.Ask{Kind: run.AskEnd, To: st.Above.Cause.Run, Name: st.Above.CallJob, Output: output, Error: e,
 			Message: b.message("result")})
 	case st.Above.CallReceipt != nil:
 		// Written beside the receipt of the client that called.
-		result := &instance.CallResult{Status: status, Output: output}
+		result := &run.CallResult{Status: status, Output: output}
 		if e != nil {
 			failure := *e
 			failure.Output = nil
 			result.Error = &failure
 		}
-		b.ask(instance.Ask{Kind: instance.AskResult, Sender: st.Above.CallReceipt.Client, Message: st.Above.CallReceipt.Message, Result: result})
+		b.ask(run.Ask{Kind: run.AskResult, Sender: st.Above.CallReceipt.Client, Message: st.Above.CallReceipt.Message, Result: result})
 	}
 	// A run that a send started and that fails as it starts is that send's
 	// failure.
-	if st.Above.Parent == "" && st.Above.Cause.Run != "" && st.Above.CallJob == "" && status == instance.Failed && b.step.Number == 1 {
-		b.ask(instance.Ask{Kind: instance.AskTell, To: st.Above.Cause.Run, Message: b.message("tell"),
-			Text: fmt.Sprintf("the run %s, started by a send to %s, failed in its first step, which took the event: %s", b.inst, addressText(&machine.Address{At: st.Location, Key: runOf(b.inst, st).Key}), e.Error)})
+	if st.Above.Parent == "" && st.Above.Cause.Run != "" && st.Above.CallJob == "" && status == run.Failed && b.step.Number == 1 {
+		b.ask(run.Ask{Kind: run.AskTell, To: st.Above.Cause.Run, Message: b.message("tell"),
+			Text: fmt.Sprintf("the run %s, started by a send to %s, failed in its first step, which took the event: %s", b.id, delivery.AddressText(&machine.Address{At: st.Location, Key: runOf(b.id, st).Key}), e.Error)})
 	}
 }
 
 // unkept notes, in the record of each run that sent one, the events a
 // cancelled run kept to take later: they are not delivered.
 func (b *build) unkept() {
-	at := addressText(&machine.Address{At: b.st.Location, Run: b.inst})
+	at := &machine.Address{At: b.st.Location, Run: b.id}
 	for _, event := range machine.Kept(b.st.Type, b.st.Inner) {
 		var sender string
 		switch {
@@ -1399,8 +1498,9 @@ func (b *build) unkept() {
 		if sender == "" {
 			continue // a client's: it has no record
 		}
-		b.ask(instance.Ask{Kind: instance.AskTell, To: sender, Message: b.message("tell"),
-			Text: fmt.Sprintf("the event %s sent to %s was not delivered: the run was cancelled while it kept the event under defer:", event.Name, at)})
+		kept := &run.Message{Event: &machine.Event{Name: event.Name}, To: at}
+		b.ask(run.Ask{Kind: run.AskTell, To: sender, Message: b.message("tell"),
+			Text: delivery.NotDelivered(kept, "the run was cancelled while it kept the event under defer:")})
 	}
 }
 
@@ -1426,41 +1526,42 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// begin takes the first step of an instance that has none: a start, by
-// itself. Any other message for the instance waits for the step after.
-func (p *pass) begin(inst string, waiting []*arrival) (*taken, error) {
-	b := &build{p: p, inst: inst, st: &instance.State{}, step: &instance.Step{Number: 1}}
+// initial works out the first step of a run that has none: a start, by
+// itself. Any other message for the run waits for the step after.
+func (b *build) initial(waiting []*arrival) (*taken, error) {
+	id := b.id
+	b.st, b.step = &run.State{}, &run.Step{Number: 1}
 	var start *arrival
 	for _, a := range waiting {
-		if a.starts(inst) && start == nil {
+		if a.starts(id) && start == nil {
 			start = a
 			continue
 		}
 		b.out.rest = append(b.out.rest, a)
 	}
 	if start == nil {
-		// Nothing will ever take a message or a wake for an instance that
+		// Nothing will ever take a message or a wake for a run that
 		// does not exist, but an event sent to { at } or { at, key } goes
 		// on.
 		b.out.rest = nil
 		for _, a := range waiting {
 			switch {
-			case a.movable():
+			case a.class == sendToKey:
 				b.move(a)
 			case a.isSend():
-				b.undeliver(a, fmt.Sprintf("there is no such run as %s", inst))
+				b.undeliver(a, fmt.Sprintf("there is no such run as %s", id))
 			default:
 				b.refuse(a, "there is no such run")
 			}
 		}
 		return &b.out, nil
 	}
-	s, above := start.msg.Start, &instance.Above{}
+	s, above := start.msg.Start, &run.Above{}
 	switch {
-	case !start.good(p.now):
+	case !start.good(b.now):
 		b.refuse(start, "the start came too late: it was good until %s, and the run was never taken up", start.until.Format(time.RFC3339))
 		return &b.out, nil
-	case start.kind == identity.Client && (start.sender != store.InstanceClient(inst) || s.Above != nil):
+	case start.kind == identity.Client && (start.sender != store.RunClient(id) || s.Above != nil):
 		b.refuse(start, "a run's name begins with the name of the client that starts it")
 		return &b.out, nil
 	case start.kind == identity.Client && s.Location == "":
@@ -1472,7 +1573,7 @@ func (p *pass) begin(inst string, waiting []*arrival) (*taken, error) {
 	case start.kind == identity.Client && s.Allow != nil && s.Allow.Check() != nil:
 		b.refuse(start, "the list the run was started with: %v", s.Allow.Check())
 		return &b.out, nil
-	case start.isSend() || s.Location != "" && (s.Above == nil || isCall(s)) && (start.kind == identity.Client || start.kind == identity.Controller):
+	case start.fromLocation():
 		// A start of a location: the run begins from the file recorded
 		// there. A client's start of a location in another client's tree
 		// is a call, which starts a run under that client.
@@ -1490,7 +1591,7 @@ func (p *pass) begin(inst string, waiting []*arrival) (*taken, error) {
 	b.time = start.sent
 	b.step.Time = b.time
 	st := b.st
-	st.Status, st.Started, st.Definition, st.Input, st.Labels, st.Seed, st.Above, st.Key = instance.Running, b.time, s.Definition, s.Input, s.Labels, s.Seed, *above, s.Key
+	st.Status, st.Started, st.Definition, st.Input, st.Labels, st.Seed, st.Above, st.Key = run.Running, b.time, s.Definition, s.Input, s.Labels, s.Seed, *above, s.Key
 	st.Above.Cause = b.cause(start)
 	if st.Location == "" {
 		// A child runs at its parent's location.
@@ -1518,42 +1619,45 @@ func (p *pass) begin(inst string, waiting []*arrival) (*taken, error) {
 	return b.done()
 }
 
+// fromLocation says a start begins a run from the file recorded at its
+// location: a send that starts a run, a call, or the start of a root by a
+// client or the controller.
+func (a *arrival) fromLocation() bool {
+	s := a.msg.Start
+	return a.isSend() || s.Location != "" && (s.Above == nil || isCall(s)) && (a.kind == identity.Client || a.kind == identity.Controller)
+}
+
 // sentEvent is the event a message sent to an address gives the run.
-func sentEvent(msg *instance.Message) machine.Event {
+func sentEvent(msg *run.Message) machine.Event {
 	return machine.Event{Name: msg.Event.Name, Data: msg.Event.Data, Sender: msg.Sender}
 }
 
-// first takes the first step of an instance from the point where its
-// definition is read, and says whether its start was refused, or left for
-// another run, before any instance exists.
-func (b *build) first(s *instance.Start, start *arrival) (refused bool, err error) {
-	p, st := b.p, b.st
-	def, problems, err := b.checked(s)
-	if err != nil {
-		return false, err
+// first takes the first step of a run from the point where its
+// definition is read, and says whether its start was refused before any run
+// exists.
+func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
+	st := b.st
+	def, problems, known := b.checked(s)
+	if !known {
+		return false, nil
 	}
 	b.def = def
 	call := isCall(s)
 	given := start.isSend()
-	if len(problems) == 0 {
-		if given, refused = b.taken(start, def, call); refused {
-			return true, nil
-		}
+	if given && len(problems) == 0 && !machine.Receives(def) {
+		// A flow or an agent takes no sent event: a send that starts one
+		// is its start alone.
+		given, b.events = false, nil
 	}
-	if lost, err := b.claimed(s, start); err != nil || lost {
-		return lost, err
-	}
-	gone, refused, err := b.ownCopy(s, start, call)
-	if err != nil || refused {
-		return refused, err
+	gone, refused := b.ownCopy(s, start, call)
+	if refused {
+		return true, nil
 	}
 	b.above(def)
 	b.narrowed(s, start)
 	read := &stepOut{Problems: problems}
 	if len(problems) == 0 && !gone {
-		if err := b.recorded(def); err != nil {
-			return false, err
-		}
+		b.recorded(def)
 		if read, err = b.readStep(s, start); err != nil || read == nil {
 			return false, err
 		}
@@ -1565,14 +1669,11 @@ func (b *build) first(s *instance.Start, start *arrival) (refused bool, err erro
 	if len(problems) == 0 {
 		st.Input, st.Title = read.Input, read.Title
 	}
-	// A transient run whose file limits its runs takes a key file under its
-	// own ID, so that its location counts it. It is freed as a key is.
-	if st.Lifetime == machine.LifetimeTransient && def.Runs > 0 {
-		if _, err := p.claim(b.inst, store.Key(p.ctl, st.Location, b.inst), b.inst, start.name); err != nil {
-			return false, err
-		}
-		st.Counted = true
-	}
+	// A keyed run or a singleton takes its key's file, and a transient run
+	// whose file limits its runs one under its own ID, so that its location
+	// counts it, before the step is written. It is freed as the run ends.
+	b.out.claim, st.Counted = delivery.Hold(b.id, st, start.name, def.Runs)
+	b.out.start = start
 	b.use(start)
 	b.record(machine.Event{Name: machine.Start, Data: st.Input}, start, false)
 	if given {
@@ -1592,7 +1693,7 @@ func (b *build) first(s *instance.Start, start *arrival) (refused bool, err erro
 	switch {
 	case failure != "":
 		b.tookSend(start, nil, false)
-		b.end(instance.Failed, nil, b.p.failf("%s", failure))
+		b.end(run.Failed, nil, failf("%s", failure))
 		return false, nil
 	case read.Failure != "":
 		b.tookSend(start, nil, false)
@@ -1600,14 +1701,14 @@ func (b *build) first(s *instance.Start, start *arrival) (refused bool, err erro
 		return false, err
 	}
 	// Its older history is trimmed as it runs, a keep at a time.
-	b.ask(instance.Ask{Kind: instance.AskWake, At: b.time.Add(time.Duration(st.Keep)), What: wakeTrim})
+	b.ask(run.Ask{Kind: run.AskWake, At: b.time.Add(time.Duration(st.Keep)), What: wakeTrim})
 	limit := read.Limit
 	if s.Timeout > 0 && (limit == 0 || s.Timeout < limit) {
 		limit = s.Timeout
 	}
 	if limit > 0 {
 		st.TimeoutAt = b.time.Add(time.Duration(limit))
-		b.ask(instance.Ask{Kind: instance.AskWake, At: st.TimeoutAt, What: wakeTimeout})
+		b.ask(run.Ask{Kind: run.AskWake, At: st.TimeoutAt, What: wakeTimeout})
 	}
 	ignored, stepped, err := b.follow(read)
 	b.tookSend(start, ignored, stepped)
@@ -1617,85 +1718,45 @@ func (b *build) first(s *instance.Start, start *arrival) (refused bool, err erro
 	return false, err
 }
 
-// checked reads the definition a start names. The controller checks it
+// checked gives the definition a start names. The controller checks it
 // again with the same code as the client: it does not take a client's word.
 // One that does not pass gives its problems and an empty definition.
-func (b *build) checked(s *instance.Start) (*machine.Definition, machine.Problems, error) {
-	def, err := b.p.definitionAt(s.Definition)
-	switch {
-	case err == nil:
-		return def, nil, nil
-	case errors.Is(err, machine.ErrDefinition):
-		return &machine.Definition{}, machine.Problems{{Text: err.Error()}}, nil
+func (b *build) checked(s *run.Start) (def *machine.Definition, problems machine.Problems, known bool) {
+	def, known, err := b.definitionAt(s.Definition)
+	if err != nil {
+		return &machine.Definition{}, machine.Problems{{Text: err.Error()}}, known
 	}
-	return nil, nil, err
+	return def, nil, known
 }
 
-// taken says whether the location's file takes what starts the run: a send
-// only where the file takes the event, and a call only where it takes the
-// caller. given says the run is given the event that started it: a flow or
-// an agent takes no sent event, so a send that starts one is its start
-// alone. A call's receive: is read as for the event call.
-func (b *build) taken(start *arrival, def *machine.Definition, call bool) (given, refused bool) {
-	given = start.isSend()
-	if given {
-		if why := b.refuses(start.msg, def); why != "" {
-			b.undeliver(start, why)
-			return false, true
-		}
-		if !machine.Receives(def) {
-			given, b.events = false, nil
-		}
-	}
-	if call && !b.receives(def, start.msg.Sender, machine.Call) {
-		b.noCall(start, fmt.Sprintf("%s does not receive a call from %s", b.st.Location, addressText(start.msg.Sender)))
+// ownCopy names a run started at a location its own copy of the file
+// recorded there, and of what that names, which take makes. gone says the
+// copy found the file no longer in the store; a client's start or a call
+// is then refused, and any other run fails as it starts.
+func (b *build) ownCopy(s *run.Start, start *arrival, call bool) (gone, refused bool) {
+	st := b.st
+	switch {
+	case !b.fromLocation:
+		return false, false
+	case !b.facts.fileGone:
+		b.out.copy = &s.Definition
+		st.Definition = s.Definition.In(store.Blobs(b.ctl.Name, b.id))
+		return false, false
+	case start.kind == identity.Client || call:
+		b.notStarted(start, fmt.Sprintf("the file at %s is no longer in the store", st.Location))
 		return false, true
 	}
-	return given, false
+	return true, false
 }
 
-// claimed takes the key of a keyed run or a singleton, before anything of
-// the run is written, so a run that loses it has done nothing. A send that
-// loses it moves on to the run that has it, and a start of a singleton a
-// later submit started again is left.
-func (b *build) claimed(s *instance.Start, start *arrival) (lost bool, err error) {
-	p, st := b.p, b.st
-	if st.Lifetime != machine.LifetimeKeyed && st.Lifetime != machine.LifetimeSingleton {
-		return false, nil
-	}
-	inUse, err := p.claim(b.inst, store.Key(p.ctl, st.Location, s.Key), s.Key, start.name)
-	switch {
-	case err != nil || inUse == "":
+// copyFile copies the location's file a run's first step names into the
+// run's record, with what it names, and says whether the file is gone.
+func (p *pass) copyFile(id string, file blob.Ref) (gone bool, err error) {
+	_, err = blob.CopyWhole(p.ctx, p.store, file, p.ctl, store.Blobs(p.ctl, id))
+	if p.blobError(err) != nil {
 		return false, err
-	case start.isSend():
-		b.move(start)
-	default:
-		b.drop(start)
 	}
-	return true, nil
-}
-
-// ownCopy gives a run started at a location its own copy of the file
-// recorded there, and of what that names. gone says the file is no longer
-// in the store; a client's start or a call is then refused, and any other
-// run fails as it starts.
-func (b *build) ownCopy(s *instance.Start, start *arrival, call bool) (gone, refused bool, err error) {
-	p, st := b.p, b.st
-	if !b.fromLocation {
-		return false, false, nil
-	}
-	copied, err := blob.CopyWhole(p.ctx, p.store, s.Definition, p.ctl, store.Blobs(p.ctl, b.inst))
-	switch {
-	case err == nil:
-		st.Definition = copied
-		return false, false, nil
-	case p.blobError(err) != nil:
-		return false, false, p.blobError(err)
-	case start.kind == identity.Client || call:
-		b.noCall(start, fmt.Sprintf("the file at %s is no longer in the store", st.Location))
-		return false, true, nil
-	}
-	return true, false, nil
+	return err != nil, nil
 }
 
 // above writes what the run takes from its definition for itself and for
@@ -1716,20 +1777,20 @@ func (b *build) above(def *machine.Definition) {
 	if !st.Above.Made {
 		st.Hooks = def.Hooks
 	}
-	st.Keep = machine.Duration(b.p.keepFor(def, &st.Above))
+	st.Keep = machine.Duration(keepFor(def, &st.Above))
 	st.Above.Approve = append(slices.Clone(st.Above.Approve), def.Approve...)
 }
 
 // refusedStart refuses a client's start or a call whose definition did not
-// pass its check, before any instance exists. Any other run is started and
+// pass its check, before any run exists. Any other run is started and
 // fails.
 func (b *build) refusedStart(start *arrival, call bool, problems machine.Problems) bool {
 	switch {
 	case start.callJob():
-		b.noCall(start, fmt.Sprintf("the definition failed its check: %s", strings.ReplaceAll(problems.Error(), "\n", "; ")))
+		b.notStarted(start, fmt.Sprintf("the definition failed its check: %s", strings.ReplaceAll(problems.Error(), "\n", "; ")))
 		return true
 	case start.kind == identity.Client || call:
-		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: &instance.Receipt{
+		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: &run.Receipt{
 			Refused: "the definition failed its check", Problems: problems}})
 		return true
 	}
@@ -1738,7 +1799,7 @@ func (b *build) refusedStart(start *arrival, call bool, problems machine.Problem
 
 // started sets the depth a root counts from, and tells the client that
 // started or called the run that it was taken.
-func (b *build) started(s *instance.Start, start *arrival, call bool) {
+func (b *build) started(s *run.Start, start *arrival, call bool) {
 	st := b.st
 	if start.kind == identity.Client || st.Lifetime != "" {
 		// A root started at its location counts its depth from its own
@@ -1750,18 +1811,18 @@ func (b *build) started(s *instance.Start, start *arrival, call bool) {
 	}
 	if call && st.Above.CallReceipt != nil {
 		// The client that called is told which run its call started.
-		b.ask(instance.Ask{Kind: instance.AskReceipt, Sender: st.Above.CallReceipt.Client, Message: st.Above.CallReceipt.Message,
-			Run: b.inst, Receipt: &instance.Receipt{Taken: true, Run: b.inst}})
+		b.ask(run.Ask{Kind: run.AskReceipt, Sender: st.Above.CallReceipt.Client, Message: st.Above.CallReceipt.Message,
+			Run: b.id, Receipt: &run.Receipt{Taken: true, Run: b.id}})
 	}
 	if start.kind != identity.Client {
 		return
 	}
-	b.ask(instance.Ask{Kind: instance.AskReceipt, Sender: start.sender, Message: start.name, Receipt: &instance.Receipt{Taken: true}})
+	b.ask(run.Ask{Kind: run.AskReceipt, Sender: start.sender, Message: start.name, Receipt: &run.Receipt{Taken: true}})
 }
 
 // narrowed adds the list a client started the run with, before the run's
 // first step reads anything under it.
-func (b *build) narrowed(s *instance.Start, start *arrival) {
+func (b *build) narrowed(s *run.Start, start *arrival) {
 	if start.kind != identity.Client || s.Allow == nil {
 		return
 	}
@@ -1778,19 +1839,19 @@ func (b *build) tookSend(start *arrival, ignored []int, stepped bool) {
 	if !ok || !start.isSend() {
 		return
 	}
-	receipt := &instance.Receipt{Taken: true, Run: b.inst}
+	receipt := &run.Receipt{Taken: true, Run: b.id}
 	if stepped {
 		acted := !slices.Contains(ignored, 1)
 		receipt.Acted = &acted
 	}
-	b.ask(instance.Ask{Kind: instance.AskReceipt, Sender: client, Message: message, Receipt: receipt})
+	b.ask(run.Ask{Kind: run.AskReceipt, Sender: client, Message: message, Receipt: receipt})
 }
 
 // marked says whether a job is marked for approval: by approve: true, or
 // because it declares a permission that its machine, or a machine above it,
 // lists in approve:. That depends on what it declares alone, before anything
 // is sent.
-func (b *build) marked(job *instance.Going) bool {
+func (b *build) marked(job *run.Going) bool {
 	declared := job.Allow
 	switch {
 	case job.IsCall():
@@ -1817,9 +1878,9 @@ func toList(texts []string) []any {
 	return list
 }
 
-// keepFor is how long an instance is kept after it ends: what its
+// keepFor is how long a run is kept after it ends: what its
 // definition says, or a week, and no longer than what started it is kept.
-func (p *pass) keepFor(def *machine.Definition, above *instance.Above) time.Duration {
+func keepFor(def *machine.Definition, above *run.Above) time.Duration {
 	keep := time.Duration(machine.DefaultKeep)
 	if def != nil && def.Keep > 0 {
 		keep = time.Duration(def.Keep)

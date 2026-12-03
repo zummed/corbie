@@ -5,24 +5,26 @@ import (
 	"slices"
 
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
-// advance does everything owed to one instance. For as long as something
+// advance does everything owed to one run. For as long as something
 // is waiting for it:
 //
 //  1. find the latest step, reading on from the number the head gives;
 //  2. finish that step first, if what it used is still waiting;
-//  3. give what is left to the next step and write it only-if-new;
+//  3. give what is left to the next step, copy the location's file a first
+//     step names into its record, take the key's file it claims, and write
+//     the step only-if-new;
 //  4. carry out what the entry asks for, bring the head up to date, and
 //     delete what the entry used.
 //
 // A copy that finds the step's number taken throws its own result away and
 // starts again from 1, so it acts only on the entry that was written.
-func (p *pass) advance(inst string, waiting []*arrival) error {
+func (p *pass) advance(id string, waiting []*arrival) error {
 	for len(waiting) > 0 {
-		head, _, err := instance.ReadHead(p.ctx, p.store, p.c.ID.Card, inst)
+		head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, id)
 		if err != nil && !isAltered(err) {
 			return err
 		}
@@ -30,13 +32,13 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 		if head != nil {
 			from = head.Step
 		}
-		latest, err := instance.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, inst, from)
+		latest, err := run.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, id, from)
 		if err != nil {
 			return err
 		}
 		if head != nil && latest == nil {
 			// A head whose step is not there: another copy moved the head
-			// on and trimmed, or is removing the instance. It is not a run
+			// on and trimmed, or is removing the run. It is not a run
 			// that does not exist: what is waiting waits for the next pass.
 			return nil
 		}
@@ -55,19 +57,26 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 			}
 		}
 		if latest != nil && (head == nil || head.Step < latest.Number || uses(latest, waiting)) {
-			if err := p.finish(inst, latest); err != nil {
+			if err := p.finish(id, latest); err != nil {
 				return err
 			}
 			waiting = slices.DeleteFunc(waiting, func(a *arrival) bool { return slices.Contains(latest.Used, a.name) })
 			continue
 		}
-		taken, err := p.take(inst, latest, waiting)
-		if errors.Is(err, errLeft) {
+		taken, err := p.take(id, latest, waiting)
+		if err == nil && taken.left {
+			if taken.more {
+				p.later()
+			}
 			return nil // what is waiting waits for a later pass
+		}
+		if err == nil && taken.claim != nil {
+			taken, err = p.claim(id, taken)
 		}
 		if err != nil {
 			return err
 		}
+		p.due(taken.due)
 		// What was refused or dropped is answered and deleted, the receipt
 		// before the message.
 		moved := map[sendingTo]bool{}
@@ -83,14 +92,14 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 				moved[to] = true
 				continue
 			}
-			if d.note != "" {
-				if err := p.undeliver(d.a, d.note); err != nil {
+			if d.undelivered != "" {
+				if err := p.undeliver(d.a, d.undelivered); err != nil {
 					return err
 				}
 				continue
 			}
-			if d.failed != "" {
-				if err := p.callFailed(d.a, d.failed); err != nil {
+			if d.call != nil {
+				if err := p.carryIn(d.a, d.call); err != nil {
 					return err
 				}
 				continue
@@ -108,11 +117,11 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 		if taken.step == nil {
 			continue
 		}
-		readers, err := p.readers(inst, &taken.step.State)
+		readers, err := p.readers(id, &taken.step.State)
 		if err != nil {
 			return err
 		}
-		written, err := p.write(store.Step(p.ctl, inst, taken.step.Number), noEnd, taken.step, append(readers, p.c.ID.Card)...)
+		written, err := p.write(store.Step(p.ctl, id, taken.step.Number), noEnd, taken.step, append(readers, p.c.ID.Card)...)
 		if err != nil {
 			return err
 		}
@@ -122,7 +131,7 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 			waiting = append(taken.used, waiting...)
 			continue
 		}
-		if err := p.finish(inst, taken.step); err != nil {
+		if err := p.finish(id, taken.step); err != nil {
 			return err
 		}
 	}
@@ -132,7 +141,7 @@ func (p *pass) advance(inst string, waiting []*arrival) error {
 // gone says whether everything a step used, of what this pass found
 // waiting, has been deleted since. What a step used is deleted last, after
 // the step has been carried out.
-func (p *pass) gone(step *instance.Step, waiting []*arrival) (bool, error) {
+func (p *pass) gone(step *run.Step, waiting []*arrival) (bool, error) {
 	for _, a := range waiting {
 		if !slices.Contains(step.Used, a.name) {
 			continue
@@ -145,7 +154,7 @@ func (p *pass) gone(step *instance.Step, waiting []*arrival) (bool, error) {
 }
 
 // uses says whether any of what a step used is still waiting.
-func uses(step *instance.Step, waiting []*arrival) bool {
+func uses(step *run.Step, waiting []*arrival) bool {
 	for _, a := range waiting {
 		if slices.Contains(step.Used, a.name) {
 			return true
@@ -158,12 +167,12 @@ func isAltered(err error) bool {
 	return errors.Is(err, identity.ErrAltered)
 }
 
-// readers are the clients everything in an instance's record is sealed to,
+// readers are the clients everything in a run's record is sealed to,
 // beside the controller: the client of the root's tree, and each client its
 // root's file lists in read: that the controller trusts.
-func (p *pass) readers(inst string, st *instance.State) ([]identity.Card, error) {
+func (p *pass) readers(id string, st *run.State) ([]identity.Card, error) {
 	var cards []identity.Card
-	owner := store.InstanceClient(inst)
+	owner := store.RunClient(id)
 	t, err := p.trusted(owner)
 	if err != nil {
 		return nil, err

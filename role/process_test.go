@@ -2,6 +2,7 @@ package role_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -15,10 +16,10 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 )
@@ -35,7 +36,7 @@ const (
 // which is all a process has when it starts.
 func passFrom(name, config, address string) (role.Pass, error) {
 	cfg := identity.Config{Dir: config}
-	s, err := store.Open(address)
+	s, err := store.Open(address, store.Proof{})
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +46,7 @@ func passFrom(name, config, address string) (role.Pass, error) {
 		if err != nil {
 			return nil, err
 		}
-		return controller.New(id, s).Pass, nil
+		return controller.New(id, s, controller.Reads{}).Pass, nil
 	case "runner":
 		id, err := cfg.Load(ctx, identity.Runner)
 		if err != nil {
@@ -98,8 +99,10 @@ func inProcess(t *testing.T, name, config, address string) {
 		t.Fatal(err)
 	}
 	said, _ := bufio.NewReader(out).ReadString('\n')
-	cmd.Process.Kill()
-	cmd.Wait()
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
 	if strings.TrimSpace(said) != "answered" {
 		t.Fatalf("a process that was to make one pass of the %s said %q", name, said)
 	}
@@ -136,7 +139,7 @@ func Test_role_fresh_process_every_pass_same_store(t *testing.T) {
 			ids[kind] = id
 		}
 		ctl, all := ids[identity.Controller], permission.Layer{Allow: []string{"all"}}
-		s, err := store.Open(directory)
+		s, err := store.Open(directory, store.Proof{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,27 +185,27 @@ func Test_role_fresh_process_every_pass_same_store(t *testing.T) {
 				t.Fatal(err)
 			}
 			pass("controller")
-			if r, err := c.Receipt(ctx, message); err != nil || r == nil || !r.Taken {
+			if r, err := message.Receipt(ctx); err != nil || r == nil || !r.Taken {
 				t.Fatalf("the submit has the receipt %+v: %v", r, err)
 			}
-			run, err := c.Start(ctx, client.Start{At: at})
+			started, err := c.Start(ctx, client.Start{At: at})
 			if err != nil {
 				t.Fatal(err)
 			}
-			return run
+			return started.Run
 		}
 		// A run whose job is done, and whose job then arrives a second time,
 		// as it does when a controller carries out a step again: the runner
 		// is shown a job that an earlier pass of its own has answered.
 		again := start()
 		pass("controller")
-		jobs, err := store.Names(s.List(ctx, store.Inbox("r1")))
+		jobs, err := store.Names(s.List(ctx, store.Inbox("r1"), 0))
 		if err != nil || len(jobs) != 1 {
 			t.Fatalf("the jobs sent are %v (%v)", jobs, err)
 		}
 		job, _, _ := s.Read(ctx, jobs[0])
 		pass("runner")
-		if _, err := s.Write(ctx, jobs[0], job, store.OnlyIfNew); err != nil {
+		if _, err := s.Write(ctx, jobs[0], bytes.NewReader(job), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 		pass("runner")
@@ -226,15 +229,15 @@ func Test_role_fresh_process_every_pass_same_store(t *testing.T) {
 		}
 		pass("controller")
 		var told []string
-		names, err := store.Names(s.List(ctx, ""))
+		names, err := store.Names(s.List(ctx, "", 0))
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, name := range names {
 			told = append(told, aRandom.ReplaceAllString(aTime.ReplaceAllString(name, "T"), "-x"))
 		}
-		for _, run := range []string{again, cancelled, done} {
-			head, _, err := instance.ReadHead(ctx, s, ctl.Card, run)
+		for _, started := range []string{again, cancelled, done} {
+			head, _, err := run.ReadHead(ctx, s, ctl.Card, started)
 			if err != nil || head == nil {
 				t.Fatalf("the head of a run: %v", err)
 			}

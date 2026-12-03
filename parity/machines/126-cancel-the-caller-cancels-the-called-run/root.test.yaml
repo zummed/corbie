@@ -1,4 +1,4 @@
-# R-ctl-129: cancelling a calling job cancels the run it called.
+# R-controller-129: cancelling a calling job cancels the run it called.
 test: root.yaml
 in: .
 at: /case

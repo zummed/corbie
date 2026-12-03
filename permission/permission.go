@@ -132,7 +132,7 @@ func readable(entry string) error {
 // with - as a flag or as standard input.
 func CheckSecretName(name string) error {
 	if !secretName(name, false) {
-		return fmt.Errorf("%q is not a name a secret can have: a name holds no @, :, =, *, $, {, }, slash, backslash or blank, and does not start with - or .", name)
+		return fmt.Errorf("%q is not a name a secret can have: a name holds no @, :, =, *, $, {, }, slash, backslash or blank, and does not start with - or .", name) //nolint:staticcheck // ST1005: the message ends with the character .
 	}
 	return nil
 }
@@ -168,7 +168,7 @@ func (l *Layer) Check() error {
 
 // CheckRunnerCeiling says what is wrong with a runner's ceiling: a list
 // written out in full, with no at and no runs entry. The controller carries
-// out a client's act, so a runner's ceiling takes no part.
+// out a command, so a runner's ceiling takes no part.
 func CheckRunnerCeiling(entries []string) error {
 	return checkList(entries, func(entry string) error {
 		if kind, _, _ := strings.Cut(entry, ":"); kind == At || kind == Runs {

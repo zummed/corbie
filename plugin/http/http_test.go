@@ -15,7 +15,7 @@ import (
 	"github.com/zummed/corbie/plugin"
 )
 
-func Test_plug_http_held_body_bounded(t *testing.T) {
+func Test_plugin_http_held_body_bounded(t *testing.T) {
 	const size = plugin.MaxWhole + 1<<20
 	var received int64
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
@@ -25,7 +25,7 @@ func Test_plug_http_held_body_bounded(t *testing.T) {
 		}
 		megabyte := make([]byte, 1<<20)
 		for range size >> 20 {
-			w.Write(megabyte)
+			_, _ = w.Write(megabyte)
 		}
 	}))
 	defer server.Close()
@@ -59,7 +59,7 @@ func Test_plug_http_held_body_bounded(t *testing.T) {
 
 // A secret was allowed for the place the address names without it, so its
 // value cannot move the request to another.
-func Test_sec_value_cannot_choose_where_it_goes(t *testing.T) {
+func Test_secret_value_cannot_choose_where_it_goes(t *testing.T) {
 	asked := 0
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) { asked++ }))
 	defer server.Close()
@@ -98,7 +98,7 @@ func Test_sec_value_cannot_choose_where_it_goes(t *testing.T) {
 }
 
 // A redirect is followed to a web address only, and twenty at most.
-func Test_plug_http_redirect_kinds_and_limit(t *testing.T) {
+func Test_plugin_http_redirect_kinds_and_limit(t *testing.T) {
 	asked := 0
 	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		asked++
@@ -107,12 +107,12 @@ func Test_plug_http_redirect_kinds_and_limit(t *testing.T) {
 			w.Header().Set("Location", strings.TrimPrefix(r.URL.Path, "/to/")+":///etc/passwd")
 			w.WriteHeader(302)
 		case r.URL.Path == "/left/0":
-			w.Write([]byte("there"))
+			_, _ = w.Write([]byte("there"))
 		case strings.HasPrefix(r.URL.Path, "/left/"):
 			n, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/left/"))
-			nethttp.Redirect(w, r, "/left/"+strconv.Itoa(n-1), 302)
+			nethttp.Redirect(w, r, "/left/"+strconv.Itoa(n-1), nethttp.StatusFound)
 		default:
-			nethttp.Redirect(w, r, r.URL.Path, 302)
+			nethttp.Redirect(w, r, r.URL.Path, nethttp.StatusFound)
 		}
 	}))
 	defer server.Close()
@@ -224,7 +224,7 @@ func TestUploadCarriesFieldsAndFiles(t *testing.T) {
 	}
 }
 
-func Test_plug_http_upload_names_escaped(t *testing.T) {
+func Test_plugin_http_upload_names_escaped(t *testing.T) {
 	server, got := uploadServer(t)
 	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(),
 		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"network"}}}}}

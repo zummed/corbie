@@ -1,6 +1,6 @@
 # Toolkit
 
-A toolkit is a machine that holds tools. Another machine opens it and calls its tools with a job, as it runs any machine: by its file with `machine:`, or by its location with `call:`. An agent's entry that names a toolkit does both for its model (see [Agent](agent.md#toolkits)).
+A toolkit is a machine that holds tools. Another machine opens it and calls its tools with a job, as it runs any machine: by its file with `machine:`, or by its location with `call:`. An agent does both for its model with a toolkit in its `tools:` (see [Agent](agent.md#toolkits)).
 
 ```yaml
 # kits/notes.yaml          location /x/kits/notes
@@ -34,13 +34,13 @@ A run of a toolkit is given `request:` in its input, beside what the toolkit's `
 
 | Request | Answer |
 |---|---|
-| `{ do: open }` | `{ instructions, entries }` |
+| `{ do: open }` | `{ instructions, tools }` |
 | `{ do: call, tool, args }` | `{ result }`, `{ working, state }` or `{ requests, state }` |
 | `{ do: resume, tool, args, state, responses }` | the same three |
 | `{ do: cancel, tool, args, state }` | `{ result }` |
 
 - The answer is the run's result.
-- An entry is `{ kind, name, description, args }`. `kind` is `tool` or `toolkit`, and `args` is the shape of a tool's arguments.
+- An item of `tools` is `{ kind, name, description, args }`. `kind` is `tool` or `toolkit`, and `args` is the shape of a tool's arguments.
 - `{ working, state }` says the work has not ended, and `{ requests, state }` that it needs input. A resume gives `state` back, with `responses` to the requests.
 - `toolkit:` in a request is a list of names that lead to a toolkit inside this one.
 - `said:` in a call, a resume or a cancel is a text: what the caller says of the call. A hook reads it as `job.tool.said`.
@@ -50,7 +50,7 @@ A run of a toolkit is given `request:` in its input, beside what the toolkit's `
 
 A toolkit with `tools:` answers a request itself.
 
-1. An open fills `instructions:` from the input, and gives one entry of kind `tool` for each tool, in the order of their names.
+1. An open fills `instructions:` from the input, and gives each tool with kind `tool`, in the order of their names.
 2. A call checks `args` against the tool's `args:`.
 3. The call starts the tool's job, which reads `input` and `args`.
 4. The run ends with `{ result }`, the job's output. A job that fails fails the run.
@@ -102,14 +102,14 @@ description: Read one file of a project.
 input: { project: string, path: string, ref: "string?" }
 ```
 
-1. An open gives the entry `read_file` with the description `Read one file of a project.` and the arguments `path` and `ref`.
+1. An open gives the tool `read_file` with the description `Read one file of a project.` and the arguments `path` and `ref`.
 2. A call `{ path: a.txt }` is checked against those arguments. A fixed name, or a name the machine's input does not give, does not fit.
 3. The call starts a run of `gitlab/files/read` with `{ project: group/orders, path: a.txt }`, for a toolkit whose input gives the team `group`. The toolkit's run ends with `{ result }`, that run's result.
 
 - A tool written `call:` has `send:` for its location, and nothing else is written for it.
 - A hook reads the call as `job.tool`, as for a tool written in place.
-- The machine is read when the toolkit's definition is. What an agent's entry that names a machine in the same tree is refused for then, a tool is refused for (see [Agent](agent.md#an-entry-that-names-a-machine)).
-- A tool that names a toolkit is refused, as is a location written from `/`.
+- The machine is read when the toolkit's definition is. What an agent's tool that names a machine in the same tree is refused for then, a toolkit's tool is refused for (see [Agent](agent.md#a-machine-in-tools)).
+- A machine that is a toolkit is refused, as is a location written from `/`.
 
 ## A resume waits
 
@@ -164,8 +164,8 @@ return server.toolkit(input.request)
 
 - The job is given the toolkit's input, `request` in it, or the `input:` it writes.
 - The job's output is the answer. The toolkit keeps only what the request's row above gives, and fails the run for any other form.
-- An entry keeps `kind`, `name`, `description` and `args`. Any other field is dropped, so an entry names nothing to call.
-- Two entries of one name fail the run.
+- An item of `tools` keeps `kind`, `name`, `description` and `args`. Any other field is dropped, so an item of the answer names nothing to call.
+- Two items of one name fail the run.
 - The toolkit does not compile a tool's `args` that a job gives. The job that answers a call checks its arguments.
 - `server.toolkit` of the `mcp` plugin answers a request for an MCP server (see plugin.md).
 
@@ -181,7 +181,7 @@ instructions: { include: ./SKILL.md }
 files: [./references/checklist.md]
 ```
 
-1. An open gives the text of `SKILL.md` as the instructions, and the entry of the tool `read`.
+1. An open gives the text of `SKILL.md` as the instructions, and the tool `read`.
 2. A call of `read` with `{ path: references/checklist.md }` gives that file's text.
 
 - `files:` lists text files, each written as a path is. With it the toolkit has the tool `read`, and no tool of the toolkit may take that name.

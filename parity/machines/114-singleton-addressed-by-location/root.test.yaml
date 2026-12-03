@@ -1,4 +1,4 @@
-# R-ctl-119, R-chart-77: a send to { at } goes to the singleton running at the
+# R-controller-119, R-statechart-77: a send to { at } goes to the singleton running at the
 # location.
 test: root.yaml
 in: .

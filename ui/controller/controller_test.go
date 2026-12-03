@@ -29,7 +29,7 @@ import (
 func corbie(t *testing.T, stdin string, args ...string) string {
 	t.Helper()
 	var out, said bytes.Buffer
-	if status := cli.Run(context.Background(), args, strings.NewReader(stdin), &out, &said); status != 0 {
+	if status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(stdin), false, &out, &said); status != 0 {
 		t.Fatalf("corbie %s: %s%s", strings.Join(args, " "), said.String(), out.String())
 	}
 	return out.String()
@@ -89,7 +89,7 @@ func labbed(t *testing.T) (string, *identity.Identity, store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(at)
+	s, err := store.Open(at, store.Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,10 +142,10 @@ func submit(t *testing.T, config string, s store.Store, ctl *identity.Identity, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := corbiectl.New(ctl, s).Pass(ctx); err != nil {
+	if _, err := corbiectl.New(ctl, s, corbiectl.Reads{}).Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if receipt, err := c.WaitReceipt(ctx, message, time.Minute, 10*time.Millisecond); err != nil || !receipt.Taken {
+	if receipt, err := message.Wait(ctx); err != nil || !receipt.Taken {
 		t.Fatalf("the submit answered %+v, %v", receipt, err)
 	}
 }
@@ -197,7 +197,7 @@ func post(h http.Handler, act string, form url.Values) *httptest.ResponseRecorde
 	return w
 }
 
-func Test_controller_lists_parties_secrets_and_values(t *testing.T) {
+func Test_ui_controller_lists_parties_secrets_and_values(t *testing.T) {
 	s := partsOf(t, get(t, lab(t, nil)))
 	if p := partyOf(t, s, "lab-runner"); p.Kind != "runner" || fmt.Sprint(p.At) != "[/]" {
 		t.Errorf("the page does not list at / a runner enrolled with no --at: %+v", p)
@@ -228,7 +228,7 @@ func (r *recorder) run(_ context.Context, c page.Call) page.Answer {
 	return page.Answer{Out: `{"card":"corbie-card:controller:lab-controller:x","store":"/srv/store"}`, Said: "enrolled the runner gpu-box\n"}
 }
 
-func Test_controller_actions_run_their_commands(t *testing.T) {
+func Test_ui_controller_actions_run_their_commands(t *testing.T) {
 	r := &recorder{}
 	h := lab(t, r.run)
 	w := post(h, "enrol", url.Values{"card": {" corbie-card:runner:new-box:abc "}, "tags": {"gpu, big"}, "prefixes": {"/home, /netops/tools"}, "replace": {"1"}})
@@ -263,13 +263,13 @@ func Test_controller_actions_run_their_commands(t *testing.T) {
 		if c.String() != want[i] {
 			t.Errorf("an action ran %q, not %q", c.String(), want[i])
 		}
-		if found, _ := cli.Find(c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
+		if found, _ := cli.Find(cli.Commands, c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
 			t.Errorf("%q is not one of Corbie's commands", strings.Join(c.Words, " "))
 		}
 	}
 }
 
-func Test_controller_removed_party_offers_only_enrol(t *testing.T) {
+func Test_ui_controller_removed_party_offers_only_enrol(t *testing.T) {
 	r := &recorder{}
 	h := lab(t, r.run)
 	s := partsOf(t, get(t, h))
@@ -290,7 +290,7 @@ func Test_controller_removed_party_offers_only_enrol(t *testing.T) {
 	}
 }
 
-func Test_controller_secret_value_goes_on_standard_input_only(t *testing.T) {
+func Test_ui_controller_secret_value_goes_on_standard_input_only(t *testing.T) {
 	r := &recorder{}
 	h := lab(t, r.run)
 	w := post(h, "secret-set", url.Values{"name": {"GITHUB_TOKEN"}, "value": {"hunter2"}, "at": {"/home"}})
@@ -306,7 +306,7 @@ func Test_controller_secret_value_goes_on_standard_input_only(t *testing.T) {
 	}
 }
 
-func Test_controller_check_gives_each_part_of_the_setup(t *testing.T) {
+func Test_ui_controller_check_gives_each_part_of_the_setup(t *testing.T) {
 	var ran []string
 	answer := page.Answer{}
 	h := lab(t, func(ctx context.Context, c page.Call) page.Answer { ran = append(ran, c.String()); return answer })
@@ -338,14 +338,14 @@ func Test_controller_check_gives_each_part_of_the_setup(t *testing.T) {
 	}
 }
 
-// Test_controller_check_runs_corbie_check runs Check on a lab where no
+// Test_ui_controller_check_runs_corbie_check runs Check on a lab where no
 // controller process runs, as the UI runs it: the start is never taken.
-func Test_controller_check_runs_corbie_check(t *testing.T) {
+func Test_ui_controller_check_runs_corbie_check(t *testing.T) {
 	config, ctl, s := labbed(t)
 	command := func(ctx context.Context, c page.Call) page.Answer {
 		args := append(append(append(append([]string{}, c.Words...), c.Args...), c.Flags...), "--json", "--config", config, "--wait", "1s")
 		var out, said bytes.Buffer
-		status := cli.Run(ctx, args, strings.NewReader(c.Stdin), &out, &said)
+		status := cli.Run(ctx, cli.Commands, args, strings.NewReader(c.Stdin), false, &out, &said)
 		return page.Answer{Status: status, Out: out.String(), Said: said.String()}
 	}
 	h := New(Config{Controller: ctl, Store: s, Command: command, Interval: time.Second, Changed: (&signal{}).next})

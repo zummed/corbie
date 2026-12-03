@@ -15,9 +15,11 @@ import (
 	"github.com/coder/websocket"
 )
 
-func Test_page_header_offers_the_parties_pages(t *testing.T) {
+func Test_ui_page_header_offers_the_parties_pages(t *testing.T) {
 	w := httptest.NewRecorder()
-	Write(w, Shell{Title: "Runs", Current: "Runs", Offered: []string{"Runs", "Machines"}, Parties: []string{"laptop-client"}}, struct{}{})
+	if err := Write(w, Shell{Title: "Runs", Current: "Runs", Offered: []string{"Runs", "Machines"}, Parties: []string{"laptop-client"}}, struct{}{}); err != nil {
+		t.Fatal(err)
+	}
 	body := w.Body.String()
 	for _, want := range []string{`<a href="/runs" aria-current="page">Runs</a>`, `<a href="/machines">Machines</a>`, `<code>laptop-client</code>`} {
 		if !strings.Contains(body, want) {
@@ -28,7 +30,9 @@ func Test_page_header_offers_the_parties_pages(t *testing.T) {
 		t.Errorf("the header offers the Controller page to a UI that is not the controller")
 	}
 	w = httptest.NewRecorder()
-	Write(w, Shell{Title: "Runs", Current: "Runs", Offered: []string{"Runs"}}, struct{}{})
+	if err := Write(w, Shell{Title: "Runs", Current: "Runs", Offered: []string{"Runs"}}, struct{}{}); err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(w.Body.String(), "a viewer") {
 		t.Errorf("a UI with no party does not say it is a viewer")
 	}
@@ -75,19 +79,21 @@ func follow(t *testing.T, p *parts) (*websocket.Conn, func() map[string]any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { conn.CloseNow() })
+	t.Cleanup(func() { _ = conn.CloseNow() })
 	return conn, func() map[string]any {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var m map[string]any
-		json.Unmarshal(data, &m)
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
 		return m
 	}
 }
 
-func Test_page_follows_over_a_websocket(t *testing.T) {
+func Test_ui_page_follows_over_a_websocket(t *testing.T) {
 	p := &parts{shown: map[string]any{"now": map[string]int{"runs": 1}}, changed: make(chan struct{})}
 	_, next := follow(t, p)
 	if m := next(); m["type"] != "part" || m["id"] != "now" || fmt.Sprint(m["data"]) != "map[runs:1]" {
@@ -95,7 +101,7 @@ func Test_page_follows_over_a_websocket(t *testing.T) {
 	}
 }
 
-func Test_page_stream_sends_every_part_then_what_changed(t *testing.T) {
+func Test_ui_page_stream_sends_every_part_then_what_changed(t *testing.T) {
 	p := &parts{shown: map[string]any{"a": "one", "b": "two"}, changed: make(chan struct{})}
 	_, next := follow(t, p)
 	first := map[any]any{}

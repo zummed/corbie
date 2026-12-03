@@ -26,10 +26,6 @@ import (
 type directory struct {
 	root string
 	*notices
-
-	// member is set on the one directory a member's server opens on its
-	// copy. Once the directory has members, no other changes it.
-	member bool
 }
 
 const (
@@ -54,9 +50,9 @@ var tempWritten = func(tmp string) {}
 // it share.
 var directoryNotices sync.Map
 
-// OpenDirectory opens the directory store at dir. Nothing is made until something
+// openDirectory opens the directory store at dir. Nothing is made until something
 // is written.
-func OpenDirectory(dir string) (Store, error) {
+func openDirectory(dir string) (Store, error) {
 	root, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -65,6 +61,22 @@ func OpenDirectory(dir string) (Store, error) {
 	made.os = &watcher{root: root, wrote: made.wrote}
 	n, _ := directoryNotices.LoadOrStore(root, made)
 	return &directory{root: root, notices: n.(*notices)}, nil
+}
+
+// whyNoVersion says a directory that is not there is that, and a version
+// this user may not read is that.
+func (f *directory) whyNoVersion() error {
+	if _, err := os.Stat(f.root); gone(err) {
+		return fmt.Errorf("store: the directory %q is not there (corbie init sets a store up)", f.root)
+	}
+	file, err := openFile(f.path(VersionName))
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("store: %w", err)
+	}
+	if err == nil {
+		_ = file.Close()
+	}
+	return nil
 }
 
 func (f *directory) path(name string) string {
@@ -107,7 +119,7 @@ func (f *directory) ReadPart(ctx context.Context, name string, from, length int6
 		}
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
@@ -118,7 +130,7 @@ func (f *directory) ReadPart(ctx context.Context, name string, from, length int6
 	if errors.Is(err, syscall.EISDIR) {
 		return nil, nil // a path with names under it holds no value
 	}
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
 	return part[:n], nil
@@ -146,30 +158,38 @@ func startChange(ctx context.Context) (func(), error) {
 	}
 }
 
-func (f *directory) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
+func (f *directory) Write(ctx context.Context, name string, value io.Reader, how How) (bool, error) {
 	if err := checkName(name); err != nil {
 		return false, err
 	}
-	end, err := startChange(ctx)
+	head, more, err := begin(value, piece)
 	if err != nil {
 		return false, err
 	}
-	defer end()
+	var rest io.Reader
+	if more {
+		rest = value
+	}
 	path := f.path(name)
 	var done bool
 	// The temporary file can go before it is moved: a listing clears old
-	// ones, and a write can wait a long time for the lock.
+	// ones, and a write can wait a long time for the lock. A value held
+	// whole is written again.
 	for range 3 {
-		var tmp string
-		if tmp, err = writeTemp(filepath.Dir(path), func(w io.Writer) error {
-			_, err := w.Write(value)
-			return err
-		}); err != nil {
+		var t turn
+		if err = t.take(ctx); err != nil {
 			return false, err
 		}
-		tempWritten(tmp)
-		done, err = f.place(ctx, tmp, path, how)
-		if !gone(err) {
+		var tmp string
+		tmp, err = writeTemp(filepath.Dir(path), func(w io.Writer) error {
+			return fill(ctx, w, head, rest, &t)
+		})
+		if err == nil {
+			tempWritten(tmp)
+			done, err = f.place(ctx, tmp, path, how)
+		}
+		t.give()
+		if !gone(err) || rest != nil {
 			break
 		}
 	}
@@ -179,56 +199,67 @@ func (f *directory) Write(ctx context.Context, name string, value []byte, how Ho
 	return done, err
 }
 
-func (f *directory) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := checkName(name); err != nil {
-		return false, err
+// turn is one write's turn to change a directory.
+type turn struct{ end func() }
+
+// take waits for the turn.
+func (t *turn) take(ctx context.Context) (err error) {
+	t.end, err = startChange(ctx)
+	return err
+}
+
+// give gives the turn back, if it is held.
+func (t *turn) give() {
+	if t.end != nil {
+		t.end()
+		t.end = nil
 	}
-	// A turn is taken for each piece written and given back while the next
-	// is read: the value can come from another computer, which sends it as
-	// slowly as it likes. The last turn is kept until the name is placed.
-	end := func() {}
-	defer func() { end() }()
-	path := f.path(name)
-	tmp, err := writeTemp(filepath.Dir(path), func(w io.Writer) error {
-		piece := make([]byte, 256<<10)
-		for {
-			n, rerr := r.Read(piece)
-			if rerr != nil && rerr != io.EOF {
-				return rerr
-			}
-			turn, err := startChange(ctx)
-			if err != nil {
-				return err
-			}
-			_, err = w.Write(piece[:n])
-			if rerr == io.EOF {
-				end = turn
-				return err
-			}
-			turn()
-			if err != nil {
-				return err
-			}
+}
+
+// fill writes head into w, then the rest of the value, which r gives, a
+// piece at a time. It gives back its turn while it reads each piece: the
+// value can come from another computer, which sends it as slowly as it
+// likes. It holds the turn again when it returns without an error.
+func fill(ctx context.Context, w io.Writer, head []byte, r io.Reader, t *turn) error {
+	if _, err := w.Write(head); err != nil || r == nil {
+		return err
+	}
+	buf := make([]byte, piece)
+	for {
+		t.give()
+		n, rerr := readPiece(r, buf)
+		if rerr != nil && !errors.Is(rerr, io.EOF) {
+			return rerr
 		}
-	})
-	if err != nil {
-		return false, err
+		if err := t.take(ctx); err != nil {
+			return err
+		}
+		if _, err := w.Write(buf[:n]); err != nil {
+			return err
+		}
+		if rerr != nil {
+			return nil
+		}
 	}
-	done, err := f.place(ctx, tmp, path, OnlyIfNew)
-	if done {
-		f.wrote(name)
+}
+
+// readPiece fills buf from r, and gives how much it read and the error that
+// stopped it. Only io.EOF is the value's end: io.ReadFull would give a value
+// cut off, which a reader reports as io.ErrUnexpectedEOF, as one that ended.
+func readPiece(r io.Reader, buf []byte) (n int, err error) {
+	for n < len(buf) && err == nil {
+		var read int
+		read, err = r.Read(buf[n:])
+		n += read
 	}
-	return done, err
+	return n, err
 }
 
 // place puts the temporary file onto path in the way how says and leaves no
 // temporary file behind. Only this final act answers "already there" or
 // "changed".
 func (f *directory) place(ctx context.Context, tmp, path string, how How) (bool, error) {
-	defer remove(tmp)
-	if err := f.guard(); err != nil {
-		return false, err
-	}
+	defer func() { _ = remove(tmp) }()
 	if how.kind == onlyIfNew {
 		err := link(tmp, path)
 		if errors.Is(err, fs.ErrExist) {
@@ -307,9 +338,6 @@ func (f *directory) Copy(ctx context.Context, from, to string) (bool, error) {
 		return false, err
 	}
 	defer end()
-	if err := f.guard(); err != nil {
-		return false, err
-	}
 	src, dst := f.path(from), f.path(to)
 	for i := range directoryTries {
 		if err = mkdirAll(filepath.Dir(dst)); err == nil {
@@ -332,7 +360,7 @@ func (f *directory) Copy(ctx context.Context, from, to string) (bool, error) {
 		}
 		time.Sleep(time.Duration(i) * directoryPause)
 	}
-	return false, fmt.Errorf("store: no link made at %s: %v", to, err)
+	return false, fmt.Errorf("store: no link made at %s: %v", to, err) //nolint:errorlint // not wrapped: a gone directory must not read as a missing name
 }
 
 func (f *directory) Delete(ctx context.Context, name string, how How) (bool, error) {
@@ -344,9 +372,6 @@ func (f *directory) Delete(ctx context.Context, name string, how How) (bool, err
 		return false, err
 	}
 	defer end()
-	if err := f.guard(); err != nil {
-		return false, err
-	}
 	path := f.path(name)
 	if how.kind == onlyIfUnchanged {
 		unlock, err := f.lock(ctx, true)
@@ -374,9 +399,19 @@ func (f *directory) Delete(ctx context.Context, name string, how How) (bool, err
 }
 
 // List reads each file it lists, after the listing and without its lock,
-// for the mark a read gives.
-func (f *directory) List(ctx context.Context, under string) ([]Listed, error) {
-	names, err := f.names(ctx, under)
+// for the mark a read gives. For the first names it reads the directories
+// under the path one at a time, in order, and stops once it has enough: so
+// a path whose first parts are times, as the wakes are, is read only as far
+// as is needed. It gives fewer where a file goes between the walk and the
+// read for its mark.
+func (f *directory) List(ctx context.Context, under string, most int) ([]Listed, error) {
+	var names []string
+	var err error
+	if first := wanted(most); first == 0 {
+		names, err = f.names(ctx, under)
+	} else {
+		names, err = f.first(ctx, under, first)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +434,7 @@ func (f *directory) marked(ctx context.Context, names []string) ([]Listed, error
 			return nil, err
 		}
 		mark, err := markFrom(file)
-		file.Close()
+		_ = file.Close()
 		if err != nil {
 			return nil, err
 		}
@@ -444,7 +479,7 @@ func (f *directory) walk(under string) ([]string, error) {
 		}
 		if strings.HasPrefix(base, tmpPrefix) {
 			if info, err := d.Info(); err == nil && time.Since(info.ModTime()) > tmpMaxAge {
-				os.Remove(path)
+				_ = os.Remove(path)
 			}
 			return nil
 		}
@@ -462,24 +497,11 @@ func (f *directory) walk(under string) ([]string, error) {
 	return slices.Compact(names), nil
 }
 
-// First reads the directories under the path one at a time, in order, and
-// stops once it has enough names: so a path whose first parts are times,
-// as the wakes are, is read only as far as is needed. It gives fewer than n
-// where a file goes between the walk and the read for its mark.
-func (f *directory) First(ctx context.Context, under string, n int) ([]Listed, error) {
+// first gives the first n names under the path, in order, under one lock.
+func (f *directory) first(ctx context.Context, under string, n int) ([]string, error) {
 	if err := checkUnder(under); err != nil {
 		return nil, err
 	}
-	n = max(min(n, firstMost), 0)
-	names, err := f.first(ctx, under, n)
-	if err != nil {
-		return nil, err
-	}
-	return f.marked(ctx, names[:min(len(names), n)])
-}
-
-// first gives the names First reads for their marks, under one lock.
-func (f *directory) first(ctx context.Context, under string, n int) ([]string, error) {
 	unlock, err := f.lock(ctx, false)
 	if err != nil {
 		return nil, err
@@ -512,7 +534,7 @@ func (f *directory) first(ctx context.Context, under string, n int) ([]string, e
 		names = append(names, below...)
 	}
 	slices.Sort(names)
-	return names, nil
+	return names[:min(len(names), n)], nil
 }
 
 func (f *directory) Notice(under string) (<-chan struct{}, func()) {
@@ -539,7 +561,7 @@ func writeTemp(dir string, fill func(io.Writer) error) (string, error) {
 	}
 	if err != nil {
 		// Not the error itself, which can read as the name being taken.
-		return "", fmt.Errorf("store: no temporary file made in %s: %v", dir, err)
+		return "", fmt.Errorf("store: no temporary file made in %s: %v", dir, err) //nolint:errorlint // not wrapped, as the comment says
 	}
 	err = fill(file)
 	if err == nil {
@@ -549,103 +571,10 @@ func writeTemp(dir string, fill func(io.Writer) error) (string, error) {
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(file.Name())
+		_ = os.Remove(file.Name())
 		return "", err
 	}
 	return file.Name(), nil
-}
-
-// guard refuses a change to a directory that has members, made by anything
-// but its member's server: a change that is not in the members' log is in
-// one copy and not in the others.
-func (f *directory) guard() error {
-	if !f.member && HasMembers(f.root) {
-		return errMembers
-	}
-	return nil
-}
-
-// markAt gives the mark a read of name gives, without holding its value.
-func (f *directory) markAt(name string) (Mark, error) {
-	file, err := openFile(f.path(name))
-	if err != nil {
-		if gone(err) || errors.Is(err, fs.ErrPermission) {
-			return None, nil
-		}
-		return None, err
-	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil || info.IsDir() {
-		return None, err
-	}
-	return markFrom(file)
-}
-
-// adopt puts the file at from under name as well, whatever is there, and
-// leaves from where it is. The two are one file on disk.
-func (f *directory) adopt(ctx context.Context, from, name string) error {
-	end, err := startChange(ctx)
-	if err != nil {
-		return err
-	}
-	defer end()
-	path := f.path(name)
-	for i := range directoryTries {
-		if err = mkdirAll(filepath.Dir(path)); err != nil {
-			return err
-		}
-		tmp := adopting(path)
-		if err = link(from, tmp); err == nil {
-			var done bool
-			if done, err = f.place(ctx, tmp, path, Overwrite); done {
-				f.wrote(name)
-			}
-		}
-		// The directory can go between being made and being used.
-		if !gone(err) {
-			return err
-		}
-		if _, serr := os.Lstat(from); gone(serr) {
-			return serr
-		}
-		time.Sleep(time.Duration(i) * directoryPause)
-	}
-	return fmt.Errorf("store: nothing put at %s: %v", name, err)
-}
-
-// adopting gives the temporary file a value is linked to before it is put
-// at path.
-func adopting(path string) string {
-	return filepath.Join(filepath.Dir(path), tmpPrefix+"adopt-"+newID())
-}
-
-// errNoRoom is a change to a name that can hold no value: names are under
-// it, or it is under a name that holds a value.
-var errNoRoom = errors.New("store: the name can hold no value")
-
-// above says whether names are under name.
-func (f *directory) above(name string) bool {
-	info, err := os.Lstat(f.path(name))
-	return err == nil && info.IsDir()
-}
-
-// below gives the name that holds a value and that name is under, where
-// there is one.
-func (f *directory) below(name string) string {
-	for at := 0; ; at++ {
-		next := strings.Index(name[at:], "/")
-		if next < 0 {
-			return ""
-		}
-		at += next
-		info, err := os.Lstat(f.path(name[:at]))
-		if err != nil {
-			return ""
-		}
-		if !info.IsDir() {
-			return name[:at]
-		}
-	}
 }
 
 func notThere(name string) error {

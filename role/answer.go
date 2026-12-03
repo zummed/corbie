@@ -59,7 +59,7 @@ func answerLambda(ctx context.Context, api string, report func(error), handler h
 			return fmt.Errorf("the host could not be asked for its next call: %w", err)
 		}
 		event, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		id := resp.Header.Get("Lambda-Runtime-Aws-Request-Id")
 		if err != nil || resp.StatusCode != http.StatusOK || id == "" {
 			return fmt.Errorf("the host answered %d to being asked for its next call", resp.StatusCode)
@@ -91,8 +91,8 @@ func answerOne(ctx context.Context, client *http.Client, to string, until time.T
 	go func() {
 		resp, err := client.Do(post)
 		if err == nil {
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
 			if resp.StatusCode >= 300 {
 				err = fmt.Errorf("the host answered %d to the answer", resp.StatusCode)
 			}
@@ -139,7 +139,7 @@ func answerOne(ctx context.Context, client *http.Client, to string, until time.T
 		cancel()
 	}
 	a.WriteHeader(http.StatusOK)
-	writer.Close()
+	_ = writer.Close()
 	if err := <-sent; err != nil {
 		return fmt.Errorf("the host could not be answered: %w", err)
 	}
@@ -169,7 +169,7 @@ func (a *answer) WriteHeader(status int) {
 		}
 	}
 	first, _ := json.Marshal(map[string]any{"statusCode": status, "headers": headers}, json.Deterministic(true))
-	a.to.Write(append(first, make([]byte, 8)...))
+	_, _ = a.to.Write(append(first, make([]byte, 8)...))
 }
 
 func (a *answer) Write(p []byte) (int, error) {

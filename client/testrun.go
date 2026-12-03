@@ -11,9 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
-	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 )
 
 // How long a case may take, and how often it looks again at what it waits
@@ -122,12 +121,12 @@ func (t *tester) run(ctx context.Context, report func(role string, err error)) e
 			return fmt.Errorf("a file of the tree has a problem, and nothing runs:\n%s", strings.Join(wrong, "\n"))
 		}
 	}
-	t.l, err = NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, report)
+	t.l, err = NewTest(ctx, report)
 	if err != nil {
 		return err
 	}
 	defer t.l.Close()
-	t.l.Controller.AnyRunner = true
+	t.l.Client.Interval = casePoll
 	if t.c.Clock != "" {
 		at, _ := time.Parse(time.RFC3339, t.c.Clock)
 		t.l.SetClock(at)
@@ -261,12 +260,12 @@ func (t *tester) set(values, secrets map[string]string) error {
 // submit submits a tree and waits for its receipt, which must say taken
 // unless the step says it is refused. It gives what the submit did, or what
 // was not as wanted.
-func (t *tester) submit(tree *Tree, step *Step) (*instance.Submitted, string) {
-	message, err := t.l.Submit(t.ctx, tree, 0)
+func (t *tester) submit(tree *Tree, step *Step) (*run.Submitted, string) {
+	sent, err := t.l.Submit(t.ctx, tree, 0)
 	if err != nil {
 		return nil, err.Error()
 	}
-	receipt, err := t.l.WaitReceipt(t.ctx, message, 0, casePoll)
+	receipt, err := t.answer(sent)
 	if err != nil {
 		return nil, "the submit's receipt: " + err.Error()
 	}
@@ -280,7 +279,7 @@ func (t *tester) submit(tree *Tree, step *Step) (*instance.Submitted, string) {
 // start finds the run tested: the one the submit started, for a singleton,
 // and otherwise one started at the location with the case's input. A keyed
 // location's run is started by a step's send, and found then.
-func (t *tester) start(done *instance.Submitted) error {
+func (t *tester) start(done *run.Submitted) error {
 	singleton := StartedAt(done, t.m.Location) != ""
 	keyed := t.m.Draft.Definition.Lifetime == machine.LifetimeKeyed
 	if (singleton || keyed) && t.c.Input != nil {
@@ -303,7 +302,7 @@ func (t *tester) start(done *instance.Submitted) error {
 	if err != nil {
 		return err
 	}
-	id, err := t.l.RunAt(t.ctx, done, t.m.Location, Start{Input: input})
+	sent, err := t.l.Start(t.ctx, Start{At: t.m.Location, Input: input})
 	if err != nil {
 		return err
 	}
@@ -311,24 +310,23 @@ func (t *tester) start(done *instance.Submitted) error {
 		// The client's read let it through: the controller checks it again
 		// as the run starts, and says in the start's receipt whether it
 		// took it.
-		_, message, _ := strings.Cut(id, "/")
-		receipt, err := t.l.WaitReceipt(t.ctx, message, 0, casePoll)
+		receipt, err := t.answer(sent)
 		if err != nil {
 			return err
 		}
 		if !receipt.Taken {
-			return t.refused(receipt.Refused + "\n" + receipt.Problems.Error())
+			return t.refused(receipt.Text())
 		}
 		t.say("refused: the machine passed its check and its start was taken")
 		return nil
 	}
-	t.root = id
+	t.root = sent.Run
 	return nil
 }
 
 // receiptAs says what about a receipt is not as a step wants: taken, and for
 // a send acted on, unless the step says it is refused.
-func receiptAs(receipt *instance.Receipt, step *Step, what string) string {
+func receiptAs(receipt *run.Receipt, step *Step, what string) string {
 	refused := ""
 	if step != nil {
 		refused = step.Refused
@@ -415,35 +413,35 @@ func (s *Step) ticket() string {
 // take waits until a step can be taken and takes it. It says what was not
 // as wanted, or nothing, and whether it waited for what never came.
 func (t *tester) take(s *Step) (string, bool) {
-	run, problem := t.await(s)
+	id, problem := t.await(s)
 	if problem != "" {
 		return problem, true
 	}
-	return t.act(s, run), false
+	return t.act(s, id), false
 }
 
 // act takes a step on the run it acts on.
-func (t *tester) act(s *Step, run string) string {
-	var message string
+func (t *tester) act(s *Step, id string) string {
+	var sent Sent
 	var err error
 	switch {
 	case s.Reply != nil:
-		ticket := t.seen[run][*s.Reply]
+		ticket := t.seen[id][*s.Reply]
 		if ticket == "" {
 			ticket = *s.Reply // no ticket the run waited on
 		}
-		message, err = t.l.Reply(t.ctx, run, ticket, s.Value, 0)
+		sent, err = t.l.Reply(t.ctx, id, ticket, s.Value, 0)
 	case s.Send != nil:
 		to := s.To
 		if to == "" {
-			to = run
+			to = id
 		}
 		var address machine.Address
 		if address, err = t.l.Address(t.ctx, to); err == nil {
-			message, err = t.l.Send(t.ctx, address, *s.Send, s.Data, 0)
+			sent, err = t.l.Send(t.ctx, address, *s.Send, s.Data, 0)
 		}
 	case s.Cancel != nil:
-		message, err = t.l.Cancel(t.ctx, run, 0)
+		sent, err = t.l.Cancel(t.ctx, id, 0)
 	case s.Wait != "":
 		t.l.MoveClock(s.wait)
 		return ""
@@ -477,7 +475,7 @@ func (t *tester) act(s *Step, run string) string {
 	if err != nil {
 		return err.Error()
 	}
-	receipt, err := t.l.WaitReceipt(t.ctx, message, 0, casePoll)
+	receipt, err := t.answer(sent)
 	if err != nil {
 		return "the receipt: " + err.Error()
 	}
@@ -497,16 +495,16 @@ func (t *tester) await(s *Step) (string, string) {
 		if err == nil && !timed && (s.Send != nil || s.Wait != "") {
 			timed, err = t.l.Timed(t.ctx)
 		}
-		var run string
+		var id string
 		if err == nil {
-			run, err = t.runFor(s)
+			id, err = t.runFor(s)
 		}
 		switch {
 		case t.ctx.Err() != nil:
 		case err != nil:
 			return "", err.Error()
-		case (run != "" || !s.needsRun()) && (timed || s.Send == nil && s.Wait == ""):
-			return run, ""
+		case (id != "" || !s.needsRun()) && (timed || s.Send == nil && s.Wait == ""):
+			return id, ""
 		case idle:
 			return "", fmt.Sprintf("waited for %s, and no job, timer or message is outstanding%s", s.awaited(), t.undelivered())
 		}
@@ -589,9 +587,9 @@ func (t *tester) keyed(runs []*Run) {
 func (t *tester) expect() error {
 	want := t.c.Expect
 	if want.Status == "" {
-		want.Status = instance.Done
+		want.Status = run.Done
 	}
-	r, err := t.settled(want.Status == instance.Running)
+	r, err := t.settled(want.Status == run.Running)
 	if err != nil {
 		return err
 	}
@@ -635,9 +633,9 @@ func standing(r *Run) string {
 		return ": " + r.Error
 	case len(r.Tickets) > 0:
 		return ": it waits on the ticket " + strings.Join(r.Tickets, ", ")
-	case r.Status == instance.Running && r.Jobs+r.Timers > 0:
+	case r.Status == run.Running && r.Jobs+r.Timers > 0:
 		return fmt.Sprintf(": the case ran for %s, and a job or a timer is outstanding", caseLimit)
-	case r.Status == instance.Running:
+	case r.Status == run.Running:
 		return ": no job, timer or message is outstanding"
 	}
 	return ""
@@ -646,7 +644,7 @@ func standing(r *Run) string {
 // waits names, for a run that waits with nothing outstanding, each send of
 // the case's runs that was not delivered.
 func (t *tester) waits(r *Run) string {
-	if r.Status != instance.Running || r.Error != "" || len(r.Tickets) > 0 || r.Jobs+r.Timers > 0 {
+	if r.Status != run.Running || r.Error != "" || len(r.Tickets) > 0 || r.Jobs+r.Timers > 0 {
 		return ""
 	}
 	return t.undelivered()
@@ -656,19 +654,14 @@ func (t *tester) waits(r *Run) string {
 // a line each. A machine tested alone that sent to another location of its
 // tree is told to give in:.
 func (t *tester) undelivered() string {
-	sends, err := t.l.Undelivered(context.WithoutCancel(t.ctx))
+	lines, inTree, err := t.l.notDeliveredLines(context.WithoutCancel(t.ctx), t.tree.Prefix)
 	if err != nil {
 		return "\n  reading the record: " + err.Error()
 	}
-	text, alone := "", false
-	for _, send := range sends {
-		text += "\n  " + send.Text
-		alone = alone || t.f.In == "" && strings.HasPrefix(send.Location, t.tree.Prefix+"/")
+	if t.f.In == "" && inTree {
+		lines = append(lines, t.f.Test+" ran alone: give in:, the directory of the tree it is in")
 	}
-	if alone {
-		text += "\n  " + t.f.Test + " ran alone: give in:, the directory of the tree it is in"
-	}
-	return text
+	return Indented(lines)
 }
 
 // settled waits until the run tested has ended, or nothing but a client can
@@ -925,4 +918,14 @@ func (t *tester) record(looks []*Look) []string {
 		}
 	}
 	return wrong
+}
+
+// answer waits for the controller's answer to a message, taken or refused.
+func (t *tester) answer(sent Sent) (*run.Receipt, error) {
+	receipt, err := sent.Wait(t.ctx)
+	var refused *Refused
+	if errors.As(err, &refused) {
+		return refused.Receipt, nil
+	}
+	return receipt, err
 }

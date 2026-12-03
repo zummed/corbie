@@ -40,12 +40,15 @@ output: ${stages.copy.output}
 	watching, stopWatching := context.WithCancel(ctx)
 	defer stopWatching()
 	updates := make(chan client.Update, 100)
-	go remote.Watch(watching, client.Filter{Location: at}, time.Second, func(u client.Update) { updates <- u })
+	go func() {
+		_ = remote.Watch(watching, client.Filter{Location: at}, time.Second, func(u client.Update) { updates <- u })
+	}()
 	if u := <-updates; !u.Listed {
 		t.Fatalf("the first thing the listing gave is %+v", u)
 	}
-	id, err := remote.Start(ctx, client.Start{At: at, Labels: map[string]string{"team": "docs"}, Timeout: time.Minute,
+	started, err := remote.Start(ctx, client.Start{At: at, Labels: map[string]string{"team": "docs"}, Timeout: time.Minute,
 		Input: map[string]any{"name": "x", "notes": []any{map[string]any{"text": client.InputFile{Name: "note.txt", Contents: strings.NewReader("a note")}}}}})
+	id := started.Run
 	if err != nil || !strings.HasPrefix(id, "editor/") {
 		t.Fatalf("the start gave %q, %v", id, err)
 	}
@@ -85,10 +88,11 @@ output: ${stages.copy.output}
 
 	// A message and its receipt.
 	door := c.place(door, nil)
-	waiting, err := remote.Start(ctx, client.Start{At: door})
+	opened, err := remote.Start(ctx, client.Start{At: door})
 	if err != nil {
 		t.Fatal(err)
 	}
+	waiting := opened.Run
 	if err := remote.Taken(ctx, waiting, 0, 10*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
@@ -96,21 +100,29 @@ output: ${stages.copy.output}
 	if err != nil {
 		t.Fatal(err)
 	}
-	message, err := remote.Send(ctx, to, "knock", nil, time.Minute)
+	sent, err := remote.Send(ctx, to, "knock", nil, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if receipt, err := remote.WaitReceipt(ctx, message, time.Minute, time.Second); err != nil || !receipt.Taken || receipt.Acted == nil || *receipt.Acted {
+	if receipt, err := sent.Wait(ctx); err != nil || !receipt.Taken || receipt.Acted == nil || *receipt.Acted {
 		t.Fatalf("the receipt of an event the machine has no rule for is %+v, %v", receipt, err)
 	}
-	if _, err := remote.WaitReceipt(ctx, message, time.Minute, time.Second); err == nil {
-		t.Error("a receipt was given twice")
-	}
-	if message, err = remote.Cancel(ctx, waiting, 0); err != nil {
+	if sent, err = remote.Cancel(ctx, waiting, 0); err != nil {
 		t.Fatal(err)
 	}
-	if receipt, err := remote.WaitReceipt(ctx, message, 0, time.Second); err != nil || !receipt.Taken {
-		t.Fatalf("the receipt of the cancel is %+v, %v", receipt, err)
+	if receipt, err := sent.Wait(ctx); err != nil || !receipt.Taken || sent.Run != waiting {
+		t.Fatalf("the receipt of the cancel of %s is %+v, %v, for the run %q", waiting, receipt, err, sent.Run)
+	}
+	// A refused start is a Refused, which holds the gateway's receipt.
+	nowhere, err := remote.Start(ctx, client.Start{At: "/nowhere"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = nowhere.Wait(ctx)
+	var refused *client.Refused
+	if !errors.As(err, &refused) || !errors.Is(err, client.ErrRefused) || refused.Receipt.Taken ||
+		!strings.Contains(err.Error(), "nothing is recorded at /nowhere") {
+		t.Fatalf("a start at no location gave %v", err)
 	}
 	if run, err := remote.Wait(ctx, waiting, 10*time.Millisecond); err != nil || run.Status != "cancelled" {
 		t.Fatalf("the wait gave %+v, %v", run, err)

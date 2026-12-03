@@ -54,7 +54,7 @@ const news = `<!doctype html>
 <script>var hidden = "<p>not text</p>"</script>
 </body></html>`
 
-func Test_html_find_title(t *testing.T) {
+func TestFindTitle(t *testing.T) {
 	doc := parsed(t, "<title>T</title>")
 	if got, err := doc("find", "title"); err != nil || got.(map[string]any)["text"] != "T" {
 		t.Fatalf("the title is %v, %v", got, err)
@@ -68,7 +68,7 @@ func Test_html_find_title(t *testing.T) {
 	}
 }
 
-func Test_html_selectors(t *testing.T) {
+func TestSelectorsFindTheirElements(t *testing.T) {
 	doc := parsed(t, news)
 	for selector, want := range map[string][]string{
 		"a":                     {"One", "Two", "About"},
@@ -113,7 +113,7 @@ func Test_html_selectors(t *testing.T) {
 	}
 }
 
-func Test_html_element_is_plain_data(t *testing.T) {
+func TestElementIsPlainData(t *testing.T) {
 	doc := parsed(t, news)
 	want := map[string]any{
 		"tag": "div", "attrs": plugin.NewOrdered().Set("id", "foot"), "text": "About",
@@ -130,7 +130,7 @@ func Test_html_element_is_plain_data(t *testing.T) {
 	}
 }
 
-func Test_html_bytes_in_another_character_set(t *testing.T) {
+func TestBytesInAnotherCharacterSet(t *testing.T) {
 	page := plugin.Bytes("<meta charset=iso-8859-1><p>caf\xe9</p>")
 	if got, _ := parsed(t, page)("find", "p"); got.(map[string]any)["text"] != "café" {
 		t.Fatalf("the element is %v", got)
@@ -142,7 +142,7 @@ func Test_html_bytes_in_another_character_set(t *testing.T) {
 }
 
 // The type option gives the character set of a page that names none.
-func Test_html_type_gives_the_character_set(t *testing.T) {
+func TestTypeGivesTheCharacterSet(t *testing.T) {
 	module, _ := plugin.Find("html")
 	page := plugin.Bytes("<p>\x8a\xbf\x8e\x9a</p>")
 	got, err := module.Calls["text"].Scripted(newJob(t), "html", "text", page, plugin.Options{"type": "text/html; charset=Shift_JIS"})
@@ -151,7 +151,7 @@ func Test_html_type_gives_the_character_set(t *testing.T) {
 	}
 }
 
-func Test_html_empty_page(t *testing.T) {
+func TestEmptyPage(t *testing.T) {
 	module, _ := plugin.Find("html")
 	for _, page := range []any{"", plugin.Bytes{}, plugin.NewBlob("text/html", nil)} {
 		if got, err := module.Calls["text"].Scripted(newJob(t), "html", "text", page, nil); err != nil || got != "" {
@@ -160,7 +160,7 @@ func Test_html_empty_page(t *testing.T) {
 	}
 }
 
-func Test_html_text_as_a_reader_sees_it(t *testing.T) {
+func TestTextAsAReaderSeesIt(t *testing.T) {
 	module, _ := plugin.Find("html")
 	got, err := module.Calls["text"].Scripted(newJob(t), "html", "text", news, nil)
 	if err != nil {
@@ -171,7 +171,7 @@ func Test_html_text_as_a_reader_sees_it(t *testing.T) {
 	}
 }
 
-func Test_html_unknown_option(t *testing.T) {
+func TestUnknownOption(t *testing.T) {
 	module, _ := plugin.Find("html")
 	_, err := module.Calls["parse"].Scripted(newJob(t), "html", "parse", news, plugin.Options{"strict": true})
 	if code(err) != plugin.BadInput || !strings.Contains(err.Error(), `"strict"`) {

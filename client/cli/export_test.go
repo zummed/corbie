@@ -12,13 +12,13 @@ import (
 // directory held when it was submitted, a file no machine names among them.
 // It writes only the files that differ, removes none, and prints each file
 // of the directory that the tree does not hold.
-func TestExportWritesATreesFiles(t *testing.T) {
+func Test_client_export_writes_a_trees_files(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{
 		"home/hello.yaml":     hello,
 		"home/greet.js":       `return "hello, " + input.name`,
 		"home/notes/README":   "what the house is for\n",
-		"home/.corbieignore":  "notes/\n",
+		"home/.packs/a.yaml":  "notes: []\n",
 		"home/.git/HEAD":      "ref: refs/heads/main\n",
 		"home/.corbie/config": "private\n",
 	})
@@ -27,11 +27,11 @@ func TestExportWritesATreesFiles(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "copy")
 	printed := m.ok("", "run", "export", "/home", out)
-	want := regexp.MustCompile(`^\.corbieignore   written\ngreet\.js        written\nhello\.yaml      written\nnotes/README    written\n/home is at version [0-9a-f]{64}\n$`)
+	want := regexp.MustCompile(`^\.packs/a\.yaml   written\ngreet\.js        written\nhello\.yaml      written\nnotes/README    written\n/home is at version [0-9a-f]{64}\n$`)
 	if !want.MatchString(printed) {
 		t.Fatalf("the export printed:\n%s", printed)
 	}
-	for name, contents := range map[string]string{"hello.yaml": hello, "greet.js": `return "hello, " + input.name`, "notes/README": "what the house is for\n", ".corbieignore": "notes/\n"} {
+	for name, contents := range map[string]string{"hello.yaml": hello, "greet.js": `return "hello, " + input.name`, "notes/README": "what the house is for\n", ".packs/a.yaml": "notes: []\n"} {
 		if got, err := os.ReadFile(filepath.Join(out, name)); err != nil || string(got) != contents {
 			t.Errorf("the export wrote %s as %q: %v", name, got, err)
 		}
@@ -87,7 +87,7 @@ func TestExportWritesATreesFiles(t *testing.T) {
 // nothing: it ends 0 when they hold the same files. corbie run submit
 // --force marks the submit forced, which a tree that no job changed takes
 // as any other.
-func TestDiffComparesATreeWithADirectory(t *testing.T) {
+func Test_client_diff_compares_a_tree_with_a_directory(t *testing.T) {
 	m, _ := working(t, "all")
 	dir := files(t, map[string]string{"home/hello.yaml": hello, "home/greet.js": `return "hello, " + input.name`})
 	home := filepath.Join(dir, "home")

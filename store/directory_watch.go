@@ -37,9 +37,6 @@ var newWatcher = fsnotify.NewWatcher
 // what other processes write into a directory store, where a wait on the
 // store asked it to and it refused. Any other store gives nil.
 func Unreported(s Store) error {
-	if l, ok := s.(*local); ok {
-		s = l.directory
-	}
 	f, ok := s.(*directory)
 	if !ok {
 		return nil
@@ -97,7 +94,7 @@ func (w *watcher) watch(under string) func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if w.users--; w.users == 0 {
-			w.fs.Close()
+			_ = w.fs.Close()
 			w.fs = nil
 		}
 	})
@@ -166,7 +163,7 @@ func (w *watcher) event(event fsnotify.Event) {
 	case event.Has(fsnotify.Remove), event.Has(fsnotify.Rename):
 		if w.dirs[at] {
 			delete(w.dirs, at)
-			w.fs.Remove(at)
+			_ = w.fs.Remove(at)
 			return
 		}
 		w.report(at)

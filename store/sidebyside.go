@@ -89,20 +89,12 @@ func (b bounded) ReadPart(ctx context.Context, name string, from, length int64) 
 	return b.Store.ReadPart(ctx, name, from, length)
 }
 
-func (b bounded) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
+func (b bounded) Write(ctx context.Context, name string, value io.Reader, how How) (bool, error) {
 	if err := b.take(ctx); err != nil {
 		return false, err
 	}
 	defer b.free()
 	return b.Store.Write(ctx, name, value, how)
-}
-
-func (b bounded) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := b.take(ctx); err != nil {
-		return false, err
-	}
-	defer b.free()
-	return b.Store.WriteFrom(ctx, name, r)
 }
 
 func (b bounded) Copy(ctx context.Context, from, to string) (bool, error) {
@@ -121,18 +113,10 @@ func (b bounded) Delete(ctx context.Context, name string, how How) (bool, error)
 	return b.Store.Delete(ctx, name, how)
 }
 
-func (b bounded) List(ctx context.Context, under string) ([]Listed, error) {
+func (b bounded) List(ctx context.Context, under string, most int) ([]Listed, error) {
 	if err := b.take(ctx); err != nil {
 		return nil, err
 	}
 	defer b.free()
-	return b.Store.List(ctx, under)
-}
-
-func (b bounded) First(ctx context.Context, under string, n int) ([]Listed, error) {
-	if err := b.take(ctx); err != nil {
-		return nil, err
-	}
-	defer b.free()
-	return b.Store.First(ctx, under, n)
+	return b.Store.List(ctx, under, most)
 }

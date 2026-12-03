@@ -21,9 +21,15 @@ output: ${stages.summarise.output}
 
 ## Stages and order
 
-Each stage has a job. A stage that uses another stage's output runs after it, so the arrows of a flow come from its data and are not written separately. `follows:` orders two stages that pass nothing: the stage runs once each stage it names is done or skipped. Stages that do not depend on each other run at the same time. A flow with a cycle is refused, and so is a read of a stage the flow does not have or of a part a stage does not have, in a stage or in `output:`.
+Each stage has a job. The order of a flow comes from the data its stages pass, and is not written separately:
 
-A flow's `output:` is its result, filled in once every stage has settled. It reads the flow's input and its stages. A flow of one stage needs no `output:`, and gives that stage's output. A stage with `each:` is the exception: its flow writes `output:` to read the items, since reading them handles their failures.
+- A stage that uses another stage's output runs after it.
+- `follows:` orders two stages that pass nothing: the stage runs once each stage it names is done or skipped.
+- Stages that do not depend on each other run at the same time.
+
+A flow with a cycle is refused, and so is a read of a stage the flow does not have or of a part a stage does not have, in a stage or in `output:`.
+
+A flow's `output:` is its result, filled in once every stage has settled, and reads the flow's input and its stages. A flow of one stage needs no `output:`, and gives that stage's output. A stage with `each:` is the exception: its flow writes `output:` to read the items, since reading them handles their failures.
 
 ## Skipping
 
@@ -45,7 +51,7 @@ A stage that depends on a failed stage for its output or names it in `follows:`,
 
 An item that fails does not fail the flow by itself. It appears in the stage's output with its error, and the flow fails only if nothing reads that output. A stage that names it in `follows:` does not read it.
 
-To do several things for each item, the stage's job is a machine, usually another flow, which may be written in place. Each item is then an instance of its own, with its own stages, skips and failures. Nothing in a flow has a second meaning for the per-item case.
+To do several things for each item, the stage's job is a machine, usually another flow, which may be written in place. Each item is then a run of its own, with its own stages, skips and failures. Nothing in a flow has a second meaning for the per-item case.
 
 `each:` names where the items come from, one of three places, and may add `serial: true`.
 
@@ -76,7 +82,7 @@ stages:
     job: { send: { to: { at: devices/boiler }, event: set, data: { target: "${stages.forecast.output.target}" } } }
 ```
 
-- `job: { send: … }` ends `done` once the message is written. A send the receiver refuses, or that finds no run able to take it, is noted as undelivered in the flow's record and fails nothing.
+- `job: { send: … }` ends `done` once the message is written. A send the receiver refuses, or that finds no run able to take it, fails the job with the reason.
 - `job: { call: <location>, input }` starts a run of a `transient` location and waits. The job's output is that run's result. The called run is a root of its own tree's client, counts one level below the flow, and is cancelled when the calling job is cancelled.
 - `job: { call: <location>, key, input }` of a keyed location, or a call of a singleton, gives the run there the event `call`, and the job's output is that run's answer (see machine.md).
 - A call fails if the receiver refuses it, if the called run fails or ends without answering, or if no answer comes within the job's `timeout:`.

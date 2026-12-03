@@ -13,11 +13,12 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/controller"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/manual"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 )
 
 // JobArg is the argument that makes the binary run one job, as the process
@@ -50,7 +51,7 @@ func JobMain() {
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := &channel{wire: w, answers: make(chan *piece, 1)}
 	job := &plugin.Job{Context: ctx, Perms: &permission.Set{Layers: b.Layers, Scratch: b.Scratch}, Scratch: b.Scratch,
-		Wrapper: b.Wrapper, SearchPath: b.SearchPath, Secrets: b.Job.Secrets, Channel: ch, Noted: ch.noted}
+		Wrapper: b.Wrapper, SearchPath: b.SearchPath, Secrets: b.Job.Secrets, Channel: ch, Noted: ch.noted, Manual: manualPages}
 	e := newEngine(b, job, ch)
 	// A stop interrupts the script, and ends the call the script is
 	// waiting in, if it is in one: an interrupt reaches only script code.
@@ -75,13 +76,15 @@ func JobMain() {
 	result := e.run()
 	limit.Stop()
 	job.End()
-	send := func(result *instance.Result) error {
+	send := func(result *run.Result) error {
 		result.Job, result.Attempt, result.Used = b.Job.Name, b.Job.Attempt, job.Perms.Used()
 		return w.send(&piece{Op: opResult, Result: result}, nil)
 	}
 	if err := send(result); err != nil {
 		// A result that cannot be sent is sent as an error that says why.
-		send(failed(&machine.Error{Status: machine.StatusError, Error: job.Mask("the job's result cannot be sent: " + err.Error())}))
+		if err := send(failed(&machine.Error{Status: machine.StatusError, Error: job.Mask("the job's result cannot be sent: " + err.Error())})); err != nil {
+			role.Lost()
+		}
 	}
 	os.Exit(0)
 }
@@ -142,7 +145,9 @@ func (c *channel) asks(p *piece, contents io.Reader) (*piece, error) {
 // process prints, so it must know the form before the value can be
 // printed.
 func (c *channel) noted(form, names string) {
-	c.asks(&piece{Op: opForm, Value: form, Name: names}, nil)
+	if _, err := c.asks(&piece{Op: opForm, Value: form, Name: names}, nil); err != nil {
+		role.Lost()
+	}
 }
 
 func (c *channel) Emit(name string, data any) error {
@@ -200,6 +205,16 @@ func (c *channel) Define(source string, files map[string]string) (blob.Ref, erro
 }
 
 // failed makes the result of a job that failed.
-func failed(e *machine.Error) *instance.Result {
-	return &instance.Result{Status: e.Status, Error: e}
+func failed(e *machine.Error) *run.Result {
+	return &run.Result{Status: e.Status, Error: e}
+}
+
+// manualPages gives the pages of the manual the binary carries, as the
+// plugin manual gives them to a script.
+func manualPages() []plugin.ManualPage {
+	var out []plugin.ManualPage
+	for _, p := range manual.Pages() {
+		out = append(out, plugin.ManualPage{Name: p.Name, Group: p.Group, Summary: p.Summary, Text: p.Text})
+	}
+	return out
 }

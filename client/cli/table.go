@@ -52,7 +52,7 @@ a flow of one stage, and these flags set that stage's job. With a definition,
 
 func init() {
 	Commands = []Command{
-		{Name: "init", Usage: "[--store <address>] [--identity <address>] [--ceiling <list>] [--deny <entry>] [--name <name>] | store [--listen host:port] [--card [--name <name>] | --admit <card> | --join <admitted> | --remove <name> | --alone]", Summary: "create a controller, a runner and a client on this computer", Run: cmdInit, Help: `
+		{Name: "init", Usage: "[--store <address>] [--identity <address>] [--ceiling <list>] [--deny <entry>] [--name <name>] | store [--listen host:port]", Summary: "create a controller, a runner and a client on this computer", Run: cmdInit, Help: `
 It creates the three in the config directory, makes each trust the others,
 sets up the store and prints what it did. Running it again replaces the
 ceiling with the one then given.
@@ -81,31 +81,6 @@ controller; corbie start then runs it.
                              with this computer's host name given to other
                              computers
   store --listen ""          serves the directory to no other computer
-
-A store has members: computers that each hold a copy of the directory. A
-computer joins with one line, run on it:
-
-  corbie init store --card | ssh sw1 corbie init store --admit - \
-      | corbie init store --join -
-
-  store --card               prints this computer's card, named by its host
-                             name, or by --name where the card is first made
-  store --admit <card>       on a member, prints the controller's identity
-                             encrypted to that card, and the members'
-                             address; - reads the card from standard input
-  store --join <admitted>    takes what --admit printed, and makes this
-                             computer a member: corbie start then copies the
-                             members' directory into this computer's, which
-                             must be empty; - reads standard input
-  store --remove <name>      removes a member of the store, from another
-                             member
-  store --alone              makes this computer's copy the whole store, with
-                             one member, where the other members are lost;
-                             corbie start is stopped on this computer first
-
-corbie init store on a member prints the store's members: each one's name,
-its address, and whether it leads. --listen with another address there
-changes the member's address, and the other members are told it.
 
 A name that another controller has on the store is refused.
 
@@ -261,13 +236,21 @@ memory, records the file as a tree of one file, starts it, waits until the run
 ends and prints it. It reads no config and keeps nothing. It fails unless the
 run ends with status done.
 
-In this process only the runs send events, and nothing answers a ticket. When
-no run has a job, a timer, a timeout or a ticket outstanding, it prints each
-run still running and fails. It waits on a recurring timer until it is
-stopped, and a test file checks such a run with expect: { status: running }.
-Beside the run, it prints each other run that failed, and
-each run the submit or a send started at a singleton or keyed location. With --json
-it prints one value: the run, with those runs as others.
+In this process only the runs send events. When no run has a job, a timer or
+a timeout outstanding, it prints each run still running and fails, naming
+each send not delivered and each ticket a run waits on. It waits on a
+recurring timer until it is stopped, and a test file checks such a run with
+expect: { status: running }.
+
+At a terminal, and without --json, it asks for a ticket's answer when nothing
+else can move the runs, replies with it, and goes on. It reads the answer as
+JSON where it parses and as text otherwise, as corbie run reply does, and an
+empty line answers with no value. Once standard input ends, it stops as it
+does without a terminal.
+
+Beside the run, it prints each other run that failed, and each run the
+submit or a send started at a singleton or keyed location. With --json it
+prints one value: the run, with those runs as others.
 
 A singleton is started by the submit, and takes no flag of a start. A keyed
 file is refused: its runs start when an event is sent to a key.
@@ -299,8 +282,8 @@ each value with its file and line, and runs nothing. With --in as well, it
 reads the definition at its location in that directory's tree.
 
 Given directories, it reads every machine in them as corbie run submit does,
-prints each one ok or its problems and each path .corbieignore lists, and
-starts nothing. Each directory is a tree: a send or a call to one of its
+prints each one ok or its problems and each *.yaml with no type, and starts
+nothing. Each directory is a tree: a send or a call to one of its
 locations is checked against the file there and the sender's own allow: and
 deny:, and a location with no machine is printed, which fails nothing.
 
@@ -311,14 +294,15 @@ as the case expects. It fails when a machine has a problem or a case fails.
   corbie manual tests   the fields of a test file
 ` + scripts},
 		{Name: "run submit", Usage: "<directory or file> [--at <prefix>]", Summary: "record a directory or a file as a tree", Run: cmdSubmit, Help: `
-Given a directory, it records it as a tree. Each *.yaml in it and below it, but
-for .git, a test file *.test.yaml and what the directory's .corbieignore lists,
-is a machine at a location: its path under the prefix, without .yaml. It starts each singleton with no running run,
-and cancels the runs at a location whose file has gone. A changed file's
-running runs do as its update: says. A file with a problem is reported, and its
+Given a directory, it records it as a tree. Each *.yaml in it and below it
+that names its type, but for a test file *.test.yaml and those under a
+directory whose name starts with ., is a machine at a location: its path under
+the prefix, without .yaml. It starts each singleton with no running run, and
+cancels the runs at a location whose file has gone. A changed file's running
+runs do as its update: says. A file with a problem is reported, and its
 location keeps what was recorded before. It prints what it did at each
-location, each run it cancelled, and the secrets and values the files use
-that are not set.
+location, each *.yaml with no type, each run it cancelled, and the secrets and
+values the files use that are not set.
 
 Given a file, it records it as a tree of one file.
 
@@ -725,7 +709,6 @@ computer.
    .packs/<name>/.
 3. It writes each file of the pack's starter/ directory at the same path in
    the project, where no file is there and it has written none before.
-4. It adds .packs/ to the project's .corbieignore when it lacks it.
 
 It changes no other file, and no file of yours. It names each starting file
 that is there and is not as the pack starts it.

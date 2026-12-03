@@ -19,9 +19,9 @@ The detailed rules behind the [Flow overview](../flow.md). Area code: `flow`. Wh
 **R-flow-07** A flow's `output:` is its result, filled in once every stage has settled; it reads the flow's input and its stages. A flow of one stage that has no `each:`, with no `output:`, gives that stage's output, and any other flow with no `output:` ends well with no output.
 *Accept:* parity case 54. The digest flow's `output: ${stages.summarise.output}` gives the summary, and an `output:` of `${input.urls.length}` gives the number of addresses. Parity case 15. Parity case 141.
 
-**C-flow-01** Two ways of writing one reference to a stage draw the same arrow. An arrow the check misses lets a stage run before the one it reads. *Test:* `flow_reference_spellings_draw_the_same_arrow`
+**C-flow-01** Two ways of writing one reference to a stage draw the same arrow. An arrow the check misses lets a stage run before the one it reads. *Test:* `Test_flow_reference_spellings_draw_the_same_arrow`
 
-**C-flow-02** A reference to a stage the flow does not have, or to a part a stage does not have, is reported when the definition is checked, in a stage and in `output:`. The arrows come from the data, and an arrow to nothing leaves a stage waiting for ever; a part a stage does not have reads as null. *Test:* `flow_reference_to_missing_stage_is_refused`
+**C-flow-02** A reference to a stage the flow does not have, or to a part a stage does not have, is reported when the definition is checked, in a stage and in `output:`. The arrows come from the data, and an arrow to nothing leaves a stage waiting for ever; a part a stage does not have reads as null. *Test:* `Test_flow_reference_to_missing_stage_is_refused`
 
 ## Skipping
 
@@ -74,11 +74,11 @@ The detailed rules behind the [Flow overview](../flow.md). Area code: `flow`. Wh
 **R-flow-38** A flow keeps every item's result in its state, and `each:` works over lists of hundreds.
 *Accept:* `each:` over five hundred items ends well, with five hundred entries in item order.
 
-**C-flow-03** A flow's own `output:` counts as a reader of a per-item stage's output. A flow whose result is the list would otherwise fail on the first bad item, though the list with its errors is exactly what was asked for. *Test:* `flow_output_counts_as_reader_of_item_failures`
+**C-flow-03** A flow's own `output:` counts as a reader of a per-item stage's output. A flow whose result is the list would otherwise fail on the first bad item, though the list with its errors is exactly what was asked for. *Test:* `Test_flow_output_counts_as_reader_of_item_failures`
 
-**C-flow-04** A stage that follows another's emits waits for its other inputs before it takes its first item. Items otherwise start with inputs that are not ready. *Test:* `flow_following_stage_waits_for_other_inputs`
+**C-flow-04** A stage that follows another's emits waits for its other inputs before it takes its first item. Items otherwise start with inputs that are not ready. *Test:* `Test_flow_following_stage_waits_for_other_inputs`
 
-**C-flow-05** `each:` given a value that is neither a list nor a blob fails the flow with an error saying what it needs. A text or a number quietly treated as one item, or as none, hides a mistake in the expression. *Test:* `flow_each_refuses_what_is_not_a_list`
+**C-flow-05** `each:` given a value that is neither a list nor a blob fails the flow with an error saying what it needs. A text or a number quietly treated as one item, or as none, hides a mistake in the expression. *Test:* `Test_flow_each_refuses_what_is_not_a_list`
 
 ## Events
 
@@ -108,6 +108,6 @@ Uses:
 
 Used by:
 
-- **Machines.** A flow is one of the five types, and supplies the shape of its definitions, the filling-out of its short forms, its check, its step, the state a watcher is shown (R-inst-72), and its manual page.
+- **Machines.** A flow is one of the five types, and supplies the shape of its definitions, the filling-out of its short forms, its check, its step, the state a watcher is shown (R-run-72), and its manual page.
 - **Statechart, Agent.** Either may run a flow as a child, and a flow may run either.
 - **Client.** Wraps a script submitted by itself in a flow of one stage.

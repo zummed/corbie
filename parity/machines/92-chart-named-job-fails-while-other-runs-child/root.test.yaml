@@ -1,7 +1,7 @@
-# R-chart-19 and R-mach-72: the state has two named jobs, the failure nobody
+# R-statechart-19 and R-machine-72: the state has two named jobs, the failure nobody
 # takes fails the chart, and the other child is cancelled. The chart that
 # takes the failure and ends in a final state marked failed: true is in
-# failed-final.
+# .failed-final.
 test: root.yaml
 in: .
 at: /case

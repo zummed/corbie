@@ -515,11 +515,7 @@ func (p *Parser) untyped(place string, types []typed) {
 		for _, name := range Types() {
 			fields = append(fields, name+":")
 		}
-		text := fmt.Sprintf("it gives no type: a machine writes one of %s with its name, or takes it from a file it includes", strings.Join(fields, ", "))
-		if place == "" {
-			text += p.noMachine()
-		}
-		p.Problem(place, "%s", text)
+		p.Problem(place, "it gives no type: a machine writes one of %s with its name, or takes it from a file it includes", strings.Join(fields, ", "))
 		return
 	}
 	var each []string

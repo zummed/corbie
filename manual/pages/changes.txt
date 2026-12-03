@@ -5,6 +5,117 @@ Each section lists what changed after one release, the newest first.
 compatible before version 1: a file or a command written the old way is
 refused.
 
+After 0.49.0
+------------
+
+A served directory has one computer. `corbie init store` refuses `--card`,
+`--admit`, `--join`, `--remove` and `--alone` as flags it does not know. A
+store with members is made again, as a served directory on one computer or as
+a bucket.
+
+- A served directory's address is `corbie://host:port`, and an address with a
+  comma is refused.
+- `corbie init store --json` prints `served` alone, with no `name` and no
+  `members`.
+- Corbie reads nothing in `<config>/member/`, which can be deleted.
+
+A send job whose event is not delivered fails, with the reason, and is not
+tried again. A flow whose stage sends to a location with nothing recorded
+fails, unless it reads that stage's failure.
+
+- A send job that is not delivered fails with `the event <name> sent to
+  <address> was not delivered: <reason>`.
+- A call job that is not delivered fails with `the call to <address> was not
+  delivered: <reason>`.
+- A call of a keyed location with no key gives the reason `<location> is
+  keyed: a send to it names a key, as <location>#<key>`.
+- A run whose `receive:` does not list a caller gives the reason `<location>
+  does not receive a call from <caller>`, at a keyed location and a
+  singleton as at a transient one.
+- A client's send that its ceiling refuses has `denied` in its receipt, with
+  what was refused, the layer and the fix, as a client's call has.
+- An event that moves on from a run that has ended to another run is not
+  delivered when its message would be larger than 256 KiB.
+- A `send:` action that is not delivered adds a note step to the sender's
+  record, `the event <name> sent to <address> was not delivered: <reason>`.
+  So does one to the address of a call the run has answered or never took.
+- A call job whose called run does not start fails with `the call to
+  <address> was not delivered: <reason>`.
+
+A `*.yaml` file in a tree is a machine when it names its type, in itself or
+in a file it includes, and no directory above it has a name starting with
+`.`. Corbie reads no `.corbieignore`: delete it, and give each machine its
+type.
+
+- A file with no type, such as a base file or a data table, has no location.
+  `corbie run submit` and `corbie test` print it as `no type: <path>`.
+- A machine under a directory whose name starts with `.` has no location.
+  Move it out of that directory to keep its location.
+- `corbie run submit --json` and a gateway's answer give these files as
+  `no_type`.
+- `corbie add` writes no `.corbieignore`. `.packs/` starts with `.`, so
+  none of its files has a location.
+
+A job that runs one of Corbie's commands is written with `command:`:
+`command: export`, `command: submit`, `command: ls` or `command: show`. A job
+written with `client:` is refused: write `command:` in its place. A hook reads
+the command as `job.command`.
+
+A toolkit answers `{ do: open }` with `{ instructions, tools }`, and
+`server.toolkit` of the `mcp` plugin does the same. A toolkit's job that
+answers an open with `entries` is refused: write `tools` in its place. In a
+carried conversation, an open list is `{ toolkit, tools, stored, blob }` and a
+task is `{ toolkit, tool, args, state }`.
+
+A script reads its run's ID as `job.run.id`: rename `job.instance`. A message
+in the store names its run as `run`, so a store made by an older Corbie is
+made again.
+
+A Go program's `Start`, `Submit`, `RemoveTree`, `Cancel`, `Send`, `Reply` and
+each setting of a secret or a value give a `client.Sent`, not the message's
+name. `Sent.Run` is the run a start started, or the run a cancel, a reply or
+a send names.
+
+- `Sent.Wait` gives the controller's answer as a `run.Receipt`, a
+  `*client.Refused` for a message the controller refused, or
+  `client.ErrNotTaken`. It replaces `WaitReceipt`.
+- `Client.Interval` is how long a wait looks again, a second by default.
+  `Export` takes no interval.
+
+`corbie run send` refused by the client's ceiling prints `by:` and `fix:`
+lines under `refused:`, as `corbie run start` does. A start refused in the UI
+shows the same lines, or the definition's problems. `run.Receipt.Text` and the
+error of a `*client.Refused` give these lines.
+
+`corbie run start --json` prints `{"taken": true, "id": "<id>"}`, and for a
+refused start `{"taken": false, "refused": "<reason>", "id": "<id>"}`, as the
+gateway answers a start. With `--wait` or `--watch`, a start that is taken
+prints the run, as before. A Go program reads each as a `client.RunReceipt`.
+
+- `corbie run cancel <location> --json` prints a list of the same, one for
+  each run it cancelled, in place of lines of text.
+- With no run running at the location, `corbie run cancel <location>` says
+  `no run of this client's is running at <location>` on standard error, and
+  with `--json` prints `[]`.
+
+At a terminal, and without `--json`, `corbie test` asks for a ticket's answer
+when nothing else can move its runs, replies with it, and goes on. Without a
+terminal, with `--json`, or once standard input ends, it stops and fails
+when a run waits on a ticket. It waited until it was stopped.
+
+- Below the line that each run still running waits on an event, `corbie
+  test` prints `the run <id> waits on the ticket <name>: without --json,
+  corbie test asks for its answer at a terminal, and a test file gives it
+  with reply: <name>`.
+- `cli.Run` takes, after standard input, whether it is a terminal a person
+  types at.
+- `client.Local.Unanswered` gives each ticket a running run waits on.
+- `client.Local.Still` is gone. `Local.Idle` is the one rule for when nothing
+  but a message can move any run, and a run that waits on a ticket is idle.
+- `client.NewTest` gives the `Local` that `corbie test` and a test file run
+  in: its ceilings allow everything, and its controller sends a job to any
+  runner.
+
 After 0.47.0
 ------------
 

@@ -71,7 +71,9 @@ func Parse(text string) (Source, error) {
 			root = filepath.Dir(root)
 		}
 		src.Repo = root
-		src.Path, _ = filepath.Rel(root, abs)
+		if src.Path, err = filepath.Rel(root, abs); err != nil {
+			return src, err
+		}
 		src.Name = filepath.Base(abs)
 	default:
 		parts := strings.Split(strings.Trim(at, "/"), "/")
@@ -113,9 +115,7 @@ type Report struct {
 // .packs, and that of each pack of the same source that the pack's files
 // name. It writes each starting file that is not there and that it has not
 // written before, with each word set written in place of itself in the
-// file's path and text. It adds .packs/
-// to the project's .corbieignore when it lacks it. It changes no other
-// file.
+// file's path and text. It changes no other file.
 func Add(project string, src Source, words map[string]string) (Report, error) {
 	var rep Report
 	dir, commit, done, err := fetch(src)
@@ -177,9 +177,7 @@ func Add(project string, src Source, words map[string]string) (Report, error) {
 			rep.Differ = append(rep.Differ, rel)
 		}
 	}
-	for _, rel := range rep.Started {
-		before = append(before, rel)
-	}
+	before = append(before, rep.Started...)
 	slices.Sort(before)
 	for _, p := range packs {
 		to := filepath.Join(project, Dir, p.name)
@@ -208,7 +206,7 @@ func Add(project string, src Source, words map[string]string) (Report, error) {
 		}
 		rep.Packs = append(rep.Packs, w)
 	}
-	return rep, list(filepath.Join(project, ".corbieignore"))
+	return rep, nil
 }
 
 // Added gives the source and the words of each pack in a project that a
@@ -341,7 +339,7 @@ func fetch(src Source) (dir, commit string, done func(), err error) {
 	if err != nil {
 		return "", "", nil, err
 	}
-	done = func() { os.RemoveAll(tmp) }
+	done = func() { _ = os.RemoveAll(tmp) }
 	ref := src.Ref
 	if ref == "" {
 		ref = "HEAD"
@@ -495,22 +493,6 @@ func copyPack(from, to string) error {
 		}
 		return os.WriteFile(filepath.Join(to, rel), text, 0o644)
 	})
-}
-
-// list adds .packs/ to a .corbieignore that does not hold it.
-func list(name string) error {
-	text, err := os.ReadFile(name)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	line := Dir + "/"
-	if slices.Contains(strings.Split(string(text), "\n"), line) {
-		return nil
-	}
-	if len(text) > 0 && !bytes.HasSuffix(text, []byte("\n")) {
-		line = "\n" + line
-	}
-	return os.WriteFile(name, append(text, line+"\n"...), 0o644)
 }
 
 func sorted[V any](m map[string]V) []string {

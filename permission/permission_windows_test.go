@@ -4,7 +4,7 @@ import "testing"
 
 func windowsSet(layers ...Layer) *Set { return &Set{Layers: layers, Scratch: `C:\scratch\job`} }
 
-func Test_perm_windows_path_has_a_drive(t *testing.T) {
+func Test_permission_windows_path_has_a_drive(t *testing.T) {
 	for _, c := range []struct {
 		entry, kind, value string
 		want               bool
@@ -39,7 +39,7 @@ func Test_perm_windows_path_has_a_drive(t *testing.T) {
 // A path is the same file in any case, and a program's name is the same
 // program with .exe or without: a deny entry written one way refuses the
 // others.
-func Test_perm_windows_name_in_any_case(t *testing.T) {
+func Test_permission_windows_name_in_any_case(t *testing.T) {
 	deny := Layer{Name: "the layer", Allow: []string{"all"}, Deny: []string{"fs.write:C:/x/secret/**", "exec:powershell", "exec:C:/Tools/run.exe"}}
 	for kind, values := range map[string][]string{
 		Write: {"C:/x/secret/a", "C:/X/SECRET/a", "c:/x/Secret/a"},
@@ -61,7 +61,7 @@ func Test_perm_windows_name_in_any_case(t *testing.T) {
 	}
 }
 
-func Test_perm_windows_scratch_written_relative(t *testing.T) {
+func TestWindowsScratchWrittenRelative(t *testing.T) {
 	r := windowsSet(allow()).Check(Write, "C:/scratch/job/out/a.txt")
 	if r == nil || r.What != "fs.write:out/a.txt" {
 		t.Fatalf("a refusal in the scratch directory says %v", r)
@@ -93,7 +93,7 @@ func TestProgramFiles(t *testing.T) {
 
 // A location is a name in the store and not a path on the disk: on Windows
 // too, case counts and no drive is read into it.
-func Test_perm_location_is_not_a_path(t *testing.T) {
+func Test_permission_location_is_not_a_path(t *testing.T) {
 	s := windowsSet(Layer{Name: "the layer", Allow: []string{"all"}, Deny: []string{"send:/home/boiler"}})
 	if s.Check(Send, "/home/boiler") == nil {
 		t.Fatal("a denied location passed")

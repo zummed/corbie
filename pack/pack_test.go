@@ -60,7 +60,7 @@ func add(t *testing.T, project, source string, words map[string]string) Report {
 	return rep
 }
 
-func Test_pack_add_writes_the_pack_and_its_starting_files(t *testing.T) {
+func TestAddWritesThePackAndItsStartingFiles(t *testing.T) {
 	from, project := packs(t), t.TempDir()
 	rep := add(t, project, filepath.Join(from, "notes"), map[string]string{"TEAM": "ops"})
 	if read(t, filepath.Join(project, ".packs/notes/chat/post.yaml")) == "" || read(t, filepath.Join(project, ".packs/shared/format.js")) != "return input\n" {
@@ -78,15 +78,15 @@ func Test_pack_add_writes_the_pack_and_its_starting_files(t *testing.T) {
 	if want := []string{"ops/notes/chat/post.yaml", "ops/notes/ops.yaml"}; !slices.Equal(rep.Started, want) || len(rep.Differ) != 0 {
 		t.Fatalf("started %v, differ %v", rep.Started, rep.Differ)
 	}
-	if got := read(t, filepath.Join(project, ".corbieignore")); got != ".packs/\n" {
-		t.Fatalf(".corbieignore is %q", got)
+	if _, err := os.Stat(filepath.Join(project, ".corbieignore")); err == nil {
+		t.Fatal("a .corbieignore is written")
 	}
 	if len(rep.Packs) != 2 || rep.Packs[1].Needed != "notes" {
 		t.Fatalf("the packs written are %+v", rep.Packs)
 	}
 }
 
-func Test_pack_add_again_rewrites_the_pack_and_no_file_of_the_project(t *testing.T) {
+func TestAddAgainRewritesThePackAndNoFileOfTheProject(t *testing.T) {
 	from, project := packs(t), t.TempDir()
 	words := map[string]string{"TEAM": "ops"}
 	add(t, project, filepath.Join(from, "notes"), words)
@@ -94,7 +94,7 @@ func Test_pack_add_again_rewrites_the_pack_and_no_file_of_the_project(t *testing
 		"ops/notes/ops.yaml":          "statechart: mine\n",
 		".packs/notes/chat/post.yaml": "changed\n",
 		".packs/notes/stale.yaml":     "stale\n",
-		".corbieignore":               "people.yaml\n.packs/\n",
+		".corbieignore":               "people.yaml",
 	})
 	rep := add(t, project, filepath.Join(from, "notes"), words)
 	if read(t, filepath.Join(project, "ops/notes/ops.yaml")) != "statechart: mine\n" {
@@ -109,12 +109,14 @@ func Test_pack_add_again_rewrites_the_pack_and_no_file_of_the_project(t *testing
 	if _, err := os.Stat(filepath.Join(project, ".packs/notes/stale.yaml")); err == nil {
 		t.Fatal("a file the pack no longer holds is left")
 	}
-	if got := read(t, filepath.Join(project, ".corbieignore")); got != "people.yaml\n.packs/\n" {
+	if got := read(t, filepath.Join(project, ".corbieignore")); got != "people.yaml" {
 		t.Fatalf(".corbieignore is %q", got)
 	}
 	// A starting file a person removed is not written again, and one the
 	// pack gained is.
-	os.Remove(filepath.Join(project, "ops/notes/chat/post.yaml"))
+	if err := os.Remove(filepath.Join(project, "ops/notes/chat/post.yaml")); err != nil {
+		t.Fatal(err)
+	}
 	write(t, from, map[string]string{"notes/starter/TEAM/notes/files/get.yaml": "include: .packs/notes/chat/post.yaml\n"})
 	rep = add(t, project, filepath.Join(from, "notes"), words)
 	if _, err := os.Stat(filepath.Join(project, "ops/notes/chat/post.yaml")); err == nil || !slices.Equal(rep.Started, []string{"ops/notes/files/get.yaml"}) {
@@ -126,7 +128,7 @@ func Test_pack_add_again_rewrites_the_pack_and_no_file_of_the_project(t *testing
 	}
 }
 
-func Test_pack_add_refuses_a_word_not_set_or_not_held(t *testing.T) {
+func TestAddRefusesAWordNotSetOrNotHeld(t *testing.T) {
 	from := packs(t)
 	src, _ := Parse(filepath.Join(from, "notes"))
 	if _, err := Add(t.TempDir(), src, nil); err == nil || !strings.Contains(err.Error(), "takes TEAM: add --set TEAM=<name>") {
@@ -155,7 +157,7 @@ func Test_pack_add_refuses_a_word_not_set_or_not_held(t *testing.T) {
 	}
 }
 
-func Test_pack_parse_reads_a_repository_a_path_and_a_ref(t *testing.T) {
+func TestParseReadsARepositoryAPathAndARef(t *testing.T) {
 	for text, want := range map[string]Source{
 		"github.com/owner/packs/notes":                  {Repo: "https://github.com/owner/packs", Path: "notes", Name: "notes"},
 		"github.com/owner/packs/chat/notes@v0.4.0":      {Repo: "https://github.com/owner/packs", Path: "chat/notes", Ref: "v0.4.0", Name: "notes"},
@@ -178,7 +180,7 @@ func Test_pack_parse_reads_a_repository_a_path_and_a_ref(t *testing.T) {
 
 // A pack is read from a git repository at a branch, and the commit is
 // recorded.
-func Test_pack_add_reads_a_branch_of_a_repository(t *testing.T) {
+func TestAddReadsABranchOfARepository(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not on PATH")
 	}

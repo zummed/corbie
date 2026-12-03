@@ -71,10 +71,10 @@ func (j *Job) FileBlob(path, typ string) (*Blob, error) {
 	}
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		file.Close()
+		_ = file.Close()
 		return nil, Errorf(BadInput, "%s is not a file", path)
 	}
-	j.OnEnd(func() { file.Close() })
+	j.OnEnd(func() { _ = file.Close() })
 	if typ = blob.Media(typ); typ == "" {
 		typ = TypeOf(path)
 	}

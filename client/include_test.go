@@ -14,7 +14,7 @@ import (
 // before a later one's.
 func TestIncludeGivesAFilesFields(t *testing.T) {
 	stage := func(n int) string { return fmt.Sprintf("{ job: { script: ./add.js, input: { n: %d } } }", n) }
-	r := run(t, local(t), `
+	r := runToEnd(t, local(t), `
 		flow: sums
 		stages:
 		  include: [./first.yaml, ./second.yaml]
@@ -189,7 +189,7 @@ func TestIncludeLeavesDataAlone(t *testing.T) {
 // An included file is read as a definition is: a number is a number, a value
 // YAML would read as a date stays the text written, and an empty file is
 // refused, as an empty definition is.
-func Test_mach_included_file_is_read_as_a_definition_is(t *testing.T) {
+func Test_machine_included_file_is_read_as_a_definition_is(t *testing.T) {
 	def := "flow: f\nstages: { include: ./stages.yaml }\n"
 	d := draft(t, def, map[string]string{
 		"add.js":      scripts["add.js"],
@@ -212,7 +212,7 @@ func Test_mach_included_file_is_read_as_a_definition_is(t *testing.T) {
 
 // What is wrong with an include: is said at the include:, and what is wrong in
 // an included file names that file.
-func Test_mach_include_problems_name_the_file(t *testing.T) {
+func Test_machine_include_problems_name_the_file(t *testing.T) {
 	for name, c := range map[string]struct {
 		def   string
 		files map[string]string
@@ -244,7 +244,7 @@ func Test_mach_include_problems_name_the_file(t *testing.T) {
 // Files that each include the next twice would grow past what anyone could
 // hold, and leading back to themselves is not what they do. They are refused
 // at once.
-func Test_mach_includes_are_limited(t *testing.T) {
+func Test_machine_includes_are_limited(t *testing.T) {
 	files := map[string]string{"a.js": "return 1", "f40.yaml": "one: { job: ./a.js }\n"}
 	for i := 0; i < 40; i++ {
 		files[fmt.Sprintf("f%d.yaml", i)] = fmt.Sprintf("a: { job: { machine: { flow: i, stages: { include: ./f%d.yaml } } } }\nb: { job: { machine: { flow: i, stages: { include: ./f%d.yaml } } } }\n", i+1, i+1)
@@ -261,7 +261,7 @@ func Test_mach_includes_are_limited(t *testing.T) {
 
 // A machine a script makes may include the files it gives.
 func TestIncludeInAMachineMadeWhileRunning(t *testing.T) {
-	r := run(t, local(t), "flow: maker\nstages:\n  make: { job: ./make.js }\n  run: { job: { machine: \"${stages.make.output}\" } }\noutput: ${stages.run.output}\n", map[string]string{"make.js": `
+	r := runToEnd(t, local(t), "flow: maker\nstages:\n  make: { job: ./make.js }\n  run: { job: { machine: \"${stages.make.output}\" } }\noutput: ${stages.run.output}\n", map[string]string{"make.js": `
 		return machines.define("flow: made\nstages: { include: ./kit/s.yaml }\noutput: ${stages.one.output}\n",
 			{ files: { "./kit/s.yaml": "one: { job: ./run.js }\n", "./kit/run.js": "return 7" } })
 	`}, nil)
@@ -300,7 +300,7 @@ func parseFamily(t *testing.T, files map[string]string) *machine.Draft {
 // The definition is written out before it is stored: mappings merged at every
 // depth, lists and texts given their included items, and each value kept with
 // its file and line.
-func Test_mach_written_out_keeps_file_and_line(t *testing.T) {
+func Test_machine_written_out_keeps_file_and_line(t *testing.T) {
 	d := parseFamily(t, family)
 	want := `agent: family                                # family.yaml:1
 model:
@@ -338,7 +338,7 @@ system: |-                                   # style.md:1
 // In a mapping, include: merges at every depth. What the including file writes
 // wins, a list or a text it writes replaces the included one whole, a value of
 // another kind wins whole, and a file reached by two routes counts once.
-func Test_mach_include_merges_at_every_depth(t *testing.T) {
+func Test_machine_include_merges_at_every_depth(t *testing.T) {
 	files := map[string]string{
 		"family.yaml": `agent: family
 include: [./a.yaml, ./b.yaml]
@@ -392,7 +392,7 @@ limits: { turns: 3 }
 // Inside a list, an item { include: <file> } is replaced by the file's list or
 // value, and { include: <file>#<path> } by the value at that path. Data is
 // left as it is written.
-func Test_mach_include_splices_into_a_list(t *testing.T) {
+func Test_machine_include_splices_into_a_list(t *testing.T) {
 	d := draft(t, `
 		flow: f
 		allow:
@@ -494,7 +494,7 @@ func TestIncludeFromAFileInADirectory(t *testing.T) {
 
 // A text may be a list of pieces, each a text or { include: … }, joined by one
 // empty line, and { include: <file> } alone is a text of one piece.
-func Test_mach_text_is_joined_from_pieces(t *testing.T) {
+func Test_machine_text_is_joined_from_pieces(t *testing.T) {
 	files := map[string]string{"intro.md": "Be brief.\n\nBe kind.\n", "base.yaml": "words: { closing: Thank you. }\n",
 		"trail.md": "Line one.\n\n\n\n", "lead.md": "\n\nLead.\n"}
 	for def, want := range map[string]string{
@@ -517,12 +517,12 @@ func Test_mach_text_is_joined_from_pieces(t *testing.T) {
 
 // ${…} in an included text is an expression, checked with the definition and
 // filled in at run time, and ${'${'} is a literal ${.
-func Test_mach_included_text_holds_expressions(t *testing.T) {
+func Test_machine_included_text_holds_expressions(t *testing.T) {
 	_, err := machineParse("flow: f\nstages: { one: { job: ./a.js } }\ntitle: { include: ./t.md }\n", map[string]string{"t.md": "On ${input.topic +}", "a.js": "return 1"})
 	if err == nil || !strings.Contains(err.Error(), "title: in ${input.topic +}") {
 		t.Errorf("a mistake in an included text gave: %v", err)
 	}
-	r := run(t, local(t), "flow: f\ntitle: { include: ./t.md }\nstages: { one: { job: { script: ./a.js, input: \"${'${'}x}\" } } }\noutput: ${stages.one.output}\n",
+	r := runToEnd(t, local(t), "flow: f\ntitle: { include: ./t.md }\nstages: { one: { job: { script: ./a.js, input: \"${'${'}x}\" } } }\noutput: ${stages.one.output}\n",
 		map[string]string{"t.md": "On ${input.topic}", "a.js": "return input"}, map[string]any{"topic": "bees"})
 	check(t, r.Status, r.Output, "done", `"${x}"`)
 	if r.Title != "On bees" {
@@ -532,7 +532,7 @@ func Test_mach_included_text_holds_expressions(t *testing.T) {
 
 // What a definition runs has a hash: moving a line changes nothing, and
 // changing a piece it includes changes it.
-func Test_mach_hash_leaves_out_lines(t *testing.T) {
+func Test_machine_hash_leaves_out_lines(t *testing.T) {
 	before := parseFamily(t, family).Hash()
 	moved := map[string]string{"family.yaml": family["family.yaml"], "base.yaml": "# a comment\n\n" + family["base.yaml"], "style.md": family["style.md"]}
 	if parseFamily(t, moved).Hash() != before {

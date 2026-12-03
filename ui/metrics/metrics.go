@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 )
 
 // A List is every run whose status the UI may read, as last read.
@@ -44,7 +44,7 @@ func Handler(list List) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		fmt.Fprint(w, Text(runs, time.Now()))
+		_, _ = fmt.Fprint(w, Text(runs, time.Now()))
 	})
 }
 
@@ -72,7 +72,7 @@ func Text(runs []*client.Run, at time.Time) string {
 		}
 		add("corbie_runs", append(status, kind...), 1, sum)
 		switch r.Status {
-		case instance.Running:
+		case run.Running:
 			add("corbie_waiting", append([][2]string{{"on", "jobs"}}, kind...), float64(r.Jobs), sum)
 			add("corbie_waiting", append([][2]string{{"on", "timers"}}, kind...), float64(r.Timers), sum)
 			add("corbie_waiting", append([][2]string{{"on", "tickets"}}, kind...), float64(len(r.Tickets)), sum)

@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"slices"
@@ -79,13 +80,39 @@ func WriteTrust(ctx context.Context, s store.Store, ctl *Identity, t Trust) erro
 	if err != nil {
 		return err
 	}
-	_, err = s.Write(ctx, name, data, store.Overwrite)
+	_, err = s.Write(ctx, name, bytes.NewReader(data), store.Overwrite)
 	return err
+}
+
+// TrustOwn writes the controller's trust of its own runner and client: the
+// runner's with no ceiling, the client's with the ceiling and at:/**, so
+// the client may submit a tree at any prefix. A name stays tied to the key
+// it was first trusted with, and both are read and checked before either
+// is written.
+func TrustOwn(ctx context.Context, s store.Store, ctl *Identity, runner, client Card, ceiling permission.Layer) error {
+	clientCeiling := ceiling
+	clientCeiling.Allow = append(slices.Clone(ceiling.Allow), permission.At+":/**")
+	trusted := []Trust{{Card: runner}, {Card: client, Ceiling: clientCeiling}}
+	for _, t := range trusted {
+		old, err := ReadTrust(ctx, s, ctl.Card, t.Card.Name)
+		if err != nil {
+			return err
+		}
+		if _, err := Take(old, t.Card, "", false); err != nil {
+			return err
+		}
+	}
+	for _, t := range trusted {
+		if err := WriteTrust(ctx, s, ctl, t); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ListTrust reads everything a controller holds about other parties.
 func ListTrust(ctx context.Context, s store.Store, ctl Card) ([]Trust, error) {
-	listed, err := s.List(ctx, store.TrustList(ctl.Name))
+	listed, err := s.List(ctx, store.TrustList(ctl.Name), 0)
 	if err != nil {
 		return nil, err
 	}

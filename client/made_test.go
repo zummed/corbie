@@ -44,7 +44,7 @@ func contained(t *testing.T, ceiling ...string) *client.Local {
 // its run ended.
 func runMade(t *testing.T, l *client.Local, text string) *client.Run {
 	t.Helper()
-	return run(t, l, maker, makes, map[string]any{"text": text})
+	return runToEnd(t, l, maker, makes, map[string]any{"text": text})
 }
 
 // failedAtLimit says a run failed for a step past a limit, in the job go.
@@ -58,12 +58,12 @@ func failedAtLimit(t *testing.T, r *client.Run) {
 
 // Each of them fails the machine that holds it. The run goes on and ends
 // failed, and another run ends done.
-func Test_ctl_made_step_past_a_limit_fails_that_machine(t *testing.T) {
+func Test_controller_made_step_past_a_limit_fails_that_machine(t *testing.T) {
 	l := contained(t)
 	for _, h := range hostile {
 		t.Run(h.name, func(t *testing.T) {
 			failedAtLimit(t, runMade(t, l, fmt.Sprintf("flow: bad\nstages:\n  a: { job: ./step.js }\noutput: ${%s}\n", h.expr)))
-			other := run(t, l, "flow: other\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output.n}\n",
+			other := runToEnd(t, l, "flow: other\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output.n}\n",
 				map[string]string{"add.js": scripts["add.js"]}, nil)
 			check(t, other.Status, other.Output, "done", `2`)
 		})
@@ -72,7 +72,7 @@ func Test_ctl_made_step_past_a_limit_fails_that_machine(t *testing.T) {
 
 // Wherever a made definition holds an expression, it is read in the step's
 // process.
-func Test_ctl_made_step_limits_hold_at_every_place(t *testing.T) {
+func Test_controller_made_step_limits_hold_at_every_place(t *testing.T) {
 	places := []struct{ name, text string }{
 		{"output", "flow: m\nstages:\n  a: { job: ./step.js }\noutput: ${X}\n"},
 		{"when", "flow: m\nstages:\n  a: { job: ./step.js, when: \"${X}\" }\n"},
@@ -96,7 +96,7 @@ func Test_ctl_made_step_limits_hold_at_every_place(t *testing.T) {
 
 // A definition a script stored as a blob of the type is made as any other,
 // and what takes twice as long with each part stops at the step's time.
-func Test_ctl_made_step_of_a_definition_stored_as_a_blob(t *testing.T) {
+func Test_controller_made_step_of_a_definition_stored_as_a_blob(t *testing.T) {
 	l := contained(t)
 	files := map[string]string{"make.js": `
 		const stored = machines.define("flow: m\nstages:\n  a: { job: ./step.js }\n", { files: { "./step.js": "return 1" } })
@@ -112,14 +112,14 @@ func Test_ctl_made_step_of_a_definition_stored_as_a_blob(t *testing.T) {
 		  go: { job: { machine: "${stages.make.output}" } }
 	`
 	for _, expr := range []string{hostile[0].expr, strings.Repeat("1&&", 40) + "input", strings.Repeat("(a=", 40) + "1" + strings.Repeat(")=>1", 40)} {
-		failedAtLimit(t, run(t, l, stored, files, map[string]any{"expr": expr}))
+		failedAtLimit(t, runToEnd(t, l, stored, files, map[string]any{"expr": expr}))
 	}
 }
 
 // A statechart made while running waits as any other does, across steps of
 // their own: on a ticket, on an event from its parent's client, and on a
 // timer.
-func Test_ctl_made_statechart_waits_across_steps(t *testing.T) {
+func Test_controller_made_statechart_waits_across_steps(t *testing.T) {
 	l := contained(t)
 	id, err := l.Run(ctx, draft(t, `
 		statechart: holder
@@ -176,7 +176,7 @@ states:
 }
 
 // An agent made while running goes turn by turn, each in a step of its own.
-func Test_ctl_made_agent_works_as_any_other(t *testing.T) {
+func Test_controller_made_agent_works_as_any_other(t *testing.T) {
 	m := newModel(t, calls("call_1", "add", `{"n": 41}`), says("It is 42."))
 	l := contained(t, "all")
 	text := "agent: sums\nmodel: { name: test-model, service: anthropic, address: " + m.URL + ", secret: TEST_KEY }\nprompt: what is 41 plus one?\n" +
@@ -199,9 +199,9 @@ func Test_ctl_made_agent_works_as_any_other(t *testing.T) {
 
 // The machine above a machine that passed a limit is told of it as of any
 // failed job, and acts on it.
-func Test_ctl_made_step_past_a_limit_is_an_ordinary_failure(t *testing.T) {
+func Test_controller_made_step_past_a_limit_is_an_ordinary_failure(t *testing.T) {
 	l := contained(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		statechart: holder
 		input: { text: any }
 		initial: making

@@ -210,7 +210,7 @@ func (j *Job) Give(form, typ, what string, fill func(w io.Writer) error) (any, e
 		if err != nil {
 			return nil, fileError(err, "the job's scratch directory")
 		}
-		j.OnEnd(func() { file.Close() })
+		j.OnEnd(func() { _ = file.Close() })
 		if err := fill(file); err != nil {
 			var known *Error
 			if errors.As(err, &known) {
@@ -307,7 +307,7 @@ func ParseJSON(data []byte) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := dec.ReadToken(); err != io.EOF {
+	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		if err == nil {
 			err = errors.New("there is more after the value")
 		}

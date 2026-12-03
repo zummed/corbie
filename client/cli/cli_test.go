@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -32,11 +33,19 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	os.Setenv("XDG_CONFIG_HOME", home)
-	os.Unsetenv("CORBIE_CONFIG")
-	os.Unsetenv("CORBIE_STORE")
+	if err := os.Setenv("XDG_CONFIG_HOME", home); err != nil {
+		panic(err)
+	}
+	if err := os.Unsetenv("CORBIE_CONFIG"); err != nil {
+		panic(err)
+	}
+	if err := os.Unsetenv("CORBIE_STORE"); err != nil {
+		panic(err)
+	}
 	status := m.Run()
-	os.RemoveAll(home)
+	if err := os.RemoveAll(home); err != nil {
+		panic(err)
+	}
 	os.Exit(status)
 }
 
@@ -63,7 +72,7 @@ func (m machine) runFor(limit time.Duration, stdin string, args ...string) (int,
 	ctx, cancel := context.WithCancel(context.Background())
 	defer time.AfterFunc(limit, cancel).Stop()
 	defer cancel()
-	status := cli.Run(ctx, full, strings.NewReader(stdin), &out, &said)
+	status := cli.Run(ctx, cli.Commands, full, strings.NewReader(stdin), false, &out, &said)
 	return status, out.String(), said.String()
 }
 
@@ -88,8 +97,12 @@ func (m machine) recorded(file string, flags ...string) string {
 func files(t *testing.T, contents map[string]string) string {
 	dir := t.TempDir()
 	for name, text := range contents {
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
-		os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return dir
 }
@@ -131,7 +144,7 @@ func TestTestNeedsNothingSetUp(t *testing.T) {
 
 // With --json, corbie test prints one value: its run, with each other run it
 // shows as others.
-func TestTestPrintsOneValueInJSON(t *testing.T) {
+func Test_client_test_prints_one_value_in_json(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{
 		// The flow waits for the keyed run's answer, so that run is there
@@ -167,7 +180,7 @@ func TestAScriptFileIsSubmittedAsItIs(t *testing.T) {
 
 // A script file given --files loads them, each path read as a job's files:
 // reads it, and runs alone.
-func TestAScriptFileLoadsItsFiles(t *testing.T) {
+func Test_client_a_script_file_loads_its_files(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{"sub/double.js": `return require("./lib.js").double(input.n)`,
 		"sub/lib.js": `exports.double = (n) => n * 2`})
@@ -184,7 +197,7 @@ func TestAScriptFileLoadsItsFiles(t *testing.T) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chdir(from)
+	defer func() { _ = os.Chdir(from) }()
 	for _, given := range []string{"./lib.js", "sub/lib.js"} {
 		if out := m.ok("", "test", "sub/double.js", "--files", given, "--input", `{"n": 21}`, "--json"); !strings.Contains(out, `"output":42`) {
 			t.Fatalf("a script in sub/ given --files %s printed %s", given, out)
@@ -217,7 +230,7 @@ func TestInitRunSubmitStart(t *testing.T) {
 		ctx, stop = context.WithCancel(context.Background())
 		go func() {
 			var out, said bytes.Buffer
-			roles <- cli.Run(ctx, []string{"start", "controller", "--interval", "200ms", "runner", "--interval", "200ms", "--config", m.config}, strings.NewReader(""), &out, &said)
+			roles <- cli.Run(ctx, cli.Commands, []string{"start", "controller", "--interval", "200ms", "runner", "--interval", "200ms", "--config", m.config}, strings.NewReader(""), false, &out, &said)
 		}()
 	}
 	start()
@@ -564,7 +577,7 @@ func controllerOn(t *testing.T) (machine, string) {
 	return ctl, storeDir
 }
 
-func Test_id_enrol_pipe_output_is_only_what_next_step_reads(t *testing.T) {
+func Test_identity_enrol_pipe_output_is_only_what_next_step_reads(t *testing.T) {
 	ctl, storeDir := controllerOn(t)
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	_, card, said := laptop.run("", "runner", "card", "--name", "laptop")
@@ -584,20 +597,24 @@ func Test_id_enrol_pipe_output_is_only_what_next_step_reads(t *testing.T) {
 	}
 }
 
-func Test_id_enrol_prints_nothing_when_trust_not_written(t *testing.T) {
+func Test_identity_enrol_prints_nothing_when_trust_not_written(t *testing.T) {
 	ctl, storeDir := controllerOn(t)
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	_, card, _ := laptop.run("", "runner", "card", "--name", "laptop")
 	// The store goes out of reach: a file stands where its directory was.
-	os.RemoveAll(storeDir)
-	os.WriteFile(storeDir, []byte("not a directory"), 0o600)
+	if err := os.RemoveAll(storeDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(storeDir, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	status, out, _ := ctl.run(card, "controller", "enrol", "-")
 	if status == 0 || out != "" {
 		t.Fatalf("with the store out of reach enrol ended %d and printed %q", status, out)
 	}
 }
 
-func Test_id_enrol_refuses_the_controllers_own_name(t *testing.T) {
+func Test_identity_enrol_refuses_the_controllers_own_name(t *testing.T) {
 	ctl, storeDir := controllerOn(t)
 	other := machine{t, filepath.Join(t.TempDir(), "other")}
 	_, card, _ := other.run("", "runner", "card", "--name", "ctl")
@@ -605,15 +622,17 @@ func Test_id_enrol_refuses_the_controllers_own_name(t *testing.T) {
 	if status == 0 || out != "" || !strings.Contains(said, "controller's own name") {
 		t.Fatalf("enrol of the controller's own name ended %d, printed %q and said %q", status, out, said)
 	}
-	filepath.WalkDir(storeDir, func(path string, _ os.DirEntry, _ error) error {
+	if err := filepath.WalkDir(storeDir, func(path string, _ os.DirEntry, _ error) error {
 		if strings.Contains(path, "/trust/") {
 			t.Fatalf("trust was written: %s", path)
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func Test_id_enrol_prints_address_without_credentials(t *testing.T) {
+func Test_identity_enrol_prints_address_without_credentials(t *testing.T) {
 	ctl, storeDir := controllerOn(t)
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	_, card, _ := laptop.run("", "client", "card", "--name", "laptop")
@@ -624,7 +643,7 @@ func Test_id_enrol_prints_address_without_credentials(t *testing.T) {
 	}
 }
 
-func Test_id_trust_on_empty_input_trusts_nothing(t *testing.T) {
+func Test_identity_trust_on_empty_input_trusts_nothing(t *testing.T) {
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	laptop.ok("", "runner", "card", "--name", "laptop")
 	status, _, said := laptop.run("", "runner", "trust", "-")
@@ -638,7 +657,7 @@ func Test_id_trust_on_empty_input_trusts_nothing(t *testing.T) {
 
 // The commands of a pipe start together: the last step reads its input to
 // the end before it looks at its own config.
-func Test_id_trust_reads_input_before_config(t *testing.T) {
+func Test_identity_trust_reads_input_before_config(t *testing.T) {
 	ctl, _ := controllerOn(t)
 	laptop := machine{t, filepath.Join(t.TempDir(), "laptop")}
 	_, card, _ := laptop.run("", "client", "card", "--name", "laptop")
@@ -662,7 +681,7 @@ func TestViewerNeedsNoIdentity(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		var out, said bytes.Buffer
-		done <- cli.Run(ctx, []string{"start", "controller", "--interval", "100ms", "runner", "--interval", "100ms", "--config", m.config}, strings.NewReader(""), &out, &said)
+		done <- cli.Run(ctx, cli.Commands, []string{"start", "controller", "--interval", "100ms", "runner", "--interval", "100ms", "--config", m.config}, strings.NewReader(""), false, &out, &said)
 	}()
 	id := strings.TrimSpace(m.ok("", "run", "start", m.recorded(filepath.Join(dir, "hello.yaml")), "--input", `{"name": "x"}`))
 	m.ok("", "run", "show", id, "--wait")
@@ -695,12 +714,18 @@ func TestViewerNeedsNoIdentity(t *testing.T) {
 	}
 }
 
-func TestTestReadsADirectory(t *testing.T) {
+func Test_client_test_reads_a_directory(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "on"), 0o755)
-	os.WriteFile(filepath.Join(dir, "on", "hello.yaml"), []byte(hello), 0o644)
-	os.WriteFile(filepath.Join(dir, "on", "greet.js"), []byte(`return input`), 0o644)
+	if err := os.MkdirAll(filepath.Join(dir, "on"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "on", "hello.yaml"), []byte(hello), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "on", "greet.js"), []byte(`return input`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	from, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -708,23 +733,37 @@ func TestTestReadsADirectory(t *testing.T) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chdir(from)
+	defer func() { _ = os.Chdir(from) }()
 	if out := m.ok("", "test", "on"); out != "on/hello.yaml  ok\n" {
 		t.Fatalf("corbie test on printed %q", out)
 	}
-	os.MkdirAll(filepath.Join(dir, "on", "shared"), 0o755)
-	os.WriteFile(filepath.Join(dir, "on", "shared", "base.yaml"), []byte("allow: [env:HOME]\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "on", "notes.yaml"), []byte("- later\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "on", ".corbieignore"), []byte("shared/\nnotes.yaml\n"), 0o644)
-	if out := m.ok("", "test", "on"); out != "on/hello.yaml  ok\non/notes.yaml  listed\non/shared/     listed\n" {
-		t.Fatalf("corbie test on, with paths listed, printed %q", out)
+	if err := os.MkdirAll(filepath.Join(dir, "on", "shared"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	os.Remove(filepath.Join(dir, "on", ".corbieignore"))
-	if status, out, _ := m.run("", "test", "on"); status != 1 || !strings.Contains(out, "on/shared/base.yaml\n    it gives no type") {
-		t.Fatalf("with nothing listed, corbie test on ended %d and printed %q", status, out)
+	if err := os.WriteFile(filepath.Join(dir, "on", "shared", "base.yaml"), []byte("allow: [env:HOME]\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	os.RemoveAll(filepath.Join(dir, "on", "shared"))
-	os.Remove(filepath.Join(dir, "on", "notes.yaml"))
+	if err := os.WriteFile(filepath.Join(dir, "on", "notes.yaml"), []byte("- later\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "on", ".drafts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "on", ".drafts", "broken.yaml"), []byte("flow: [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := m.ok("", "test", "on"); out != "on/hello.yaml  ok\nno type: on/notes.yaml\nno type: on/shared/base.yaml\n" {
+		t.Fatalf("corbie test on, with files with no type, printed %q", out)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "on", "shared")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "on", ".drafts")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "on", "notes.yaml")); err != nil {
+		t.Fatal(err)
+	}
 	if entries, _ := os.ReadDir(m.config); len(entries) != 0 {
 		t.Fatal("corbie test on a directory left a config behind")
 	}
@@ -734,7 +773,9 @@ func TestTestReadsADirectory(t *testing.T) {
 	if status, _, _ := m.run("", "run", "submit", "on", "--check"); status != 2 {
 		t.Fatalf("corbie run submit --check ended %d", status)
 	}
-	os.Remove(filepath.Join(dir, "on", "greet.js"))
+	if err := os.Remove(filepath.Join(dir, "on", "greet.js")); err != nil {
+		t.Fatal(err)
+	}
 	status, out, _ := m.run("", "test", "on")
 	if status != 1 || !strings.Contains(out, "on/hello.yaml\n    ") {
 		t.Fatalf("with its script gone, corbie test on ended %d and printed %q", status, out)
@@ -744,14 +785,15 @@ func TestTestReadsADirectory(t *testing.T) {
 // corbie test <file> --in <dir> records the directory as a submit does and
 // runs the file at its location there, so its call reaches the tree's
 // machine. Alone, the same call finds nothing at its location.
-func TestTestRunsAFileInItsTree(t *testing.T) {
+func Test_client_test_runs_a_file_in_its_tree(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{
 		"ask.yaml":      "flow: ask\nstages:\n  a: { job: { call: answer, input: { n: 2 }, allow: [send:answer] } }\noutput: ${stages.a.output}\n",
 		"answer.yaml":   "flow: answer\ninput: { n: number }\nstages:\n  a: { job: { script: ./double.js, input: { n: \"${input.n}\" } } }\noutput: ${stages.a.output}\n",
 		"double.js":     "return input.n * 2",
+		"data.yml":      "flow: data\nstages:\n  a: { job: ./double.js }\n",
 		"notes.yaml":    "- later\n",
-		".corbieignore": "notes.yaml\n",
+		".parts/x.yaml": "flow: x\nstages:\n  a: { job: ./double.js }\n",
 	})
 	ask := filepath.Join(dir, "ask.yaml")
 	if out := m.ok("", "test", ask, "--in", dir, "--json"); !strings.Contains(out, `"status":"done","output":4`) || !strings.Contains(out, `"location":"/`+filepath.Base(dir)+`/ask"`) {
@@ -762,7 +804,10 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 	}
 	for _, c := range []struct{ file, in, said string }{
 		{filepath.Join(dir, "double.js"), dir, "a script file runs alone"},
-		{filepath.Join(dir, "notes.yaml"), dir, ".corbieignore lists it"},
+		{filepath.Join(dir, "notes.yaml"), dir, "it names no type"},
+		{filepath.Join(dir, ".parts", "x.yaml"), dir, "it is under a directory whose name starts with ."},
+		{filepath.Join(dir, "gone.yaml"), dir, "the directory has no file gone.yaml"},
+		{filepath.Join(dir, "data.yml"), dir, "it is no *.yaml file"},
 		{ask, t.TempDir(), "is not in"},
 		{dir, dir, "a directory or a test file takes no flag of a start"},
 	} {
@@ -771,10 +816,10 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 		}
 	}
 	// A file of the tree with a problem is printed, and nothing runs.
-	if err := os.WriteFile(filepath.Join(dir, "helper.yaml"), []byte("description: shared\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "helper.yaml"), []byte("flow: helper\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if status, out, said := m.run("", "test", ask, "--in", dir); status != 1 || out != "" || !strings.Contains(said, "helper.yaml\n    it gives no type") || !strings.Contains(said, "1 of 3 files have problems, and nothing is started") {
+	if status, out, said := m.run("", "test", ask, "--in", dir); status != 1 || out != "" || !strings.Contains(said, "helper.yaml\n    line 1: stages: a flow needs at least one stage") || !strings.Contains(said, "1 of 3 files have problems, and nothing is started") {
 		t.Errorf("corbie test ask.yaml --in a tree with a problem ended %d: %s%s", status, out, said)
 	}
 }
@@ -782,7 +827,7 @@ func TestTestRunsAFileInItsTree(t *testing.T) {
 // corbie test given a directory checks each send and call to a location of
 // the tree against the file there and the sender's own lists, and names a
 // location with no machine without failing.
-func TestTestChecksTheSendsOfATree(t *testing.T) {
+func Test_client_test_checks_the_sends_of_a_tree(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	chart := func(head, entry string) string {
 		return "statechart: x\n" + head + "initial: a\nstates:\n  a:\n" + entry + "    on: { set: a }\n"
@@ -834,9 +879,15 @@ func TestTestChecksTheSendsOfATree(t *testing.T) {
 	if status != 1 {
 		t.Errorf("corbie test ended %d", status)
 	}
-	os.Remove(filepath.Join(dir, "sensor.yaml"))
-	os.Remove(filepath.Join(dir, "door.yaml"))
-	os.Remove(filepath.Join(dir, "bell.yaml"))
+	if err := os.Remove(filepath.Join(dir, "sensor.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "door.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "bell.yaml")); err != nil {
+		t.Fatal(err)
+	}
 	if out := m.ok("", "test", dir); !strings.Contains(out, "nothing in the tree is at /"+name+"/later") {
 		t.Errorf("a location with no machine failed the test:\n%s", out)
 	}
@@ -844,7 +895,7 @@ func TestTestChecksTheSendsOfATree(t *testing.T) {
 
 // corbie test runs a file by its lifetime: a transient file with its input,
 // a singleton started by its submit, and a keyed file not at all.
-func TestTestRunsEachLifetime(t *testing.T) {
+func Test_client_test_runs_each_lifetime(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	dir := files(t, map[string]string{"hello.yaml": hello, "greet.js": `return { text: "hello " + input.name }`,
 		"once.yaml": "statechart: once\nlifetime: singleton\ninitial: over\nstates:\n  over: { end: done, output: once }\n",
@@ -861,7 +912,7 @@ func TestTestRunsEachLifetime(t *testing.T) {
 	}
 }
 
-func TestTestEndsWhenNothingCanSend(t *testing.T) {
+func Test_client_test_ends_when_nothing_can_send(t *testing.T) {
 	m := machine{t, t.TempDir()}
 	const waits = "each run still running waits on an event that nothing in this process sends"
 	dir := files(t, map[string]string{
@@ -879,11 +930,26 @@ func TestTestEndsWhenNothingCanSend(t *testing.T) {
 	if out := m.ok("", "test", filepath.Join(dir, "timer.yaml")); !strings.Contains(out, "  done  statechart timer") {
 		t.Fatalf("a chart with a timer printed %s", out)
 	}
+	// Nothing in this process answers a ticket.
+	ask := files(t, map[string]string{
+		"ask.yaml": "statechart: ask\ninitial: waiting\nstates:\n  waiting:\n    ticket: verdict\n    on: { verdict: finished }\n  finished: { end: done }\n",
+	})
+	began := time.Now()
+	status, out, said := m.run("", "test", filepath.Join(ask, "ask.yaml"))
+	ticket := regexp.MustCompile(`\n  the run \S+ waits on the ticket verdict: without --json, corbie test asks for its answer at a terminal, and a test file gives it with reply: verdict\n`)
+	if status != 1 || !strings.Contains(out, "  running  statechart ask") || !strings.Contains(said, waits) || !ticket.MatchString(said) || time.Since(began) > 10*time.Second {
+		t.Fatalf("a chart waiting on a ticket ended %d after %s: %s%s", status, time.Since(began), out, said)
+	}
+	// With --json it asks nothing, even at a terminal.
+	status, out, said = m.typed("{}\n", "test", filepath.Join(ask, "ask.yaml"), "--json")
+	if status != 1 || !strings.Contains(out, `"status":"running"`) || !ticket.MatchString(said) {
+		t.Fatalf("a chart waiting on a ticket, with --json, ended %d: %s%s", status, out, said)
+	}
 	// A chart run alone sent to a location of its tree.
 	alone := files(t, map[string]string{
 		"root.yaml": "statechart: root\nallow: [send:worker]\ninitial: asking\nstates:\n  asking:\n    entry: { send: { to: { at: worker }, event: job } }\n    on: { result: finished }\n  finished: { end: done }\n",
 	})
-	_, _, said := m.run("", "test", filepath.Join(alone, "root.yaml"))
+	_, _, said = m.run("", "test", filepath.Join(alone, "root.yaml"))
 	if want := waits + "\n  the event job sent to /root/worker was not delivered: nothing is recorded at /root/worker\n  " +
 		filepath.Join(alone, "root.yaml") + " ran alone: give --in, the directory of the tree it is in\n"; !strings.Contains(said, want) {
 		t.Fatalf("a chart whose send was not delivered said %s", said)
@@ -894,10 +960,73 @@ func TestTestEndsWhenNothingCanSend(t *testing.T) {
 		"worker.yaml": "statechart: worker\nlifetime: singleton\ninitial: ready\nstates:\n  ready: { on: { job: working } }\n  working: { job: ./bad.js }\n",
 		"bad.js":      `throw new Error("the worker broke")`,
 	})
-	status, out, said := m.run("", "test", filepath.Join(tree, "root.yaml"), "--in", tree)
+	status, out, said = m.run("", "test", filepath.Join(tree, "root.yaml"), "--in", tree)
 	if status != 1 || !strings.Contains(out, "  running  statechart root") || !strings.Contains(out, "  failed (error)  statechart worker") ||
 		!strings.Contains(out, "the worker broke") || !strings.Contains(said, waits) {
 		t.Fatalf("a root waiting on a failed singleton ended %d: %s%s", status, out, said)
+	}
+}
+
+// typed runs one command as run does, with standard input a terminal at
+// which a person types the lines given.
+func (m machine) typed(lines string, args ...string) (int, string, string) {
+	m.t.Helper()
+	var out, said bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer time.AfterFunc(30*time.Second, cancel).Stop()
+	defer cancel()
+	status := cli.Run(ctx, cli.Commands, append(args, "--config", m.config), strings.NewReader(lines), true, &out, &said)
+	return status, out.String(), said.String()
+}
+
+// At a terminal, corbie test asks for the answer of a ticket a run waits on
+// once nothing else can move its runs, replies with it, and goes on. It asks
+// for one ticket at a time.
+func Test_client_test_asks_at_a_terminal(t *testing.T) {
+	m := machine{t, t.TempDir()}
+	const waits = "each run still running waits on an event that nothing in this process sends"
+	dir := files(t, map[string]string{
+		"ask.yaml":    "statechart: ask\ninitial: waiting\nstates:\n  waiting:\n    ticket: verdict\n    on: { verdict: finished }\n  finished: { end: done, output: \"${event.data}\" }\n",
+		"twice.yaml":  "statechart: twice\ninitial: first\nstates:\n  first:\n    ticket: one\n    on: { one: second }\n  second:\n    ticket: two\n    on: { two: finished }\n  finished: { end: done, output: \"${event.data ?? 'none'}\" }\n",
+		"parent.yaml": "statechart: parent\ninitial: waiting\nstates:\n  waiting:\n    ticket: a\n    job: { machine: ./child.yaml }\n    on: { a: finished }\n  finished: { end: done }\n",
+		"child.yaml":  "statechart: child\ninitial: waiting\nstates:\n  waiting:\n    ticket: b\n    on: { b: finished }\n  finished: { end: done }\n",
+	})
+	asked := func(ticket string) *regexp.Regexp {
+		return regexp.MustCompile(`The run \S+ waits on the ticket ` + ticket + `\. Type its answer, as JSON or text: `)
+	}
+	status, out, said := m.typed("{\"ok\": true}\n", "test", filepath.Join(dir, "ask.yaml"))
+	if status != 0 || !strings.Contains(out, "  done  statechart ask") || !strings.Contains(out, `output: {"ok":true}`) || len(asked("verdict").FindAllString(said, -1)) != 1 {
+		t.Fatalf("a chart waiting on a ticket ended %d: %s%s", status, out, said)
+	}
+	// The second ticket is asked for once the first is answered, and an
+	// empty line answers it with no value.
+	status, out, said = m.typed("yes\n\n", "test", filepath.Join(dir, "twice.yaml"))
+	if status != 0 || !strings.Contains(out, "  done  statechart twice") || !strings.Contains(out, "  output: \"none\"\n") ||
+		!asked("one").MatchString(said) || !asked("two").MatchString(said) || strings.Index(said, "ticket one") > strings.Index(said, "ticket two") {
+		t.Fatalf("a chart waiting on two tickets ended %d: %s%s", status, out, said)
+	}
+	// Once nothing more can be typed, it stops as without a terminal.
+	status, out, said = m.typed("yes\n", "test", filepath.Join(dir, "twice.yaml"))
+	stops := regexp.MustCompile(waits + `\n  the run \S+ waits on the ticket two: without --json, corbie test asks for its answer at a terminal, and a test file gives it with reply: two\n`)
+	if status != 1 || !strings.Contains(out, "  running  statechart twice") || !asked("two").MatchString(said) || !stops.MatchString(said) {
+		t.Fatalf("a chart whose second ticket had no answer ended %d: %s%s", status, out, said)
+	}
+	// An answer that ends the parent cancels the child, whose ticket is not
+	// asked for.
+	status, out, said = m.typed("yes\n", "test", filepath.Join(dir, "parent.yaml"))
+	if status != 0 || !strings.Contains(out, "  done  statechart parent") || !asked("a").MatchString(said) || strings.Contains(said, "ticket b") {
+		t.Fatalf("a parent whose answer ended it ended %d: %s%s", status, out, said)
+	}
+	// With --watch, each entry of the record is printed once.
+	status, out, said = m.typed("{}\n", "test", filepath.Join(dir, "ask.yaml"), "--watch")
+	lines := strings.Split(out, "\n")
+	if status != 0 || !strings.Contains(out, "step 1") || !strings.Contains(out, "step 2") {
+		t.Fatalf("a chart followed at a terminal ended %d: %s%s", status, out, said)
+	}
+	for i, line := range lines {
+		if line != "" && slices.Contains(lines[i+1:], line) {
+			t.Fatalf("a chart followed at a terminal printed %q twice: %s", line, out)
+		}
 	}
 }
 

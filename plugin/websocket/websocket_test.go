@@ -41,7 +41,7 @@ func serve(t *testing.T, options *websocket.AcceptOptions, handle func(context.C
 		if err != nil {
 			return
 		}
-		defer conn.CloseNow()
+		defer func() { _ = conn.CloseNow() }()
 		handle(r.Context(), conn, r)
 	}))
 	t.Cleanup(server.Close)
@@ -54,7 +54,7 @@ func echo(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 		if err != nil {
 			return
 		}
-		conn.Write(ctx, kind, data)
+		_ = conn.Write(ctx, kind, data)
 	}
 }
 
@@ -84,7 +84,7 @@ func code(err error) string {
 	return ""
 }
 
-func Test_websocket_text_and_bytes_each_way(t *testing.T) {
+func TestTextAndBytesEachWay(t *testing.T) {
 	job := newJob(t, "all")
 	ws := open(t, job, serve(t, nil, echo), nil)
 	for _, message := range []any{"hello", plugin.Bytes{0, 1, 2, 0xff}, plugin.NewBlob("", []byte("in a blob"))} {
@@ -110,9 +110,9 @@ func Test_websocket_text_and_bytes_each_way(t *testing.T) {
 	}
 }
 
-func Test_websocket_headers_and_secrets(t *testing.T) {
+func TestHeadersAndSecrets(t *testing.T) {
 	address := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, r *http.Request) {
-		conn.Write(ctx, websocket.MessageText, []byte(r.Header.Get("Authorization")+" "+r.Header.Get("X-Plain")))
+		_ = conn.Write(ctx, websocket.MessageText, []byte(r.Header.Get("Authorization")+" "+r.Header.Get("X-Plain")))
 		echo(ctx, conn, r)
 	})
 	bearer, _ := plugin.Join("Bearer ", plugin.NewSecret("TOKEN"))
@@ -153,7 +153,7 @@ func TestAddressGoesOutAsWritten(t *testing.T) {
 	}
 }
 
-func Test_websocket_close(t *testing.T) {
+func TestCloseEndsTheConnectionAndRefusesLaterCalls(t *testing.T) {
 	closed := make(chan error, 1)
 	address := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 		_, _, err := conn.Read(ctx)
@@ -175,11 +175,11 @@ func Test_websocket_close(t *testing.T) {
 	}
 }
 
-func Test_websocket_other_side_closes(t *testing.T) {
+func TestOtherSideCloses(t *testing.T) {
 	job := newJob(t, "all")
 	politely := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
-		conn.Write(ctx, websocket.MessageText, []byte("last"))
-		conn.Close(websocket.StatusNormalClosure, "")
+		_ = conn.Write(ctx, websocket.MessageText, []byte("last"))
+		_ = conn.Close(websocket.StatusNormalClosure, "")
 	})
 	ws := open(t, job, politely, nil)
 	for _, want := range []any{"last", nil, nil} {
@@ -194,7 +194,7 @@ func Test_websocket_other_side_closes(t *testing.T) {
 	}
 }
 
-func Test_websocket_kept_alive_while_the_script_works(t *testing.T) {
+func TestKeptAliveWhileTheScriptWorks(t *testing.T) {
 	pingEvery = 20 * time.Millisecond
 	t.Cleanup(func() { pingEvery = 30 * time.Second })
 	var asked atomic.Int32
@@ -206,7 +206,7 @@ func Test_websocket_kept_alive_while_the_script_works(t *testing.T) {
 	address := serve(t, options, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 		ctx = conn.CloseRead(ctx)
 		for _, text := range []string{"one", "two", "three"} {
-			conn.Write(ctx, websocket.MessageText, []byte(text))
+			_ = conn.Write(ctx, websocket.MessageText, []byte(text))
 		}
 		// The server asks, again and again, whether the client is there.
 		for range cap(answers) {
@@ -240,7 +240,7 @@ func Test_websocket_kept_alive_while_the_script_works(t *testing.T) {
 	}
 }
 
-func Test_plug_every_wait_has_a_deadline(t *testing.T) {
+func Test_plugin_every_wait_has_a_deadline(t *testing.T) {
 	wait = 100 * time.Millisecond
 	t.Cleanup(func() { wait = 30 * time.Second })
 	job := newJob(t, "all")
@@ -261,14 +261,14 @@ func Test_plug_every_wait_has_a_deadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	go func() {
 		for {
 			conn, err := l.Accept()
 			if err != nil {
 				return
 			}
-			go io.Copy(io.Discard, conn)
+			go func() { _, _ = io.Copy(io.Discard, conn) }()
 		}
 	}()
 	if _, err := connectTo(job, "ws://"+l.Addr().String(), nil); code(err) != plugin.TimedOut {
@@ -276,7 +276,7 @@ func Test_plug_every_wait_has_a_deadline(t *testing.T) {
 	}
 }
 
-func Test_plug_left_open_closed_at_job_end(t *testing.T) {
+func Test_plugin_left_open_closed_at_job_end(t *testing.T) {
 	closed := make(chan error, 1)
 	address := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 		_, _, err := conn.Read(ctx)
@@ -295,7 +295,7 @@ func Test_plug_left_open_closed_at_job_end(t *testing.T) {
 	}
 }
 
-func Test_websocket_refused_without_permission(t *testing.T) {
+func Test_plugin_refused_without_permission(t *testing.T) {
 	var seen atomic.Bool
 	address := serve(t, nil, func(context.Context, *websocket.Conn, *http.Request) { seen.Store(true) })
 	_, err := connectTo(newJob(t), address, nil)
@@ -309,7 +309,7 @@ func Test_websocket_refused_without_permission(t *testing.T) {
 	}
 }
 
-func Test_plug_wrapped_library_makes_no_lookup(t *testing.T) {
+func Test_plugin_wrapped_library_makes_no_lookup(t *testing.T) {
 	// A proxy the machine is set to use is not used, and a name reaches
 	// the check as it was written, not looked up.
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
@@ -340,7 +340,7 @@ func TestTrustIsTheOnlyCertificatesTrusted(t *testing.T) {
 		if err != nil {
 			return
 		}
-		defer conn.CloseNow()
+		defer func() { _ = conn.CloseNow() }()
 		echo(r.Context(), conn, r)
 	}))
 	t.Cleanup(server.Close)

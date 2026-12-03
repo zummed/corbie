@@ -1,7 +1,6 @@
 package client
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -14,7 +13,7 @@ import (
 )
 
 // A Tree is a directory read to be submitted at a prefix: each of its *.yaml
-// files that .corbieignore does not list is a machine at a location.
+// files that names its type is a machine at a location.
 type Tree struct {
 	Prefix string
 	// Directory is the directory's absolute path, every link followed. A
@@ -24,9 +23,9 @@ type Tree struct {
 	// changed from no directory, whatever the directory lacks of it.
 	Force    bool
 	Machines []*Machine
-	// Listed is each file and directory .corbieignore lists that the
-	// directory holds, from the directory, a directory ending in /.
-	Listed []string
+	// NoType is each *.yaml file read that names no type, from the
+	// directory. It is no machine.
+	NoType []string
 	// Tests is each test file of the directory, from the directory. A test
 	// file is no machine.
 	Tests []string
@@ -42,14 +41,13 @@ type Tree struct {
 // A Machine is one *.yaml file of a tree.
 type Machine = machine.TreeFile
 
-// ReadTree reads every *.yaml in dir and below it as a machine, but for .git,
-// each test file and what the .corbieignore at the top of dir lists. A
-// listed file and a test file have no location, and a machine may still read
-// a listed file. at is the prefix, by default /
-// and the directory's own name, and one that cannot be a prefix is an error,
-// as is a line of .corbieignore that is no path in dir. A file that cannot be
-// read as a machine, or whose path gives no location, is given with its
-// Problem.
+// ReadTree reads every *.yaml in dir and below it, but for each test file
+// and those under a directory whose name starts with a dot, and each that
+// names its type is a machine. A file with no type and a test file have no
+// location, and a machine may still read one. at is the prefix, by default
+// / and the directory's own name, and one that cannot be a prefix is an
+// error. A file that cannot be read as a machine, or whose path gives no
+// location, is given with its Problem.
 func ReadTree(dir, at string) (*Tree, error) {
 	// A walk does not follow a link at its start, and the directory may be
 	// one.
@@ -69,53 +67,18 @@ func ReadTree(dir, at string) (*Tree, error) {
 	if err := store.CheckPrefix(at); err != nil {
 		return nil, fmt.Errorf("--at %s: %w", at, err)
 	}
-	listed, err := readIgnore(full)
-	if err != nil {
-		return nil, err
-	}
 	t := &Tree{Prefix: at, Directory: full, Files: map[string][]byte{}}
-	// The files that may be machines, by their paths: which of them are,
-	// and what each reads, is the same for a directory and for a tree a job
-	// builds.
+	// Which files are machines, and what each reads, is the same for a
+	// directory and for a tree a job builds.
 	var paths []string
-	if _, err := os.Stat(filepath.Join(full, ignoreFile)); err == nil {
-		paths = append(paths, ignoreFile)
-	}
-	err = filepath.WalkDir(full, func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(full, name)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		switch {
-		case !machine.TreeName(d.Name()) && d.IsDir():
-			return filepath.SkipDir
-		case !machine.TreeName(d.Name()):
-			return nil
-		case listed[rel] && d.IsDir():
-			t.Listed = append(t.Listed, rel+"/")
-			return filepath.SkipDir
-		case listed[rel]:
-			t.Listed = append(t.Listed, rel)
-			return nil
-		case d.IsDir() || !strings.HasSuffix(d.Name(), ".yaml"):
-			return nil
-		case IsTest(d.Name()):
-			t.Tests = append(t.Tests, rel)
-			return nil
-		}
+	err = walkTree(full, func(rel string, _ fs.DirEntry) error {
 		paths = append(paths, rel)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	if t.Machines, err = machine.ReadTree(at, "", paths, loader(full, t.Files)); err != nil {
-		return nil, err
-	}
+	t.Machines, t.NoType, t.Tests = machine.ReadTree(at, "", paths, loader(full, t.Files))
 	if err := readAll(full, t.Files); err != nil {
 		return nil, err
 	}
@@ -133,24 +96,33 @@ func DirectoryFiles(dir string) (map[string][]byte, error) {
 // readAll reads every file in dir and below it into files, by its path from
 // dir, but for .git and the config directory. A link is no file.
 func readAll(dir string, files map[string][]byte) error {
+	return walkTree(dir, func(rel string, d fs.DirEntry) error {
+		if !d.Type().IsRegular() || files[rel] != nil {
+			return nil
+		}
+		var err error
+		files[rel], err = os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		return err
+	})
+}
+
+// walkTree calls each with every entry in dir and below it that is no
+// directory, by its path from dir, but for .git and the config directory.
+func walkTree(dir string, each func(rel string, d fs.DirEntry) error) error {
 	return filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
+		switch {
+		case err != nil:
 			return err
-		}
-		if !machine.TreeName(d.Name()) && d.IsDir() {
+		case !machine.TreeName(d.Name()) && d.IsDir():
 			return filepath.SkipDir
-		}
-		if !machine.TreeName(d.Name()) {
+		case !machine.TreeName(d.Name()), d.IsDir():
 			return nil
 		}
 		rel, err := filepath.Rel(dir, name)
-		if err != nil || !d.Type().IsRegular() {
+		if err != nil {
 			return err
 		}
-		if rel = filepath.ToSlash(rel); files[rel] == nil {
-			files[rel], err = os.ReadFile(name)
-		}
-		return err
+		return each(filepath.ToSlash(rel), d)
 	})
 }
 
@@ -179,33 +151,14 @@ func ReadFile(dir, rel, at string, job ScriptJob) (*Tree, error) {
 			return nil, err
 		}
 	} else {
-		t.Machines, _ = machine.ReadTree(at, rel, nil, loader(dir, t.Files))
+		t.Machines, _, _ = machine.ReadTree(at, rel, nil, loader(dir, t.Files))
 	}
 	return t, nil
 }
 
-// ignoreFile is the file at the top of a tree's directory that lists what
-// in it is no machine.
-const ignoreFile = machine.IgnoreFile
-
 // ConfigName is the name of the config directory corbie up makes in the
 // directory it submits. Nothing in it is a machine.
 const ConfigName = machine.ConfigDir
-
-// readIgnore reads the paths the .corbieignore at the top of a directory
-// lists, each from the directory: one a line, and a directory for everything
-// below it. A line starting with # and an empty line are passed over. A
-// directory with none lists nothing.
-func readIgnore(dir string) (map[string]bool, error) {
-	src, err := os.ReadFile(filepath.Join(dir, ignoreFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return machine.ParseIgnore(src)
-}
 
 // ContextOf gives the context of a file run from dir, and the file's path
 // from there: dir, or the file's own directory for a file outside it.

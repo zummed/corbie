@@ -1,7 +1,6 @@
 package client
 
 import (
-	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json/v2"
@@ -15,9 +14,9 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -28,7 +27,7 @@ type Filter struct {
 	Labels []Label
 	// Status keeps runs with this status.
 	Status string
-	// Parent keeps the runs this instance started.
+	// Parent keeps the runs this run started.
 	Parent string
 	// Location keeps the runs at a location.
 	Location string
@@ -45,12 +44,12 @@ type Filter struct {
 }
 
 func (f Filter) finished() bool {
-	return f.Finished || (f.Status != "" && f.Status != instance.Running)
+	return f.Finished || (f.Status != "" && f.Status != run.Running)
 }
 
 // Statuses are the words a listing can be narrowed to by status: what a
 // run that is listed can be.
-var Statuses = []string{instance.Running, instance.Done, instance.Failed, instance.Cancelled}
+var Statuses = []string{run.Running, run.Done, run.Failed, run.Cancelled}
 
 // Check says whether a listing can be narrowed as the filter narrows it:
 // its status is one a listed run can have.
@@ -86,21 +85,21 @@ func (f Filter) keeps(r *Run) bool {
 }
 
 // List gives the runs this party may read, each as its head gives it:
-// every instance, not only roots. A client sees its own and those whose
+// every run, not only roots. A client sees its own and those whose
 // file's read: lists it; a viewer with access to heads sees everyone's.
 func (c *Client) List(ctx context.Context, filter Filter) ([]*Run, error) {
 	if err := filter.Check(); err != nil {
 		return nil, err
 	}
-	if c.remote != nil {
-		var runs []*Run
-		return runs, c.remote.get(ctx, "/runs?"+filter.query().Encode(), &runs)
-	}
-	heads, _, _, err := c.heads(ctx, filter.finished(), nil)
+	return c.adapter().list(ctx, filter)
+}
+
+func (a storeAdapter) list(ctx context.Context, filter Filter) ([]*Run, error) {
+	heads, _, _, err := a.c.heads(ctx, filter.finished(), nil)
 	var runs []*Run
-	for _, run := range heads {
-		if filter.keeps(run) {
-			runs = append(runs, run)
+	for _, r := range heads {
+		if filter.keeps(r) {
+			runs = append(runs, r)
 		}
 	}
 	if filter.Newest > 0 {
@@ -139,7 +138,7 @@ func (c *Client) heads(ctx context.Context, finished bool, last map[string]headR
 		}
 		var unread []string
 		for _, l := range listed {
-			if c.as != "" && store.InstanceClient(strings.TrimPrefix(l.Name, place+"/")) != c.as {
+			if c.as != "" && store.RunClient(strings.TrimPrefix(l.Name, place+"/")) != c.as {
 				continue // a job reads only the runs of its own client, which a head's name gives
 			}
 			if was, known := last[l.Name]; known && was.mark == l.Mark {
@@ -182,11 +181,11 @@ func (c *Client) heads(ctx context.Context, finished bool, last map[string]headR
 
 // lists says whether a listing gives a run: a viewer is given every run,
 // and a client those it may read.
-func (c *Client) lists(head *instance.Head) bool { return c.ID == nil || c.reads(head.Name, head) }
+func (c *Client) lists(head *run.Head) bool { return c.ID == nil || c.reads(head.Name, head) }
 
 // listHeads lists the heads in a place.
 func (c *Client) listHeads(ctx context.Context, place string) ([]store.Listed, error) {
-	listed, err := c.Store.List(ctx, place)
+	listed, err := c.Store.List(ctx, place, 0)
 	if errors.Is(err, store.ErrRefused) {
 		return nil, fmt.Errorf("the store gave this client nothing to read")
 	}
@@ -196,12 +195,12 @@ func (c *Client) listHeads(ctx context.Context, place string) ([]store.Listed, e
 // readHead reads the head at a name, and gives the mark it was read at. It
 // gives no head for one that was listed and is gone, which has moved and
 // has the mark None, and for one that does not check, which is not shown.
-func (c *Client) readHead(ctx context.Context, name string) (*instance.Head, store.Mark, error) {
+func (c *Client) readHead(ctx context.Context, name string) (*run.Head, store.Mark, error) {
 	data, mark, err := c.Store.Read(ctx, name)
 	if err != nil || mark == store.None {
 		return nil, store.None, err
 	}
-	var head instance.Head
+	var head run.Head
 	if _, err := identity.Read(data, name, c.Controller, nil, &head); err != nil {
 		return nil, mark, nil
 	}
@@ -227,10 +226,14 @@ type Update struct {
 // reach the store is made again at the next interval, and nothing is given
 // on its account.
 func (c *Client) Watch(ctx context.Context, filter Filter, interval time.Duration, tell func(Update)) error {
-	if c.remote != nil {
-		return c.remote.watch(ctx, filter, tell)
-	}
-	notice, stop := c.Store.Notice(c.ctl())
+	return c.adapter().watch(ctx, filter, interval, tell)
+}
+
+// watch looks at the heads at each interval, and when the store reports a
+// write.
+func (a storeAdapter) watch(ctx context.Context, filter Filter, interval time.Duration, tell func(Update)) error {
+	c := a.c
+	notice, stop := a.notice()
 	defer stop()
 	w := &watched{seen: map[string]store.Mark{}}
 	first := true
@@ -276,15 +279,15 @@ func (c *Client) changes(ctx context.Context, filter Filter, w *watched, tell fu
 		}
 	}
 	w.read = read
-	for _, run := range runs {
-		old, known := w.seen[run.ID]
-		if !known && !filter.keeps(run) {
+	for _, r := range runs {
+		old, known := w.seen[r.ID]
+		if !known && !filter.keeps(r) {
 			continue
 		}
-		if !known || old != marks[run.ID] {
-			tell(Update{Run: run, New: !known})
+		if !known || old != marks[r.ID] {
+			tell(Update{Run: r, New: !known})
 		}
-		w.seen[run.ID] = marks[run.ID]
+		w.seen[r.ID] = marks[r.ID]
 	}
 	if w.ended != nil {
 		var unread []string
@@ -295,7 +298,7 @@ func (c *Client) changes(ctx context.Context, filter Filter, w *watched, tell fu
 				unread = append(unread, name)
 			}
 		}
-		read := make([]*instance.Head, len(unread))
+		read := make([]*run.Head, len(unread))
 		err := store.Each(ctx, store.SideBySide, len(unread), func(i int) (err error) {
 			read[i], _, err = c.readHead(ctx, unread[i])
 			return err
@@ -316,7 +319,7 @@ func (c *Client) changes(ctx context.Context, filter Filter, w *watched, tell fu
 		}
 		// It has left the listing: it has ended, or is past keeping and
 		// gone.
-		head, _, err := instance.ReadHead(ctx, c.Store, c.Controller, id)
+		head, _, err := run.ReadHead(ctx, c.Store, c.Controller, id)
 		if err != nil {
 			return err
 		}
@@ -341,21 +344,21 @@ func (c *Client) changes(ctx context.Context, filter Filter, w *watched, tell fu
 // step, or a value a job emitted. Values are as they are shown: a blob is
 // its type, its size and the path to ask for it by.
 type Entry struct {
-	ID   string    `json:"id"` // the instance whose record it is in
+	ID   string    `json:"id"` // the run whose record it is in
 	Time time.Time `json:"time"`
 	// For a step.
-	Step   int                `json:"step,omitzero"`
-	Events []instance.Arrived `json:"events,omitzero"`
-	Asks   []instance.Ask     `json:"asks,omitzero"`
-	Status string             `json:"status,omitzero"`
-	Shown  machine.Shown      `json:"state,omitzero"` // the run's state after the step
+	Step   int           `json:"step,omitzero"`
+	Events []run.Arrived `json:"events,omitzero"`
+	Asks   []run.Ask     `json:"asks,omitzero"`
+	Status string        `json:"status,omitzero"`
+	Shown  machine.Shown `json:"state,omitzero"` // the run's state after the step
 	// For an emit.
 	Job  string `json:"job,omitzero"` // the job that emitted
 	Name string `json:"name,omitzero"`
 	Data any    `json:"data,omitzero"`
 }
 
-// followed is one instance a follower is reading.
+// followed is one run a follower is reading.
 type followed struct {
 	parent string
 	next   int  // the first step not yet read
@@ -373,44 +376,48 @@ type sent struct {
 }
 
 // Follow gives each entry of a run's record as it is written, with those of
-// every instance below it, and ends when the run and everything below it
+// every run below it, and ends when the run and everything below it
 // have ended, saying how the run ended. Each entry is read once. A look
 // that cannot reach the store is made again at the next interval. A follow
 // that is cut short gives what is new in the record, then the run as it
 // stands.
 func (c *Client) Follow(ctx context.Context, id string, interval time.Duration, tell func(Entry)) (*Run, error) {
-	if c.remote != nil {
-		return c.remote.follow(ctx, id, tell)
-	}
+	return c.adapter().follow(ctx, id, interval, tell)
+}
+
+// follow reads the record at each interval, and when the store reports a
+// write.
+func (a storeAdapter) follow(ctx context.Context, id string, interval time.Duration, tell func(Entry)) (*Run, error) {
+	c := a.c
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
-	if err := store.CheckInstance(id); err != nil {
+	if err := store.CheckRun(id); err != nil {
 		return nil, err
 	}
 	if err := c.readable(ctx, id); err != nil {
 		return nil, err
 	}
-	notice, stop := c.Store.Notice(c.ctl())
+	notice, stop := a.notice()
 	defer stop()
 	all := map[string]*followed{id: {jobs: map[int]sent{}, emits: map[string]bool{}}}
 	ended := false
 	for {
-		run, err := c.look(ctx, id, all, tell)
+		r, err := c.look(ctx, id, all, tell)
 		switch {
 		case ctx.Err() != nil:
 			return c.lastLook(ctx, id, all, tell)
 		case errors.Is(err, store.ErrUnreachable):
-			run = nil
+			r = nil
 		case err != nil:
 			return nil, err
-		case run != nil && ended:
-			return run, nil
+		case r != nil && ended:
+			return r, nil
 		}
 		// The record is read once more after the run is seen to have ended,
 		// before the follow closes: an emit written just before the last
 		// step can be listed just after it.
-		if ended = run != nil; ended {
+		if ended = r != nil; ended {
 			continue
 		}
 		if !pause(ctx, interval, notice) {
@@ -423,39 +430,41 @@ func (c *Client) Follow(ctx context.Context, id string, interval time.Duration, 
 // then the run as it stands.
 func (c *Client) lastLook(ctx context.Context, id string, all map[string]*followed, tell func(Entry)) (*Run, error) {
 	ctx = context.WithoutCancel(ctx)
-	if run, err := c.look(ctx, id, all, tell); err != nil || run != nil {
-		return run, err
+	if r, err := c.look(ctx, id, all, tell); err != nil || r != nil {
+		return r, err
 	}
 	return c.Show(ctx, id)
 }
 
 // Record gives each entry of a run's record so far, with those of every
-// instance below it, and then the run as it stands: what a follow gives,
+// run below it, and then the run as it stands: what a follow gives,
 // without staying.
 func (c *Client) Record(ctx context.Context, id string, tell func(Entry)) (*Run, error) {
-	if c.remote != nil {
-		return c.remote.record(ctx, id, tell)
-	}
+	return c.adapter().record(ctx, id, tell)
+}
+
+func (a storeAdapter) record(ctx context.Context, id string, tell func(Entry)) (*Run, error) {
+	c := a.c
 	if err := c.identity(); err != nil {
 		return nil, err
 	}
-	if err := store.CheckInstance(id); err != nil {
+	if err := store.CheckRun(id); err != nil {
 		return nil, err
 	}
 	if err := c.readable(ctx, id); err != nil {
 		return nil, err
 	}
 	all := map[string]*followed{id: {jobs: map[int]sent{}, emits: map[string]bool{}}}
-	if run, err := c.look(ctx, id, all, tell); err != nil || run != nil {
-		return run, err
+	if r, err := c.look(ctx, id, all, tell); err != nil || r != nil {
+		return r, err
 	}
 	return c.Show(ctx, id)
 }
 
-// look reads what is new in the record of a run and of every instance below
+// look reads what is new in the record of a run and of every run below
 // it, and gives the run once it and everything below it have ended. What
 // one look finds is given in the order it was written: by the time each
-// entry carries, an instance's own entries staying in their own order where
+// entry carries, a run's own entries staying in their own order where
 // the times are the same.
 func (c *Client) look(ctx context.Context, id string, all map[string]*followed, tell func(Entry)) (*Run, error) {
 	var found []Entry
@@ -479,14 +488,14 @@ func (c *Client) look(ctx context.Context, id string, all map[string]*followed, 
 			return nil, nil
 		}
 	}
-	run, err := c.Show(ctx, id)
-	if err != nil || !run.HasEnded() {
+	r, err := c.Show(ctx, id)
+	if err != nil || !r.HasEnded() {
 		return nil, err
 	}
-	return run, nil
+	return r, nil
 }
 
-// readAll reads what is new in the record of every instance followed. A
+// readAll reads what is new in the record of every run followed. A
 // child is read in the look that finds it, and so is what it started.
 func (c *Client) readAll(ctx context.Context, all map[string]*followed, tell func(Entry)) error {
 	looked := map[string]bool{}
@@ -514,7 +523,7 @@ func sortedNames[V any](m map[string]V) []string {
 	return names
 }
 
-// read gives the entries of one instance's record that have not been
+// read gives the entries of one run's record that have not been
 // given: its new steps, then the new emits of the jobs its steps sent. A
 // child one of its steps started is followed from then on. A look that
 // fails lists the steps again at the next.
@@ -531,7 +540,7 @@ func (c *Client) read(ctx context.Context, name string, all map[string]*followed
 	if len(f.jobs) == 0 {
 		return nil
 	}
-	names, err := store.Names(c.Store.List(ctx, store.Emits(c.ctl(), name)))
+	names, err := store.Names(c.Store.List(ctx, store.Emits(c.ctl(), name), 0))
 	if err != nil {
 		f.listed = false
 		return err
@@ -548,7 +557,7 @@ func (c *Client) read(ctx context.Context, name string, all map[string]*followed
 		}
 		unread, jobs = append(unread, at), append(jobs, job)
 	}
-	emits := make([]*instance.Emit, len(unread))
+	emits := make([]*run.Emit, len(unread))
 	err = store.Each(ctx, store.SideBySide, len(unread), func(i int) (err error) {
 		emits[i], err = c.emit(ctx, name, f.jobs[jobs[i]], jobs[i], store.Number(unread[i]))
 		return err
@@ -572,7 +581,7 @@ func (c *Client) read(ctx context.Context, name string, all map[string]*followed
 	return nil
 }
 
-// steps gives the step entries of one instance's record that have not been
+// steps gives the step entries of one run's record that have not been
 // given. The first look lists them: the older steps of a run that has gone
 // on a long time are trimmed, so reading starts from the first that is
 // there, and one that is listed and gone when it is read is passed over.
@@ -585,14 +594,14 @@ func (c *Client) steps(ctx context.Context, name string, all map[string]*followe
 		return true, nil
 	}
 	for f.listed && !f.ended {
-		step, err := instance.ReadStep(ctx, c.Store, c.Controller, c.ID, name, f.next)
+		step, err := run.ReadStep(ctx, c.Store, c.Controller, c.ID, name, f.next)
 		if err != nil {
 			return !errors.Is(err, identity.ErrNotForUs), ignore(err, identity.ErrNotForUs)
 		}
 		if step == nil {
 			// Not written yet, or trimmed before it was read by a follower
 			// held up longer than the keep: the head says which.
-			head, _, err := instance.ReadHead(ctx, c.Store, c.Controller, name)
+			head, _, err := run.ReadHead(ctx, c.Store, c.Controller, name)
 			if err != nil || head == nil || head.Step < f.next {
 				return true, err
 			}
@@ -607,7 +616,7 @@ func (c *Client) steps(ctx context.Context, name string, all map[string]*followe
 	if f.listed || f.ended {
 		return true, nil
 	}
-	listed, err := store.Names(c.Store.List(ctx, store.Steps(c.ctl(), name)))
+	listed, err := store.Names(c.Store.List(ctx, store.Steps(c.ctl(), name), 0))
 	if err != nil {
 		return true, err
 	}
@@ -618,12 +627,12 @@ func (c *Client) steps(ctx context.Context, name string, all map[string]*followe
 			numbers = append(numbers, number)
 		}
 	}
-	read := make([]*instance.Step, len(numbers))
+	read := make([]*run.Step, len(numbers))
 	failed := make([]error, len(numbers))
 	// A step this client cannot read ends what is given, so each step's
 	// error is kept for its turn.
 	err = store.Each(ctx, store.SideBySide, len(numbers), func(i int) error {
-		read[i], failed[i] = instance.ReadStep(ctx, c.Store, c.Controller, c.ID, name, numbers[i])
+		read[i], failed[i] = run.ReadStep(ctx, c.Store, c.Controller, c.ID, name, numbers[i])
 		return nil
 	})
 	if err != nil {
@@ -655,15 +664,15 @@ func ignore(err, named error) error {
 	return err
 }
 
-// give gives one step entry of an instance's record, and follows from then
+// give gives one step entry of a run's record, and follows from then
 // on the jobs it sent and the children it started.
-func (c *Client) give(name string, step *instance.Step, all map[string]*followed, tell func(Entry)) error {
+func (c *Client) give(name string, step *run.Step, all map[string]*followed, tell func(Entry)) error {
 	f := all[name]
 	for _, ask := range step.Asks {
 		switch ask.Kind {
-		case instance.AskScript:
+		case run.AskScript:
 			f.jobs[ask.Number] = sent{name: ask.Name, runner: ask.Card}
-		case instance.AskChild:
+		case run.AskChild:
 			// A child is found from any step that started one.
 			if _, known := all[ask.Child]; !known {
 				all[ask.Child] = &followed{parent: name, jobs: map[int]sent{}, emits: map[string]bool{}}
@@ -677,7 +686,7 @@ func (c *Client) give(name string, step *instance.Step, all map[string]*followed
 	// The outputs so far are shown with a step read by its number. Here
 	// every step would hold them again.
 	entry.Shown.Outputs = nil
-	f.read, f.ended = true, step.State.Status != instance.Running
+	f.read, f.ended = true, step.State.Status != run.Running
 	tell(entry)
 	return nil
 }
@@ -720,7 +729,7 @@ func shown[T any](place string, entry *T) (*T, error) {
 
 // stepEntry gives a step entry of a record as it is shown, without the
 // cards of the runners its jobs went to.
-func stepEntry(name string, step *instance.Step) (Entry, error) {
+func stepEntry(name string, step *run.Step) (Entry, error) {
 	step, err := shown(stepPlace(step.Number), step)
 	if err != nil {
 		return Entry{}, err
@@ -746,13 +755,13 @@ func stepEntry(name string, step *instance.Step) (Entry, error) {
 // signed by the runner the script went to, or that names another job: a
 // runner can add to any record, and what it adds for a job it never had is
 // ignored.
-func (c *Client) emit(ctx context.Context, name string, job sent, jobNumber, number int) (*instance.Emit, error) {
+func (c *Client) emit(ctx context.Context, name string, job sent, jobNumber, number int) (*run.Emit, error) {
 	at := store.Emit(c.ctl(), name, jobNumber, number)
 	data, mark, err := c.Store.Read(ctx, at)
 	if err != nil || mark == store.None {
 		return nil, err
 	}
-	var emit instance.Emit
+	var emit run.Emit
 	if _, err := identity.Read(data, at, job.runner, c.ID, &emit); err != nil || emit.Job != job.name || emit.Number != number {
 		return nil, nil
 	}
@@ -763,21 +772,21 @@ func (c *Client) emit(ctx context.Context, name string, job sent, jobNumber, num
 // step that asked for it, looking from the latest step back. For a job
 // that is a machine or a call, it gives the run the job started. is says
 // an ask is the job's.
-func (c *Client) sentAs(ctx context.Context, name string, is func(*instance.Ask) bool, latest int) (script sent, number int, started string, err error) {
+func (c *Client) sentAs(ctx context.Context, name string, is func(*run.Ask) bool, latest int) (script sent, number int, started string, err error) {
 	for number := latest; number > 0; number-- {
-		step, err := instance.ReadStep(ctx, c.Store, c.Controller, c.ID, name, number)
+		step, err := run.ReadStep(ctx, c.Store, c.Controller, c.ID, name, number)
 		if err != nil || step == nil {
 			return sent{}, 0, "", err // below here the steps are trimmed
 		}
 		for _, ask := range slices.Backward(step.Asks) {
 			switch {
 			case !is(&ask):
-			case ask.Kind == instance.AskScript:
+			case ask.Kind == run.AskScript:
 				return sent{name: ask.Name, runner: ask.Card}, ask.Number, "", nil
-			case ask.Kind == instance.AskChild:
+			case ask.Kind == run.AskChild:
 				return sent{}, 0, ask.Child, nil
-			case ask.Kind == instance.AskCall:
-				return sent{}, 0, cmp.Or(ask.Run, ask.To), nil
+			case ask.Kind == run.AskCall:
+				return sent{}, 0, ask.RunSentTo(), nil
 			}
 		}
 	}
@@ -808,14 +817,15 @@ var ErrNoFile = errors.New("the run shows no file at the path")
 // entry of the run's record, input or definition) and after the next slash
 // says where the blob is in that.
 func (c *Client) Fetch(ctx context.Context, id, path string) (io.Reader, File, error) {
-	if c.remote != nil {
-		return c.remote.fetch(ctx, id, path)
-	}
-	ref, err := c.find(ctx, id, path)
+	return c.adapter().fetch(ctx, id, path)
+}
+
+func (a storeAdapter) fetch(ctx context.Context, id, path string) (io.Reader, File, error) {
+	ref, err := a.c.find(ctx, id, path)
 	if err != nil {
 		return nil, File{}, err
 	}
-	reader, err := blob.Open(ctx, c.Store, ref)
+	reader, err := blob.Open(ctx, a.c.Store, ref)
 	return reader, File{Type: ref.Type, Size: ref.Size}, err
 }
 
@@ -849,14 +859,14 @@ func (c *Client) find(ctx context.Context, id, path string) (blob.Ref, error) {
 	switch {
 	case parts[0] == "steps" && len(parts) >= 3:
 		number, _ := strconv.Atoi(parts[1])
-		holder, err = instance.ReadStep(ctx, c.Store, c.Controller, c.ID, id, number)
+		holder, err = run.ReadStep(ctx, c.Store, c.Controller, c.ID, id, number)
 		in = strings.Join(parts[2:], "/")
 	case parts[0] == "emits" && len(parts) == 4 && store.CheckPart(parts[1]) == nil:
 		number, _ := strconv.Atoi(parts[2])
 		var job sent
 		var jobNumber int
 		holder = nil
-		if job, jobNumber, _, err = c.sentAs(ctx, id, func(ask *instance.Ask) bool { return ask.Name == parts[1] }, latest.Number); err == nil && jobNumber > 0 {
+		if job, jobNumber, _, err = c.sentAs(ctx, id, func(ask *run.Ask) bool { return ask.Name == parts[1] }, latest.Number); err == nil && jobNumber > 0 {
 			holder, err = c.emit(ctx, id, job, jobNumber, number)
 		}
 		in = parts[3]
@@ -889,11 +899,11 @@ func (c *Client) find(ctx context.Context, id, path string) (blob.Ref, error) {
 // name it has in the value that holds it. It lists every blob a path of the
 // result fetches: one written out inside a text is among them.
 func (c *Client) Files(ctx context.Context, id string) (map[string]File, error) {
-	if c.remote != nil {
-		files := map[string]File{}
-		return files, c.remote.get(ctx, "/runs/"+id+"/files", &files)
-	}
-	output, err := c.output(ctx, id)
+	return c.adapter().files(ctx, id)
+}
+
+func (a storeAdapter) files(ctx context.Context, id string) (map[string]File, error) {
+	output, err := a.c.output(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -938,12 +948,11 @@ func (c *Client) output(ctx context.Context, id string) (any, error) {
 // named: past that the error is ErrFilesTooLarge and no more is read.
 // Through a gateway, the limit is that gateway's.
 func (c *Client) OutputWithBytes(ctx context.Context, id string, most int64) (any, error) {
-	if c.remote != nil {
-		var run Run
-		err := c.remote.get(ctx, "/runs/"+id+"?files", &run)
-		return run.Output, err
-	}
-	stored, err := c.output(ctx, id)
+	return c.adapter().outputWithBytes(ctx, id, most)
+}
+
+func (a storeAdapter) outputWithBytes(ctx context.Context, id string, most int64) (any, error) {
+	stored, err := a.c.output(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -957,7 +966,7 @@ func (c *Client) OutputWithBytes(ctx context.Context, id string, most int64) (an
 		left -= ref.Size
 		data, ok := read[ref]
 		if !ok {
-			contents, err := blob.ReadAll(ctx, c.Store, ref, ref.Size)
+			contents, err := blob.ReadAll(ctx, a.c.Store, ref, ref.Size)
 			if err != nil {
 				return nil, fmt.Errorf("the blob at %q: %w", path, err)
 			}
@@ -973,8 +982,8 @@ func (c *Client) OutputWithBytes(ctx context.Context, id string, most int64) (an
 // calledOutput gives the output of a call into another client's tree, from
 // its result. called says the run is such a call and its result is there.
 func (c *Client) calledOutput(ctx context.Context, id string) (output any, called bool, err error) {
-	run, err := c.Show(ctx, id)
-	if err != nil || run.Called == "" || !run.HasEnded() {
+	r, err := c.Show(ctx, id)
+	if err != nil || r.Called == "" || !r.HasEnded() {
 		return nil, false, err
 	}
 	result, err := c.result(ctx, id)
@@ -1015,7 +1024,7 @@ func named(v any, at, name string, files map[string]File) {
 		}
 	case string:
 		// The blobs of a text are counted where a text is shown.
-		blob.Shown(v, func(which string, ref blob.Ref) (any, error) {
+		_, _ = blob.Shown(v, func(which string, ref blob.Ref) (any, error) {
 			files[at+which] = File{Name: place(strings.TrimPrefix(which, "#")), Type: ref.Type, Size: ref.Size}
 			return nil, nil
 		})
@@ -1026,15 +1035,15 @@ func named(v any, at, name string, files map[string]File) {
 // form, as it is shown: each script and each machine it names as a blob's
 // type, its size and the path to ask for it by.
 func (c *Client) Definition(ctx context.Context, id string) (*machine.Definition, error) {
-	if c.remote != nil {
-		var def machine.Definition
-		return &def, c.remote.get(ctx, "/runs/"+id+"/definition", &def)
-	}
-	latest, err := c.current(ctx, id)
+	return c.adapter().definition(ctx, id)
+}
+
+func (a storeAdapter) definition(ctx context.Context, id string) (*machine.Definition, error) {
+	latest, err := a.c.current(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	def, err := machine.Load(ctx, c.Store, latest.State.Definition)
+	def, err := machine.Load(ctx, a.c.Store, latest.State.Definition)
 	if err != nil {
 		return nil, err
 	}
@@ -1052,14 +1061,15 @@ var ErrNoStep = errors.New("the run has no step")
 // Step gives one step entry of a run's record, as it is shown, with the
 // outputs so far of the run's stages or states after it.
 func (c *Client) Step(ctx context.Context, id string, number int) (*Entry, error) {
-	if c.remote != nil {
-		var entry Entry
-		return &entry, c.remote.get(ctx, "/runs/"+id+"/steps/"+strconv.Itoa(number), &entry)
-	}
+	return c.adapter().step(ctx, id, number)
+}
+
+func (a storeAdapter) step(ctx context.Context, id string, number int) (*Entry, error) {
+	c := a.c
 	if _, err := c.current(ctx, id); err != nil {
 		return nil, err
 	}
-	step, err := instance.ReadStep(ctx, c.Store, c.Controller, c.ID, id, number)
+	step, err := run.ReadStep(ctx, c.Store, c.Controller, c.ID, id, number)
 	if err != nil {
 		return nil, err
 	}

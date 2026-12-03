@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -35,7 +35,7 @@ const makesFiles = `
 // made runs a script that ends with files and gives the run.
 func made(t *testing.T, l *client.Local) *client.Run {
 	t.Helper()
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: makes
 		stages:
 		  parts: { job: { script: ./parts.js } }
@@ -43,7 +43,7 @@ func made(t *testing.T, l *client.Local) *client.Run {
 		output: ${stages.make.output}
 	`, map[string]string{"make.js": makesFiles,
 		"parts.js": `return { first: blobs.make("first inside"), second: blobs.make("second inside") }`}, nil)
-	if r.Status != instance.Done {
+	if r.Status != run.Done {
 		t.Fatalf("the run that makes the files ended %s: %s", r.Status, r.Error)
 	}
 	return r
@@ -109,14 +109,9 @@ func (o *ordered) names() []string {
 	return slices.Clone(o.written)
 }
 
-func (o *ordered) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (o *ordered) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	o.wrote(name)
 	return o.Store.Write(ctx, name, value, how)
-}
-
-func (o *ordered) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	o.wrote(name)
-	return o.Store.WriteFrom(ctx, name, r)
 }
 
 func (o *ordered) Copy(ctx context.Context, from, to string) (bool, error) {
@@ -144,7 +139,7 @@ func standingAt(t *testing.T, l *client.Local, id string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Status != instance.Waiting {
+		if r.Status != run.Waiting {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -188,7 +183,7 @@ func TestStartCarriesABlobFromAnotherRun(t *testing.T) {
 	// have in the first run's, and were written before the start was.
 	var copied []int
 	sent := -1
-	theirs, err := store.Names(owner.List(ctx, store.Blobs("controller", a.ID)))
+	theirs, err := store.Names(owner.List(ctx, store.Blobs("controller", a.ID), 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +200,7 @@ func TestStartCarriesABlobFromAnotherRun(t *testing.T) {
 	}
 	// The first run goes, record and heads, before the second reads.
 	standingAt(t, l, b)
-	gone, err := store.Names(owner.List(ctx, store.Record("controller", a.ID)))
+	gone, err := store.Names(owner.List(ctx, store.Record("controller", a.ID), 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +218,7 @@ func TestStartCarriesABlobFromAnotherRun(t *testing.T) {
 	r := wait(t, l, b)
 	want := map[string]any{"doc": "the report", "type": "text/markdown", "more": "page 1", "inside": "second inside",
 		"plain": map[string]any{"run": a.ID, "note": "a value that only names a run"}}
-	if r.Status != instance.Done || jsonOf(r.Output) != jsonOf(want) {
+	if r.Status != run.Done || jsonOf(r.Output) != jsonOf(want) {
 		t.Fatalf("the second run ended %s with %s (%s)", r.Status, jsonOf(r.Output), r.Error)
 	}
 	// What is shown of the second run's input is a blob of its own.
@@ -260,7 +255,7 @@ func TestStartCarryingABlobThatIsNotThereSendsNothing(t *testing.T) {
 		// A good one beside it is not copied either.
 		input := map[string]any{"good": map[string]any{"$blob": "report", "run": a.ID}, "bad": shown}
 		if id, err := l.Start(ctx, client.Start{At: at, Input: input}); err == nil {
-			t.Errorf("a start carrying %s was sent as %s", what, id)
+			t.Errorf("a start carrying %s was sent as %s", what, id.Run)
 		} else if what == "a path that names nothing" && !errors.Is(err, client.ErrNoFile) {
 			t.Errorf("a start carrying %s was refused with %v", what, err)
 		}
@@ -296,7 +291,7 @@ func TestStartGivesAFileAsInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := wait(t, l, id)
-	sum := run(t, l, `
+	sum := runToEnd(t, l, `
 		flow: sums
 		stages:
 		  sum: { job: { script: ./sum.js } }
@@ -307,7 +302,7 @@ func TestStartGivesAFileAsInput(t *testing.T) {
 		return crypto.hash(all)
 	`}, nil).Output
 	want := map[string]any{"type": "application/pdf", "size": 512.0, "sum": sum, "n": 3.0}
-	if r.Status != instance.Done || jsonOf(r.Output) != jsonOf(want) || sum == nil {
+	if r.Status != run.Done || jsonOf(r.Output) != jsonOf(want) || sum == nil {
 		t.Fatalf("the run ended %s with %s (%s); want %s", r.Status, jsonOf(r.Output), r.Error, jsonOf(want))
 	}
 	step, err := l.Step(ctx, id, 1)
@@ -342,10 +337,10 @@ func TestStartGivesAFileAsInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = map[string]any{"type": "text/plain", "size": 5.0, "text": "notes"}
-	if r := wait(t, l, id); r.Status != instance.Done || jsonOf(r.Output) != jsonOf(want) {
+	if r := wait(t, l, id); r.Status != run.Done || jsonOf(r.Output) != jsonOf(want) {
 		t.Fatalf("a run given a file at input.attachments[0].data ended %s with %s (%s); want %s", r.Status, jsonOf(r.Output), r.Error, jsonOf(want))
 	}
-	if blobs, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, store.Blobs("controller", id))); len(blobs) != 4 {
+	if blobs, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, store.Blobs("controller", id), 0)); len(blobs) != 4 {
 		t.Fatalf("the run's record holds %d blobs; its definition, its script, the file and the one the client wrote with the start are four", len(blobs))
 	}
 	// A file in a value of another type cannot be found, and is refused
@@ -438,7 +433,7 @@ func TestRunIsShownWithItsInput(t *testing.T) {
 	r := wait(t, l, id)
 	input, _ := plainOf(t, r.Input).(map[string]any)
 	report, _ := input["report"].(map[string]any)
-	if r.Status != instance.Done || input["n"] != 3.0 || report["$blob"] != "input/report" || report["size"] != 10.0 || len(report) != 3 {
+	if r.Status != run.Done || input["n"] != 3.0 || report["$blob"] != "input/report" || report["size"] != 10.0 || len(report) != 3 {
 		t.Fatalf("the run ended %s and is shown with the input %s", r.Status, jsonOf(r.Input))
 	}
 	contents, _, err := l.Fetch(ctx, id, "input/report")
@@ -469,7 +464,7 @@ func TestAgentCarriesOnFromAnotherRunsConversation(t *testing.T) {
 	m := newModel(t, calls("call_1", "add", `{"n": 41}`), says("It is 42."), says("And one more is 43."))
 	l := local(t, "all")
 	first := runAgent(t, l, agentDef(m.URL, ""), scripts)
-	if first.Status != instance.Done {
+	if first.Status != run.Done {
 		t.Fatalf("the first agent ended %s: %s", first.Status, first.Error)
 	}
 	so := turnsOf(first.Output.(map[string]any))
@@ -483,7 +478,7 @@ func TestAgentCarriesOnFromAnotherRunsConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := wait(t, l, id)
-	if second.Status != instance.Done || second.Output.(map[string]any)["reply"] != "And one more is 43." {
+	if second.Status != run.Done || second.Output.(map[string]any)["reply"] != "And one more is 43." {
 		t.Fatalf("the second agent ended %s with %s (%s)", second.Status, jsonOf(second.Output), second.Error)
 	}
 	if len(m.Calls) != 3 {
@@ -514,8 +509,8 @@ func TestAgentCarriesOnFromAnotherRunsConversation(t *testing.T) {
 			t.Errorf("turn %d of the second agent's conversation is not the first one's", i)
 		}
 	}
-	names, err := store.Names(l.Memory.As(ownerOf()).List(ctx, store.Blobs("controller", id)))
-	theirs, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, store.Blobs("controller", first.ID)))
+	names, err := store.Names(l.Memory.As(ownerOf()).List(ctx, store.Blobs("controller", id), 0))
+	theirs, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, store.Blobs("controller", first.ID), 0))
 	held := 0
 	for _, name := range names {
 		if slices.Contains(theirs, store.Blob("controller", first.ID, path.Base(name))) {
@@ -546,10 +541,10 @@ func TestFileGivenTwiceIsOneBlob(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{"size": float64(len(text)), "same": true}
-	if r := wait(t, l, id); r.Status != instance.Done || jsonOf(r.Output) != jsonOf(want) {
+	if r := wait(t, l, id); r.Status != run.Done || jsonOf(r.Output) != jsonOf(want) {
 		t.Fatalf("a run given one file at two places ended %s with %s (%s); want %s", r.Status, jsonOf(r.Output), r.Error, jsonOf(want))
 	}
-	if blobs, _ := l.Memory.As(ownerOf()).List(ctx, store.Blobs("controller", id)); len(blobs) != 4 {
+	if blobs, _ := l.Memory.As(ownerOf()).List(ctx, store.Blobs("controller", id), 0); len(blobs) != 4 {
 		t.Fatalf("the run's record holds %d blobs; its definition, its script, the file and the one the client wrote with the start are four", len(blobs))
 	}
 }
@@ -557,11 +552,11 @@ func TestFileGivenTwiceIsOneBlob(t *testing.T) {
 // A value that is itself a blob is shown with the path file, and never
 // with an empty one: a run's whole output and its whole input are each
 // listed, fetched and named under it.
-func TestAValueThatIsItselfABlobHasThePathFile(t *testing.T) {
+func Test_client_a_value_that_is_itself_a_blob_has_the_path_file(t *testing.T) {
 	l := local(t)
-	whole := run(t, l, "flow: whole\nstages:\n  make: { job: { script: ./make.js } }\n",
+	whole := runToEnd(t, l, "flow: whole\nstages:\n  make: { job: { script: ./make.js } }\n",
 		map[string]string{"make.js": `return blobs.make("all of it", { type: "text/markdown" })`}, nil)
-	if shown := jsonOf(whole.Output); whole.Status != instance.Done || !strings.Contains(shown, `"$blob":"file"`) {
+	if shown := jsonOf(whole.Output); whole.Status != run.Done || !strings.Contains(shown, `"$blob":"file"`) {
 		t.Fatalf("the run ended %s and shows its output as %s", whole.Status, shown)
 	}
 	files, err := l.Files(ctx, whole.ID)
@@ -569,7 +564,7 @@ func TestAValueThatIsItselfABlobHasThePathFile(t *testing.T) {
 		t.Fatalf("the files listed are %+v (%v)", files, err)
 	}
 	// The same blob is the whole input of a second run.
-	given := run(t, l, "flow: given\nstages:\n  read: { job: { script: ./read.js, input: \"${input}\" } }\n",
+	given := runToEnd(t, l, "flow: given\nstages:\n  read: { job: { script: ./read.js, input: \"${input}\" } }\n",
 		map[string]string{"read.js": `return blobs.read(input)`}, map[string]any{"$blob": "file", "run": whole.ID})
 	if shown := jsonOf(given.Input); given.Output != "all of it" || !strings.Contains(shown, `"$blob":"input/file"`) {
 		t.Fatalf("the second run gave %v and shows its input as %s", given.Output, shown)

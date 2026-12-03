@@ -13,7 +13,7 @@ const panel = name => $$("main .panel").find(p => text($(".head h2", p)) === nam
 // rowOf gives the row of a table whose first cell is a name.
 const rowOf = (p, name) => $$("tbody tr", p).find(tr => text(tr.cells[0]) === name);
 
-test("controller_lists_parties_secrets_and_values", () => {
+test("Test_ui_controller_lists_parties_secrets_and_values", () => {
   for (const [title, kind] of [["Runners", "runner"], ["Clients", "client"]]) {
     const names = $$("tbody tr", panel(title)).map(tr => text(tr.cells[0]));
     equal(names, parts.parties.filter(p => p.Kind === kind).map(p => p.Name), `the ${kind}s`);
@@ -25,7 +25,7 @@ test("controller_lists_parties_secrets_and_values", () => {
   equal(settings, [["/", "ANTHROPIC_KEY", "secret", ""], ["/home", "HUB", "value", "192.0.2.8:8123"]], "the secrets and values");
 });
 
-test("controller_removed_party_offers_only_enrol", () => {
+test("Test_ui_controller_removed_party_offers_only_enrol", () => {
   const old = rowOf(panel("Runners"), "old-box");
   assert(old.classList.contains("removed"), "the removed runner is not marked");
   equal($$(".row-acts form, .row-acts details", old).length, 0, "the removed runner's actions");
@@ -47,7 +47,7 @@ test("controller_forms_show_their_commands", () => {
   equal($("main form.enrol input[name=value][type=password]")?.getAttribute("autocomplete"), "off", "the secret's field");
 });
 
-test("controller_actions_run_their_commands", async () => {
+test("Test_ui_controller_actions_run_their_commands", async () => {
   const form = $$("main form.enrol").find(f => f.getAttribute("action") === "/controller/value-set");
   form.elements.name.value = "REGION";
   form.elements.value.value = "eu-west-2";
@@ -97,7 +97,7 @@ test("controller_panels_fit_their_rows", () => {
   for (const cell of $$("main td.cut")) assert(getComputedStyle(cell).textOverflow === "ellipsis", "a cut cell is not cut with …");
 });
 
-test("controller_check_shows_each_part_of_the_setup", async () => {
+test("Test_ui_controller_check_shows_each_part_of_the_setup", async () => {
   const check = panel("Check");
   const button = $("button[data-cmd]", check);
   equal(button.dataset.cmd, "corbie check", "Check's command");

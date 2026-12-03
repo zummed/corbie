@@ -37,6 +37,8 @@ type issuer struct {
 	next  *rsa.PrivateKey
 	// withdrawn says the issuer no longer publishes its key ec-1.
 	withdrawn atomic.Bool
+	// down says the issuer answers no read of its keys.
+	down atomic.Bool
 }
 
 func b64(data []byte) string { return base64.RawURLEncoding.EncodeToString(data) }
@@ -58,10 +60,14 @@ func newIssuer(t *testing.T) *issuer {
 	i.server = httptest.NewServer(mux)
 	t.Cleanup(i.server.Close)
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]string{"issuer": i.server.URL, "jwks_uri": i.server.URL + "/keys"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": i.server.URL, "jwks_uri": i.server.URL + "/keys"})
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
 		i.keys.Add(1)
+		if i.down.Load() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
 		key, id := &i.rsa.PublicKey, "rsa-1"
 		if i.later.Load() {
 			key, id = &i.next.PublicKey, "rsa-2"
@@ -73,7 +79,7 @@ func newIssuer(t *testing.T) *issuer {
 		if !i.withdrawn.Load() {
 			keys = append(keys, map[string]string{"kty": "EC", "kid": "ec-1", "crv": "P-256", "x": b64(i.ec.X.Bytes()), "y": b64(i.ec.Y.Bytes())})
 		}
-		json.NewEncoder(w).Encode(map[string]any{"keys": keys})
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})
 	})
 	return i
 }
@@ -252,6 +258,14 @@ func Test_client_gateway_takes_an_issuers_tokens(t *testing.T) {
 	if status, _, text := withdrawn.do("GET", "/runs", ""); status != 401 || !strings.Contains(text, `the key \"ec-1\"`) || idp.keys.Load() != read+1 {
 		t.Errorf("an hour on, a token signed with a withdrawn key was answered %d %s, and the keys were read %d times more", status, text, idp.keys.Load()-read)
 	}
+
+	// The issuer's keys cannot be read: a token signed with a key the
+	// gateway does not have is refused, saying why the read failed.
+	idp.down.Store(true)
+	ahead.Add(int64(2 * time.Minute))
+	if status, _, text := as(idp.token("RS256", "unknown", claims(nil))).do("GET", "/runs", ""); status != 401 || !strings.Contains(text, "503 Service Unavailable") {
+		t.Errorf("with the issuer's keys not read, a token signed with a key the gateway does not have was answered %d %s", status, text)
+	}
 }
 
 // An issuer is https, or http on this computer, names itself as it was
@@ -279,10 +293,10 @@ func Test_client_gateway_issuer_is_checked_when_it_opens(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"issuer": %q, "jwks_uri": %q}`, server.URL, server.URL+"/keys")
+		_, _ = fmt.Fprintf(w, `{"issuer": %q, "jwks_uri": %q}`, server.URL, server.URL+"/keys")
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{
 			{"kty": "RSA", "kid": "weak", "n": b64(weak.N.Bytes()), "e": b64(big.NewInt(int64(weak.E)).Bytes())}}})
 	})
 	if err := (&gateway.Issuer{Address: server.URL, Audience: "a"}).Open(context.Background()); err == nil || !strings.Contains(err.Error(), "publishes no key the gateway takes") {
@@ -291,7 +305,7 @@ func Test_client_gateway_issuer_is_checked_when_it_opens(t *testing.T) {
 	// Keys published where another computer could change them on their way.
 	var elsewhere *httptest.Server
 	elsewhere = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"issuer": %q, "jwks_uri": "http://keys.example.com/keys"}`, elsewhere.URL)
+		_, _ = fmt.Fprintf(w, `{"issuer": %q, "jwks_uri": "http://keys.example.com/keys"}`, elsewhere.URL)
 	}))
 	defer elsewhere.Close()
 	if err := (&gateway.Issuer{Address: elsewhere.URL, Audience: "a"}).Open(context.Background()); err == nil || !strings.Contains(err.Error(), "neither https nor http on this computer") {

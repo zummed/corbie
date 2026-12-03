@@ -62,17 +62,17 @@ func start(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	p := &program{name: name, in: in, messages: make(chan *message, 64), ended: make(chan struct{}), errors: errors, kill: cmd.Process.Kill}
 	go func() {
-		cmd.Wait()
-		printed.Close()
+		_ = cmd.Wait()
+		_ = printed.Close()
 		close(p.ended)
 	}()
 	go p.read(out)
 	s := &server{way: p, name: fmt.Sprintf("%q", name), limit: limit}
-	job.OnEnd(func() { s.close() })
+	job.OnEnd(func() { _ = s.close() })
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
 	if err := s.agree(ctx); err != nil {
-		s.close()
+		_ = s.close()
 		return nil, s.failure(ctx, err)
 	}
 	return s.object(), nil
@@ -104,7 +104,7 @@ func (p *program) read(out io.Reader) {
 	}
 	// Whatever the program prints after a line too long to read is let
 	// go, so that it is never held up.
-	io.Copy(io.Discard, out)
+	_, _ = io.Copy(io.Discard, out)
 }
 
 func (p *program) write(m *message) error {
@@ -143,7 +143,7 @@ func (p *program) ask(ctx context.Context, m *message, _ map[string]string) (*me
 				return got, nil
 			}
 		case <-ctx.Done():
-			p.write(&message{JSONRPC: "2.0", Method: "notifications/cancelled", Params: map[string]any{"requestId": m.ID}})
+			_ = p.write(&message{JSONRPC: "2.0", Method: "notifications/cancelled", Params: map[string]any{"requestId": m.ID}})
 			return nil, ctx.Err()
 		}
 	}
@@ -174,11 +174,11 @@ func (p *program) gone() error {
 // close stops the program: its input is closed, and if it has not ended
 // two seconds later it is stopped.
 func (p *program) close() {
-	p.in.Close()
+	_ = p.in.Close()
 	select {
 	case <-p.ended:
 	case <-time.After(2 * time.Second):
-		p.kill()
+		_ = p.kill()
 		<-p.ended
 	}
 	// What the program printed and no one asked for is let go, so that

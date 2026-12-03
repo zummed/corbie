@@ -30,12 +30,12 @@ import (
 //	POST /write?name=&how=&mark=        the body is the value
 //	POST /copy?from=&to=
 //	POST /delete?name=&how=&mark=
-//	GET  /list?under=&first=            the names, one to a line, each with a tab and its mark
+//	GET  /list?under=&most=             the names, one to a line, each with a tab and its mark
 //	GET  /wait?under=                   answers when a name there is written
 //
-// A connection is made by a party with its own identity key, to the machine
-// that holds the key of the store's keeper, the controller whose machine
-// serves the directory. Each end proves its key as the connection is made, so
+// A connection is made by a party with its own identity key, to the computer
+// that holds the key of the store's controller, whose computer serves the
+// directory. Each end proves its key as the connection is made, so
 // what passes is private to the two and nobody between them can write,
 // change what is asked, send it again, or answer.
 
@@ -43,9 +43,6 @@ const (
 	headParty = "Corbie-Party"
 	headMark  = "Corbie-Mark"
 	headDone  = "Corbie-Done"
-	// headMembers carries the members' addresses in every answer of a
-	// member, so that a party has them as they are now.
-	headMembers = "Corbie-Members"
 
 	howNew       = "only-if-new"
 	howOver      = "overwrite"
@@ -54,9 +51,9 @@ const (
 	// servedWait is how long a wait is held before it answers that nothing
 	// was written.
 	servedWait = 25 * time.Second
-	// servedValue is the most a value that replaces another may hold. A
-	// value written only-if-new is of any size, and goes straight to disk.
-	servedValue = 64 << 20
+	// servedPart is the most a part of a value that is asked for may hold.
+	// A value written is of any size, and goes straight to disk.
+	servedPart = 64 << 20
 )
 
 // servedWord is how often the server tells a party that its request has no
@@ -64,10 +61,10 @@ const (
 // be off.
 var servedWord = time.Second
 
-// Proof is what an end of a served directory's wire shows of itself as a
-// connection is made: its identity key and nothing else. Whoever shows it is
-// known to hold the key's other half.
-func Proof(key ed25519.PrivateKey) (tls.Certificate, error) {
+// Certificate is what an end of a served directory's wire shows of itself as
+// a connection is made: its identity key and nothing else. Whoever shows it
+// is known to hold the key's other half.
+func Certificate(key ed25519.PrivateKey) (tls.Certificate, error) {
 	bare := &x509.Certificate{SerialNumber: big.NewInt(1)}
 	der, err := x509.CreateCertificate(rand.Reader, bare, bare, key.Public(), key)
 	if err != nil {
@@ -84,13 +81,13 @@ func proven(c *tls.ConnectionState) crypto.PublicKey {
 	return c.PeerCertificates[0].PublicKey
 }
 
-// ServedListener takes the connections to a served directory: the keeper proves
-// its key to each, and each has to prove a key of its own. Whose key that is
+// ServedListener takes the connections to a served directory: the controller
+// proves its key to each with its certificate, and each has to prove a key of its own. Whose key that is
 // the server asks at every request. No connection is taken up again from an
 // earlier one, so nothing of a connection outlives it.
-func ServedListener(l net.Listener, keeper tls.Certificate) net.Listener {
+func ServedListener(l net.Listener, certificate tls.Certificate) net.Listener {
 	return tls.NewListener(l, &tls.Config{
-		Certificates:           []tls.Certificate{keeper},
+		Certificates:           []tls.Certificate{certificate},
 		ClientAuth:             tls.RequireAnyClientCert,
 		MinVersion:             tls.VersionTLS13,
 		SessionTicketsDisabled: true,
@@ -101,10 +98,6 @@ func ServedListener(l net.Listener, keeper tls.Certificate) net.Listener {
 type Server struct {
 	// Directory is the directory served.
 	Directory Store
-	// Member is this computer's part in a directory with members. With it,
-	// the server answers a party only while this member leads the others,
-	// and otherwise says who does.
-	Member *Member
 	// Who says which party a name is and which key is its own. A name that
 	// is no party of the controller's has no key.
 	Who func(ctx context.Context, name string) (Party, ed25519.PublicKey, error)
@@ -158,7 +151,6 @@ type servedAnswer struct {
 	status int
 	mark   Mark
 	done   string
-	leader string
 	body   []byte
 }
 
@@ -183,11 +175,11 @@ type unhurried struct {
 }
 
 func (u unhurried) Read(p []byte) (int, error) {
-	u.conn.SetReadDeadline(time.Now().Add(u.timeout))
+	_ = u.conn.SetReadDeadline(time.Now().Add(u.timeout))
 	n, err := u.value.Read(p)
 	if err != nil {
 		// Whatever the request then takes on this computer is not timed.
-		u.conn.SetReadDeadline(time.Time{})
+		_ = u.conn.SetReadDeadline(time.Time{})
 	}
 	return n, err
 }
@@ -252,10 +244,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.Timeout > 0 {
 		r.Body = unhurried{r.Body, http.NewResponseController(w), s.Timeout}
 	}
-	if strings.HasPrefix(r.URL.Path, "/member/") && s.Member != nil {
-		s.Member.serve(w, r)
-		return
-	}
 	early := &interim{w: w}
 	if r.Header.Get("Expect") != "" {
 		r.Body = &awaited{ReadCloser: r.Body, interim: early}
@@ -273,16 +261,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set(headMark, string(a.mark))
 	w.Header().Set(headDone, a.done)
-	if a.status == http.StatusMisdirectedRequest {
-		w.Header().Set(headLeader, a.leader)
-	}
-	if s.Member != nil {
-		if at := s.Member.counted(); at != "" {
-			w.Header().Set(headMembers, at)
-		}
-	}
 	w.WriteHeader(a.status)
-	w.Write(a.body)
+	_, _ = w.Write(a.body)
 }
 
 func (s *Server) answer(r *http.Request) servedAnswer {
@@ -290,15 +270,6 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 	name := r.Header.Get(headParty)
 	if CheckPart(name) != nil {
 		return said(http.StatusUnauthorized, "the request names no controller, runner or client")
-	}
-	// A member that does not lead says who does before anything else: its
-	// own copy may not yet hold a party the leader's does.
-	directory := s.Directory
-	if s.Member != nil {
-		var err error
-		if directory, err = s.Member.store(); err != nil {
-			return s.failed(err)
-		}
 	}
 	party, key, err := s.Who(ctx, name)
 	if err != nil {
@@ -313,7 +284,7 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 		return notParty(name)
 	}
 
-	held := held{directory, party}
+	limited := held{s.Directory, party}
 	q := r.URL.Query()
 	how := Overwrite
 	switch q.Get("how") {
@@ -326,51 +297,37 @@ func (s *Server) answer(r *http.Request) servedAnswer {
 	var done bool
 	switch r.Method + " " + r.URL.Path {
 	case "GET /read":
-		a.body, a.mark, err = held.Read(ctx, q.Get("name"))
+		a.body, a.mark, err = limited.Read(ctx, q.Get("name"))
 		if err == nil && a.mark == None {
 			return said(http.StatusNotFound, "nothing is there")
 		}
 	case "GET /part":
 		from, _ := strconv.ParseInt(q.Get("from"), 10, 64)
 		length, _ := strconv.ParseInt(q.Get("length"), 10, 64)
-		if from < 0 || length < 0 || length > servedValue {
+		if from < 0 || length < 0 || length > servedPart {
 			return said(http.StatusUnprocessableEntity, "no such part")
 		}
-		a.body, err = held.ReadPart(ctx, q.Get("name"), from, length)
+		a.body, err = limited.ReadPart(ctx, q.Get("name"), from, length)
 	case "POST /write":
-		if how == OnlyIfNew {
-			done, err = held.WriteFrom(ctx, q.Get("name"), r.Body)
-			break
-		}
-		var value []byte
-		if value, err = io.ReadAll(io.LimitReader(r.Body, servedValue+1)); err == nil {
-			if len(value) > servedValue {
-				return said(http.StatusRequestEntityTooLarge, "a value that replaces another holds at most %d bytes", servedValue)
-			}
-			done, err = held.Write(ctx, q.Get("name"), value, how)
-		}
+		done, err = limited.Write(ctx, q.Get("name"), r.Body, how)
 	case "POST /copy":
-		done, err = held.Copy(ctx, q.Get("from"), q.Get("to"))
+		done, err = limited.Copy(ctx, q.Get("from"), q.Get("to"))
 	case "POST /delete":
-		done, err = held.Delete(ctx, q.Get("name"), how)
+		done, err = limited.Delete(ctx, q.Get("name"), how)
 	case "GET /list":
-		var listed []Listed
-		if first := q.Get("first"); first != "" {
-			n, nerr := strconv.Atoi(first)
-			if nerr != nil || n < 0 {
-				return said(http.StatusUnprocessableEntity, "no such number of names")
-			}
-			listed, err = held.First(ctx, q.Get("under"), n)
-		} else {
-			listed, err = held.List(ctx, q.Get("under"))
+		most, merr := strconv.Atoi(q.Get("most"))
+		if merr != nil {
+			return said(http.StatusUnprocessableEntity, "no such number of names")
 		}
+		var listed []Listed
+		listed, err = limited.List(ctx, q.Get("under"), most)
 		lines := make([]string, len(listed))
 		for i, l := range listed {
 			lines[i] = l.Name + "\t" + string(l.Mark)
 		}
 		a.body = []byte(strings.Join(lines, "\n"))
 	case "GET /wait":
-		done, err = s.wait(ctx, party, q.Get("under"), directory)
+		done, err = s.wait(ctx, party, q.Get("under"))
 	default:
 		return said(http.StatusNotFound, "a served directory has no such call")
 	}
@@ -401,21 +358,8 @@ func saidAs(status int, kind, err error) servedAnswer {
 }
 
 // failed answers that something went wrong at this end, and tells this end
-// what. A member that does not lead the others has done nothing, and says
-// who leads; one that stopped leading with a change in the log does not
-// know what became of it.
+// what.
 func (s *Server) failed(err error) servedAnswer {
-	var not *notLeader
-	switch {
-	case errors.As(err, &not):
-		a := said(http.StatusMisdirectedRequest, "this member does not lead the store")
-		a.leader = not.leader
-		return a
-	case errors.Is(err, ErrUnknown):
-		return said(http.StatusServiceUnavailable, "this member stopped leading before the change was answered")
-	case errors.Is(err, ErrUnreachable):
-		return said(http.StatusMisdirectedRequest, "this member has stopped")
-	}
 	if s.Failed != nil {
 		s.Failed(err)
 	}
@@ -425,33 +369,21 @@ func (s *Server) failed(err error) servedAnswer {
 // wait answers once a name under the path that the party may read is
 // written, or after a while that nothing was. A party learns nothing of
 // names it may not read, not even that they changed.
-func (s *Server) wait(ctx context.Context, p Party, under string, served Store) (bool, error) {
+func (s *Server) wait(ctx context.Context, p Party, under string) (bool, error) {
 	if err := checkUnder(under); err != nil {
 		return false, err
 	}
-	if _, ok := served.(picking); !ok {
+	if _, ok := s.Directory.(picking); !ok {
 		return false, fmt.Errorf("store: only a directory is served")
 	}
-	written, stop := held{served, p}.Notice(under)
+	written, stop := held{s.Directory, p}.Notice(under)
 	defer stop()
-	waited := time.After(servedWait)
-	for {
-		select {
-		case <-written:
-			return true, nil
-		case <-waited:
-			return false, nil
-		case <-s.stopped():
-			return false, nil
-		case <-ctx.Done():
-			return false, nil
-		case <-time.After(time.Second):
-			// A member that has stopped leading has nothing more to tell.
-			if s.Member != nil {
-				if _, err := s.Member.store(); err != nil {
-					return false, nil
-				}
-			}
-		}
+	select {
+	case <-written:
+		return true, nil
+	case <-time.After(servedWait):
+	case <-s.stopped():
+	case <-ctx.Done():
 	}
+	return false, nil
 }

@@ -1,16 +1,15 @@
 package client
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 )
 
 // Unsent gives, by machine, each send and call of the tree's machines that
@@ -186,7 +185,7 @@ type Undelivered struct {
 }
 
 // SentTo is where a step sent an event, as the record's lines write it.
-func SentTo(ask *instance.Ask) string {
+func SentTo(ask *run.Ask) string {
 	switch {
 	case ask.Location != "" && ask.Key != "":
 		return ask.Location + "#" + ask.Key
@@ -205,24 +204,33 @@ func SentTo(ask *instance.Ask) string {
 // Undelivered gives each send that was not delivered, from the record of
 // every run this client lists and of everything below each: a send the
 // step that sent it knew would not be delivered, and one the controller
-// noted afterwards.
+// noted afterwards. A send whose note is in the record is given once, by
+// its note, which is named for the send's message.
 func (c *Client) Undelivered(ctx context.Context) ([]Undelivered, error) {
 	runs, err := c.List(ctx, Filter{Finished: true})
 	if err != nil {
 		return nil, err
 	}
-	var found []Undelivered
+	// found is each in the order of the records, with the message it is
+	// about: the message a note is named for, or a step's send.
+	type found struct {
+		Undelivered
+		message string
+		note    bool
+	}
+	var all []found
 	add := func(e Entry) {
 		for _, event := range e.Events {
 			text, _ := event.Data.(string)
-			if event.Own && event.Name == instance.KindNote && strings.Contains(text, " was not delivered: ") {
-				found = append(found, Undelivered{Text: text})
+			if event.Own && event.Name == run.KindNote && strings.Contains(text, " was not delivered: ") {
+				name := event.Source[strings.LastIndexByte(event.Source, '/')+1:]
+				all = append(all, found{Undelivered: Undelivered{Text: text}, message: strings.TrimSuffix(name, ".note"), note: true})
 			}
 		}
 		for _, ask := range e.Asks {
-			if ask.Kind == instance.AskEvent && ask.Undelivered {
-				text := fmt.Sprintf("the event %s sent to %s was not delivered: %s", ask.Event.Name, SentTo(&ask), cmp.Or(ask.Text, "it is not running"))
-				found = append(found, Undelivered{Text: text, Location: ask.Location})
+			if ask.Kind == run.AskEvent && ask.Undelivered {
+				text := fmt.Sprintf("the event %s sent to %s was not delivered: %s", ask.Event.Name, SentTo(&ask), ask.Why())
+				all = append(all, found{Undelivered: Undelivered{Text: text, Location: ask.Location}, message: ask.Message})
 			}
 		}
 	}
@@ -234,7 +242,25 @@ func (c *Client) Undelivered(ctx context.Context) ([]Undelivered, error) {
 			return nil, err
 		}
 	}
-	return found, nil
+	noted, located := map[string]bool{}, map[string]string{}
+	for _, f := range all {
+		if f.note {
+			noted[f.message] = true
+		} else if f.message != "" {
+			located[f.message] = f.Location
+		}
+	}
+	var sends []Undelivered
+	for _, f := range all {
+		switch {
+		case f.note:
+			f.Location = located[f.message]
+			sends = append(sends, f.Undelivered)
+		case !noted[f.message] || f.message == "":
+			sends = append(sends, f.Undelivered)
+		}
+	}
+	return sends, nil
 }
 
 // Problems gives what is wrong with each file of the tree that is no
@@ -254,23 +280,24 @@ func (t *Tree) Problems() map[string]string {
 
 // A SubmitAnswer is the answer to a submit, as the command line's --json and
 // a gateway give it: whether the controller took it, why not, what it did
-// to the tree, and what is wrong with each file that is no machine, by its
-// location.
+// to the tree, what is wrong with each file that is no machine, by its
+// location, and each *.yaml file that names no type.
 type SubmitAnswer struct {
-	Taken    bool                `json:"taken"`
-	Refused  string              `json:"refused,omitzero"`
-	Tree     *instance.Submitted `json:"tree,omitzero"`
-	Problems map[string]string   `json:"problems,omitzero"`
+	Taken    bool              `json:"taken"`
+	Refused  string            `json:"refused,omitzero"`
+	Tree     *run.Submitted    `json:"tree,omitzero"`
+	Problems map[string]string `json:"problems,omitzero"`
+	NoType   []string          `json:"no_type,omitzero"`
 }
 
 // Answer gives the answer to a submit of the tree, from its receipt.
-func (t *Tree) Answer(receipt *instance.Receipt) SubmitAnswer {
-	return SubmitAnswer{Taken: receipt.Taken, Refused: receipt.Refused, Tree: receipt.Tree, Problems: t.Problems()}
+func (t *Tree) Answer(receipt *run.Receipt) SubmitAnswer {
+	return SubmitAnswer{Taken: receipt.Taken, Refused: receipt.Refused, Tree: receipt.Tree, Problems: t.Problems(), NoType: t.NoType}
 }
 
 // Submitted waits for what a taken submit or removal leaves going: each run
 // it cancelled has ended, and each run it started has been taken up.
-func (c *Client) Submitted(ctx context.Context, done *instance.Submitted, interval time.Duration) error {
+func (c *Client) Submitted(ctx context.Context, done *run.Submitted, interval time.Duration) error {
 	for _, id := range done.Cancelled {
 		if _, err := c.Wait(ctx, id, interval); err != nil {
 			return err
@@ -291,9 +318,9 @@ func (c *Client) Submitted(ctx context.Context, done *instance.Submitted, interv
 // cancel at the address cancels.
 func (c *Client) RunsAt(ctx context.Context, address string) ([]*Run, error) {
 	at, key, _ := strings.Cut(address, "#")
-	runs, err := c.List(ctx, Filter{Location: at, Key: key, Status: instance.Running})
+	runs, err := c.List(ctx, Filter{Location: at, Key: key, Status: run.Running})
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(runs, func(run *Run) bool { return run.Parent != "" }), nil
+	return slices.DeleteFunc(runs, func(r *Run) bool { return r.Parent != "" }), nil
 }

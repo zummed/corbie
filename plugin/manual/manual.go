@@ -16,12 +16,8 @@ func list(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if first != nil {
 		return nil, plugin.Errorf(plugin.BadInput, "manual.pages takes nothing")
 	}
-	all, err := carried()
-	if err != nil {
-		return nil, err
-	}
 	out := []any{}
-	for _, p := range all {
+	for _, p := range job.Manual() {
 		out = append(out, plugin.NewOrdered().Set("name", p.Name).Set("group", p.Group).Set("summary", p.Summary))
 	}
 	return out, nil
@@ -33,24 +29,12 @@ func one(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	all, err := carried()
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range all {
+	for _, p := range job.Manual() {
 		if p.Name == name {
 			return p.Text, nil
 		}
 	}
 	return nil, plugin.Errorf(plugin.NotFound, "the manual has no page %q: manual.pages lists them", name)
-}
-
-// carried gives the pages the binary carries.
-func carried() ([]plugin.ManualPage, error) {
-	if plugin.Manual == nil {
-		return nil, plugin.Errorf(plugin.Failed, "this binary carries no manual")
-	}
-	return plugin.Manual(), nil
 }
 
 const page = `manual: this plugin gives a script the pages of the manual the binary carries.

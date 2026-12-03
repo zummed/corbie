@@ -13,7 +13,7 @@ func Clock(t, day time.Time) string { return stamp(t, day, "15:04:05") }
 // Dated says whether a time is on another date than day's, and so is shown
 // with its date.
 func Dated(t, day time.Time) bool {
-	t, day = t.Local(), day.Local()
+	t, day = t.UTC(), day.UTC()
 	y, m, d := day.Date()
 	return t.Year() != y || t.Month() != m || t.Day() != d
 }
@@ -22,5 +22,5 @@ func stamp(t, day time.Time, clock string) string {
 	if Dated(t, day) {
 		clock = "2 Jan " + clock
 	}
-	return t.Local().Format(clock)
+	return t.UTC().Format(clock)
 }

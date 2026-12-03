@@ -46,7 +46,7 @@ func tryLock(file lockFile, alone bool) (bool, error) {
 }
 
 // closeLock closes the file, which lets go of its lock.
-func closeLock(file lockFile) { syscall.Close(int(file)) }
+func closeLock(file lockFile) { _ = syscall.Close(int(file)) }
 
 // syncDir has the system put a directory's names safely on disk.
 func syncDir(dir string) error {
@@ -54,6 +54,6 @@ func syncDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	return d.Sync()
 }

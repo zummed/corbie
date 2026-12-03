@@ -11,8 +11,12 @@ import (
 func years(t *testing.T) string {
 	dir := t.TempDir()
 	for _, name := range []string{"2025", "2026"} {
-		os.MkdirAll(filepath.Join(dir, name), 0o700)
-		os.WriteFile(filepath.Join(dir, name, "a"), []byte(name), 0o600)
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name, "a"), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return dir
 }
@@ -46,19 +50,19 @@ func TestParentNarrowsOnlyWithAList(t *testing.T) {
 	l := local(t, "disk", "env")
 
 	// With no list on the job, the child has what its own definition says.
-	r := run(t, l, with("", ""), files, map[string]any{"dir": dir, "year": "2025"})
+	r := runToEnd(t, l, with("", ""), files, map[string]any{"dir": dir, "year": "2025"})
 	check(t, r.Status, r.Output, "done", `"2025"`)
 
 	// The lists written for the whole of the parent are for its own
 	// scripts, and do not narrow the child.
-	r = run(t, l, with(`allow: ["env:HOME"]`, ""), files, map[string]any{"dir": dir, "year": "2025"})
+	r = runToEnd(t, l, with(`allow: ["env:HOME"]`, ""), files, map[string]any{"dir": dir, "year": "2025"})
 	check(t, r.Status, r.Output, "done", `"2025"`)
 
 	// With a list, the child is held to it, and the refusal names the job.
 	list := `allow: ["fs.read:${input.dir}/2026/**"]`
-	r = run(t, l, with("", list), files, map[string]any{"dir": dir, "year": "2026"})
+	r = runToEnd(t, l, with("", list), files, map[string]any{"dir": dir, "year": "2026"})
 	check(t, r.Status, r.Output, "done", `"2026"`)
-	r = run(t, l, with("", list), files, map[string]any{"dir": dir, "year": "2025"})
+	r = runToEnd(t, l, with("", list), files, map[string]any{"dir": dir, "year": "2025"})
 	if r.Failure != "denied" || r.Refused != "fs.read:"+dir+"/2025/a" || !strings.Contains(r.Layer, "the job \"kid\" in the definition of \"parent\"") {
 		t.Fatalf("outside the job's list: %s/%s refused %s by %s", r.Status, r.Failure, r.Refused, r.Layer)
 	}
@@ -66,7 +70,7 @@ func TestParentNarrowsOnlyWithAList(t *testing.T) {
 
 // A machine a script made is allowed nothing by a job with no list,
 // whatever its own definition says, and what the job lists otherwise.
-func Test_perm_made_machine_gets_only_its_jobs_list(t *testing.T) {
+func Test_permission_made_machine_gets_only_its_jobs_list(t *testing.T) {
 	dir := years(t)
 	files := map[string]string{"make.js": `
 		return machines.define(
@@ -88,11 +92,11 @@ func Test_perm_made_machine_gets_only_its_jobs_list(t *testing.T) {
 		      input: { dir: "${input.dir}" }
 		output: ${stages.go.output}
 	`
-	r := run(t, l, strings.Replace(made, "LIST", "", 1), files, map[string]any{"dir": dir})
+	r := runToEnd(t, l, strings.Replace(made, "LIST", "", 1), files, map[string]any{"dir": dir})
 	if r.Failure != "denied" || r.Refused != "fs.read:"+dir+"/2026/a" || !strings.Contains(r.Layer, "the job \"go\" in the definition of \"maker\"") {
 		t.Fatalf("a made machine with no list: %s/%s refused %s by %s: %s", r.Status, r.Failure, r.Refused, r.Layer, r.Error)
 	}
-	r = run(t, l, strings.Replace(made, "LIST", `allow: ["fs.read:${input.dir}/**"]`, 1), files, map[string]any{"dir": dir})
+	r = runToEnd(t, l, strings.Replace(made, "LIST", `allow: ["fs.read:${input.dir}/**"]`, 1), files, map[string]any{"dir": dir})
 	check(t, r.Status, r.Output, "done", `"2026"`)
 }
 
@@ -100,7 +104,7 @@ func Test_perm_made_machine_gets_only_its_jobs_list(t *testing.T) {
 // of a definition's type, and a job's process could store anything. Nothing
 // but the controller's check stands between it and a run: it is checked
 // when it is started, and narrowed as any machine made while running is.
-func Test_perm_definition_stored_as_a_blob_is_checked_and_narrowed(t *testing.T) {
+func Test_permission_definition_stored_as_a_blob_is_checked_and_narrowed(t *testing.T) {
 	dir := years(t)
 	files := map[string]string{"make.js": `
 		const stored = machines.define(
@@ -121,11 +125,11 @@ func Test_perm_definition_stored_as_a_blob_is_checked_and_narrowed(t *testing.T)
 		output: ${stages.go.output}
 	`
 	l := local(t, "disk")
-	r := run(t, l, maker, files, map[string]any{"dir": dir, "broken": false})
+	r := runToEnd(t, l, maker, files, map[string]any{"dir": dir, "broken": false})
 	if r.Failure != "denied" || r.Refused != "fs.read:"+dir+"/2026/a" || !strings.Contains(r.Layer, "the job \"go\" in the definition of \"maker\"") {
 		t.Fatalf("a definition that allows all, stored as a blob: %s/%s refused %s by %s: %s", r.Status, r.Failure, r.Refused, r.Layer, r.Error)
 	}
-	r = run(t, l, maker, files, map[string]any{"dir": dir, "broken": true})
+	r = runToEnd(t, l, maker, files, map[string]any{"dir": dir, "broken": true})
 	if r.Status != "failed" || !strings.Contains(r.Error, "the definition failed its check") || !strings.Contains(r.Error, "nothing") {
 		t.Fatalf("a broken definition stored as a blob: %s/%s: %s", r.Status, r.Failure, r.Error)
 	}

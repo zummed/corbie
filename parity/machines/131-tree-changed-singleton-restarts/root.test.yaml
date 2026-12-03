@@ -1,4 +1,4 @@
-# R-ctl-115: a changed singleton is cancelled and started again on the new
+# R-controller-115: a changed singleton is cancelled and started again on the new
 # file, which takes the sends to its location.
 test: root.yaml
 in: .
@@ -6,7 +6,7 @@ at: /case
 cases:
   tree changed singleton restarts:
     steps:
-      - {submit: changed, machine: asker, ticket: go}
+      - {submit: .changed, machine: asker, ticket: go}
       - reply: go
         value: {}
         machine: asker

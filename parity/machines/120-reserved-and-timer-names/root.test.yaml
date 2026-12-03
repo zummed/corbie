@@ -1,4 +1,4 @@
-# R-ctl-121, R-chart-79: an event under a timer's or a ticket's name of the
+# R-controller-121, R-statechart-79: an event under a timer's or a ticket's name of the
 # receiver is noted as undelivered.
 test: root.yaml
 in: .

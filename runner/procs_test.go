@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 )
 
@@ -21,7 +21,11 @@ import (
 // was asked for one. Each writes its number into the file it is given
 // first, so a test can tell when it has gone.
 func standIn(as string, args []string) bool {
-	number := func() { os.WriteFile(args[0], []byte(strconv.Itoa(os.Getpid())), 0o600) }
+	number := func() {
+		if err := os.WriteFile(args[0], []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+			os.Exit(2)
+		}
+	}
 	switch as {
 	case "says-its-parent":
 		// A program a job starts, which prints the job's process's number.
@@ -46,7 +50,7 @@ func standIn(as string, args []string) bool {
 	case "job-that-prints":
 		// A job's process that prints far more as errors than anything
 		// unread would hold, in one line and then a short one.
-		os.Stderr.WriteString(strings.Repeat("x", 4<<20) + "\nthe last line\n")
+		_, _ = os.Stderr.WriteString(strings.Repeat("x", 4<<20) + "\nthe last line\n")
 		if args[0] == "and dies" {
 			os.Exit(1)
 		}
@@ -54,7 +58,7 @@ func standIn(as string, args []string) bool {
 	case "job-that-dies-at-once":
 		// A job's process that says why and is gone, without waiting to
 		// be given its job.
-		os.Stderr.WriteString("its last words\n")
+		_, _ = os.Stderr.WriteString("its last words\n")
 		number()
 		os.Exit(1)
 	case "runner-with-a-job":
@@ -63,13 +67,15 @@ func standIn(as string, args []string) bool {
 		// then never ends.
 		w := newWorld(nil)
 		_, err := w.leave(w.ctl, "work", `fs.write(input.marker, { text: exec.run(input.program, { args: ["starts-one"] }).out.trim() }); for (;;) {}`,
-			func(j *instance.Job) {
+			func(j *run.Job) {
 				j.Input, j.Timeout = map[string]any{"marker": args[0], "program": program()}, machine.Duration(time.Minute)
 			})
 		if err != nil {
 			os.Exit(1)
 		}
-		w.runner("all").Pass(ctx)
+		if _, err := w.runner("all").Pass(ctx); err != nil {
+			os.Exit(1)
+		}
 	default:
 		return standInHere(as, args)
 	}
@@ -115,11 +121,11 @@ func several(t *testing.T, file string, count int) []int {
 	return pids
 }
 
-func Test_run_job_running_at_pass_end_is_stopped_and_answered(t *testing.T) {
+func Test_runner_job_running_at_pass_end_is_stopped_and_answered(t *testing.T) {
 	w := newWorld(t)
 	marker := filepath.Join(t.TempDir(), "running")
 	w.job(w.ctl, "long", `fs.write(input.marker, { text: exec.run(input.program, { args: ["says-its-parent"] }).out.trim() }); for (;;) {}`,
-		func(j *instance.Job) {
+		func(j *run.Job) {
 			j.Input, j.Timeout = map[string]any{"marker": marker, "program": program()}, machine.Duration(8*time.Second)
 		})
 	end := passing(w.runner("all"))
@@ -140,15 +146,15 @@ func Test_run_job_running_at_pass_end_is_stopped_and_answered(t *testing.T) {
 	}
 }
 
-func Test_run_job_end_stops_what_started_at_the_last_moment(t *testing.T) {
+func Test_runner_job_end_stops_what_started_at_the_last_moment(t *testing.T) {
 	w := newWorld(t)
 	// The last thing the script does is start a program that goes on by
 	// itself, and then it returns.
 	w.job(w.ctl, "work", `return exec.run(input.program, { args: ["starts-one"] }).out.trim()`,
-		func(j *instance.Job) { j.Input = map[string]any{"program": program()} })
+		func(j *run.Job) { j.Input = map[string]any{"program": program()} })
 	pass(t, w.runner("all"))
 	got := w.results()["work"]
-	if got == nil || got.Status != instance.Done {
+	if got == nil || got.Status != run.Done {
 		t.Fatalf("the result is %+v", got)
 	}
 	said, _ := got.Output.(string)
@@ -164,24 +170,26 @@ func Test_run_job_end_stops_what_started_at_the_last_moment(t *testing.T) {
 	soon(t, "the program the job started to be stopped", func() bool { return ended(pid) })
 }
 
-func Test_run_relative_scratch_setting_resolved_once(t *testing.T) {
+func TestRelativeScratchSettingResolvedOnce(t *testing.T) {
 	w := newWorld(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
-	os.Mkdir("scratch-here", 0o700)
+	if err := os.Mkdir("scratch-here", 0o700); err != nil {
+		t.Fatal(err)
+	}
 	w.job(w.ctl, "work", `
 		fs.write("a.txt", { text: "written" })
 		const [where, read] = exec.run(input.program, { args: ["says-where-it-is", "a.txt"] }).out.split("\n")
 		return { read, where, files: fs.list(".", { deep: true }).length }`,
-		func(j *instance.Job) { j.Input = map[string]any{"program": program()} })
+		func(j *run.Job) { j.Input = map[string]any{"program": program()} })
 	r := w.runner("all")
 	r.Scratch = "scratch-here"
 	pass(t, r)
 	got := w.results()["work"]
-	if got == nil || got.Status != instance.Done {
+	if got == nil || got.Status != run.Done {
 		t.Fatalf("the result is %+v", got)
 	}
 	out := got.Output.(map[string]any)
@@ -196,7 +204,7 @@ func Test_run_relative_scratch_setting_resolved_once(t *testing.T) {
 	}
 }
 
-func Test_run_long_error_output_does_not_stall_job(t *testing.T) {
+func Test_runner_long_error_output_does_not_stall_job(t *testing.T) {
 	w := newWorld(t)
 	// A job whose process prints megabytes as errors before the script
 	// starts still runs.
@@ -253,22 +261,24 @@ func TestProcessGoneBeforeItsJobIsGivenSaysWhatItPrinted(t *testing.T) {
 	}
 }
 
-func Test_run_job_process_does_not_outlive_killed_runner(t *testing.T) {
+func Test_runner_job_process_does_not_outlive_killed_runner(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "job")
 	killed := exec.Command(os.Args[0], "runner-with-a-job", marker)
 	killed.Stderr = os.Stderr
 	if err := killed.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer killed.Process.Kill()
+	defer func() { _ = killed.Process.Kill() }()
 	pids := several(t, marker, 2)
 	job, program := pids[0], pids[1]
 	if ended(job) || ended(program) {
 		t.Fatal("the job's process, or the program it started, had ended before the runner was killed")
 	}
 	// Killed outright: the runner does nothing more, for the job or anything.
-	killed.Process.Kill()
-	killed.Wait()
+	if err := killed.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = killed.Wait()
 	soon(t, "the job's process to end", func() bool { return ended(job) })
 	// Nothing is left to stop what the job started, so it goes with it.
 	soon(t, "the program the job started to end", func() bool { return ended(program) })

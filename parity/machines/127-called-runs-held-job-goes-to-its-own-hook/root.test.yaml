@@ -1,4 +1,4 @@
-# R-perm-69: a called run's held jobs go only to its own file's hooks.
+# R-permission-69: a called run's held jobs go only to its own file's hooks.
 test: root.yaml
 in: .
 at: /case

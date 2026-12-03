@@ -1,8 +1,8 @@
 package controller
 
 import (
+	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -14,10 +14,11 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/controller/internal/delivery"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
@@ -33,7 +34,7 @@ import (
 //     that reads is copied to its location, then the entry of the location
 //     is written, then the blobs it no longer names go.
 //  3. The runs to be cancelled are sent a cancel, and each singleton to be
-//     started is sent its start and then its key's file is written.
+//     started has its key's file written and then is sent its start.
 //  4. The locations whose files have gone are removed.
 //  5. The receipt is written, then the uploads go, then the message.
 //
@@ -78,8 +79,8 @@ type treeEntry struct {
 	Loose bool `json:"loose,omitzero"`
 	// Source is each file of the tree, by its path, kept at the prefix, and
 	// Version the version they make.
-	Source  map[string]instance.SourceFile `json:"source,omitzero"`
-	Version string                         `json:"version,omitzero"`
+	Source  map[string]run.SourceFile `json:"source,omitzero"`
+	Version string                    `json:"version,omitzero"`
 }
 
 // names says whether the entry was written for a submit: the one under a
@@ -111,7 +112,7 @@ type treeFile struct {
 // changes is what a submit changes, worked out once.
 type changes struct {
 	// Done is what the receipt says of each location.
-	Done []instance.Recorded `json:"done,omitzero"`
+	Done []run.Recorded `json:"done,omitzero"`
 	// Copy are the locations whose files are recorded, Cancel those whose
 	// runs are cancelled, and Remove those whose files have gone.
 	Copy   []string `json:"copy,omitzero"`
@@ -126,19 +127,6 @@ type changes struct {
 	Untrusted []string `json:"untrusted,omitzero"`
 }
 
-// A located is what the controller keeps at a location: the file recorded
-// there, as a stored definition among the location's blobs, and its tree.
-type located struct {
-	Tree       string   `json:"tree"`
-	Client     string   `json:"client"`
-	Definition blob.Ref `json:"definition"`
-	Hash       string   `json:"hash"`
-	Lifetime   string   `json:"lifetime"`
-	// Runs is how many runs of a keyed or transient file may be running at
-	// once: no limit where it is none.
-	Runs int `json:"runs,omitzero"`
-}
-
 // What a submit did at a location.
 const (
 	didStart   = "started"
@@ -151,7 +139,7 @@ const (
 
 // submit takes a client's submit of a tree.
 func (p *pass) submit(a *arrival) error {
-	msg, base := a.msg.Submit, a.name[strings.LastIndexByte(a.name, '/')+1:]
+	msg, base := a.msg.Submit, a.message
 	answered, err := p.answered(a)
 	if err != nil {
 		return err
@@ -243,7 +231,7 @@ func (p *pass) submit(a *arrival) error {
 	if err != nil {
 		return err
 	}
-	written, err := p.store.Write(p.ctx, at, data, how)
+	written, err := p.store.Write(p.ctx, at, bytes.NewReader(data), how)
 	if err != nil || !written {
 		// Another copy wrote the entry first: the next pass reads it.
 		p.later()
@@ -258,7 +246,7 @@ func (p *pass) submit(a *arrival) error {
 // A submit from a directory is refused when the tree was last submitted
 // from none and the directory lacks a file of the tree or differs in one,
 // unless the submit is forced.
-func stale(msg *instance.Submit, before *treeEntry, built bool) string {
+func stale(msg *run.Submit, before *treeEntry, built bool) string {
 	version := ""
 	if before != nil {
 		version = before.Version
@@ -293,29 +281,29 @@ func stale(msg *instance.Submit, before *treeEntry, built bool) string {
 // names each file, copied beside it. It records nothing.
 func (p *pass) export(a *arrival, base string) error {
 	msg := a.msg.Submit
-	done := func(r *instance.Receipt) error {
+	done := func(r *run.Receipt) error {
 		if err := p.answerSubmit(a, r); err != nil {
 			return err
 		}
 		return p.submitted(a, base)
 	}
 	if why := noPrefix(msg.Prefix); why != "" {
-		return done(&instance.Receipt{Refused: why})
+		return done(&run.Receipt{Refused: why})
 	}
 	late, err := p.late(a)
 	if err != nil {
 		return err
 	}
 	if late != "" {
-		return done(&instance.Receipt{Refused: late})
+		return done(&run.Receipt{Refused: late})
 	}
 	if len(msg.Files)+len(msg.Problems)+len(msg.Source) > 0 || msg.Remove {
-		return done(&instance.Receipt{Refused: fmt.Sprintf("an export of the tree %s names no file", msg.Prefix)})
+		return done(&run.Receipt{Refused: fmt.Sprintf("an export of the tree %s names no file", msg.Prefix)})
 	}
 	entry, _, err := p.readTree(msg.Prefix)
 	var other otherCase
 	if errors.As(err, &other) {
-		return done(&instance.Receipt{Refused: other.Error()})
+		return done(&run.Receipt{Refused: other.Error()})
 	}
 	if err != nil {
 		return err
@@ -327,13 +315,13 @@ func (p *pass) export(a *arrival, base string) error {
 	}
 	switch {
 	case refused != "":
-		return done(&instance.Receipt{Refused: refused})
+		return done(&run.Receipt{Refused: refused})
 	case entry == nil && a.built():
 		// A job builds a tree where none is: it is given no file and an
 		// empty version.
-		return done(&instance.Receipt{Taken: true, Tree: &instance.Submitted{}})
+		return done(&run.Receipt{Taken: true, Tree: &run.Submitted{}})
 	case entry == nil:
-		return done(&instance.Receipt{Refused: fmt.Sprintf("no tree is recorded at %s", msg.Prefix)})
+		return done(&run.Receipt{Refused: fmt.Sprintf("no tree is recorded at %s", msg.Prefix)})
 	}
 	// A submit still being carried out is done first: the entry is its.
 	waiting, err := p.store.ReadPart(p.ctx, store.Message(p.ctl, entry.inbox(p.ctl), entry.Submit), 0, 1)
@@ -354,15 +342,15 @@ func (p *pass) export(a *arrival, base string) error {
 	if err != nil {
 		return err
 	}
-	given := &instance.Submitted{Version: entry.Version, Files: map[string]blob.Ref{}, File: entry.File}
+	given := &run.Submitted{Version: entry.Version, Files: map[string]blob.Ref{}, File: entry.File}
 	for i, name := range paths {
 		given.Files[name] = files[i]
 	}
-	return done(&instance.Receipt{Taken: true, Tree: given})
+	return done(&run.Receipt{Taken: true, Tree: given})
 }
 
 // submitHash is the SHA-256 of what a submit's message says.
-func submitHash(msg *instance.Submit) string {
+func submitHash(msg *run.Submit) string {
 	data, _ := json.Marshal(msg, json.Deterministic(true))
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
@@ -371,7 +359,7 @@ func submitHash(msg *instance.Submit) string {
 // checkTree says why a submit is refused, if it is: a prefix the client
 // may not submit at, a location not in the tree or below another's, a file
 // or a blob it names that is not among the submit's uploads.
-func (p *pass) checkTree(a *arrival, msg *instance.Submit) (string, error) {
+func (p *pass) checkTree(a *arrival, msg *run.Submit) (string, error) {
 	refused, err := p.refusePrefix(a.sender, msg.Prefix)
 	if err != nil || refused != "" {
 		return refused, err
@@ -483,7 +471,7 @@ func (p *pass) refusePrefix(sender, prefix string) (string, error) {
 			return fmt.Sprintf("%s is inside the tree %s, and trees do not nest", prefix, above), nil
 		}
 	}
-	below, err := store.Names(p.store.List(p.ctx, strings.TrimSuffix(store.LocationDir(p.ctl, prefix), "/+")))
+	below, err := store.Names(p.store.List(p.ctx, strings.TrimSuffix(store.LocationDir(p.ctl, prefix), "/+"), 0))
 	if err != nil {
 		return "", err
 	}
@@ -538,12 +526,12 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 			file.File.At = store.SourceBlob(p.ctl, msg.Prefix, path.Base(file.File.At))
 		}
 		if entry.Source == nil {
-			entry.Source = map[string]instance.SourceFile{}
+			entry.Source = map[string]run.SourceFile{}
 		}
 		entry.Source[name] = file
 	}
 	if len(hashes) > 0 {
-		entry.Version = instance.TreeVersion(hashes)
+		entry.Version = run.TreeVersion(hashes)
 	}
 	// A submit that names no directory leaves every directory without what
 	// it changed, where the tree keeps files.
@@ -556,7 +544,7 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 			return nil, err
 		}
 		if err != nil {
-			d.Done = append(d.Done, instance.Recorded{Location: location, What: didProblem})
+			d.Done = append(d.Done, run.Recorded{Location: location, What: didProblem})
 			if kept, ok := old[location]; ok {
 				entry.Files[location] = kept
 			}
@@ -571,7 +559,7 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 		changed := !recorded || was.Hash != file.Hash || was.Lifetime != lifetime
 		// A file whose lifetime changed is one removed and one new.
 		restart := recorded && (was.Lifetime != lifetime || changed && (def.Update == machine.UpdateRestart || lifetime == machine.LifetimeSingleton))
-		done := instance.Recorded{Location: location, Lifetime: lifetime, What: didRecord}
+		done := run.Recorded{Location: location, Lifetime: lifetime, What: didRecord}
 		if recorded && changed {
 			done.What = didChange
 		}
@@ -592,7 +580,7 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 				done.What = didStart
 			}
 			if restart || !running {
-				done.Run = store.RootInstance(a.sender, a.sent, base+"\x00"+location)
+				done.Run = delivery.SingletonRun(a.sender, a.sent, base, location)
 			}
 		}
 		d.Done = append(d.Done, done)
@@ -614,7 +602,7 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 		}
 	}
 	for _, location := range msg.Problems {
-		d.Done = append(d.Done, instance.Recorded{Location: location, What: didProblem})
+		d.Done = append(d.Done, run.Recorded{Location: location, What: didProblem})
 		if kept, ok := old[location]; ok {
 			entry.Files[location] = kept
 		}
@@ -626,11 +614,11 @@ func (p *pass) plan(a *arrival, base string, before *treeEntry) (*treeEntry, err
 		if _, given := msg.Files[location]; given {
 			continue
 		}
-		d.Done = append(d.Done, instance.Recorded{Location: location, Lifetime: old[location].Lifetime, What: didRemove})
+		d.Done = append(d.Done, run.Recorded{Location: location, Lifetime: old[location].Lifetime, What: didRemove})
 		d.Cancel = append(d.Cancel, location)
 		d.Remove = append(d.Remove, location)
 	}
-	slices.SortFunc(d.Done, func(x, y instance.Recorded) int { return strings.Compare(x.Location, y.Location) })
+	slices.SortFunc(d.Done, func(x, y run.Recorded) int { return strings.Compare(x.Location, y.Location) })
 	if msg.Remove {
 		// The removal was refused already where one was set at a location
 		// of another case.
@@ -661,12 +649,12 @@ func (p *pass) setUnder(prefix string) (names []string, refused string, err erro
 // holds says whether a location's singleton has a run: its key's file names
 // one that is running, or whose start is waiting.
 func (p *pass) holds(location string) (bool, error) {
-	file, _, err := instance.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, store.Key(p.ctl, location, ""), "")
-	if err != nil && !isAltered(err) || file == nil {
+	var facts delivery.Facts
+	if err := facts.Read(p.ctx, p.env(), []machine.Address{{At: location}}); err != nil {
 		return false, err
 	}
-	has, _, err := p.live(file)
-	return has, err
+	t := facts.Places[delivery.Place{At: location}]
+	return t != nil && (t.Running != nil || t.Waiting), nil
 }
 
 // carryTree does what a submit's entry says it does.
@@ -696,11 +684,17 @@ func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 		cancelled = append(cancelled, runs...)
 	}
 	slices.Sort(cancelled)
+	// A singleton's start is named from the submit, and seeded from what its
+	// message says, which only its sender and the controller read.
+	o := delivery.Origin{Cause: *a.cause(entry.Client, base), Seed: []byte(entry.Message)}
 	for _, done := range d.Done {
-		if done.Run != "" {
-			if err := p.startSingleton(a.cause(entry.Client, base), base, done, running[done.Location]); err != nil {
-				return err
-			}
+		if done.Run == "" {
+			continue
+		}
+		o.Name = store.JobMessage(done.Run, base+".start")
+		s := delivery.Singleton{Run: done.Run, Location: done.Location, Restart: done.What == didRestart, Cancelled: running[done.Location]}
+		if err := delivery.Start(p.ctx, p.env(), o, s); err != nil {
+			return err
 		}
 	}
 	for _, location := range d.Remove {
@@ -711,7 +705,7 @@ func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 	if err := secret.RemoveAll(p.ctx, p.store, d.Unset, p.c.SideBySide); err != nil {
 		return err
 	}
-	receipt := &instance.Receipt{Taken: true, Tree: &instance.Submitted{Locations: d.Done, Cancelled: cancelled, Before: d.Before, Missing: d.Missing, Untrusted: d.Untrusted, Version: entry.Version}}
+	receipt := &run.Receipt{Taken: true, Tree: &run.Submitted{Locations: d.Done, Cancelled: cancelled, Before: d.Before, Missing: d.Missing, Untrusted: d.Untrusted, Version: entry.Version}}
 	for _, name := range d.Unset {
 		set, _ := secret.Parse(p.ctl, name)
 		receipt.Tree.Removed = append(receipt.Tree.Removed, set.Kind+" "+set.Name+" at "+set.At)
@@ -727,7 +721,7 @@ func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 		if err != nil || to == nil {
 			return err
 		}
-		if _, err := p.write(store.Receipt(p.ctl, a.sender, base), p.now.Add(instance.ReceiptLife), receipt, to.Card, p.c.ID.Card); err != nil {
+		if _, err := p.write(store.Receipt(p.ctl, a.sender, base), p.now.Add(run.ReceiptLife), receipt, to.Card, p.c.ID.Card); err != nil {
 			return err
 		}
 	}
@@ -740,7 +734,7 @@ func (p *pass) carryTree(a *arrival, base string, entry *treeEntry) error {
 // keepSource copies each file of a submit that the tree does not hold to the
 // tree's prefix, and removes the files the tree no longer names. A file
 // copied before is there already: its upload may have gone.
-func (p *pass) keepSource(msg *instance.Submit, entry *treeEntry) error {
+func (p *pass) keepSource(msg *run.Submit, entry *treeEntry) error {
 	dir := store.Source(p.ctl, msg.Prefix)
 	keep := map[string]bool{}
 	var fresh []string
@@ -789,7 +783,7 @@ func (p *pass) forget(a *arrival, base string) error {
 
 // record copies a file a submit uploaded to its location, writes the
 // location's entry, and removes the blobs the location no longer names.
-func (p *pass) record(tree, client, location string, file instance.SubmitFile, kept treeFile) error {
+func (p *pass) record(tree, client, location string, file run.SubmitFile, kept treeFile) error {
 	// A carry-out done again finds this upload recorded already.
 	recorded, err := p.readLocated(location)
 	if err != nil && !isAltered(err) {
@@ -806,11 +800,11 @@ func (p *pass) record(tree, client, location string, file instance.SubmitFile, k
 			return err
 		}
 		at := store.LocationFile(p.ctl, location)
-		data, err := p.c.ID.Write(at, p.now, noEnd, located{Tree: tree, Client: client, Definition: def, Hash: file.Hash, Lifetime: kept.Lifetime, Runs: kept.Runs}, p.c.ID.Card)
+		data, err := p.c.ID.Write(at, p.now, noEnd, delivery.Location{Tree: tree, Client: client, Definition: def, Hash: file.Hash, Lifetime: kept.Lifetime, Runs: kept.Runs}, p.c.ID.Card)
 		if err != nil {
 			return err
 		}
-		if _, err := p.store.Write(p.ctx, at, data, store.Overwrite); err != nil {
+		if _, err := p.store.Write(p.ctx, at, bytes.NewReader(data), store.Overwrite); err != nil {
 			return err
 		}
 	}
@@ -827,7 +821,7 @@ func (p *pass) record(tree, client, location string, file instance.SubmitFile, k
 
 // deleteAll deletes the names under a path that gone says are to go.
 func (p *pass) deleteAll(under string, gone func(name string) bool) error {
-	names, err := store.Names(p.store.List(p.ctx, under))
+	names, err := store.Names(p.store.List(p.ctx, under, 0))
 	if err != nil {
 		return err
 	}
@@ -838,16 +832,16 @@ func (p *pass) deleteAll(under string, gone func(name string) bool) error {
 	})
 }
 
-// runningHeads gives the heads of a client's runs that are listed as
+// readRunningHeads gives the heads of a client's runs that are listed as
 // running, a child's included. One that cannot be read is nil.
-func (p *pass) runningHeads(client string) ([]*instance.Head, error) {
-	names, err := store.Names(p.store.List(p.ctx, store.Running(p.ctl)+"/"+client))
+func (p *pass) readRunningHeads(client string) ([]*run.Head, error) {
+	names, err := store.Names(p.store.List(p.ctx, store.Running(p.ctl)+"/"+client, 0))
 	if err != nil {
 		return nil, err
 	}
-	heads := make([]*instance.Head, len(names))
+	heads := make([]*run.Head, len(names))
 	err = p.each(len(names), func(i int) error {
-		head, _, err := instance.ReadHead(p.ctx, p.store, p.c.ID.Card, store.InstanceOf(p.ctl, names[i]))
+		head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, store.RunOf(p.ctl, names[i]))
 		if isAltered(err) {
 			return nil
 		}
@@ -864,16 +858,16 @@ func (p *pass) cancelAt(client, base string, locations []string, starts map[stri
 	if len(locations) == 0 {
 		return nil, nil
 	}
-	heads, err := p.runningHeads(client)
+	heads, err := p.readRunningHeads(client)
 	if err != nil {
 		return nil, err
 	}
 	cancelled := map[string][]string{}
 	for _, head := range heads {
-		if head == nil || head.Status != instance.Running || head.Parent != "" || starts[head.Name] || !slices.Contains(locations, head.Location) {
+		if head == nil || head.Status != run.Running || head.Parent != "" || starts[head.Name] || !slices.Contains(locations, head.Location) {
 			continue
 		}
-		msg := &instance.Message{Kind: instance.KindCancel, Instance: head.Name}
+		msg := &run.Message{Kind: run.KindCancel, Run: head.Name}
 		if _, err := p.send(store.Message(p.ctl, p.ctl, store.JobMessage(head.Name, base+".cancel")), noEnd, msg, p.c.ID.Card); err != nil {
 			return nil, err
 		}
@@ -887,109 +881,25 @@ func (p *pass) cancelAt(client, base string, locations []string, starts map[stri
 
 // replacing says whether a singleton started again still waits: while a
 // run it replaces is running, read by its head, and once those have ended,
-// while any other run of the tree's client is running at the location.
-func (p *pass) replacing(client, location, self string, replaces []string) (bool, error) {
-	running := make([]bool, len(replaces))
-	err := p.each(len(replaces), func(i int) error {
-		head, _, err := instance.ReadHead(p.ctx, p.store, p.c.ID.Card, replaces[i])
-		if isAltered(err) {
-			return nil
-		}
-		running[i] = head != nil && head.Status == instance.Running
-		return err
-	})
-	if err != nil || slices.Contains(running, true) {
-		return true, err
+// while any other run of the run's client is running at the location, a
+// child included.
+func (b *build) replacing(location string, replaces []string) (running, known bool) {
+	known = true
+	for _, id := range replaces {
+		head, read := b.head(id)
+		known = known && read
+		running = running || head != nil && head.Status == run.Running
 	}
-	return p.runningAt(client, location, self)
-}
-
-// runningAt says whether a run of a client's other than one named is
-// running at a location, a child included.
-func (p *pass) runningAt(client, location, other string) (bool, error) {
-	heads, err := p.runningHeads(client)
-	if err != nil {
-		return false, err
+	if !known || running {
+		return running, known
 	}
+	heads, known := b.runningHeads()
 	for _, head := range heads {
-		if head != nil && head.Status == instance.Running && head.Location == location && head.Name != other {
-			return true, nil
+		if head != nil && head.Status == run.Running && head.Location == location && head.Name != b.id {
+			return true, known
 		}
 	}
-	return false, nil
-}
-
-// startSingleton starts a location's singleton: its start, which waits for
-// the runs it replaces to end, and then its key's file, which names it. The
-// runs it replaces are those running at the location, which the submit has
-// cancelled; with none, those replaced gives. A start still waiting is
-// never the one replaced: it waits itself, and is left once the key's file
-// names this one.
-func (p *pass) startSingleton(cause *instance.Cause, base string, done instance.Recorded, running []string) error {
-	at := store.Key(p.ctl, done.Location, "")
-	name := store.Message(p.ctl, p.ctl, store.JobMessage(done.Run, base+".start"))
-	for {
-		file, mark, err := instance.ReadKey(p.ctx, p.store, p.c.ID.Card, p.c.ID, at, "")
-		if err != nil && !isAltered(err) {
-			return err
-		}
-		if file != nil && file.Run == done.Run {
-			return nil
-		}
-		replaces := running
-		if len(replaces) == 0 && file != nil {
-			if replaces, err = p.replaced(file); err != nil {
-				return err
-			}
-		}
-		// The start is written only-if-new: one written before stands, with
-		// its seed.
-		seed := make([]byte, 32)
-		rand.Read(seed)
-		msg := &instance.Message{Kind: instance.KindStart, Instance: done.Run, Cause: cause,
-			Start: &instance.Start{Location: done.Location, Replaces: replaces, Seed: seed}}
-		if _, err := p.send(name, noEnd, msg, p.c.ID.Card); err != nil {
-			return err
-		}
-		how := store.OnlyIfNew
-		if mark != store.None {
-			how = store.OnlyIfUnchanged(mark)
-		}
-		data, err := p.c.ID.Write(at, p.now, noEnd, instance.KeyFile{Run: done.Run, Start: name}, p.c.ID.Card)
-		if err != nil {
-			return err
-		}
-		if written, err := p.store.Write(p.ctx, at, data, how); err != nil || written {
-			return err
-		}
-		// The file changed under the write: read it again.
-	}
-}
-
-// replaced gives the runs a singleton's start replaces when none is running
-// at its location: the run its key's file names, if that run has the key.
-// While that run's start is still waiting, the runs that start replaces
-// come after it.
-func (p *pass) replaced(file *instance.KeyFile) ([]string, error) {
-	has, begun, err := p.live(file)
-	if err != nil || !has {
-		return nil, err
-	}
-	if begun {
-		return []string{file.Run}, nil
-	}
-	data, mark, err := p.store.Read(p.ctx, file.Start)
-	if err != nil || mark == store.None {
-		return nil, err
-	}
-	var msg instance.Message
-	if _, err := identity.Read(data, file.Start, p.c.ID.Card, p.c.ID, &msg); err != nil {
-		if isAltered(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return append([]string{file.Run}, msg.Start.Replaces...), nil
+	return false, known
 }
 
 // removeLocation removes what is recorded at a location whose file has
@@ -1003,7 +913,7 @@ func (p *pass) removeLocation(location string) error {
 
 // refuseSubmit answers a submit that is refused.
 func (p *pass) refuseSubmit(a *arrival, base, why string) error {
-	if err := p.answerSubmit(a, &instance.Receipt{Refused: why}); err != nil {
+	if err := p.answerSubmit(a, &run.Receipt{Refused: why}); err != nil {
 		return err
 	}
 	return p.submitted(a, base)
@@ -1056,45 +966,34 @@ func (o otherCase) Error() string {
 }
 
 // readLocated reads what is recorded at a location: nil where nothing is.
-func (p *pass) readLocated(location string) (*located, error) {
-	return readLocatedAt(p.ctx, p.store, p.c.ID, location)
+func (p *pass) readLocated(location string) (*delivery.Location, error) {
+	return delivery.ReadLocation(p.ctx, p.store, p.c.ID, location)
 }
 
-// readLocatedAt reads the file recorded at a location with the controller's
-// key: nil where there is none.
-func readLocatedAt(ctx context.Context, s store.Store, id *identity.Identity, location string) (*located, error) {
-	at := store.LocationFile(id.Name, location)
-	data, mark, err := s.Read(ctx, at)
-	if err != nil || mark == store.None {
-		return nil, err
+// notStarted leaves out what would start a run, and tells its sender why:
+// delivery tells the sender of a send or a call, and a client's own start
+// is refused in its receipt.
+func (b *build) notStarted(start *arrival, why string) {
+	if start.isSend() || isCall(start.msg.Start) {
+		b.undeliver(start, why)
+		return
 	}
-	var file located
-	if _, err := identity.Read(data, at, id.Card, id, &file); err != nil {
-		return nil, fmt.Errorf("the file at %s: %w", location, err)
-	}
-	return &file, nil
+	b.refuse(start, "%s", why)
 }
 
 // located gives the start of a run at a location, from the file recorded
 // there, which the run's first step copies into its record; with the
 // directory last submitted at its tree and the values set at the location
-// or above, read once here. A send to a key, or a call, starts a run as a
-// client's start does, and keeps the depth, the sender and the call its
-// message gives. A client's start of a location in another client's tree
-// is a call. It gives nil where the start is refused, is a call, or waits
-// for a later pass.
-func (b *build) located(start *arrival) (*instance.Start, error) {
-	p, s := b.p, *start.msg.Start
+// or above. A send to a key, or a call, starts a run as a client's start
+// does, and keeps the depth, the sender and the call its message gives. A
+// client's start of a location in another client's tree is a call. It gives
+// nil where the start is refused, is a call, waits for a later pass, or
+// lacks a fact.
+func (b *build) located(start *arrival) (*run.Start, error) {
+	s := *start.msg.Start
 	sent, call := start.isSend(), isCall(&s)
-	no := func(format string, args ...any) (*instance.Start, error) {
-		switch {
-		case sent:
-			b.undeliver(start, fmt.Sprintf(format, args...))
-		case call:
-			b.noCall(start, fmt.Sprintf(format, args...))
-		default:
-			b.refuse(start, format, args...)
-		}
+	no := func(format string, args ...any) (*run.Start, error) {
+		b.notStarted(start, fmt.Sprintf(format, args...))
 		return nil, nil
 	}
 	if err := store.CheckLocation(s.Location); err != nil {
@@ -1103,19 +1002,18 @@ func (b *build) located(start *arrival) (*instance.Start, error) {
 	if !sent && (s.Key != "" || s.Run != "") {
 		return no("a start of a location names no key")
 	}
-	file, err := p.readLocated(s.Location)
-	if err != nil && !isAltered(err) {
-		return nil, err
-	}
+	file, known := b.location(s.Location)
 	switch {
+	case !known:
+		return nil, nil
 	case file == nil:
-		return no("%s", nothingAt(s.Location))
+		return no("%s", delivery.NothingAt(s.Location))
 	case start.kind == identity.Client && file.Client != start.sender:
 		return nil, b.callIn(start, file, &s)
-	case store.InstanceClient(b.inst) != file.Client:
+	case store.RunClient(b.id) != file.Client:
 		return no("%s is in a tree of the client %s, and only that client starts a run there", s.Location, file.Client)
 	case sent && s.Key != "" && file.Lifetime != machine.LifetimeKeyed:
-		return no("%s", notKeyed(s.Location))
+		return no("%s", machine.Addressable(s.Location, file.Lifetime, true))
 	case sent && s.Key == "" && file.Lifetime != machine.LifetimeTransient:
 		return no("%s is not transient", s.Location)
 	case sent:
@@ -1130,54 +1028,38 @@ func (b *build) located(start *arrival) (*instance.Start, error) {
 		b.drop(start)
 		return nil, nil
 	}
-	// A transient location at its limits: { runs } starts no run. Its runs
-	// are counted by their key files, as a keyed location's are. A start
-	// taken again finds the key file of its own ID, and is counted already.
-	if file.Lifetime == machine.LifetimeTransient && file.Runs > 0 {
-		files, err := p.keyFilesAt(s.Location)
-		if err != nil {
-			return nil, err
-		}
-		if why := atLimit(s.Location, file.Runs, len(files)); why != "" && !slices.Contains(files, store.Key(p.ctl, s.Location, b.inst)) {
-			return no("%s", why)
-		}
-	}
 	// A singleton started again waits for every run it replaces to end,
 	// children included, and so does everything waiting for it: until no
 	// other run is running at its location.
 	if len(s.Replaces) > 0 {
-		running, err := p.replacing(file.Client, s.Location, b.inst, s.Replaces)
-		if err != nil {
-			return nil, err
+		running, known := b.replacing(s.Location, s.Replaces)
+		if !known {
+			return nil, nil
 		}
 		if running {
 			b.out.rest = nil
-			p.due(p.now.Add(time.Second))
+			b.out.due = b.now.Add(time.Second)
 			return nil, nil
 		}
 	}
+	input, inputKnown := startInput{}, true
 	if start.kind == identity.Client {
-		input, why, err := b.clientInput(&s)
-		if err != nil || why != "" {
-			if why != "" {
-				return no("%s", why)
-			}
-			return nil, err
-		}
-		s.Input = input
+		input, inputKnown = b.clientInput(&s)
 	}
-	tree, _, err := p.readTree(file.Tree)
-	if err != nil && !isAltered(err) {
-		return nil, err
+	tree, treeKnown := b.tree(file.Tree)
+	values, valuesKnown := b.valuesAt(s.Location)
+	switch {
+	case !inputKnown || !treeKnown || !valuesKnown:
+		return nil, nil
+	case input.why != "":
+		return no("%s", input.why)
+	case values.err != nil:
+		return no("the values set at %s or above cannot be read: %v", s.Location, values.err)
 	}
-	values, err := secret.Values(p.ctx, p.store, p.c.ID, s.Location)
-	if err != nil {
-		if !isAltered(err) {
-			return nil, err
-		}
-		return no("the values set at %s or above cannot be read: %v", s.Location, err)
+	if start.kind == identity.Client {
+		s.Input = input.value
 	}
-	above := &instance.Above{Values: values}
+	above := &run.Above{Values: values.values}
 	if (sent || call) && s.Above != nil {
 		// A run a send or a call starts is a root: it takes from its sender
 		// how far down it is and the call it answers, and nothing else.
@@ -1192,22 +1074,29 @@ func (b *build) located(start *arrival) (*instance.Start, error) {
 	return &s, nil
 }
 
-// clientInput reads a client's input: the blob its start names in the
-// record of the run it names. It gives why it cannot be read, if it cannot.
-func (b *build) clientInput(s *instance.Start) (input any, why string, err error) {
-	p, in := b.p, s.InputBlob
-	if in.At != store.Blob(p.ctl, b.inst, path.Base(in.At)) {
-		return nil, "a client's start names its input, written in the run's record", nil
+// clientInput gives a client's input: the blob its start names in the
+// record of the run it names, or why it cannot be read.
+func (b *build) clientInput(s *run.Start) (startInput, bool) {
+	in := s.InputBlob
+	if in.At != store.Blob(b.ctl.Name, b.id, path.Base(in.At)) {
+		return startInput{why: "a client's start names its input, written in the run's record"}, true
 	}
+	return b.input(in)
+}
+
+// readClientInput reads a client's input from the blob its start names, or
+// why it cannot be read.
+func (p *pass) readClientInput(in blob.Ref) (startInput, error) {
 	data, err := blob.ReadAll(p.ctx, p.store, in, blob.StepLimit)
 	if err != nil {
 		if p.blobError(err) != nil {
-			return nil, "", err
+			return startInput{}, err
 		}
-		return nil, "the start's input cannot be read: " + err.Error(), nil
+		return startInput{why: "the start's input cannot be read: " + err.Error()}, nil
 	}
+	var input any
 	if err := identity.Decode(data, &input); err != nil {
-		return nil, "the start's input is not JSON", nil
+		return startInput{why: "the start's input is not JSON"}, nil
 	}
-	return input, "", nil
+	return startInput{value: input}, nil
 }

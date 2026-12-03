@@ -1,4 +1,4 @@
-# R-ctl-126: a send to a key with no running run starts one; once it ends, the
+# R-controller-126: a send to a key with no running run starts one; once it ends, the
 # next starts a fresh one.
 test: root.yaml
 in: .

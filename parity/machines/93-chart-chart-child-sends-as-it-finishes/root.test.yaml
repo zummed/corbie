@@ -1,4 +1,4 @@
-# R-ctl-36: the send sits on the transition into the final state, which is the
+# R-controller-36: the send sits on the transition into the final state, which is the
 # step the child ends in.
 test: root.yaml
 in: .

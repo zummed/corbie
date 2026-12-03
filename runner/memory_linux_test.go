@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 )
 
 // This runs on Linux only: the memory a job's process really holds is read
 // from /proc, and on no other system is the limit enforced from outside.
-func Test_run_memory_limit_enforced_from_outside(t *testing.T) {
+func Test_runner_memory_limit_enforced_from_outside(t *testing.T) {
 	w := newWorld(t)
-	limited := func(j *instance.Job) { j.Memory, j.Timeout = 16<<20, machine.Duration(8*time.Second) }
+	limited := func(j *run.Job) { j.Memory, j.Timeout = 16<<20, machine.Duration(8*time.Second) }
 	// A script that holds values past the limit, though not far past it,
 	// is interrupted from inside.
 	w.job(w.ctl, "script", `const held = []; while (held.length < 24) held.push("x".repeat(1 << 20) + held.length); for (;;) {}`, limited)
@@ -32,7 +32,7 @@ func Test_run_memory_limit_enforced_from_outside(t *testing.T) {
 	r := w.runner("all")
 	r.Command = []string{os.Args[0], "job-that-holds-memory", file}
 	end := passing(r)
-	defer end()
+	defer func() { _ = end() }()
 	pid := numbered(t, file)
 	soon(t, "the job to be answered", func() bool { return w.results()["process"] != nil })
 	if got := w.results()["process"]; got.Status != machine.StatusError || !strings.Contains(got.Error.Error, "the job went past its memory limit of 16777216 bytes") {

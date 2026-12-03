@@ -1,10 +1,11 @@
 // Package controller advances machines. It reads its inbox and its wakes in
-// the store, takes one step at a time for each instance with something
+// the store, takes one step at a time for each run with something
 // waiting, and writes down the result. Everything it does is a write to the
 // store.
 package controller
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,14 +17,14 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
 // A Controller brings nothing with it but its key. Who it trusts, its
-// trees, the secrets and values set at locations, and every instance are in
+// trees, the secrets and values set at locations, and every run are in
 // the store.
 type Controller struct {
 	ID    *identity.Identity
@@ -41,13 +42,17 @@ type Controller struct {
 	Command []string
 	// StepTime is how long that process may run.
 	StepTime time.Duration
+	// Reads shows runs to a job that runs ls or show. Without it, such a
+	// job fails.
+	Reads Reads
 }
 
-// New makes a controller on a store.
-func New(id *identity.Identity, s store.Store) *Controller {
+// New makes a controller on a store, which shows runs to a job that runs
+// ls or show with reads.
+func New(id *identity.Identity, s store.Store, reads Reads) *Controller {
 	exe, _ := os.Executable()
 	return &Controller{ID: id, Store: s, Now: time.Now, SideBySide: store.SideBySide,
-		Command: []string{exe, role.Arg, StepArg}, StepTime: StepTime}
+		Command: []string{exe, role.Arg, StepArg}, StepTime: StepTime, Reads: reads}
 }
 
 // A pass reads the first wakeFirst wakes, then wakeGrows times as many while
@@ -58,9 +63,6 @@ const (
 	wakeGrows = 10
 	wakeBatch = 1000
 )
-
-// MaxMessage is the largest a message may be.
-const MaxMessage = 256 << 10
 
 // pass is one pass over the store. Nothing outlives it.
 type pass struct {
@@ -89,33 +91,47 @@ type pass struct {
 
 // An arrival is a message in the inbox or a wake that has come due.
 type arrival struct {
-	name string // its name in the store
+	name  string // its name in the store
+	class class
 
 	// For a message.
-	mark   store.Mark
-	msg    *instance.Message
-	sender string
-	kind   identity.Kind // what the sender is
-	sent   time.Time
-	until  time.Time
-	value  identity.Value
+	message string // its name in the inbox, without the inbox and sender
+	mark    store.Mark
+	msg     *run.Message
+	sender  string
+	kind    identity.Kind // what the sender is
+	sent    time.Time
+	until   time.Time
+	value   identity.Value
 
-	// job is, for a submit or an export a job's step asked for, the instance
+	// job is, for a submit or an export a job's step asked for, the run
 	// of the job: the message is taken as one from the client that owns that
-	// instance's tree, with a submit's files among the blobs of the
-	// instance's record.
+	// run's tree, with a submit's files among the blobs of the
+	// run's record.
 	job string
 
 	// For a wake.
-	wake bool
-	inst string
+	id   string
 	at   time.Time
 	what string
 }
 
 // good says whether a message is still good, asked only when it is about
 // to be given to a step.
-func (a *arrival) good(now time.Time) bool { return a.wake || a.value.Good(now) }
+func (a *arrival) good(now time.Time) bool { return a.class == wake || a.value.Good(now) }
+
+// class is what an arrival is, worked out once as it is read.
+type class int
+
+const (
+	forRun    class = iota // a message for a run that no other class names
+	wake                   // a timer, a timeout, a job's result falling due, the next attempt at a job
+	forNone                // a client's submit or set, the owner's removal of a tree, or a job's submit or export
+	route                  // a client's send to an address, which the controller routes
+	sendToRun              // an event the controller carried to { at, run }
+	sendToKey              // an event the controller carried to a singleton's { at } or to { at, key }
+	sendToNew              // an event the controller carried to a transient location's { at }
+)
 
 // Pass looks at the store, does everything that is owed, and stops. It
 // says when the next thing is due, if it knows of one.
@@ -130,7 +146,7 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 
 	// The inbox is read before any wake is acted on: a result that has
 	// arrived wins over its own due time.
-	names, err := store.Names(p.store.List(ctx, store.Inbox(p.ctl)))
+	names, err := store.Names(p.store.List(ctx, store.Inbox(p.ctl), 0))
 	if err != nil {
 		return next, err
 	}
@@ -141,12 +157,12 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 	var wakes []string
 	for n := wakeFirst; ; n *= wakeGrows {
 		if n > wakeBatch {
-			if wakes, err = store.Names(p.store.List(ctx, store.Wakes(p.ctl))); err != nil {
+			if wakes, err = store.Names(p.store.List(ctx, store.Wakes(p.ctl), 0)); err != nil {
 				return next, err
 			}
 			break
 		}
-		if wakes, err = store.Names(p.store.First(ctx, store.Wakes(p.ctl), n)); err != nil {
+		if wakes, err = store.Names(p.store.List(ctx, store.Wakes(p.ctl), n)); err != nil {
 			return next, err
 		}
 		if len(wakes) < n {
@@ -168,12 +184,12 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 	waiting := map[string][]*arrival{}
 	sending := &ahead{to: map[sendingTo]string{}, held: map[sendingTo]bool{}, at: map[sendingAt]map[string]bool{}}
 	var order, house []string
-	var kept []*arrival // the instances' own wakes for housekeeping, soonest first
-	add := func(inst string, a *arrival) {
-		if _, seen := waiting[inst]; !seen {
-			order = append(order, inst)
+	var kept []*arrival // the runs' own wakes for housekeeping, soonest first
+	add := func(id string, a *arrival) {
+		if _, seen := waiting[id]; !seen {
+			order = append(order, id)
 		}
-		waiting[inst] = append(waiting[inst], a)
+		waiting[id] = append(waiting[id], a)
 	}
 	// Submits, and sets of secrets and values, are taken first, one at a
 	// time, each client's in the order it sent them. What a submit starts
@@ -182,9 +198,9 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 		var err error
 		switch {
 		case a == nil:
-		case a.msg.Kind == instance.KindSubmit:
+		case a.msg.Kind == run.KindSubmit:
 			err = p.submit(a)
-		case a.msg.Kind == instance.KindSet:
+		case a.msg.Kind == run.KindSet:
 			err = p.setting(a)
 		}
 		if err != nil {
@@ -194,39 +210,39 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 	// A client's sends to addresses are routed next, each client's in the
 	// order it sent them. Each is taken by its run in the next pass.
 	for _, a := range messages {
-		if a != nil && routed(a) {
+		if a != nil && a.class == route {
 			if err := p.route(a); err != nil {
 				return next, err
 			}
 		}
 	}
 	for _, a := range messages {
-		if a != nil && a.msg.Kind != instance.KindSubmit && a.msg.Kind != instance.KindSet && !routed(a) && !p.behind(a, sending) {
-			add(a.msg.Instance, a)
+		if a != nil && a.class != forNone && a.class != route && !p.behind(a, sending) {
+			add(a.msg.Run, a)
 		}
 	}
 	for _, name := range wakes {
-		at, inst, what, ok := store.ParseWake(p.ctl, name)
+		at, id, what, ok := store.ParseWake(p.ctl, name)
 		if !ok {
 			if _, err := p.store.Delete(ctx, name, store.Overwrite); err != nil {
 				return next, err
 			}
 			continue
 		}
-		a := &arrival{name: name, inst: inst, wake: true, at: at, what: what}
+		a := &arrival{name: name, class: wake, id: id, at: at, what: what}
 		switch {
-		case inst == store.House(p.ctl):
+		case id == store.House(p.ctl):
 			house = append(house, name)
 		case at.After(p.now):
 			p.due(at)
 		case what == wakeTrim || what == wakeRemove:
 			kept = append(kept, a)
 		default:
-			add(inst, a)
+			add(id, a)
 		}
 	}
 	// Copies that begin at different moments begin at different places in
-	// the list, so they seldom work on the same instance at once.
+	// the list, so they seldom work on the same run at once.
 	if n := len(order); n > 1 {
 		from := int(p.now.UnixNano() % int64(n))
 		order = append(order[from:len(order):len(order)], order[:from]...)
@@ -249,7 +265,7 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 // Idle says whether a pass has nothing to do but housekeeping: no message
 // is in the inbox, and every wake set is housekeeping's. Asked between two
 // passes, it says that nothing but a message from another party can move
-// an instance.
+// a run.
 func (c *Controller) Idle(ctx context.Context) (bool, error) {
 	return c.resting(ctx, false)
 }
@@ -259,7 +275,7 @@ func (c *Controller) Idle(ctx context.Context) (bool, error) {
 // timer's, a run's timeout or the timeout of a call that waits for its
 // answer, and not yet due. Asked between two passes, it says that no job
 // runs and nothing but the clock or a message from another party can move
-// an instance.
+// a run.
 func (c *Controller) Timed(ctx context.Context) (bool, error) {
 	return c.resting(ctx, true)
 }
@@ -269,20 +285,20 @@ func (c *Controller) Timed(ctx context.Context) (bool, error) {
 // restart's delay, not yet due, asks for.
 func (c *Controller) resting(ctx context.Context, timed bool) (bool, error) {
 	ctl := c.ID.Name
-	inbox, err := store.Names(c.Store.List(ctx, store.Inbox(ctl)))
+	inbox, err := store.Names(c.Store.List(ctx, store.Inbox(ctl), 0))
 	if err != nil || len(inbox) > 0 {
 		return false, err
 	}
-	wakes, err := store.Names(c.Store.List(ctx, store.Wakes(ctl)))
+	wakes, err := store.Names(c.Store.List(ctx, store.Wakes(ctl), 0))
 	if err != nil {
 		return false, err
 	}
 	now := c.Now()
 	for _, name := range wakes {
-		at, inst, what, ok := store.ParseWake(ctl, name)
+		at, id, what, ok := store.ParseWake(ctl, name)
 		switch {
-		case !ok || inst == store.House(ctl) || what == wakeTrim || what == wakeRemove:
-		case timed && at.After(now) && (what == wakeTimeout || strings.HasPrefix(what, wakeTimer) || strings.HasPrefix(what, wakeAnswer) ||
+		case !ok || id == store.House(ctl) || what == wakeTrim || what == wakeRemove:
+		case timed && at.After(now) && (what == wakeTimeout || strings.HasPrefix(what, run.WakeTimer) || strings.HasPrefix(what, wakeAnswer) ||
 			strings.HasPrefix(what, wakeAgain)):
 		default:
 			return false, nil
@@ -322,11 +338,10 @@ func (p *pass) open(name string) (*arrival, error) {
 // accept says whether a message is one the controller accepts; nil if not.
 // An error is the store's.
 func (p *pass) accept(name string, data []byte) (*arrival, error) {
-	parts := strings.Split(strings.TrimPrefix(name, store.Inbox(p.ctl)+"/"), "/")
-	if len(parts) != 2 {
+	sender, message, ok := store.MessageOf(p.ctl, name)
+	if !ok {
 		return nil, nil
 	}
-	sender := parts[0]
 	v, err := identity.Parse(data)
 	if err != nil || v.By != sender {
 		return nil, nil
@@ -345,26 +360,11 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 	if v.Check(card, name) != nil {
 		return nil, nil
 	}
-	var msg instance.Message
+	var msg run.Message
 	if v.Open(p.c.ID, &msg) != nil || !whole(&msg) {
 		return nil, nil
 	}
-	// A submit, and a set, is for no instance, and only a client sends
-	// one; so is a client's send to an address, which the controller routes.
-	clientSend := kind == identity.Client && msg.Kind == instance.KindSend
-	forNone := msg.Kind == instance.KindSubmit || msg.Kind == instance.KindSet
-	// The one submit the controller's own key sends is the owner's removal
-	// of a tree.
-	ownerRemoval := kind == identity.Controller && msg.Kind == instance.KindSubmit && msg.Submit.Remove
-	// A submit the controller's key sends with the instance of a job is that
-	// job's act: a submit or an export, as the client of the instance's tree.
-	jobSubmit := kind == identity.Controller && msg.Kind == instance.KindSubmit && !msg.Submit.Remove && msg.Submit.Job != "" && store.CheckInstance(msg.From) == nil
-	if forNone && (kind != identity.Client && !ownerRemoval && !jobSubmit || msg.Instance != "") ||
-		clientSend && msg.Instance != "" ||
-		!forNone && !clientSend && store.CheckInstance(msg.Instance) != nil {
-		return nil, nil
-	}
-	// Only the controller says who sent an event.
+	// Only the controller names who sent an event.
 	switch kind {
 	case identity.Client:
 		msg.Sender = &machine.Address{Client: sender}
@@ -375,41 +375,68 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 	if sent.After(p.now) {
 		sent = p.now
 	}
-	if jobSubmit {
-		return &arrival{name: name, msg: &msg, sender: store.InstanceClient(msg.From), kind: identity.Client, sent: sent, until: v.Until, value: v, job: msg.From}, nil
+	a := &arrival{name: name, message: message, msg: &msg, sender: sender, kind: kind, sent: sent, until: v.Until, value: v}
+	switch {
+	// A submit, a set and a client's send to an address are for no run.
+	case (msg.Kind == run.KindSubmit || msg.Kind == run.KindSet || kind == identity.Client && msg.Kind == run.KindSend) && msg.Run != "":
+		return nil, nil
+	case kind == identity.Client && msg.Kind == run.KindSend:
+		a.class = route
+	case kind == identity.Client && (msg.Kind == run.KindSubmit || msg.Kind == run.KindSet):
+		a.class = forNone
+	// A submit the controller's own key sends to remove a tree is the
+	// owner's removal of it.
+	case kind == identity.Controller && msg.Kind == run.KindSubmit && msg.Submit.Remove:
+		a.class = forNone
+	// A submit the controller's key sends with the run of a job is that
+	// job's act: a submit or an export, as the client of the run's tree.
+	case kind == identity.Controller && msg.Kind == run.KindSubmit && msg.Submit.Job != "" && store.CheckRun(msg.From) == nil:
+		// It is taken as a message from that client.
+		a.class = forNone
+		a.sender = store.RunClient(msg.From)
+		a.kind = identity.Client
+		a.job = msg.From
+	// No other party sends a submit or a set.
+	case msg.Kind == run.KindSubmit || msg.Kind == run.KindSet:
+		return nil, nil
+	// Every other message is for a run.
+	case store.CheckRun(msg.Run) != nil:
+		return nil, nil
+	case kind == identity.Controller && msg.Kind == run.KindSend && msg.To.Run != "":
+		a.class = sendToRun
+	case kind == identity.Controller && msg.Kind == run.KindSend && msg.To.Key == nil && msg.Start != nil:
+		a.class = sendToNew
+	case kind == identity.Controller && msg.Kind == run.KindSend:
+		a.class = sendToKey
 	}
-	return &arrival{name: name, msg: &msg, sender: sender, kind: kind, sent: sent, until: v.Until, value: v}, nil
+	return a, nil
 }
 
 // whole says whether a message carries the part its kind says it does.
 // One that does not is not a message at all.
-func whole(msg *instance.Message) bool {
+func whole(msg *run.Message) bool {
 	switch msg.Kind {
-	case instance.KindSubmit:
+	case run.KindSubmit:
 		return msg.Submit != nil
-	case instance.KindSet:
+	case run.KindSet:
 		return msg.Set != nil
-	case instance.KindStart:
+	case run.KindStart:
 		return msg.Start != nil
-	case instance.KindEvent:
+	case run.KindEvent:
 		return msg.Event != nil && msg.Event.Name != ""
-	case instance.KindSend:
+	case run.KindSend:
 		return msg.Event != nil && msg.Event.Name != "" && msg.To != nil
-	case instance.KindAnswer:
+	case run.KindAnswer:
 		return msg.Answer != nil
-	case instance.KindResult:
+	case run.KindResult:
 		return msg.Result != nil
-	case instance.KindEmit:
+	case run.KindEmit:
 		return msg.Emit != nil
-	case instance.KindCancel, instance.KindNote:
+	case run.KindCancel, run.KindNote:
 		return true
 	}
 	return false
 }
-
-// routed says a message is a client's send to an address, which the
-// controller routes to the run it goes to.
-func routed(a *arrival) bool { return a.kind == identity.Client && a.msg.Kind == instance.KindSend }
 
 // trusted reads what the controller holds about a party, from where trust
 // is kept, once in this pass.
@@ -448,10 +475,10 @@ func (p *pass) parties() ([]identity.Trust, error) {
 	return p.all, nil
 }
 
-// runners reads every runner the controller trusts. If one cannot be read
+// readRunners reads every runner the controller trusts. If one cannot be read
 // the pass ends: a job must not fail for want of a runner because of a
 // moment's trouble.
-func (p *pass) runners() ([]identity.Trust, error) {
+func (p *pass) readRunners() ([]identity.Trust, error) {
 	all, err := p.parties()
 	if err != nil {
 		return nil, err
@@ -466,12 +493,8 @@ func (p *pass) runners() ([]identity.Trust, error) {
 	return runners, nil
 }
 
-// definition reads an instance's stored definition, once in this pass.
-func (p *pass) definition(st *instance.State) (*machine.Definition, error) {
-	return p.definitionAt(st.Definition)
-}
-
-func (p *pass) definitionAt(ref blob.Ref) (*machine.Definition, error) {
+// readDefinitionAt reads a stored definition, once in this pass.
+func (p *pass) readDefinitionAt(ref blob.Ref) (*machine.Definition, error) {
 	p.mu.Lock()
 	def, ok := p.defs[ref.At]
 	p.mu.Unlock()
@@ -490,7 +513,7 @@ func (p *pass) definitionAt(ref blob.Ref) (*machine.Definition, error) {
 
 // answered says whether a client's message has its receipt already.
 func (p *pass) answered(a *arrival) (bool, error) {
-	name := store.Receipt(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:])
+	name := store.Receipt(p.ctl, a.sender, a.message)
 	_, mark, err := p.store.Read(p.ctx, name)
 	return mark != store.None, err
 }
@@ -502,9 +525,9 @@ func (p *pass) write(name string, until time.Time, body any, to ...identity.Card
 	if err != nil {
 		return false, err
 	}
-	return p.store.Write(p.ctx, name, data, store.OnlyIfNew)
+	return p.store.Write(p.ctx, name, bytes.NewReader(data), store.OnlyIfNew)
 }
 
-func (p *pass) failf(format string, args ...any) *machine.Error {
+func failf(format string, args ...any) *machine.Error {
 	return &machine.Error{Status: machine.StatusError, Error: fmt.Sprintf(format, args...)}
 }

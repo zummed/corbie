@@ -1,4 +1,4 @@
-# R-ctl-56: the record shows each attempt, under the job's name with the
+# R-controller-56: the record shows each attempt, under the job's name with the
 # attempt's number added, and the flow is given one result for each stage. The
 # controller spaces the attempts: the second comes a second after the first.
 test: root.yaml

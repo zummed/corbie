@@ -42,7 +42,7 @@ func spent(t *testing.T) time.Duration {
 // is killed and fails, however long the rest of the read would take. None of
 // that time is the runner's, which runs another job meanwhile and goes on
 // running them after.
-func Test_run_define_stops_at_its_jobs_time_limit(t *testing.T) {
+func Test_runner_define_stops_at_its_jobs_time_limit(t *testing.T) {
 	l := local(t)
 	next := "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n"
 	before := spent(t)
@@ -51,7 +51,7 @@ func Test_run_define_stops_at_its_jobs_time_limit(t *testing.T) {
 		t.Fatal(err)
 	}
 	meanwhile := make(chan *client.Run, 1)
-	go func() { meanwhile <- run(t, l, next, map[string]string{"add.js": scripts["add.js"]}, nil) }()
+	go func() { meanwhile <- runToEnd(t, l, next, map[string]string{"add.js": scripts["add.js"]}, nil) }()
 	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	made, err := l.Wait(waitCtx, id, 50*time.Millisecond)
@@ -66,19 +66,19 @@ func Test_run_define_stops_at_its_jobs_time_limit(t *testing.T) {
 	if used := spent(t) - before; used > 1500*time.Millisecond {
 		t.Fatalf("the runner's own process used %s while the job defined a machine", used)
 	}
-	r = run(t, l, next, map[string]string{"add.js": scripts["add.js"]}, nil)
+	r = runToEnd(t, l, next, map[string]string{"add.js": scripts["add.js"]}, nil)
 	check(t, r.Status, r.Output, "done", `{"n": 2}`)
 }
 
 // A define of a definition that takes more than its
 // job's memory: fails the job, and the runner goes on running jobs. Read
 // anywhere else, it would have finished.
-func Test_run_define_past_its_jobs_memory_is_killed(t *testing.T) {
+func Test_runner_define_past_its_jobs_memory_is_killed(t *testing.T) {
 	l := local(t)
-	r := run(t, l, "flow: maker\nstages:\n  make: { job: { script: ./make.js, memory: 16MB } }\n", map[string]string{"make.js": costlyDefine}, nil)
+	r := runToEnd(t, l, "flow: maker\nstages:\n  make: { job: { script: ./make.js, memory: 16MB } }\n", map[string]string{"make.js": costlyDefine}, nil)
 	if r.Status != "failed" || !strings.Contains(r.Error, "memory limit of 16777216 bytes") {
 		t.Fatalf("the job that defined it ended %s: %.300s", r.Status, r.Error)
 	}
-	r = run(t, l, "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n", map[string]string{"add.js": scripts["add.js"]}, nil)
+	r = runToEnd(t, l, "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n", map[string]string{"add.js": scripts["add.js"]}, nil)
 	check(t, r.Status, r.Output, "done", `{"n": 2}`)
 }

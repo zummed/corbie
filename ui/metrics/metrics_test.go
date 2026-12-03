@@ -23,7 +23,7 @@ var runs = []*client.Run{
 	{ID: "a/6", Machine: "fetch-title", Type: "flow", Location: "/work/fetch-title", Status: "done", Started: at.Add(-50 * time.Minute), Ended: at.Add(-30 * time.Minute)},
 }
 
-func Test_metrics_series_and_their_labels(t *testing.T) {
+func Test_ui_metrics_series_and_their_labels(t *testing.T) {
 	text := Text(runs, at)
 	for _, want := range []string{
 		`corbie_runs{status="running",type="statechart",machine="review",location="/docs/review"} 2`,
@@ -46,7 +46,7 @@ func Test_metrics_series_and_their_labels(t *testing.T) {
 	}
 }
 
-func Test_metrics_every_series_is_a_gauge(t *testing.T) {
+func Test_ui_metrics_every_series_is_a_gauge(t *testing.T) {
 	text := Text(runs, at)
 	types := strings.Count(text, "# TYPE ")
 	if types != 4 || strings.Count(text, " gauge\n") != types {
@@ -58,7 +58,7 @@ type failing struct{}
 
 func (failing) Runs() ([]*client.Run, error) { return runs, errors.New("the bucket refused the key") }
 
-func Test_metrics_scrape_fails_while_the_store_cannot_be_read(t *testing.T) {
+func Test_ui_metrics_scrape_fails_while_the_store_cannot_be_read(t *testing.T) {
 	w := httptest.NewRecorder()
 	Handler(failing{}).ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
 	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "corbie_runs") {

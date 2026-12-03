@@ -1,4 +1,4 @@
-# R-mach-61: an event sent to a child that is not running is noted in the
+# R-machine-61: an event sent to a child that is not running is noted in the
 # sender's record as undelivered.
 test: root.yaml
 in: .

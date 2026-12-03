@@ -2,9 +2,11 @@ package controller_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,10 +14,10 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	_ "github.com/zummed/corbie/machine/flow"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -24,10 +26,31 @@ import (
 const stepThatHangs = "step-that-hangs"
 
 func hangs(file string) {
-	f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	fmt.Fprintln(f, os.Getpid())
-	f.Close()
+	noteStart(file)
 	time.Sleep(time.Hour)
+}
+
+// noteStart notes the process's ID in a file. A process that cannot exits,
+// and the test that waits for the note fails.
+func noteStart(file string) {
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = fmt.Fprintln(f, os.Getpid())
+		err = errors.Join(err, f.Close())
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+// stepThatCounts is the argument that makes the test binary a step's
+// process that notes its start in a file, then takes the step.
+const stepThatCounts = "step-that-counts"
+
+func counts(file string) {
+	noteStart(file)
+	controller.StepMain()
 }
 
 // stepThatSaysTooMuch is the argument that makes the test binary a step's
@@ -39,7 +62,9 @@ func saysTooMuch() {
 	if err != nil {
 		os.Exit(2)
 	}
-	wire.W.Write([]byte{0xff, 0xff, 0xff, 0xff})
+	if _, err := wire.W.Write([]byte{0xff, 0xff, 0xff, 0xff}); err != nil {
+		os.Exit(2)
+	}
 	time.Sleep(time.Hour)
 }
 
@@ -70,19 +95,19 @@ const held = `
 // holder runs a machine as far as the job that makes the machine it starts.
 func (w *world) holder(r1 *identity.Identity) string {
 	w.t.Helper()
-	run := w.submit(held, map[string]string{"make.js": "return 1"}, nil)
+	id := w.submit(held, map[string]string{"make.js": "return 1"}, nil)
 	w.settle()
-	return run
+	return id
 }
 
 // made answers that job, as a runner, with a stored definition.
-func (w *world) made(r1 *identity.Identity, run, text string) {
+func (w *world) made(r1 *identity.Identity, id, text string) {
 	w.t.Helper()
-	ref, err := w.draft(text, map[string]string{"step.js": "return 1"}).Store(ctx, w.ctrl.Store, "ctl", run)
+	ref, err := w.draft(text, map[string]string{"step.js": "return 1"}).Store(ctx, w.ctrl.Store, "ctl", id)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.result(r1, run, "make", instance.Result{Status: instance.Done, Output: ref.Value()})
+	w.result(r1, id, "make", run.Result{Status: run.Done, Output: ref.Value()})
 }
 
 // startMade runs a machine as far as the start of the machine its job made
@@ -91,18 +116,18 @@ func (w *world) startMade(text string) string {
 	w.t.Helper()
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
-	run := w.holder(r1)
-	w.made(r1, run, text)
-	return run
+	id := w.holder(r1)
+	w.made(r1, id, text)
+	return id
 }
 
 // outcome says how the machine above and the machine below it ended, in how
 // many steps below, and what is left waiting.
-func (w *world) outcome(run string) string {
+func (w *world) outcome(id string) string {
 	w.t.Helper()
 	child := ""
-	if latest := w.latest(run); latest != nil {
-		for _, step := range w.steps(run) {
+	if latest := w.latest(id); latest != nil {
+		for _, step := range w.steps(id) {
 			for _, ask := range step.Asks {
 				if ask.Child != "" {
 					child = ask.Child
@@ -118,8 +143,8 @@ func (w *world) outcome(run string) string {
 		return "no step below"
 	}
 	left := append(w.list(store.Inbox("ctl")), w.wakes()...)
-	why, _, _ := strings.Cut(w.latest(run).State.Error.Error, "block")
-	return fmt.Sprintf("%s after %s; below, %d steps, %s: %v; waiting: %d", w.head(run).Status, why,
+	why, _, _ := strings.Cut(w.latest(id).State.Error.Error, "block")
+	return fmt.Sprintf("%s after %s; below, %d steps, %s: %v; waiting: %d", w.head(id).Status, why,
 		len(w.steps(child)), last.State.Status, last.Events[0].Own, len(left))
 }
 
@@ -128,11 +153,11 @@ const past = "flow: bad\nstages:\n  a: { job: { script: ./step.js, input: { v: \
 // A controller stopped after any write of a step past a limit leaves the
 // step to be taken again, and one that starts afresh ends the machine once,
 // and goes on.
-func Test_ctl_made_step_past_a_limit_stopped_after_any_write(t *testing.T) {
+func Test_controller_made_step_past_a_limit_stopped_after_any_write(t *testing.T) {
 	want := ""
 	for n := int64(0); ; n++ {
 		w := newWorld(t)
-		run := w.startMade(past)
+		id := w.startMade(past)
 		s := &stopping{Store: w.ctrl.Store}
 		s.left.Store(n)
 		inner := w.ctrl.Store
@@ -148,7 +173,7 @@ func Test_ctl_made_step_past_a_limit_stopped_after_any_write(t *testing.T) {
 			w.settle()
 			w.tick(controller.StepTime + time.Minute)
 		}
-		got := w.outcome(run)
+		got := w.outcome(id)
 		if want == "" {
 			want = got
 			if !strings.Contains(want, "failed after go: ") || !strings.Contains(want, "without an answer") || !strings.Contains(want, "1 steps, failed: true; waiting: 0") {
@@ -170,9 +195,9 @@ func Test_ctl_made_step_past_a_limit_stopped_after_any_write(t *testing.T) {
 // A step is taken twice when no answer comes because the controller stopped.
 // The third time, the machine fails: a step's process can take its controller
 // with it, and a machine that does must not do so for ever.
-func Test_ctl_made_step_lost_twice_fails_its_machine(t *testing.T) {
+func Test_controller_made_step_lost_twice_fails_its_machine(t *testing.T) {
 	w := newWorld(t)
-	run := w.startMade(past)
+	id := w.startMade(past)
 	file := filepath.Join(t.TempDir(), "started")
 	w.ctrl.Command = []string{os.Args[0], stepThatHangs, file}
 	w.pass() // the machine above asks for the machine below
@@ -182,7 +207,7 @@ func Test_ctl_made_step_lost_twice_fails_its_machine(t *testing.T) {
 		short, cancel := context.WithCancel(ctx)
 		defer cancel()
 		time.AfterFunc(time.Second, cancel)
-		w.ctrl.Pass(short)
+		_, _ = w.ctrl.Pass(short)
 	}
 	for tries := 1; tries <= 2; tries++ {
 		lose()
@@ -204,20 +229,41 @@ func Test_ctl_made_step_lost_twice_fails_its_machine(t *testing.T) {
 	if got := started(file); got != 2 {
 		t.Fatalf("the step was taken %d times", got)
 	}
-	if got := w.outcome(run); !strings.Contains(got, "failed after go: the step was taken 2 times") || !strings.Contains(got, "waiting: 0") {
+	if got := w.outcome(id); !strings.Contains(got, "failed after go: the step was taken 2 times") || !strings.Contains(got, "waiting: 0") {
 		t.Fatal(got)
+	}
+}
+
+const scripted = "flow: scripted\nstages:\n  a: { job: ./step.js }\n"
+
+// A step worked out more than once runs its process once: the first step
+// of a made machine whose job goes to a runner is worked out again for its
+// answer, and again for the runners.
+func TestMadeStepRunsItsProcessOnce(t *testing.T) {
+	w := newWorld(t)
+	id := w.startMade(scripted)
+	file := filepath.Join(t.TempDir(), "started")
+	w.ctrl.Command = []string{os.Args[0], stepThatCounts, file}
+	w.pass() // the machine above asks for the machine below
+	w.pass()
+	if got := started(file); got != 1 {
+		t.Fatalf("one step started %d processes", got)
+	}
+	steps := w.steps(w.child(id))
+	if len(steps) != 1 || len(steps[0].Asks) == 0 || !slices.ContainsFunc(steps[0].Asks, func(a run.Ask) bool { return a.Kind == run.AskScript }) {
+		t.Fatalf("the machine below took %+v", steps)
 	}
 }
 
 // One copy takes a step. Another that finds it being taken leaves it, and
 // does not count it against the machine.
-func Test_ctl_made_step_is_taken_by_one_copy(t *testing.T) {
+func Test_controller_made_step_is_taken_by_one_copy(t *testing.T) {
 	w := newWorld(t)
 	w.startMade(past)
 	file := filepath.Join(t.TempDir(), "started")
 	w.ctrl.Command = []string{os.Args[0], stepThatHangs, file}
 	w.pass()
-	first := controller.New(w.ctl, w.ctrl.Store)
+	first := controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 	first.Now = w.clock
 	first.Command = []string{os.Args[0], stepThatHangs, file}
 	done := make(chan struct{})
@@ -225,10 +271,10 @@ func Test_ctl_made_step_is_taken_by_one_copy(t *testing.T) {
 	defer cancel()
 	go func() {
 		defer close(done)
-		first.Pass(short)
+		_, _ = first.Pass(short)
 	}()
 	soon(t, "the step's process to start", func() bool { return started(file) == 1 })
-	second := controller.New(w.ctl, w.ctrl.Store)
+	second := controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 	second.Now = w.clock
 	second.Command = first.Command
 	if _, err := second.Pass(ctx); err != nil {
@@ -244,7 +290,7 @@ func Test_ctl_made_step_is_taken_by_one_copy(t *testing.T) {
 // A pass takes a few of these steps at a time, however many are waiting,
 // and the rest wait for the next pass. So one pass waits no longer than one
 // step may take, and an owner's machine with a message in that pass goes on.
-func Test_ctl_made_steps_at_once_are_bounded(t *testing.T) {
+func Test_controller_made_steps_at_once_are_bounded(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
@@ -253,8 +299,8 @@ func Test_ctl_made_steps_at_once_are_bounded(t *testing.T) {
 	for range 7 {
 		runs = append(runs, w.holder(r1))
 	}
-	for _, run := range runs {
-		w.made(r1, run, past)
+	for _, id := range runs {
+		w.made(r1, id, past)
 		w.tick(time.Millisecond)
 	}
 	w.pass() // each machine above asks for the machine below
@@ -277,43 +323,43 @@ func Test_ctl_made_steps_at_once_are_bounded(t *testing.T) {
 		t.Fatalf("the passes started %d processes", got)
 	}
 	w.settle()
-	for _, run := range runs {
-		if got := w.outcome(run); !strings.Contains(got, "may take") {
+	for _, id := range runs {
+		if got := w.outcome(id); !strings.Contains(got, "may take") {
 			t.Fatal(got)
 		}
 	}
 }
 
 // What a step's process says is read only up to what the channel carries.
-func Test_ctl_made_step_answer_is_bounded(t *testing.T) {
+func Test_controller_made_step_answer_is_bounded(t *testing.T) {
 	w := newWorld(t)
-	run := w.startMade(past)
+	id := w.startMade(past)
 	w.ctrl.Command = []string{os.Args[0], stepThatSaysTooMuch}
 	w.settle()
-	if got := w.outcome(run); !strings.Contains(got, "could not be read: a piece of 4294967295 bytes") {
+	if got := w.outcome(id); !strings.Contains(got, "could not be read: a piece of 4294967295 bytes") {
 		t.Fatal(got)
 	}
 }
 
 // An owner's steps start no process: this controller has none to start.
-func Test_ctl_owner_step_spawns_no_process(t *testing.T) {
+func Test_controller_owner_step_spawns_no_process(t *testing.T) {
 	w := newWorld(t)
 	w.ctrl.Command = []string{"/nonexistent/no-step-process"}
-	run := w.submit(family, nil, nil)
+	id := w.submit(family, nil, nil)
 	for range 8 {
 		w.settle()
 		w.tick(500 * time.Millisecond)
 	}
-	if head := w.head(run); head == nil || head.Status != instance.Done {
+	if head := w.head(id); head == nil || head.Status != run.Done {
 		t.Fatalf("the run ended %+v", head)
 	}
 }
 
 // A machine made while running reads nothing recorded at a location, even
 // where its stored definition names one in a tool written call:.
-func Test_ctl_made_machine_reads_no_recorded_machine(t *testing.T) {
+func Test_controller_made_machine_reads_no_recorded_machine(t *testing.T) {
 	w := newWorld(t)
-	run := w.startMade(`
+	id := w.startMade(`
 		agent: made
 		model: { name: test-model, service: anthropic, address: "http://127.0.0.1:1", secret: K }
 		tools:
@@ -321,7 +367,7 @@ func Test_ctl_made_machine_reads_no_recorded_machine(t *testing.T) {
 	`)
 	w.settle()
 	child := ""
-	for _, step := range w.steps(run) {
+	for _, step := range w.steps(id) {
 		for _, ask := range step.Asks {
 			if ask.Child != "" {
 				child = ask.Child
@@ -336,7 +382,7 @@ func Test_ctl_made_machine_reads_no_recorded_machine(t *testing.T) {
 			t.Fatalf("the made machine read %v", step.State.Recorded)
 		}
 	}
-	if last := w.latest(child); last == nil || last.State.Status != instance.Failed {
+	if last := w.latest(child); last == nil || last.State.Status != run.Failed {
 		t.Fatalf("the made machine is %+v", last)
 	}
 }

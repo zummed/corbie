@@ -2,6 +2,7 @@ package serve
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/zummed/corbie/client"
@@ -26,52 +27,44 @@ type parties struct {
 // Corbie's command line opens the same parties for its own commands.
 func open(ctx context.Context, e *cli.Env, cfg identity.Config, asClient, asController bool) (*parties, error) {
 	p := &parties{}
-	var card identity.Card
-	var recorded string
-	var me *identity.Identity
-
-	trusted, err := cfg.TrustList(identity.Client)
-	if err != nil {
-		return nil, err
+	clients, clientErr := cfg.Party(ctx, identity.Client)
+	if clientErr != nil && !errors.Is(clientErr, identity.ErrTrustsNone) {
+		return nil, clientErr
 	}
-	var held *identity.Trust
-	for i := range trusted {
-		if trusted[i].Trusted() {
-			held = &trusted[i]
-		}
-	}
-	if asController || (held == nil && cfg.Has(identity.Controller)) {
-		ctl, err := cfg.Load(ctx, identity.Controller)
-		if err != nil {
+	var opened identity.Party
+	var err error
+	if asController || (clientErr != nil && cfg.Has(identity.Controller)) {
+		if opened, err = cfg.Party(ctx, identity.Controller); err != nil {
 			return nil, err
 		}
-		if recorded, err = cfg.ControllerStore(); err != nil {
-			return nil, err
-		}
-		card = ctl.Card
 		if asController {
-			p.controller = ctl
+			p.controller = opened.ID
 		}
 	}
-	if asClient || (held != nil && !asController) {
-		if held == nil {
-			return nil, fmt.Errorf("this computer's client trusts no controller yet: corbie init sets one computer up, and corbie client trust takes a controller's card")
+	if asClient || (clientErr == nil && !asController) {
+		if clientErr != nil {
+			return nil, clientErr
 		}
-		if asController && (held.Card.Name != card.Name || held.Card.Fingerprint() != card.Fingerprint()) {
-			return nil, fmt.Errorf("the config's client trusts the controller %s, not the config's own %s: name one of client and controller", held.Card.Name, card.Name)
+		if asController && !clients.Controller.Same(opened.Controller) {
+			return nil, fmt.Errorf("the config's client trusts the controller %s, not the config's own %s: name one of client and controller", clients.Controller.Name, opened.Controller.Name)
 		}
-		card, recorded = held.Card, held.Store
+		opened = clients
 	}
-	if card.Name == "" {
+	if opened.Controller.IsZero() {
 		return nil, fmt.Errorf("this config knows no controller: corbie client trust takes a controller's card, or corbie init sets one computer up")
 	}
+	var me *identity.Identity
 	if asClient {
-		if me, err = cfg.Load(ctx, identity.Client); err != nil {
-			return nil, err
+		if me = clients.ID; me == nil {
+			if me, err = cfg.Load(ctx, identity.Client); err != nil {
+				return nil, err
+			}
 		}
 	}
+	opened.ID = me
+	card := opened.Controller
 
-	s, err := e.Open(recorded, me, card)
+	s, err := e.Open(opened)
 	if err != nil {
 		return nil, err
 	}

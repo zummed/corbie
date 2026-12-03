@@ -4,8 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
+	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -15,30 +14,26 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
-	"github.com/zummed/corbie/store"
+	"github.com/zummed/corbie/run"
 )
 
 // Remote makes a client that sends everything to a gateway, as the client
 // the token names. It holds no key and reads no store: each thing the
 // package does is one request to the gateway, which does it.
 func Remote(address, token string) *Client {
-	return &Client{Now: time.Now, remote: &remote{address: strings.TrimSuffix(address, "/"), token: token, receipts: map[string]*instance.Receipt{}}}
+	c := &Client{Now: time.Now}
+	c.gateway = &gatewayAdapter{c: c, address: strings.TrimSuffix(address, "/"), token: token}
+	return c
 }
 
-// A remote is a gateway a client sends to.
-type remote struct {
+// gatewayAdapter is the adapter of a client that sends each act to a
+// gateway.
+type gatewayAdapter struct {
+	c              *Client
 	address, token string
-
-	// receipts are the answers the gateway gave to what was sent, each
-	// until WaitReceipt takes it: the gateway answers a message with its
-	// receipt, where a store gives the two apart.
-	mu       sync.Mutex
-	receipts map[string]*instance.Receipt
 }
 
 // refused is a request the gateway refused, in the gateway's words. Is says
@@ -57,29 +52,29 @@ var known = []error{ErrNeverTaken, ErrOthers, ErrNoRun, ErrNoFile, ErrFilesTooLa
 
 // do sends one request and gives its answer, which the caller closes. A
 // refusal is given as the error the package gives for it.
-func (r *remote) do(ctx context.Context, method, path, kind string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, r.address+path, body)
+func (g *gatewayAdapter) do(ctx context.Context, method, path, kind string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, g.address+path, body)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+r.token)
+	req.Header.Set("Authorization", "Bearer "+g.token)
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("the gateway %s: %w", r.address, err)
+		return nil, fmt.Errorf("the gateway %s: %w", g.address, err)
 	}
 	if resp.StatusCode == http.StatusOK {
 		return resp, nil
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var said struct {
 		Error string `json:"error"`
 	}
 	if json.Unmarshal(data, &said) != nil || said.Error == "" {
-		return nil, fmt.Errorf("the gateway %s answered %s", r.address, resp.Status)
+		return nil, fmt.Errorf("the gateway %s answered %s", g.address, resp.Status)
 	}
 	out := &refused{text: said.Error}
 	for _, err := range known {
@@ -92,60 +87,60 @@ func (r *remote) do(ctx context.Context, method, path, kind string, body io.Read
 }
 
 // get reads the JSON a route answers.
-func (r *remote) get(ctx context.Context, path string, into any) error {
-	resp, err := r.do(ctx, http.MethodGet, path, "", nil)
+func (g *gatewayAdapter) get(ctx context.Context, path string, into any) error {
+	resp, err := g.do(ctx, http.MethodGet, path, "", nil)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return json.UnmarshalRead(resp.Body, into)
 }
 
 // post sends JSON to a route and reads the JSON it answers.
-func (r *remote) post(ctx context.Context, path string, body, into any) error {
+func (g *gatewayAdapter) post(ctx context.Context, path string, body, into any) error {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	resp, err := r.do(ctx, http.MethodPost, path, "application/json", bytes.NewReader(data))
+	resp, err := g.do(ctx, http.MethodPost, path, "application/json", bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return json.UnmarshalRead(resp.Body, into)
 }
 
-// sent keeps the receipt the gateway answered a message with, and gives the
-// name WaitReceipt takes it by.
-func (r *remote) sent(receipt *instance.Receipt) string {
-	random := make([]byte, 8)
-	rand.Read(random)
-	name := "gateway-" + hex.EncodeToString(random)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.receipts[name] = receipt
-	return name
+// send posts a message that names a run, or none, to a route, which
+// answers with its receipt.
+func (g *gatewayAdapter) send(ctx context.Context, id, path string, body any) (Sent, error) {
+	var receipt run.Receipt
+	if err := g.post(ctx, path, body, &receipt); err != nil {
+		return Sent{}, err
+	}
+	return Sent{Run: id, c: g.c, answer: &receipt}, nil
 }
 
-// send posts a message to a route, which answers with its receipt.
-func (r *remote) send(ctx context.Context, path string, body any) (string, error) {
-	var receipt instance.Receipt
-	if err := r.post(ctx, path, body, &receipt); err != nil {
-		return "", err
-	}
-	return r.sent(&receipt), nil
+// receipt is the receipt the gateway answered the message with.
+func (g *gatewayAdapter) receipt(_ context.Context, sent Sent) (*run.Receipt, error) {
+	return sent.answer, nil
 }
 
-// receipt takes the receipt of a message this client sent.
-func (r *remote) receipt(message string) (*instance.Receipt, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	receipt, has := r.receipts[message]
-	if !has {
-		return nil, fmt.Errorf("%s is no message this client sent to the gateway", message)
-	}
-	delete(r.receipts, message)
-	return receipt, nil
+// notice tells of nothing: a client that sends to a gateway has no store,
+// and looks again at its interval.
+func (g *gatewayAdapter) notice() (<-chan struct{}, func()) { return nil, func() {} }
+
+// who is the client and the principal the token names.
+func (g *gatewayAdapter) who(ctx context.Context) (Who, error) {
+	var who Who
+	return who, g.get(ctx, "/client", &who)
+}
+
+func (g *gatewayAdapter) as(string) (*Client, error) {
+	return nil, errors.New("a client that sends to a gateway names no principal: the gateway's token names it")
+}
+
+func (g *gatewayAdapter) newRun() (string, error) {
+	return "", fmt.Errorf("%w: a gateway names the run it starts", ErrStart)
 }
 
 // lived gives a request's fields with the life a message is sent with,
@@ -215,9 +210,9 @@ func formFiles(v any, at string, plain bool, files map[string]io.Reader) (any, e
 	return v, nil
 }
 
-func (r *remote) start(ctx context.Context, start Start) (string, error) {
+func (g *gatewayAdapter) start(ctx context.Context, start Start) (Sent, error) {
 	if start.Run != "" {
-		return "", fmt.Errorf("%w: a gateway names the run it starts", ErrStart)
+		return Sent{}, fmt.Errorf("%w: a gateway names the run it starts", ErrStart)
 	}
 	request := map[string]any{"at": start.At}
 	files := map[string]io.Reader{}
@@ -225,7 +220,7 @@ func (r *remote) start(ctx context.Context, start Start) (string, error) {
 	if named, ok := input.(map[string]any); ok {
 		var err error
 		if input, err = formFiles(named, "", true, files); err != nil {
-			return "", err
+			return Sent{}, err
 		}
 	}
 	if input != nil {
@@ -248,31 +243,24 @@ func (r *remote) start(ctx context.Context, start Start) (string, error) {
 	kind, body, err := form("start", lived(request, start.Life), files)
 	if err != nil {
 		// A file anywhere else in the input cannot be written as JSON.
-		return "", err
+		return Sent{}, err
 	}
-	resp, err := r.do(ctx, http.MethodPost, "/runs", kind, body)
+	resp, err := g.do(ctx, http.MethodPost, "/runs", kind, body)
 	if err != nil {
-		return "", err
+		return Sent{}, err
 	}
-	defer resp.Body.Close()
-	// The gateway answers with the start's receipt, which WaitReceipt takes
-	// by the start's name.
-	var started struct {
-		instance.Receipt
-		ID string `json:"id"`
-	}
+	defer func() { _ = resp.Body.Close() }()
+	// The gateway answers with the start's receipt and the run's name.
+	var started RunReceipt
 	if err := json.UnmarshalRead(resp.Body, &started); err != nil {
-		return "", err
+		return Sent{}, err
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.receipts[StartMessage(started.ID)] = &started.Receipt
-	return started.ID, nil
+	return Sent{Run: started.ID, c: g.c, answer: started.Receipt}, nil
 }
 
-func (r *remote) submit(ctx context.Context, tree *Tree, life time.Duration) (string, error) {
+func (g *gatewayAdapter) submit(ctx context.Context, tree *Tree, life time.Duration) (Sent, error) {
 	if tree.Files == nil {
-		return "", errors.New("a tree sent to a gateway is one ReadTree or ReadFile read: the gateway is sent the files")
+		return Sent{}, errors.New("a tree sent to a gateway is one ReadTree or ReadFile read: the gateway is sent the files")
 	}
 	request := map[string]any{"at": tree.Prefix, "directory": tree.Directory}
 	if tree.File != "" {
@@ -287,50 +275,62 @@ func (r *remote) submit(ctx context.Context, tree *Tree, life time.Duration) (st
 	}
 	kind, body, err := form("submit", lived(request, life), files)
 	if err != nil {
-		return "", err
+		return Sent{}, err
 	}
-	resp, err := r.do(ctx, http.MethodPost, "/trees", kind, body)
+	resp, err := g.do(ctx, http.MethodPost, "/trees", kind, body)
 	if err != nil {
-		return "", err
+		return Sent{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var answer struct {
-		instance.Receipt
+		run.Receipt
 		// The gateway's own reading of each file, which this client has made
 		// too.
 		Problems map[string]string `json:"problems"`
 	}
 	if err := json.UnmarshalRead(resp.Body, &answer); err != nil {
-		return "", err
+		return Sent{}, err
 	}
 	answer.Receipt.Problems = nil
-	return r.sent(&answer.Receipt), nil
+	return Sent{c: g.c, answer: &answer.Receipt}, nil
 }
 
-func (r *remote) sendTo(ctx context.Context, to machine.Address, event string, data any, life time.Duration) (string, error) {
+func (g *gatewayAdapter) removeTree(ctx context.Context, prefix string, life time.Duration) (Sent, error) {
+	return g.send(ctx, "", "/trees/remove", lived(map[string]any{"at": prefix}, life))
+}
+
+func (g *gatewayAdapter) cancel(ctx context.Context, id string, life time.Duration) (Sent, error) {
+	return g.send(ctx, id, "/runs/"+id+"/cancel", lived(map[string]any{}, life))
+}
+
+func (g *gatewayAdapter) reply(ctx context.Context, id, ticket string, value any, life time.Duration) (Sent, error) {
+	return g.send(ctx, id, "/runs/"+id+"/tickets", lived(map[string]any{"ticket": ticket, "value": value}, life))
+}
+
+func (g *gatewayAdapter) sendTo(ctx context.Context, to machine.Address, event string, data any, life time.Duration) (Sent, error) {
 	body := map[string]any{"event": event}
 	if data != nil {
 		body["data"] = data
 	}
 	lived(body, life)
 	if to.Run != "" {
-		return r.send(ctx, "/runs/"+to.Run+"/events", body)
+		return g.send(ctx, to.Run, "/runs/"+to.Run+"/events", body)
 	}
 	body["to"] = to.At
 	if to.Key != nil {
 		body["to"] = to.At + "#" + *to.Key
 	}
-	return r.send(ctx, "/events", body)
+	return g.send(ctx, "", "/events", body)
 }
 
-func (r *remote) setting(ctx context.Context, life time.Duration, set instance.Setting) (string, error) {
+func (g *gatewayAdapter) setting(ctx context.Context, life time.Duration, set run.Setting) (Sent, error) {
 	body := lived(map[string]any{"act": set.Act}, life)
 	for name, value := range map[string]string{"at": set.At, "name": set.Name, "value": set.Value} {
 		if value != "" {
 			body[name] = value
 		}
 	}
-	return r.send(ctx, "/"+set.Of+"s", body)
+	return g.send(ctx, "", "/"+set.Of+"s", body)
 }
 
 // query writes a filter as a listing's parameters.
@@ -355,12 +355,12 @@ func (f Filter) query() url.Values {
 
 // stream reads a route's stream and gives each event's name and data, until
 // the stream ends or give says to stop.
-func (r *remote) stream(ctx context.Context, path string, give func(name string, data []byte) (bool, error)) error {
-	resp, err := r.do(ctx, http.MethodGet, path, "", nil)
+func (g *gatewayAdapter) stream(ctx context.Context, path string, give func(name string, data []byte) (bool, error)) error {
+	resp, err := g.do(ctx, http.MethodGet, path, "", nil)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	lines := bufio.NewReader(resp.Body)
 	name := ""
 	for {
@@ -369,7 +369,7 @@ func (r *remote) stream(ctx context.Context, path string, give func(name string,
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("the gateway %s closed the stream without saying why", r.address)
+			return fmt.Errorf("the gateway %s closed the stream without saying why", g.address)
 		}
 		line = strings.TrimRight(line, "\r\n")
 		switch {
@@ -381,7 +381,9 @@ func (r *remote) stream(ctx context.Context, path string, give func(name string,
 				var said struct {
 					Error string `json:"error"`
 				}
-				json.Unmarshal(data, &said)
+				if err := json.Unmarshal(data, &said); err != nil {
+					return fmt.Errorf("the gateway %s sent an error that cannot be read: %w", g.address, err)
+				}
 				return errors.New(said.Error)
 			}
 			if done, err := give(name, data); done || err != nil {
@@ -391,10 +393,16 @@ func (r *remote) stream(ctx context.Context, path string, give func(name string,
 	}
 }
 
-func (r *remote) watch(ctx context.Context, filter Filter, tell func(Update)) error {
+func (g *gatewayAdapter) list(ctx context.Context, filter Filter) ([]*Run, error) {
+	var runs []*Run
+	return runs, g.get(ctx, "/runs?"+filter.query().Encode(), &runs)
+}
+
+// watch reads the gateway's stream, which looks at the listing itself.
+func (g *gatewayAdapter) watch(ctx context.Context, filter Filter, _ time.Duration, tell func(Update)) error {
 	q := filter.query()
 	q.Set("watch", "")
-	return r.stream(ctx, "/runs?"+q.Encode(), func(name string, data []byte) (bool, error) {
+	return g.stream(ctx, "/runs?"+q.Encode(), func(name string, data []byte) (bool, error) {
 		var u Update
 		if err := json.Unmarshal(data, &u); err != nil {
 			return false, err
@@ -404,9 +412,15 @@ func (r *remote) watch(ctx context.Context, filter Filter, tell func(Update)) er
 	})
 }
 
-func (r *remote) follow(ctx context.Context, id string, tell func(Entry)) (*Run, error) {
+func (g *gatewayAdapter) show(ctx context.Context, id string) (*Run, error) {
+	var got Run
+	return &got, g.get(ctx, "/runs/"+id, &got)
+}
+
+// follow reads the gateway's stream, which follows the record itself.
+func (g *gatewayAdapter) follow(ctx context.Context, id string, _ time.Duration, tell func(Entry)) (*Run, error) {
 	var ended *Run
-	err := r.stream(ctx, "/runs/"+id+"/record?watch", func(name string, data []byte) (bool, error) {
+	err := g.stream(ctx, "/runs/"+id+"/record?watch", func(name string, data []byte) (bool, error) {
 		if name == "end" {
 			ended = &Run{}
 			return true, json.Unmarshal(data, ended)
@@ -420,18 +434,18 @@ func (r *remote) follow(ctx context.Context, id string, tell func(Entry)) (*Run,
 	})
 	if ctx.Err() != nil {
 		// A follow that is cut short gives the run as it stands.
-		var run Run
-		return &run, r.get(context.WithoutCancel(ctx), "/runs/"+id, &run)
+		var shown Run
+		return &shown, g.get(context.WithoutCancel(ctx), "/runs/"+id, &shown)
 	}
 	return ended, err
 }
 
-func (r *remote) record(ctx context.Context, id string, tell func(Entry)) (*Run, error) {
+func (g *gatewayAdapter) record(ctx context.Context, id string, tell func(Entry)) (*Run, error) {
 	var record struct {
 		Entries []Entry `json:"entries"`
 		Run     *Run    `json:"run"`
 	}
-	if err := r.get(ctx, "/runs/"+id+"/record", &record); err != nil {
+	if err := g.get(ctx, "/runs/"+id+"/record", &record); err != nil {
 		return nil, err
 	}
 	for _, entry := range record.Entries {
@@ -440,8 +454,61 @@ func (r *remote) record(ctx context.Context, id string, tell func(Entry)) (*Run,
 	return record.Run, nil
 }
 
-func (r *remote) fetch(ctx context.Context, id, path string) (io.Reader, File, error) {
-	resp, err := r.do(ctx, http.MethodGet, "/runs/"+id+"/files/"+(&url.URL{Path: path}).EscapedPath(), "", nil)
+func (g *gatewayAdapter) tickets(ctx context.Context, id string) (map[string]string, error) {
+	tickets := map[string]string{}
+	return tickets, g.get(ctx, "/runs/"+id+"/tickets", &tickets)
+}
+
+func (g *gatewayAdapter) files(ctx context.Context, id string) (map[string]File, error) {
+	files := map[string]File{}
+	return files, g.get(ctx, "/runs/"+id+"/files", &files)
+}
+
+// outputWithBytes gives the output with the bytes of its blobs, within the
+// gateway's limit.
+func (g *gatewayAdapter) outputWithBytes(ctx context.Context, id string, _ int64) (any, error) {
+	var got Run
+	err := g.get(ctx, "/runs/"+id+"?files", &got)
+	return got.Output, err
+}
+
+func (g *gatewayAdapter) definition(ctx context.Context, id string) (*machine.Definition, error) {
+	var def machine.Definition
+	return &def, g.get(ctx, "/runs/"+id+"/definition", &def)
+}
+
+func (g *gatewayAdapter) step(ctx context.Context, id string, number int) (*Entry, error) {
+	var entry Entry
+	return &entry, g.get(ctx, "/runs/"+id+"/steps/"+strconv.Itoa(number), &entry)
+}
+
+// export asks a gateway for a tree's files.
+func (g *gatewayAdapter) export(ctx context.Context, prefix string, _ time.Duration) (*Exported, error) {
+	var got struct {
+		Version string                  `json:"version"`
+		Files   map[string]ExportedFile `json:"files"`
+	}
+	query := url.Values{"at": {prefix}}
+	if err := g.get(ctx, "/trees?"+query.Encode(), &got); err != nil {
+		return nil, err
+	}
+	out := &Exported{Version: got.Version, Files: map[string][]byte{}}
+	for name, file := range got.Files {
+		if file.Text != nil {
+			out.Files[name] = []byte(*file.Text)
+			continue
+		}
+		contents, err := base64.StdEncoding.DecodeString(file.Base64)
+		if err != nil {
+			return nil, fmt.Errorf("the file %s the gateway gave: %w", name, err)
+		}
+		out.Files[name] = contents
+	}
+	return out, nil
+}
+
+func (g *gatewayAdapter) fetch(ctx context.Context, id, path string) (io.Reader, File, error) {
+	resp, err := g.do(ctx, http.MethodGet, "/runs/"+id+"/files/"+(&url.URL{Path: path}).EscapedPath(), "", nil)
 	if err != nil {
 		return nil, File{}, err
 	}
@@ -456,16 +523,20 @@ type whole struct{ body io.ReadCloser }
 func (w *whole) Read(p []byte) (int, error) {
 	n, err := w.body.Read(p)
 	if err != nil {
-		w.body.Close()
+		_ = w.body.Close()
 	}
 	return n, err
 }
 
-// address reads an address as a client writes it. A run is named by its ID,
-// and the gateway finds where it is.
-func (r *remote) addressOf(text string) (machine.Address, error) {
-	if err := store.CheckInstance(text); err != nil {
-		return machine.Address{}, fmt.Errorf("%q is neither a location, which starts with /, nor a run's ID", text)
-	}
-	return machine.Address{Run: text}, nil
+// reads is false: a client that sends to a gateway has no key to open a
+// run's steps, and is given no state of a run.
+func (g *gatewayAdapter) reads(context.Context, string) bool { return false }
+
+func (g *gatewayAdapter) latest(context.Context, string, int) (*State, error) { return nil, nil }
+
+func (g *gatewayAdapter) stateAt(context.Context, string, int) (*State, error) { return nil, nil }
+
+// runAddress gives a run by its ID alone: the gateway finds where it is.
+func (g *gatewayAdapter) runAddress(_ context.Context, id string) (machine.Address, error) {
+	return machine.Address{Run: id}, nil
 }

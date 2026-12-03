@@ -6,6 +6,8 @@ package identity
 import (
 	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -29,13 +31,9 @@ const (
 	Controller Kind = "controller"
 	Runner     Kind = "runner"
 	Client     Kind = "client"
-	// Member is the kind of the card of a computer that serves a store's
-	// directory. It is no party: it names the computer among the store's
-	// members, and is what the controller's identity is sealed to for it.
-	Member Kind = "member"
 )
 
-func (k Kind) valid() bool { return k == Controller || k == Runner || k == Client || k == Member }
+func (k Kind) valid() bool { return k == Controller || k == Runner || k == Client }
 
 // A Card is the public side of an identity: a name, a kind and two public
 // keys, signed by itself. Its text form is one line.
@@ -166,9 +164,24 @@ func newIdentity(name string, kind Kind, signKey ed25519.PrivateKey, sealKey *ec
 	return id
 }
 
-// Proof is what the identity shows of itself to the other end of a served
-// directory's wire: that it holds its signing key.
-func (id *Identity) Proof() (tls.Certificate, error) { return store.Proof(id.signKey) }
+// Certificate is what the identity shows of itself to the other end of a
+// served directory's wire: that it holds its signing key.
+func (id *Identity) Certificate() (tls.Certificate, error) { return store.Certificate(id.signKey) }
+
+// Secret gives a secret that follows from the identity's signing key and
+// from data: the same data gives the same secret, and no other identity
+// can give it. It is an HMAC-SHA256 of the data, under a key that HKDF
+// derives from the private key with a fixed label, so it follows from
+// nothing the identity signs.
+func (id *Identity) Secret(data []byte) []byte {
+	key, err := hkdf.Key(sha256.New, id.signKey.Seed(), nil, "corbie secret 1", sha256.Size)
+	if err != nil {
+		panic(err) // a SHA-256 key of 32 bytes is always derived
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write(data)
+	return mac.Sum(nil)
+}
 
 // SignKey is the key a card's signatures are checked with.
 func (c Card) SignKey() ed25519.PublicKey { return c.sign }
@@ -249,7 +262,7 @@ func writeWhole(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	if err = makePrivate(tmp.Name()); err == nil {
 		_, err = tmp.Write(data)
 	}

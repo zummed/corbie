@@ -80,8 +80,8 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer func() { _ = conn.Close() }()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	failure := func(err error) error {
 		var known *plugin.Error
@@ -125,12 +125,12 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		return nil, failure(err)
 	}
 	client := ssh.NewClient(link, channels, requests)
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	session, err := client.NewSession()
 	if err != nil {
 		return nil, failure(err)
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 	form, err := opt.Text("as", "text")
 	if err != nil {
 		return nil, err
@@ -149,8 +149,8 @@ func run(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 			// A command may end before it reads all its input, as head
 			// does: the input it leaves is not an error.
 			go func() {
-				stdin.Write(input)
-				stdin.Close()
+				_, _ = stdin.Write(input)
+				_ = stdin.Close()
 			}()
 			err = session.Wait()
 		}

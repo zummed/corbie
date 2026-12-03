@@ -66,7 +66,9 @@ func TestPermissionScopeFilledFromAnythingButTheInputIsRefused(t *testing.T) {
 // it: the tool reads the directory the agent was started with.
 func TestAgentToolScopeIsFilledFromTheAgentsInput(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "note.txt"), []byte("the note"), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("the note"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	m := newModel(t, calls("c1", "look", `{"name": "note.txt"}`), says("done"))
 	l := local(t, "all")
 	setSecret(t, l, "TEST_KEY", "sk-test-key")
@@ -97,7 +99,7 @@ func TestAgentToolScopeIsFilledFromTheAgentsInput(t *testing.T) {
 // Whether a hook runs before the job is settled where it is started: under a
 // machine with a hook it runs, and with none anywhere above it the job is
 // denied, saying so.
-func TestMadeDefinitionsApprovalsAreCheckedWhereItIsStarted(t *testing.T) {
+func Test_machine_made_definitions_approvals_are_checked_where_it_is_started(t *testing.T) {
 	files := map[string]string{
 		"make.js": `
 			return machines.define(
@@ -115,9 +117,9 @@ func TestMadeDefinitionsApprovalsAreCheckedWhereItIsStarted(t *testing.T) {
 		output: ${stages.go.output}
 	`
 	l := local(t)
-	r := run(t, l, strings.Replace(maker, "ASK", "hooks: { yes: { before: ./ask.js, when: \"${job.approve}\" } }", 1), files, nil)
+	r := runToEnd(t, l, strings.Replace(maker, "ASK", "hooks: { yes: { before: ./ask.js, when: \"${job.approve}\" } }", 1), files, nil)
 	check(t, r.Status, r.Output, "done", `7`)
-	r = run(t, l, strings.Replace(maker, "ASK", "", 1), files, nil)
+	r = runToEnd(t, l, strings.Replace(maker, "ASK", "", 1), files, nil)
 	if r.Status != "failed" || !strings.Contains(r.Error, "go: ") || !strings.Contains(r.Error, "no hook runs before it") {
 		t.Fatalf("with no hook above it the made definition's run ended %s: %s", r.Status, r.Error)
 	}
@@ -188,7 +190,7 @@ var emitsAndWaits = map[string]string{
 // emitted, without waiting for the emitting stage to end.
 func TestFlowItemsStartAsTheyAreEmitted(t *testing.T) {
 	l := local(t, "disk")
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: follows
 		input: { dir: any }
 		allow: ["fs.read:${input.dir}/**", "fs.write:${input.dir}/**"]
@@ -213,7 +215,7 @@ func TestFlowItemsStartAsTheyAreEmitted(t *testing.T) {
 // starts on the first before the child has ended, and runs once for each.
 func TestFlowPassesANamedStagesItemsUpAsTheyArrive(t *testing.T) {
 	l := local(t, "disk")
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: parent
 		input: { dir: any }
 		allow: ["fs.read:${input.dir}/**", "fs.write:${input.dir}/**"]
@@ -287,7 +289,7 @@ func TestControllerRefusesWhatTheClientLetThroughInTheSameWords(t *testing.T) {
 // directory.
 func TestPathIsReadFromTheDirectoryOfItsFile(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: parent
 		stages:
 		  kid: { job: { machine: ./kids/kid.yaml } }
@@ -314,15 +316,15 @@ func TestTimeoutComesFromInput(t *testing.T) {
 	`
 	loops := map[string]string{"it.js": "for (;;) {}"}
 	started := time.Now()
-	wantError(t, run(t, l, job, loops, map[string]any{"t": "2s"}), "error", "time limit of 2s")
+	wantError(t, runToEnd(t, l, job, loops, map[string]any{"t": "2s"}), "error", "time limit of 2s")
 	if took := time.Since(started); took > 15*time.Second {
 		t.Fatalf("a job with a timeout of 2s from input was stopped after %v", took)
 	}
-	r := run(t, l, job, loops, map[string]any{"t": "soon"})
+	r := runToEnd(t, l, job, loops, map[string]any{"t": "soon"})
 	if r.Status != "failed" || !strings.Contains(r.Error, `stages.it.job.timeout: "soon" is not a length of time`) {
 		t.Fatalf("a timeout of soon from input ended %s/%s: %s", r.Status, r.Failure, r.Error)
 	}
-	r = run(t, l, job, loops, map[string]any{"t": 5})
+	r = runToEnd(t, l, job, loops, map[string]any{"t": 5})
 	if r.Status != "failed" || !strings.Contains(r.Error, "stages.it.job.timeout: ${input.t} is a number, not a length of time") {
 		t.Fatalf("a timeout of 5 from input ended %s/%s: %s", r.Status, r.Failure, r.Error)
 	}
@@ -334,11 +336,11 @@ func TestTimeoutComesFromInput(t *testing.T) {
 		  it: { job: { script: ./it.js, timeout: 20s } }
 	`
 	started = time.Now()
-	r = run(t, l, limited, loops, map[string]any{"t": "1s"})
+	r = runToEnd(t, l, limited, loops, map[string]any{"t": "1s"})
 	if r.Status != "failed" || r.Failure != "timeout" || time.Since(started) > 15*time.Second {
 		t.Fatalf("a run with a timeout of 1s from input ended %s/%s after %v: %s", r.Status, r.Failure, time.Since(started), r.Error)
 	}
-	r = run(t, l, limited, loops, map[string]any{"t": "soon"})
+	r = runToEnd(t, l, limited, loops, map[string]any{"t": "soon"})
 	if r.Status != "failed" || !strings.Contains(r.Error, `limits.timeout: "soon" is not a length of time`) {
 		t.Fatalf("a run timeout of soon from input ended %s/%s: %s", r.Status, r.Failure, r.Error)
 	}
@@ -397,14 +399,14 @@ func TestInputIsAShape(t *testing.T) {
 		  it: { job: { script: ./echo.js, input: "${input}" } }
 		output: ${stages.it.output}
 	`
-	if r := run(t, l, def, echo, map[string]any{"n": 1, "more": true}); r.Status != "done" {
+	if r := runToEnd(t, l, def, echo, map[string]any{"n": 1, "more": true}); r.Status != "done" {
 		t.Fatalf("an input with a name its shape does not give ended %s: %s", r.Status, r.Error)
 	}
 	file := client.InputFile{Name: "report.txt", Contents: strings.NewReader("a report")}
-	if r := run(t, l, def, echo, map[string]any{"n": 1, "report": file}); r.Status != "done" {
+	if r := runToEnd(t, l, def, echo, map[string]any{"n": 1, "report": file}); r.Status != "done" {
 		t.Fatalf("an input with a file as its blob ended %s: %s", r.Status, r.Error)
 	}
-	r := run(t, l, def, echo, map[string]any{"n": "one", "report": "a report"})
+	r := runToEnd(t, l, def, echo, map[string]any{"n": "one", "report": "a report"})
 	for _, holds := range []string{"at /n:", "at /report:"} {
 		if r.Status != "failed" || !strings.Contains(r.Error, holds) {
 			t.Errorf("an input that does not fit ended %s with %q; want an error holding %q", r.Status, r.Error, holds)
@@ -460,7 +462,7 @@ func TestMetaIsKeptAndNeverRead(t *testing.T) {
 			t.Fatalf("the machine written in place keeps meta as %v", child.Definition.Meta)
 		}
 	}
-	r := run(t, local(t, "all"), flow, scripts, nil)
+	r := runToEnd(t, local(t, "all"), flow, scripts, nil)
 	check(t, r.Status, r.Output, "done", `{"n": 2}`)
 	for _, def := range []string{
 		"statechart: s\n" + meta + "\ninitial: a\nstates: { a: { end: done } }\n",
@@ -476,7 +478,7 @@ func TestMetaIsKeptAndNeverRead(t *testing.T) {
 // A definition of any type, and a machine written in place, may give
 // description:, plain text kept with the stored definition as written. An
 // expression in it is refused.
-func Test_mach_description_is_kept_as_written(t *testing.T) {
+func Test_machine_description_is_kept_as_written(t *testing.T) {
 	const description = "description: Adds one to n, then tells nobody."
 	flow := `
 		flow: adder
@@ -503,7 +505,7 @@ func Test_mach_description_is_kept_as_written(t *testing.T) {
 			t.Fatalf("the machine written in place keeps the description as %q", child.Definition.Description)
 		}
 	}
-	r := run(t, local(t, "all"), flow, scripts, nil)
+	r := runToEnd(t, local(t, "all"), flow, scripts, nil)
 	check(t, r.Status, r.Output, "done", `{"n": 3}`)
 	for _, def := range []string{
 		"statechart: s\n" + description + "\ninitial: a\nstates: { a: { end: done } }\n",
@@ -523,7 +525,7 @@ func Test_mach_description_is_kept_as_written(t *testing.T) {
 // approve: at the top of a definition is a list of permissions, and in a job
 // true or false. Each written in the other's place is refused, and the
 // refusal tells the two apart.
-func Test_mach_approve_is_a_list_on_a_definition_and_a_flag_on_a_job(t *testing.T) {
+func TestApproveIsAListOnADefinitionAndAFlagOnAJob(t *testing.T) {
 	for def, want := range map[string]string{
 		"flow: f\nhooks: { no: { before: ./ask.js } }\napprove: true\nstages:\n  a: { job: ./add.js }\n":                              "approve: at the top of a definition, this is a list of the permissions a job may use only after a yes",
 		"flow: f\nhooks: { no: { before: ./ask.js } }\nstages:\n  a: { job: { script: ./add.js, approve: [exec] } }\n":                "stages.a.job.approve: in a job, this is true or false",
@@ -561,7 +563,7 @@ func TestListFieldWrittenAsOneTextIsRefused(t *testing.T) {
 
 // Every field named when, in every shape of every type, is a condition: one
 // expression, written ${…}.
-func Test_mach_every_when_is_a_condition(t *testing.T) {
+func TestEveryWhenIsACondition(t *testing.T) {
 	found := 0
 	for _, name := range machine.Types() {
 		d, _ := machine.Describe(name)
@@ -586,7 +588,7 @@ func Test_mach_every_when_is_a_condition(t *testing.T) {
 // the run when the run starts, as one line of at most 200 characters. Only
 // the client that started the run is shown it; a viewer, who reads the
 // head, is not.
-func TestTitleIsFilledInWhenTheRunStarts(t *testing.T) {
+func Test_machine_title_is_filled_in_when_the_run_starts(t *testing.T) {
 	l := local(t, "all")
 	flow := `
 		flow: release
@@ -602,7 +604,7 @@ func TestTitleIsFilledInWhenTheRunStarts(t *testing.T) {
 		      input: { n: 3 }
 		output: ${stages.check.output}
 	`
-	r := run(t, l, flow, scripts, map[string]any{"channel": "#testing", "said": "give me\n\na release card\r\n\tfor\u2028 4.2 "})
+	r := runToEnd(t, l, flow, scripts, map[string]any{"channel": "#testing", "said": "give me\n\na release card\r\n\tfor\u2028 4.2 "})
 	if r.Status != "done" || r.Title != "#testing: give me a release card for 4.2" {
 		t.Fatalf("the run ended %s with the title %q", r.Status, r.Title)
 	}
@@ -639,7 +641,7 @@ func TestTitleIsFilledInWhenTheRunStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := l.WaitReceipt(ctx, message, 0, 20*time.Millisecond); err != nil || !r.Taken {
+	if r, err := message.Wait(ctx); err != nil || !r.Taken {
 		t.Fatalf("the tree's receipt is %+v: %v", r, err)
 	}
 	if _, err := l.Start(ctx, client.Start{At: "/titles/sender"}); err != nil {
@@ -650,7 +652,7 @@ func TestTitleIsFilledInWhenTheRunStarts(t *testing.T) {
 		t.Errorf("a run a send started is shown as %+v: %v", got, err)
 	}
 
-	long := run(t, l, "flow: long\ntitle: \"${'x'.repeat(300)}é\"\nstages: { s: { job: ./echo.js } }\n", scripts, nil)
+	long := runToEnd(t, l, "flow: long\ntitle: \"${'x'.repeat(300)}é\"\nstages: { s: { job: ./echo.js } }\n", scripts, nil)
 	if len([]rune(long.Title)) != 200 || long.Title != strings.Repeat("x", 200) {
 		t.Errorf("a title of 301 characters is shown as %d: %q", len([]rune(long.Title)), long.Title)
 	}
@@ -665,7 +667,7 @@ func TestTitleIsFilledInWhenTheRunStarts(t *testing.T) {
 	if _, err := machineParse("flow: f\ntitle: \"${stages.s.output}\"\nstages: { s: { job: ./echo.js } }\n", scripts); err == nil || !strings.Contains(err.Error(), "title") {
 		t.Errorf("a title that reads stages is not refused at its place: %v", err)
 	}
-	failed := run(t, l, "flow: f\ntitle: \"${input.x.y}\"\nstages: { s: { job: ./echo.js } }\n", scripts, map[string]any{})
+	failed := runToEnd(t, l, "flow: f\ntitle: \"${input.x.y}\"\nstages: { s: { job: ./echo.js } }\n", scripts, map[string]any{})
 	if failed.Status != "failed" || !strings.Contains(failed.Error, "title: ${input.x.y}") {
 		t.Errorf("a title that cannot be filled in ended %s with %q", failed.Status, failed.Error)
 	}
@@ -683,7 +685,7 @@ func inPlaceAgent(field string) string {
 // No file a definition reads leads back to itself: a machine file or an
 // included file, with machines written in place between. Each is refused,
 // naming the chain, at once.
-func Test_mach_file_leading_back_to_itself_is_refused(t *testing.T) {
+func Test_machine_file_leading_back_to_itself_is_refused(t *testing.T) {
 	agent := "agent: a\n" + growModel + "\nprompt: hi\n"
 	for _, c := range []struct {
 		name, def string
@@ -731,17 +733,17 @@ func Test_mach_file_leading_back_to_itself_is_refused(t *testing.T) {
 
 // A machine a script defines that leads back to itself fails the job that
 // defined it, saying so, and the runner goes on to run the next job.
-func Test_mach_made_definition_leading_back_to_itself_fails_its_job(t *testing.T) {
+func Test_machine_made_definition_leading_back_to_itself_fails_its_job(t *testing.T) {
 	files := map[string]string{"make.js": `
 		return machines.define("agent: a\n` + growModel + `\nprompt: hi\ntools: { include: ./s.yaml }\n",
 			{ files: { "./s.yaml": "t: { description: x, job: ` + inPlaceAgent("tools: { include: ./s.yaml }") + ` }\n" } })
 	`}
 	l := local(t)
-	r := run(t, l, "flow: maker\nstages:\n  make: { job: ./make.js }\n", files, nil)
+	r := runToEnd(t, l, "flow: maker\nstages:\n  make: { job: ./make.js }\n", files, nil)
 	if r.Status != "failed" || !strings.Contains(r.Error, "make: ") || !strings.Contains(r.Error, "the definition leads back to itself: s.yaml -> s.yaml") {
 		t.Fatalf("the job that defined a machine leading back to itself ended %s: %s", r.Status, r.Error)
 	}
-	r = run(t, l, "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n", map[string]string{"add.js": scripts["add.js"]}, nil)
+	r = runToEnd(t, l, "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n", map[string]string{"add.js": scripts["add.js"]}, nil)
 	check(t, r.Status, r.Output, "done", `{"n": 2}`)
 }
 
@@ -753,7 +755,7 @@ func definingFails(t *testing.T, cases map[string]struct{ script, want string })
 	l := local(t)
 	for name, c := range cases {
 		began := time.Now()
-		r := run(t, l, "flow: maker\nstages:\n  make: { job: ./make.js }\n", map[string]string{"make.js": c.script}, nil)
+		r := runToEnd(t, l, "flow: maker\nstages:\n  make: { job: ./make.js }\n", map[string]string{"make.js": c.script}, nil)
 		if r.Status != "failed" || !strings.Contains(r.Error, "make: ") || !strings.Contains(r.Error, c.want) {
 			t.Errorf("%s: the job that defined it ended %s: %.500s", name, r.Status, r.Error)
 		}
@@ -761,14 +763,14 @@ func definingFails(t *testing.T, cases map[string]struct{ script, want string })
 			t.Errorf("%s: the run took %s", name, took)
 		}
 	}
-	r := run(t, l, "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n", map[string]string{"add.js": scripts["add.js"]}, nil)
+	r := runToEnd(t, l, "flow: next\nstages:\n  add: { job: { script: ./add.js, input: { n: 1 } } }\noutput: ${stages.add.output}\n", map[string]string{"add.js": scripts["add.js"]}, nil)
 	check(t, r.Status, r.Output, "done", `{"n": 2}`)
 }
 
 // A machine a script defines that is past 4 MiB as it is stored fails the job
 // that defined it, at once, and the runner goes on to run the next job. So
 // does one a client sends, before anything is stored.
-func Test_mach_made_definition_past_the_most_fails_its_job(t *testing.T) {
+func Test_machine_made_definition_past_the_most_fails_its_job(t *testing.T) {
 	definingFails(t, map[string]struct{ script, want string }{
 		"30,000 stages each naming a script of its own": {`
 			const stages = [], files = {}
@@ -797,7 +799,7 @@ const aliasBomb = "b0: &b0 [1,1,1,1,1,1,1,1,1,1]\nb1: &b1 [*b0,*b0,*b0,*b0,*b0,*
 
 // A run reads its own ID in every expression of every type of machine, and
 // a permission's scope stays filled from the input and from nothing else.
-func Test_mach_run_is_read_in_every_type(t *testing.T) {
+func Test_machine_run_is_read_in_every_type(t *testing.T) {
 	l := local(t)
 	echo := map[string]string{"echo.js": `return input`}
 	for name, def := range map[string]string{
@@ -835,7 +837,7 @@ func Test_mach_run_is_read_in_every_type(t *testing.T) {
 			const answer = { role: "assistant", content: JSON.stringify({ id, same: id }), calls: [] }
 			return { turn: blobs.make([answer], { type: "application/json" }), text: answer.content, calls: [], stop: "end", usage: { input: 1, output: 1 } }
 		`}
-		r := run(t, l, def, files, nil)
+		r := runToEnd(t, l, def, files, nil)
 		out, _ := r.Output.(map[string]any)
 		if reply, ok := out["reply"].(map[string]any); ok {
 			out = reply
@@ -907,7 +909,7 @@ func Test_mach_run_is_read_in_every_type(t *testing.T) {
 
 // A definition gives one type, written anywhere in it or given by a file it
 // includes, and the field named for it gives the name.
-func Test_mach_type_is_one_field_anywhere(t *testing.T) {
+func Test_machine_type_is_one_field_anywhere(t *testing.T) {
 	post := map[string]string{"m.yaml": "flow: post\nstages: { s: { job: ./s.js } }\n", "s.js": "return 1", "b.yaml": "statechart: b\n"}
 	for def, want := range map[string]string{
 		"stages: { s: { job: ./s.js } }\nflow: late\n": "flow late",

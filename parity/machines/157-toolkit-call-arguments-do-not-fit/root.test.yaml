@@ -1,4 +1,4 @@
-# R-kit-04: a toolkit checks a call's arguments against the tool's args:, for
+# R-toolkit-04: a toolkit checks a call's arguments against the tool's args:, for
 # a resume as for a call, and a request it cannot answer fails its run.
 test: root.yaml
 in: .

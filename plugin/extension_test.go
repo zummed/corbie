@@ -17,7 +17,7 @@ import (
 // any module, and Go fetches Corbie by that name. Here the fetching is from
 // a directory laid out as a module proxy serves one, holding this source as a
 // version of Corbie: no line in the extension says where Corbie is.
-func Test_plug_extension_builds_from_its_own_repository(t *testing.T) {
+func TestExtensionBuildsFromItsOwnRepository(t *testing.T) {
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
@@ -41,9 +41,15 @@ func Test_plug_extension_builds_from_its_own_repository(t *testing.T) {
 	if err := os.MkdirAll(served, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(filepath.Join(served, "list"), []byte(version+"\n"), 0o644)
-	os.WriteFile(filepath.Join(served, version+".info"), []byte(`{"Version":"`+version+`","Time":"2026-01-01T00:00:00Z"}`), 0o644)
-	os.WriteFile(filepath.Join(served, version+".mod"), mod, 0o644)
+	if err := os.WriteFile(filepath.Join(served, "list"), []byte(version+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(served, version+".info"), []byte(`{"Version":"`+version+`","Time":"2026-01-01T00:00:00Z"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(served, version+".mod"), mod, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	packed, err := os.Create(filepath.Join(served, version+".zip"))
 	if err != nil {
 		t.Fatal(err)
@@ -71,9 +77,13 @@ func Test_plug_extension_builds_from_its_own_repository(t *testing.T) {
 
 	// The extension: a module of its own, with one plugin.
 	ext := filepath.Join(work, "ext")
-	os.MkdirAll(ext, 0o755)
-	os.WriteFile(filepath.Join(ext, "go.mod"), []byte("module ext.example/pg\n\ngo 1.27\n\nrequire "+corbie+" "+version+"\n"), 0o644)
-	os.WriteFile(filepath.Join(ext, "pg.go"), []byte(`// Package pg is an extension with one plugin.
+	if err := os.MkdirAll(ext, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ext, "go.mod"), []byte("module ext.example/pg\n\ngo 1.27\n\nrequire "+corbie+" "+version+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ext, "pg.go"), []byte(`// Package pg is an extension with one plugin.
 package pg
 
 import "`+corbie+`/plugin"
@@ -83,7 +93,9 @@ func init() {
 		"query": {Do: func(job *plugin.Job, first any, opt plugin.Options) (any, error) { return first, nil }},
 	}})
 }
-`), 0o644)
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	// Everything else Corbie is built from is fetched from what this
 	// machine already holds, so the build needs no network.
@@ -121,7 +133,7 @@ func pack(z *zip.Writer, name, path string) error {
 	if err != nil {
 		return err
 	}
-	defer from.Close()
+	defer func() { _ = from.Close() }()
 	into, err := z.Create(name)
 	if err != nil {
 		return err

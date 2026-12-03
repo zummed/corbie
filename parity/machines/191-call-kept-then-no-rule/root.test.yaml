@@ -1,4 +1,4 @@
-# R-ctl-155: a call kept under defer: and offered again in a state with no
+# R-controller-155: a call kept under defer: and offered again in a state with no
 # rule for it fails its job at once.
 test: root.yaml
 in: .

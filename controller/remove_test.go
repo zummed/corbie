@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,22 +11,22 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
 
 // removeTree sends a removal of a tree from a client and runs the
 // controller until it comes to rest. It gives the receipt.
-func (w *world) removeTree(c *client.Client, prefix string) *instance.Receipt {
+func (w *world) removeTree(c *client.Client, prefix string) *run.Receipt {
 	w.t.Helper()
 	message, err := c.RemoveTree(ctx, prefix, 0)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	w.settle()
-	r, err := c.Receipt(ctx, message)
+	r, err := message.Receipt(ctx)
 	if err != nil || r == nil {
 		w.t.Fatalf("the removal has no receipt: %v", err)
 	}
@@ -46,12 +47,12 @@ func (w *world) has(name string) bool {
 // secrets and values set at its prefix or under it, and the tree. What is
 // above the prefix and another tree stay, and another client then submits
 // at the prefix.
-func Test_ctl_remove_removes_the_tree_and_what_is_set_under_it(t *testing.T) {
+func Test_controller_remove_removes_the_tree_and_what_is_set_under_it(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"all"}}, nil)
 	other := w.clientOf(c2)
-	run := w.submitTree(w.client, w.tree("/x", "/srv/x", map[string]string{"/x/kept": waiting, "/x/deep/one": waiting}, nil)).Tree.Locations[1].Run
+	id := w.submitTree(w.client, w.tree("/x", "/srv/x", map[string]string{"/x/kept": waiting, "/x/deep/one": waiting}, nil)).Tree.Locations[1].Run
 	w.submitTree(w.client, w.tree("/y", "", map[string]string{"/y": waiting}, nil))
 	w.secret("K", "everywhere", "/")
 	w.secret("K", "in x", "/x")
@@ -74,7 +75,7 @@ func Test_ctl_remove_removes_the_tree_and_what_is_set_under_it(t *testing.T) {
 		!slices.Equal(done.Removed, []string{"secret K at /x", "value HOST at /x/deep/one"}) {
 		t.Fatalf("the removal did %+v", done)
 	}
-	if status := w.head(run).Status; status != "cancelled" {
+	if status := w.head(id).Status; status != "cancelled" {
 		t.Fatalf("the run is %s", status)
 	}
 	for _, name := range w.list(store.Locations("ctl")) {
@@ -104,17 +105,17 @@ func Test_ctl_remove_removes_the_tree_and_what_is_set_under_it(t *testing.T) {
 }
 
 // A removal that names a file is refused, and removes nothing.
-func Test_ctl_remove_names_no_file(t *testing.T) {
+func Test_controller_remove_names_no_file(t *testing.T) {
 	w := newWorld(t)
 	w.submitTree(w.client, w.tree("/x", "", map[string]string{"/x": waiting}, nil))
 	name := "20261010T120000.000000Z-000009"
-	msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: "/x", Remove: true, Problems: []string{"/x"}}}
+	msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/x", Remove: true, Problems: []string{"/x"}}}
 	at := store.Message("ctl", "c1", name)
 	data, err := w.c1.Write(at, w.clock(), w.clock().Add(time.Minute), msg, w.ctl.Card)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.client.Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.client.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -130,7 +131,7 @@ func Test_ctl_remove_names_no_file(t *testing.T) {
 // it, and stops the controller after a number of writes of the removal; a
 // controller that has never run before carries on, late by as much as is
 // given. It gives what is left, the receipt, and whether the stop happened.
-func removeStory(t *testing.T, stopAfter int64, late time.Duration) (string, *instance.Receipt, bool) {
+func removeStory(t *testing.T, stopAfter int64, late time.Duration) (string, *run.Receipt, bool) {
 	w := newWorld(t)
 	gone := strings.Replace(waiting, "statechart: waiting", "statechart: gone", 1)
 	w.submitTree(w.client, w.tree("/x", "/srv/a", map[string]string{"/x/kept": waiting, "/x/gone": gone}, nil))
@@ -145,7 +146,7 @@ func removeStory(t *testing.T, stopAfter int64, late time.Duration) (string, *in
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(stopAfter)
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 	for range 6 {
 		if _, err := w.ctrl.Pass(ctx); err != nil {
@@ -159,7 +160,7 @@ func removeStory(t *testing.T, stopAfter int64, late time.Duration) (string, *in
 		w.settle()
 		w.tick(time.Second)
 	}
-	return w.trees(), w.receipt(message), s.stopped.Load()
+	return w.trees(), w.sentReceipt(message), s.stopped.Load()
 }
 
 // A controller stopped after any single write of a removal leaves what a
@@ -167,12 +168,12 @@ func removeStory(t *testing.T, stopAfter int64, late time.Duration) (string, *in
 // secret and no value under the prefix, each run cancelled, and the same
 // receipt. So does one that comes back after the message would have been
 // too late.
-func Test_ctl_removal_stopped_after_every_write(t *testing.T) {
+func Test_controller_removal_stopped_after_every_write(t *testing.T) {
 	want, wantReceipt, _ := removeStory(t, 1<<40, 0)
 	if !strings.HasPrefix(want, "/x/kept runs: [cancelled]\n/x/gone runs: [cancelled]\n") || !strings.Contains(want, "waiting: [] uploads: []") {
 		t.Fatalf("the removal never stopped left:\n%s", want)
 	}
-	tooLate := instance.MessageLife + identity.ClockAllowance + time.Minute
+	tooLate := run.MessageLife + identity.ClockAllowance + time.Minute
 	for _, late := range []time.Duration{0, tooLate} {
 		for n := int64(0); ; n++ {
 			got, receipt, stopped := removeStory(t, n, late)
@@ -205,12 +206,12 @@ func (w *world) ownerRemoves(prefix string) string {
 	w.t.Helper()
 	w.placed++
 	name := store.Message("ctl", "ctl", fmt.Sprintf("owner-20261010T120000.000000Z-%06d", w.placed))
-	msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: prefix, Remove: true}}
+	msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: prefix, Remove: true}}
 	data, err := w.ctl.Write(name, w.clock(), w.clock().Add(24*time.Hour), msg, w.ctl.Card)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err := w.ctrl.Store.Write(ctx, name, data, store.OnlyIfNew); err != nil {
+	if _, err := w.ctrl.Store.Write(ctx, name, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		w.t.Fatal(err)
 	}
 	return name
@@ -221,9 +222,9 @@ func (w *world) ownerRemoves(prefix string) string {
 // locations, what is set under its prefix and the tree are removed. A
 // prefix inside a tree is refused, and a submit the controller's key sends
 // that is no removal is no message.
-func Test_ctl_owner_removes_any_tree(t *testing.T) {
+func Test_controller_owner_removes_any_tree(t *testing.T) {
 	w := newWorld(t)
-	run := w.submitTree(w.client, w.tree("/x", "", map[string]string{"/x/kept": waiting}, nil)).Tree.Locations[0].Run
+	id := w.submitTree(w.client, w.tree("/x", "", map[string]string{"/x/kept": waiting}, nil)).Tree.Locations[0].Run
 	w.submitTree(w.client, w.tree("/y", "", map[string]string{"/y": waiting}, nil))
 	w.secret("K", "in x", "/x/kept")
 	if err := identity.WriteTrust(ctx, w.ctrl.Store, w.ctl, identity.Trust{Card: w.c1.Card, Removed: true}); err != nil {
@@ -231,12 +232,12 @@ func Test_ctl_owner_removes_any_tree(t *testing.T) {
 	}
 	w.ownerRemoves("/x/kept")
 	w.settle()
-	if !w.has(store.Tree("ctl", "/x")) || !w.has(store.LocationFile("ctl", "/x/kept")) || w.head(run).Status != "running" {
+	if !w.has(store.Tree("ctl", "/x")) || !w.has(store.LocationFile("ctl", "/x/kept")) || w.head(id).Status != "running" {
 		t.Fatalf("a removal inside the tree left %v", w.list(store.Locations("ctl")))
 	}
 	w.ownerRemoves("/x")
 	w.settle()
-	if status := w.head(run).Status; status != "cancelled" {
+	if status := w.head(id).Status; status != "cancelled" {
 		t.Fatalf("the run is %s", status)
 	}
 	for _, name := range w.list(store.Locations("ctl")) {
@@ -252,11 +253,11 @@ func Test_ctl_owner_removes_any_tree(t *testing.T) {
 	}
 	// A submit under the controller's key that removes nothing.
 	name := store.Message("ctl", "ctl", "owner-20261010T120000.000000Z-000099")
-	data, err := w.ctl.Write(name, w.clock(), w.clock().Add(time.Hour), &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: "/y"}}, w.ctl.Card)
+	data, err := w.ctl.Write(name, w.clock(), w.clock().Add(time.Hour), &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/y"}}, w.ctl.Card)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.ctrl.Store.Write(ctx, name, data, store.OnlyIfNew); err != nil {
+	if _, err := w.ctrl.Store.Write(ctx, name, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -268,8 +269,8 @@ func Test_ctl_owner_removes_any_tree(t *testing.T) {
 // onlyAt gives the one root run at a location.
 func (w *world) onlyAt(location string) string {
 	w.t.Helper()
-	for run := range w.at(location) {
-		return run
+	for id := range w.at(location) {
+		return id
 	}
 	w.t.Fatalf("no run is at %s", location)
 	return ""
@@ -277,7 +278,7 @@ func (w *world) onlyAt(location string) string {
 
 // The owner's removal, stopped after any single write, leaves what one never
 // stopped leaves.
-func Test_ctl_owner_removal_stopped_after_every_write(t *testing.T) {
+func Test_controller_owner_removal_stopped_after_every_write(t *testing.T) {
 	story := func(stopAfter int64) (string, bool) {
 		w := newWorld(t)
 		gone := strings.Replace(waiting, "statechart: waiting", "statechart: gone", 1)
@@ -287,7 +288,7 @@ func Test_ctl_owner_removal_stopped_after_every_write(t *testing.T) {
 		inner := w.ctrl.Store
 		s := &stopping{Store: inner}
 		s.left.Store(stopAfter)
-		w.ctrl = controller.New(w.ctl, s)
+		w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 		w.ctrl.Now = w.clock
 		for range 6 {
 			if _, err := w.ctrl.Pass(ctx); err != nil {
@@ -323,7 +324,7 @@ func Test_ctl_owner_removal_stopped_after_every_write(t *testing.T) {
 // On a file system that ignores case, /Work and /work are one directory: a
 // removal at one is refused while a secret or a value is set at the other,
 // and removes nothing.
-func Test_ctl_remove_refuses_what_is_set_at_another_case(t *testing.T) {
+func Test_controller_remove_refuses_what_is_set_at_another_case(t *testing.T) {
 	w := newWorld(t)
 	w.secret("K", "work", "/work/deep")
 	if err := secret.SetValue(ctx, w.ctrl.Store, w.ctl, "/work", "V", "work"); err != nil {

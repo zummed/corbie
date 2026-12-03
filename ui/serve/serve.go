@@ -18,6 +18,7 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/manual"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/controller"
 	"github.com/zummed/corbie/ui/drawing"
 	"github.com/zummed/corbie/ui/machines"
@@ -51,6 +52,10 @@ config holds: it shows only the status of every run the store lets it read.
 
 A UI listens on this computer only, unless none is named. It prints no JSON.`,
 }}
+
+func init() {
+	manual.Add(func() []manual.Page { return cli.Pages(Commands) })
+}
 
 // options are what the command line gives.
 type options struct {
@@ -139,7 +144,7 @@ func cmdUI(e *cli.Env, args []string) error {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		server.Shutdown(shut)
+		_ = server.Shutdown(shut)
 	}()
 	who := "a viewer"
 	if len(u.parties.names) > 0 {
@@ -149,7 +154,7 @@ func cmdUI(e *cli.Env, args []string) error {
 	if o.tokenFile == "" {
 		address += "?token=" + token
 	}
-	fmt.Fprintf(out, "ui for %s, at %s\n", who, address)
+	_, _ = fmt.Fprintf(out, "ui for %s, at %s\n", who, address)
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -185,7 +190,7 @@ func start(ctx context.Context, e *cli.Env, o options) (*ui, error) {
 	interval := o.interval
 	if interval == 0 {
 		interval = time.Second
-		if strings.HasPrefix(p.address, "s3://") {
+		if store.KindOf(p.address) == store.BucketAddress {
 			interval = 10 * time.Second
 		}
 	}

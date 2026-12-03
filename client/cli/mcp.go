@@ -146,7 +146,7 @@ func (t table) briefing() string {
 
 func (e *Env) respond(v any) {
 	data, _ := json.Marshal(v, json.Deterministic(true))
-	fmt.Fprintln(e.Out, string(data))
+	_, _ = fmt.Fprintln(e.Out, string(data))
 }
 
 // tools describes the two tools to the model: the manual, and the command
@@ -205,7 +205,7 @@ func (e *Env) call(ctx context.Context, t table, name string, arguments map[stri
 		}
 		cmd, _ := t.find([]string{"manual"})
 		var out, errOut bytes.Buffer
-		status := t.do(ctx, cmd, strings.Fields(page), strings.NewReader(""), &out, &errOut)
+		status := t.do(ctx, cmd, strings.Fields(page), strings.NewReader(""), false, &out, &errOut)
 		return out.String() + errOut.String(), status != 0
 	case "corbie":
 		given, _ := arguments["args"].([]any)
@@ -273,7 +273,7 @@ var errNamesConfig = errors.New("a call may not name a config, a store or a gate
 // allowed, it names a config, a store or a gateway itself, or it is a
 // corbie start that names a program. A program on PATH is never run.
 func Call(ctx context.Context, words []string, config, store string, may func(name string) bool, in io.Reader, out, errOut io.Writer) (int, error) {
-	return own().call(ctx, words, config, store, may, in, out, errOut)
+	return own(Commands).call(ctx, words, config, store, may, in, out, errOut)
 }
 
 // call is Call on a table. The name a command is allowed by and the command
@@ -290,10 +290,12 @@ func (t table) call(ctx context.Context, words []string, config, store string, m
 	// corbie start's line names programs beside roles: it is read as
 	// corbie start reads it, and a program in it is refused.
 	if cmd.Name == "start" {
-		_, named, _ := items(cmd.env(ctx, nil, io.Discard, io.Discard), rest)
+		e := cmd.env(ctx, nil, io.Discard, io.Discard)
+		e.table = t
+		_, named, _ := items(e, rest)
 		for _, it := range named {
 			if !slices.Contains(roles, it.name) {
-				return 0, fmt.Errorf("%q is a program on PATH, and corbie start never starts a program for a model", it.name)
+				return 0, fmt.Errorf("%q is not a role, and corbie start never starts a program for a model", it.name)
 			}
 		}
 	}
@@ -307,7 +309,7 @@ func (t table) call(ctx context.Context, words []string, config, store string, m
 	if store != "" {
 		line = append(line, "--store", store)
 	}
-	return t.do(ctx, cmd, append(line, rest...), in, out, errOut), nil
+	return t.do(ctx, cmd, append(line, rest...), in, false, out, errOut), nil
 }
 
 // namesConfigOrStore says whether a command line names a config, a store
@@ -346,7 +348,7 @@ func (e *Env) guests(allow []string) ([]guest, error) {
 		}
 		word, _, _ := strings.Cut(name, " ")
 		path, err := exec.LookPath("corbie-" + word)
-		if word == "" || taken(word) || err != nil {
+		if word == "" || e.table.taken(word) || err != nil {
 			return nil, Mistake("--allow %q: that is neither a command nor a program corbie-%s on PATH (corbie --help lists them)", name, word)
 		}
 		at := slices.IndexFunc(out, func(g guest) bool { return g.name == word })
@@ -376,7 +378,7 @@ func (e *Env) readGuest(name, path string) (guest, error) {
 	}
 	var pages []manual.Page
 	if err := json.Unmarshal(out.Bytes(), &pages); err != nil {
-		return guest{}, fmt.Errorf("corbie %s manual --json printed no manual: %v", name, err)
+		return guest{}, fmt.Errorf("corbie %s manual --json printed no manual: %w", name, err)
 	}
 	own := manual.Pages()
 	g := guest{name: name, path: path}

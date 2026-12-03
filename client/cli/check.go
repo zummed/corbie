@@ -11,6 +11,7 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/store"
 )
 
 // checkPrefix is where each client's check is submitted: at the client's
@@ -164,7 +165,7 @@ func seconds(d time.Duration) float64 {
 
 // why says what leaves a leg late or missing, on each kind of host.
 func why(leg, status, controller, runner string) string {
-	ctlInbox, runInbox := controller+"/inbox/", runner+"/inbox/"
+	ctlInbox, runInbox := store.Inbox(controller)+"/", store.Inbox(runner)+"/"
 	switch {
 	case leg == legStart && status == legNever:
 		return "On a computer, corbie start controller is not running on this store. On a serverless host, nothing calls the controller's function: neither a write under " + ctlInbox + " nor the once-a-minute call."
@@ -200,6 +201,7 @@ func cmdCheck(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	c.Interval = checkLooks
 	// A list written as JSON is YAML too.
 	chosen, err := json.Marshal(append([]string{}, tags...))
 	if err != nil {
@@ -224,12 +226,14 @@ func cmdCheck(e *Env, args []string) error {
 	sent := time.Now()
 	giveUp := time.AfterFunc(time.Duration(patience), stop)
 	at := checkPrefix + "/" + c.ID.Card.Name
-	message, err := c.Submit(e.ctx, &client.Tree{Prefix: at, Machines: []*client.Machine{{Path: "check.yaml", Location: at, Draft: draft}}}, 0)
+	submitted, err := c.Submit(e.ctx, &client.Tree{Prefix: at, Machines: []*client.Machine{{Path: "check.yaml", Location: at, Draft: draft}}}, 0)
 	if err != nil {
 		return err
 	}
-	receipt, err := c.WaitReceipt(ctx, message, 0, checkLooks)
+	_, err = submitted.Wait(ctx)
 	switch {
+	case errors.As(err, new(*client.Refused)):
+		return e.refusal(err, receiptOf)
 	case err != nil && ctx.Err() == nil && !errors.Is(err, client.ErrNotTaken):
 		return err
 	case err != nil:
@@ -238,19 +242,15 @@ func cmdCheck(e *Env, args []string) error {
 			return err
 		}
 		return errRunFailed
-	case !receipt.Taken:
-		if err := e.Print(receipt, func() string { return "refused: " + receipt.Refused + "\n" }); err != nil {
-			return err
-		}
-		return errRunFailed
 	}
 	// The first leg is the start alone: it is timed from here.
 	sent = time.Now()
 	giveUp.Reset(time.Duration(patience))
-	id, err := c.Start(e.ctx, client.Start{At: at})
+	started, err := c.Start(e.ctx, client.Start{At: at})
 	if err != nil {
 		return err
 	}
+	id := started.Run
 	e.Say("%s", id)
 	seen := map[string]time.Time{}
 	runner := "the runner"

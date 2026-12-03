@@ -21,9 +21,8 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/client/cli"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
-	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/drawing"
@@ -46,7 +45,7 @@ func TestMain(m *testing.M) {
 
 var at = time.Date(2026, 10, 15, 10, 0, 0, 0, time.UTC)
 
-func run(id, machine, kind, status string, started, ended time.Duration, more func(*client.Run)) *client.Run {
+func newRun(id, machine, kind, status string, started, ended time.Duration, more func(*client.Run)) *client.Run {
 	r := &client.Run{ID: id, Machine: machine, Type: kind, Status: status, Step: 1, Started: at.Add(-started)}
 	if ended != 0 {
 		r.Ended = at.Add(-ended)
@@ -159,22 +158,22 @@ func marked(s *drawing.Scene) (now []string, taken bool) {
 	return now, slices.ContainsFunc(s.Chart.Rules, func(r drawing.Rule) bool { return r.Taken })
 }
 
-func Test_runs_list_roots_by_section(t *testing.T) {
+func Test_ui_runs_list_roots_by_section(t *testing.T) {
 	runs := []*client.Run{
-		run("a-client/01", "grouse", "statechart", "cancelled", 9*time.Hour, 5*time.Hour, func(r *client.Run) { r.Location = "/acme/grouse/slack/grouse" }),
-		run("a-client/02", "grouse", "statechart", "running", 5*time.Hour, 0, func(r *client.Run) { r.Location = "/acme/grouse/slack/grouse" }),
-		run("a-client/03", "slack-listen", "statechart", "running", 5*time.Hour, 0, func(r *client.Run) { r.Parent, r.Jobs, r.Location = "a-client/02", 1, "/acme/grouse/slack/grouse" }),
-		run("a-client/04", "conversation", "statechart", "running", 4*time.Hour, 0, func(r *client.Run) { r.Location, r.Key = "/acme/conversation", "slack:C1:U1:support" }),
-		run("a-client/05", "turn", "flow", "running", 4*time.Hour, 0, func(r *client.Run) { r.Parent, r.Location = "a-client/04", "/acme/conversation" }),
-		run("a-client/06", "slack-chat-ask", "statechart", "running", 3*time.Hour, 0, func(r *client.Run) { r.Parent, r.Timers, r.Location = "a-client/05", 1, "/acme/conversation" }),
-		run("a-client/07", "slack-chat-ask", "statechart", "running", 2*time.Hour, 0, func(r *client.Run) { r.Parent, r.Timers, r.Location = "a-client/05", 1, "/acme/conversation" }),
-		run("a-client/08", "people-find", "flow", "done", 4*time.Hour, 4*time.Hour, func(r *client.Run) { r.Parent, r.Location = "a-client/05", "/acme/conversation" }),
-		run("a-client/09", "conversation", "statechart", "running", 3*time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Timers = "/acme/conversation", "slack:C1:U2:support", 1 }),
-		run("a-client/10", "conversation", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Timers = "/acme/conversation", "slack:C1:U3:support", 1 }),
-		run("b-client/11", "door", "statechart", "waiting", 0, 0, func(r *client.Run) { r.Location = "/house/door" }),
-		run("b-client/12", "digest", "flow", "failed", 20*time.Minute, 15*time.Minute, func(r *client.Run) { r.Failure, r.Location = "error", "/work/digest" }),
-		run("b-client/13", "digest", "flow", "done", 30*time.Hour, 29*time.Hour, func(r *client.Run) { r.Location = "/work/digest" }),
-		run("b-client/14", "fetch", "flow", "done", 19*time.Minute, 18*time.Minute, func(r *client.Run) { r.Parent, r.Location = "b-client/12", "/work/digest" }),
+		newRun("a-client/01", "grouse", "statechart", "cancelled", 9*time.Hour, 5*time.Hour, func(r *client.Run) { r.Location = "/acme/grouse/slack/grouse" }),
+		newRun("a-client/02", "grouse", "statechart", "running", 5*time.Hour, 0, func(r *client.Run) { r.Location = "/acme/grouse/slack/grouse" }),
+		newRun("a-client/03", "slack-listen", "statechart", "running", 5*time.Hour, 0, func(r *client.Run) { r.Parent, r.Jobs, r.Location = "a-client/02", 1, "/acme/grouse/slack/grouse" }),
+		newRun("a-client/04", "conversation", "statechart", "running", 4*time.Hour, 0, func(r *client.Run) { r.Location, r.Key = "/acme/conversation", "slack:C1:U1:support" }),
+		newRun("a-client/05", "turn", "flow", "running", 4*time.Hour, 0, func(r *client.Run) { r.Parent, r.Location = "a-client/04", "/acme/conversation" }),
+		newRun("a-client/06", "slack-chat-ask", "statechart", "running", 3*time.Hour, 0, func(r *client.Run) { r.Parent, r.Timers, r.Location = "a-client/05", 1, "/acme/conversation" }),
+		newRun("a-client/07", "slack-chat-ask", "statechart", "running", 2*time.Hour, 0, func(r *client.Run) { r.Parent, r.Timers, r.Location = "a-client/05", 1, "/acme/conversation" }),
+		newRun("a-client/08", "people-find", "flow", "done", 4*time.Hour, 4*time.Hour, func(r *client.Run) { r.Parent, r.Location = "a-client/05", "/acme/conversation" }),
+		newRun("a-client/09", "conversation", "statechart", "running", 3*time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Timers = "/acme/conversation", "slack:C1:U2:support", 1 }),
+		newRun("a-client/10", "conversation", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Timers = "/acme/conversation", "slack:C1:U3:support", 1 }),
+		newRun("b-client/11", "door", "statechart", "waiting", 0, 0, func(r *client.Run) { r.Location = "/house/door" }),
+		newRun("b-client/12", "digest", "flow", "failed", 20*time.Minute, 15*time.Minute, func(r *client.Run) { r.Failure, r.Location = "error", "/work/digest" }),
+		newRun("b-client/13", "digest", "flow", "done", 30*time.Hour, 29*time.Hour, func(r *client.Run) { r.Location = "/work/digest" }),
+		newRun("b-client/14", "fetch", "flow", "done", 19*time.Minute, 18*time.Minute, func(r *client.Run) { r.Parent, r.Location = "b-client/12", "/work/digest" }),
 	}
 	facts := map[string]fixed{
 		"a-client/01": {Tree: "/acme", Lifetime: "singleton"},
@@ -213,10 +212,10 @@ func Test_runs_list_roots_by_section(t *testing.T) {
 	if under := listParts(v).Ended; under.Lines[0].Under != 1 {
 		t.Errorf("the ended lines are sent as %+v", under)
 	}
-	long := []*client.Run{run("a-client/1", "conversation", "statechart", "running", time.Hour, 0, nil)}
+	long := []*client.Run{newRun("a-client/1", "conversation", "statechart", "running", time.Hour, 0, nil)}
 	for i, m := range []string{"turn", "support", "approval", "slack-chat-ask", "press"} {
 		parent := long[i].ID
-		long = append(long, run(fmt.Sprintf("a-client/%d", i+2), m, "flow", "running", time.Hour, 0, func(r *client.Run) { r.Parent = parent }))
+		long = append(long, newRun(fmt.Sprintf("a-client/%d", i+2), m, "flow", "running", time.Hour, 0, func(r *client.Run) { r.Parent = parent }))
 	}
 	l := listOf(long, noSteps, nil, narrowedTo(t, url.Values{}), at, "").Busy.Lines[0]
 	if len(l.Front) != 1 || l.Between != "conversation › turn › support › approval › slack-chat-ask › press" || len(l.Back) != 1 || l.Back[0].Machine != "press" {
@@ -227,15 +226,15 @@ func Test_runs_list_roots_by_section(t *testing.T) {
 	}
 }
 
-func Test_runs_locations_are_listed_by_tree(t *testing.T) {
+func Test_ui_runs_locations_are_listed_by_tree(t *testing.T) {
 	runs := []*client.Run{
-		run("lab-client/1", "boiler", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Timers = "/home/devices/boiler", 1 }),
-		run("lab-client/2", "thermostat", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key = "/home/rooms/thermostat", "kitchen" }),
-		run("lab-client/3", "thermostat", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key = "/home/rooms/thermostat", "hall" }),
-		run("lab-client/4", "away", "flow", "done", time.Hour, time.Minute, func(r *client.Run) { r.Location = "/home/scenes/away" }),
-		run("lab-client/5", "step", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Parent, r.Location = "lab-client/1", "/home/devices/boiler" }),
-		run("ci-client/6", "digest", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Jobs = "/work/digest", "daily", 1 }),
-		run("ci-client/7", "prices", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Jobs = "/work/prices", 1 }),
+		newRun("lab-client/1", "boiler", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Timers = "/home/devices/boiler", 1 }),
+		newRun("lab-client/2", "thermostat", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key = "/home/rooms/thermostat", "kitchen" }),
+		newRun("lab-client/3", "thermostat", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key = "/home/rooms/thermostat", "hall" }),
+		newRun("lab-client/4", "away", "flow", "done", time.Hour, time.Minute, func(r *client.Run) { r.Location = "/home/scenes/away" }),
+		newRun("lab-client/5", "step", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Parent, r.Location = "lab-client/1", "/home/devices/boiler" }),
+		newRun("ci-client/6", "digest", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Jobs = "/work/digest", "daily", 1 }),
+		newRun("ci-client/7", "prices", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Jobs = "/work/prices", 1 }),
 	}
 	facts := map[string]fixed{
 		"lab-client/1": {Tree: "/home", Lifetime: "singleton"},
@@ -276,8 +275,8 @@ func Test_runs_locations_are_listed_by_tree(t *testing.T) {
 	}
 }
 
-func Test_runs_line_unfolds_to_the_runs_its_root_started(t *testing.T) {
-	runs := []*client.Run{run("a-client/00", "conversation", "statechart", "running", 9*time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Timers = "/acme/conversation", "slack:C1:U1:support", 1 })}
+func Test_ui_runs_line_unfolds_to_the_runs_its_root_started(t *testing.T) {
+	runs := []*client.Run{newRun("a-client/00", "conversation", "statechart", "running", 9*time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Timers = "/acme/conversation", "slack:C1:U1:support", 1 })}
 	// Thirty turns, one each quarter of an hour: the oldest six ended before
 	// the window, and the newest runs.
 	for i := range 30 {
@@ -288,16 +287,16 @@ func Test_runs_line_unfolds_to_the_runs_its_root_started(t *testing.T) {
 			ended = 0
 		}
 		status := map[bool]string{true: "running", false: "done"}[ended == 0]
-		runs = append(runs, run(id, "turn", "flow", status, ago, ended, func(r *client.Run) { r.Parent = "a-client/00" }))
+		runs = append(runs, newRun(id, "turn", "flow", status, ago, ended, func(r *client.Run) { r.Parent = "a-client/00" }))
 	}
 	runs = append(runs,
-		run("a-client/40", "answer", "flow", "running", 5*time.Minute, 0, func(r *client.Run) { r.Parent = "a-client/30" }),
-		run("a-client/41", "slack-chat-ask", "statechart", "running", 4*time.Minute, 0, func(r *client.Run) { r.Parent, r.Tickets = "a-client/40", []string{"verdict"} }),
-		run("a-client/42", "answer", "flow", "done", 25*time.Minute, 24*time.Minute, func(r *client.Run) { r.Parent = "a-client/28" }),
-		run("a-client/43", "support", "agent", "done", 24*time.Minute, 23*time.Minute, func(r *client.Run) { r.Parent = "a-client/42" }),
+		newRun("a-client/40", "answer", "flow", "running", 5*time.Minute, 0, func(r *client.Run) { r.Parent = "a-client/30" }),
+		newRun("a-client/41", "slack-chat-ask", "statechart", "running", 4*time.Minute, 0, func(r *client.Run) { r.Parent, r.Tickets = "a-client/40", []string{"verdict"} }),
+		newRun("a-client/42", "answer", "flow", "done", 25*time.Minute, 24*time.Minute, func(r *client.Run) { r.Parent = "a-client/28" }),
+		newRun("a-client/43", "support", "agent", "done", 24*time.Minute, 23*time.Minute, func(r *client.Run) { r.Parent = "a-client/42" }),
 	)
 	steps := map[string]*client.State{
-		"a-client/28": {Events: []instance.Arrived{{Event: machine.Event{Name: "done", From: "answer"}}}},
+		"a-client/28": {Events: []run.Arrived{{Event: machine.Event{Name: "done", From: "answer"}}}},
 		"a-client/27": {Error: "the model refused"},
 	}
 	l := listOf(runs, func(r *client.Run) *client.State { return steps[r.ID] }, nil, narrowedTo(t, url.Values{}), at, "a-client").Busy.Lines[0]
@@ -328,7 +327,7 @@ func Test_runs_line_unfolds_to_the_runs_its_root_started(t *testing.T) {
 	// On the page, the line's button unfolds it: see list_test.js.
 }
 
-func Test_runs_own_runs_wait_by_name(t *testing.T) {
+func Test_ui_runs_own_runs_wait_by_name(t *testing.T) {
 	l, viewer, _ := local(t)
 	h := New(Config{List: &listed{from: viewer}, Lister: viewer, Client: l.Client, Interval: time.Second, Shell: page.Shell{}})
 	busy := partOf[section](t, partsOf(t, get(t, h, "/runs")), "busy")
@@ -337,14 +336,14 @@ func Test_runs_own_runs_wait_by_name(t *testing.T) {
 	}
 }
 
-func Test_runs_narrowing_holds_for_the_whole_page(t *testing.T) {
+func Test_ui_runs_narrowing_holds_for_the_whole_page(t *testing.T) {
 	data := map[string]string{"team": "data"}
 	runs := []*client.Run{
-		run("ci-client/1", "digest", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Labels, r.Jobs = "/work/digest", data, 3 }),
-		run("ci-client/2", "digest", "flow", "done", 2*time.Hour, time.Hour, func(r *client.Run) { r.Location, r.Labels = "/work/digest", data }),
-		run("ci-client/3", "prices", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Jobs = "/work/prices", 1 }),
-		run("ci-client/5", "other", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Labels, r.Jobs = "/workshop/x", data, 1 }),
-		run("laptop-client/4", "review", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Labels, r.Tickets = "/home/review", data, []string{"verdict"} }),
+		newRun("ci-client/1", "digest", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Labels, r.Jobs = "/work/digest", data, 3 }),
+		newRun("ci-client/2", "digest", "flow", "done", 2*time.Hour, time.Hour, func(r *client.Run) { r.Location, r.Labels = "/work/digest", data }),
+		newRun("ci-client/3", "prices", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Jobs = "/work/prices", 1 }),
+		newRun("ci-client/5", "other", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Labels, r.Jobs = "/workshop/x", data, 1 }),
+		newRun("laptop-client/4", "review", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Labels, r.Tickets = "/home/review", data, []string{"verdict"} }),
 	}
 	v := listOf(runs, noSteps, nil, narrowedTo(t, url.Values{"at": {"/work"}, "label": {"team=data"}}), at, "")
 	if got := lineNames(v.Busy); len(got) != 1 || v.Busy.Lines[0].ID != "ci-client/1" || got[0] != "digest" || len(v.Ended.Lines) != 1 || len(v.Idle.Lines) != 0 {
@@ -367,13 +366,13 @@ func Test_runs_narrowing_holds_for_the_whole_page(t *testing.T) {
 	}
 }
 
-func Test_runs_keyed_runs_are_listed_by_key(t *testing.T) {
+func Test_ui_runs_keyed_runs_are_listed_by_key(t *testing.T) {
 	runs := []*client.Run{
-		run("lab-client/1", "thermostat", "statechart", "running", 2*time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Timers = "/home/rooms/thermostat", "kitchen", 1 }),
-		run("lab-client/2", "thermostat", "statechart", "running", time.Hour, 0, func(r *client.Run) {
+		newRun("lab-client/1", "thermostat", "statechart", "running", 2*time.Hour, 0, func(r *client.Run) { r.Location, r.Key, r.Timers = "/home/rooms/thermostat", "kitchen", 1 }),
+		newRun("lab-client/2", "thermostat", "statechart", "running", time.Hour, 0, func(r *client.Run) {
 			r.Location, r.Key, r.Timers, r.Title = "/home/rooms/thermostat", "hall", 1, "a thermostat"
 		}),
-		run("lab-client/3", "away", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Jobs = "/home/scenes/away", 1 }),
+		newRun("lab-client/3", "away", "flow", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Jobs = "/home/scenes/away", 1 }),
 	}
 	facts := map[string]fixed{"lab-client/1": {Tree: "/home", Lifetime: "keyed"}, "lab-client/2": {Tree: "/home", Lifetime: "keyed"}, "lab-client/3": {Tree: "/home", Lifetime: "transient"}}
 	v := listOf(runs, noSteps, facts, narrowedTo(t, url.Values{"at": {"/home/rooms/thermostat"}}), at, "lab-client")
@@ -395,18 +394,30 @@ func Test_runs_keyed_runs_are_listed_by_key(t *testing.T) {
 	}
 }
 
-func Test_runs_location_actions_run_their_commands(t *testing.T) {
+func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 	var calls []string
 	command := func(_ context.Context, c page.Call) page.Answer {
-		if found, _ := cli.Find(c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
+		if found, _ := cli.Find(cli.Commands, c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
 			t.Errorf("%q is not one of Corbie's commands", strings.Join(c.Words, " "))
 		}
 		calls = append(calls, c.String())
+		if c.Words[1] == "cancel" && c.Args[0] == "/home/rooms/stuck" {
+			return page.Answer{Status: 1, Out: `[{"taken":true,"id":"lab-client/5"},{"taken":false,"refused":"lab-client/6 has ended","id":"lab-client/6"}]`}
+		}
+		if c.Words[1] == "cancel" && c.Args[0] == "/home/rooms/empty" {
+			return page.Answer{Out: `[]`, Said: "no run of this client's is running at /home/rooms/empty\n"}
+		}
 		if c.Words[1] == "cancel" {
-			return page.Answer{Out: `["lab-client/1  taken","lab-client/2  taken"]`}
+			return page.Answer{Out: `[{"taken":true,"id":"lab-client/1"},{"taken":true,"id":"lab-client/2"}]`}
+		}
+		if c.Words[1] == "start" && c.Args[0] == "/home/scenes/locked" {
+			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"send:/home/scenes/locked was refused","denied":{"status":"denied","error":"send:/home/scenes/locked was refused","refused":"send:/home/scenes/locked","layer":"the ceiling of the client \"lab-client\"","fix":"corbie controller enrol lab-client --allow send:/home/scenes/locked"},"id":"lab-client/7"}`}
+		}
+		if c.Words[1] == "start" && c.Args[0] == "/home/scenes/marked" {
+			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"the definition failed its check","problems":[{"place":"stages.a","text":"a job needs approval"},{"place":"stages.b","text":"a job needs approval"}],"id":"lab-client/8"}`}
 		}
 		if c.Words[1] == "start" {
-			return page.Answer{Out: `{"id":"lab-client/4"}`}
+			return page.Answer{Out: `{"taken":true,"id":"lab-client/4"}`}
 		}
 		if strings.HasSuffix(c.Args[0], "#full") {
 			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"/home/rooms/thermostat is at its limit of 3 runs"}`}
@@ -440,11 +451,32 @@ func Test_runs_location_actions_run_their_commands(t *testing.T) {
 	if w := post("send", url.Values{"at": {"/home/rooms/thermostat"}, "key": {"full"}, "event": {"set"}}); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "refused: /home/rooms/thermostat is at its limit of 3 runs") || strings.Contains(w.Body.String(), "{") {
 		t.Errorf("a refused Send answered %d %q", w.Code, w.Body.String())
 	}
+	// A start a permission refused gives the layer and the fix.
+	if w := post("start", url.Values{"at": {"/home/scenes/locked"}}); w.Code != http.StatusConflict || w.Body.String() != "refused: send:/home/scenes/locked\n  by: the ceiling of the client \"lab-client\"\n  fix: corbie controller enrol lab-client --allow send:/home/scenes/locked\n" {
+		t.Errorf("a refused Start answered %d %q", w.Code, w.Body.String())
+	}
+	// A start whose definition failed its check gives the problems.
+	if w := post("start", url.Values{"at": {"/home/scenes/marked"}}); w.Code != http.StatusConflict || w.Body.String() != "refused: the definition failed its check\n  stages.a: a job needs approval\n  stages.b: a job needs approval\n" {
+		t.Errorf("a Start refused for its problems answered %d %q", w.Code, w.Body.String())
+	}
+	// A cancel at a location with a run it could not cancel gives each run's
+	// line.
+	if w := post("cancel", url.Values{"at": {"/home/rooms/stuck"}}); w.Code != http.StatusConflict || w.Body.String() != "lab-client/5  taken; lab-client/6  refused: lab-client/6 has ended\n" {
+		t.Errorf("a refused Cancel every run here answered %d %q", w.Code, w.Body.String())
+	}
+	// A cancel at a location where no run is running cancels none.
+	if w := post("cancel", url.Values{"at": {"/home/rooms/empty"}}); w.Code != 200 || w.Body.String() != "no run of this client's is running at /home/rooms/empty" {
+		t.Errorf("Cancel every run here, with none running, answered %d %q", w.Code, w.Body.String())
+	}
 	want := []string{
 		"corbie run cancel /home/rooms/thermostat",
 		`corbie run send /home/rooms/thermostat#hall set {"target":20}`,
 		`corbie run start /home/scenes/away --input={"days":2}`,
 		"corbie run send /home/rooms/thermostat#full set",
+		"corbie run start /home/scenes/locked",
+		"corbie run start /home/scenes/marked",
+		"corbie run cancel /home/rooms/stuck",
+		"corbie run cancel /home/rooms/empty",
 	}
 	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the actions ran\n%s", strings.Join(calls, "\n"))
@@ -500,12 +532,11 @@ states:
 func local(t *testing.T) (*client.Local, *client.Client, string) {
 	t.Helper()
 	ctx := context.Background()
-	l, err := client.NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, func(string, error) {})
+	l, err := client.NewTest(ctx, func(string, error) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.Close)
-	l.Controller.AnyRunner = true
 	draft, err := machine.Parse([]byte(review), machine.Given(map[string]string{"write.js": "return 'a draft'"}))
 	if err != nil {
 		t.Fatal(err)
@@ -538,17 +569,17 @@ func get(t *testing.T, h http.Handler, path string) string {
 	return w.Body.String()
 }
 
-func Test_runs_own_run_shown_in_full(t *testing.T) {
+func Test_ui_runs_own_run_shown_in_full(t *testing.T) {
 	// The job of a hook a step starts is marked by the hook's name, and a
 	// job's failure that ended the run is noted.
 	restart := &machine.Job{Name: "restart", Tool: map[string]any{"toolkit": "infra"}}
 	hook := &machine.Job{Name: "restart.approval", Hook: "approval"}
 	entries := []client.Entry{{ID: "a-client/1", Step: 1,
-		Events: []instance.Arrived{{Event: machine.Event{Name: "failed", From: "turn#1"}}},
-		Asks: []instance.Ask{
-			{Kind: instance.AskHold, Name: "restart#1", Job: restart},
-			{Kind: instance.AskHold, Name: "look#1", Job: &machine.Job{Name: "look"}},
-			{Kind: instance.AskChild, Name: "restart.approval#1", Child: "a-client/2", Job: hook},
+		Events: []run.Arrived{{Event: machine.Event{Name: "failed", From: "turn#1"}}},
+		Asks: []run.Ask{
+			{Kind: run.AskHold, Name: "restart#1", Job: restart},
+			{Kind: run.AskHold, Name: "look#1", Job: &machine.Job{Name: "look"}},
+			{Kind: run.AskChild, Name: "restart.approval#1", Child: "a-client/2", Job: hook},
 		}}}
 	byID := map[string]*client.Run{
 		"a-client/2": {ID: "a-client/2", Machine: "approval", Type: "flow"},
@@ -580,9 +611,9 @@ func Test_runs_own_run_shown_in_full(t *testing.T) {
 	// result of the tool it ran for is the one the model was given.
 	ended := append(slices.Clone(entries),
 		client.Entry{ID: "a-client/1", Step: 2,
-			Events: []instance.Arrived{{Event: machine.Event{Name: "done", From: "restart.approval", Data: map[string]any{"ok": true}}, Own: true}}},
+			Events: []run.Arrived{{Event: machine.Event{Name: "done", From: "restart.approval", Data: map[string]any{"ok": true}}, Own: true}}},
 		client.Entry{ID: "a-client/1", Step: 3,
-			Events: []instance.Arrived{
+			Events: []run.Arrived{
 				{Event: machine.Event{Name: "done", From: "restart", Data: "restarted"}},
 				{Event: machine.Event{Name: "failed", From: "restart.approval@2"}, Own: true},
 			}})
@@ -608,9 +639,9 @@ func Test_runs_own_run_shown_in_full(t *testing.T) {
 	// hook started its run.
 	for _, kind := range []string{"flow", "statechart"} {
 		asked := []client.Entry{{ID: "a-client/4", Step: 1,
-			Asks: []instance.Ask{
-				{Kind: instance.AskHold, Name: "ship#1", Job: &machine.Job{Name: "ship", Approve: true}},
-				{Kind: instance.AskChild, Name: "ship.approval#1", Child: "a-client/5", Job: &machine.Job{Name: "ship.approval", Hook: "approval"}},
+			Asks: []run.Ask{
+				{Kind: run.AskHold, Name: "ship#1", Job: &machine.Job{Name: "ship", Approve: true}},
+				{Kind: run.AskChild, Name: "ship.approval#1", Child: "a-client/5", Job: &machine.Job{Name: "ship.approval", Hook: "approval"}},
 			}}}
 		of := map[string]*client.Run{
 			"a-client/4": {ID: "a-client/4", Machine: "deploy", Type: kind},
@@ -630,11 +661,11 @@ func Test_runs_own_run_shown_in_full(t *testing.T) {
 	now := at
 	tree := []client.Entry{
 		{ID: "a-client/1", Step: 1, Time: now, Shown: machine.Shown{States: []string{"answering"}},
-			Events: []instance.Arrived{{Event: machine.Event{Name: "start"}}},
-			Asks:   []instance.Ask{{Kind: instance.AskChild, Name: "answering", Child: "a-client/2"}}},
+			Events: []run.Arrived{{Event: machine.Event{Name: "start"}}},
+			Asks:   []run.Ask{{Kind: run.AskChild, Name: "answering", Child: "a-client/2"}}},
 		{ID: "a-client/2", Step: 1, Time: now, Shown: machine.Shown{Stages: map[string]string{"asker": "running"}}},
 		{ID: "a-client/2", Step: 2, Time: now, Status: "done", Shown: machine.Shown{Stages: map[string]string{"asker": "done"}},
-			Events: []instance.Arrived{{Event: machine.Event{Name: "done", From: "asker"}}}},
+			Events: []run.Arrived{{Event: machine.Event{Name: "done", From: "asker"}}}},
 	}
 	byID = map[string]*client.Run{
 		"a-client/1": {ID: "a-client/1", Machine: "conversation", Type: "statechart", Status: "running"},
@@ -655,18 +686,18 @@ func Test_runs_own_run_shown_in_full(t *testing.T) {
 
 	// An agent's turn is the job named turn, whatever script makes it, and
 	// its number is the turn the step shows the agent on.
-	turn := func(name string) instance.Ask {
-		return instance.Ask{Kind: instance.AskScript, Name: name, Job: &machine.Job{Script: "./model.js", Input: map[string]any{"model": map[string]any{"name": "test-model"}}}}
+	turn := func(name string) run.Ask {
+		return run.Ask{Kind: run.AskScript, Name: name, Job: &machine.Job{Script: "./model.js", Input: map[string]any{"model": map[string]any{"name": "test-model"}}}}
 	}
 	agent := []client.Entry{
-		{ID: "a-client/1", Step: 1, Time: now, Shown: machine.Shown{Turn: 1}, Asks: []instance.Ask{turn("turn")}},
+		{ID: "a-client/1", Step: 1, Time: now, Shown: machine.Shown{Turn: 1}, Asks: []run.Ask{turn("turn")}},
 		{ID: "a-client/1", Step: 2, Time: now, Shown: machine.Shown{Turn: 1},
-			Events: []instance.Arrived{{Event: machine.Event{Name: "done", From: "turn", Data: map[string]any{"calls": []any{map[string]any{"name": "add", "args": map[string]any{"n": 41}}}, "stop": "tools"}}}},
-			Asks:   []instance.Ask{{Kind: instance.AskScript, Name: "add", Job: &machine.Job{Script: "./add.js"}}}},
+			Events: []run.Arrived{{Event: machine.Event{Name: "done", From: "turn", Data: map[string]any{"calls": []any{map[string]any{"name": "add", "args": map[string]any{"n": 41}}}, "stop": "tools"}}}},
+			Asks:   []run.Ask{{Kind: run.AskScript, Name: "add", Job: &machine.Job{Script: "./add.js"}}}},
 		{ID: "a-client/1", Step: 3, Time: now, Shown: machine.Shown{Turn: 2},
-			Events: []instance.Arrived{{Event: machine.Event{Name: "done", From: "add", Data: 42}}}, Asks: []instance.Ask{turn("turn#2")}},
+			Events: []run.Arrived{{Event: machine.Event{Name: "done", From: "add", Data: 42}}}, Asks: []run.Ask{turn("turn#2")}},
 		{ID: "a-client/1", Step: 4, Time: now, Status: "done", Shown: machine.Shown{Turn: 2},
-			Events: []instance.Arrived{{Event: machine.Event{Name: "done", From: "turn#2", Data: map[string]any{"text": "It is 42.", "stop": "end"}}}}},
+			Events: []run.Arrived{{Event: machine.Event{Name: "done", From: "turn#2", Data: map[string]any{"text": "It is 42.", "stop": "end"}}}}},
 	}
 	said = nil
 	for _, r := range rowsOf("a-client/1", agent, map[string]*client.Run{"a-client/1": {ID: "a-client/1", Machine: "adder", Type: "agent", Status: "done"}}, nil, now, now) {
@@ -712,7 +743,7 @@ func Test_runs_own_run_shown_in_full(t *testing.T) {
 	}
 }
 
-func Test_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
+func Test_ui_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
 	// The drawing of the first step has the run in drafting, and no
 	// transition taken.
 	l, viewer, id := local(t)
@@ -737,21 +768,21 @@ func Test_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
 		"a-client/1": {ID: "a-client/1", Machine: "slack-listen", Type: "statechart", Status: "running", Location: "/acme/grouse/slack/grouse"},
 		"a-client/2": {ID: "a-client/2", Machine: "slack-chat-ask", Type: "statechart", Status: "done", Location: "/acme/grouse/slack/chat/ask"},
 		"a-client/3": {ID: "a-client/3", Machine: "boiler", Type: "statechart", Status: "running", Location: "/home/devices/boiler"},
-		"a-client/4": {ID: "a-client/4", Machine: "conversation", Type: "statechart", Status: "running", Cause: instance.Cause{Run: "a-client/1", Step: 3}, Location: "/acme/conversation", Key: key},
+		"a-client/4": {ID: "a-client/4", Machine: "conversation", Type: "statechart", Status: "running", Cause: run.Cause{Run: "a-client/1", Step: 3}, Location: "/acme/conversation", Key: key},
 		"a-client/5": {ID: "a-client/5", Machine: "turn", Type: "flow", Status: "running", Parent: "a-client/4", Location: "/acme/conversation"},
 		"a-client/6": {ID: "a-client/6", Machine: "weather", Type: "flow", Status: "done", Location: "/home/weather"},
 	}
 	sends := client.Entry{ID: "a-client/1", Step: 3, Time: sent, Status: "running",
-		Events: []instance.Arrived{
+		Events: []run.Arrived{
 			{Event: machine.Event{Name: "answer", Sender: &machine.Address{At: "/acme/conversation", Key: &key, Run: "a-client/4"}}},
 			{Event: machine.Event{Name: "poke", Sender: &machine.Address{Client: "panel"}}},
 		},
-		Asks: []instance.Ask{
-			{Kind: instance.AskEvent, Location: "/acme/conversation", Key: key, Run: "a-client/4", To: "a-client/4", Event: &machine.Event{Name: "message"}},
-			{Kind: instance.AskEvent, Location: "/home/devices/boiler", To: "a-client/3", Event: &machine.Event{Name: "set"}},
-			{Kind: instance.AskEvent, Location: "/acme/conversation", Key: "slack:C2:U1:support", Undelivered: true, Text: "the limit of 2 runs at /acme/conversation is reached", Event: &machine.Event{Name: "message"}},
-			{Kind: instance.AskCall, Name: "weather", Location: "/home/weather", Run: "a-client/6", Job: &machine.Job{Input: map[string]any{"days": 2}}},
-			{Kind: instance.AskEvent, Client: "panel", Undelivered: true, Text: "a client has no inbox", Event: &machine.Event{Name: "ack"}},
+		Asks: []run.Ask{
+			{Kind: run.AskEvent, Location: "/acme/conversation", Key: key, Run: "a-client/4", To: "a-client/4", Event: &machine.Event{Name: "message"}},
+			{Kind: run.AskEvent, Location: "/home/devices/boiler", To: "a-client/3", Event: &machine.Event{Name: "set"}},
+			{Kind: run.AskEvent, Location: "/acme/conversation", Key: "slack:C2:U1:support", Undelivered: true, Text: "the limit of 2 runs at /acme/conversation is reached", Event: &machine.Event{Name: "message"}},
+			{Kind: run.AskCall, Name: "weather", Location: "/home/weather", Run: "a-client/6", Job: &machine.Job{Input: map[string]any{"days": 2}}},
+			{Kind: run.AskEvent, Client: "panel", Undelivered: true, Text: "a client has no inbox", Event: &machine.Event{Name: "ack"}},
 		}}
 	rows := rowsOf("a-client/1", []client.Entry{sends}, byID, nil, at, sent)
 	var said []string
@@ -801,7 +832,7 @@ func Test_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
 	if f := rows[6].Facts; rows[6].Kind != "send undelivered" || f[1].Name != "to" || f[1].Text != "client:panel" || f[len(f)-1].Text != "a client has no inbox" {
 		t.Errorf("a reply to a client says %+v as %q", f, rows[6].Kind)
 	}
-	if rows[0].Time != sent.Local().Format("15:04:05") {
+	if rows[0].Time != sent.UTC().Format("15:04:05") {
 		t.Errorf("a step's time is %q", rows[0].Time)
 	}
 	started := rowsOf("a-client/4", []client.Entry{{ID: "a-client/4", Step: 1, Time: sent, Status: "running"}}, byID, nil, at, sent)
@@ -813,18 +844,18 @@ func Test_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
 	// another run, in a message named for the send: the send's row says so,
 	// and the note has no row of its own. A send to a keyed run by its ID
 	// gives the run's key.
-	notes := []client.Entry{{ID: "a-client/1", Step: 4, Time: sent, Status: "running", Asks: []instance.Ask{
-		{Kind: instance.AskEvent, Location: "/home/devices/boiler", To: "a-client/3", Event: &machine.Event{Name: "off"}, Message: "a-client.1.00000004.0001.send"},
-		{Kind: instance.AskEvent, Location: "/acme/conversation", Key: key, To: "a-client/7", Event: &machine.Event{Name: "message"}, Message: "a-client.1.00000004.0002.send"},
-		{Kind: instance.AskEvent, Location: "/acme/conversation", To: "a-client/4", Direct: true, Event: &machine.Event{Name: "pong"}, Message: "a-client.1.00000004.0003.send"},
+	notes := []client.Entry{{ID: "a-client/1", Step: 4, Time: sent, Status: "running", Asks: []run.Ask{
+		{Kind: run.AskEvent, Location: "/home/devices/boiler", To: "a-client/3", Event: &machine.Event{Name: "off"}, Message: "a-client.1.00000004.0001.send"},
+		{Kind: run.AskEvent, Location: "/acme/conversation", Key: key, To: "a-client/7", Event: &machine.Event{Name: "message"}, Message: "a-client.1.00000004.0002.send"},
+		{Kind: run.AskEvent, Location: "/acme/conversation", To: "a-client/4", Direct: true, Event: &machine.Event{Name: "pong"}, Message: "a-client.1.00000004.0003.send"},
 	}}}
 	for i, n := range []struct{ message, text string }{
 		{"a-client.1.00000004.0001.send.note", "the event off sent to /home/devices/boiler was not delivered: /home/devices/boiler does not receive off from the run a-client/1 at /acme/grouse/slack/grouse"},
 		{"a-client.1.00000004.0002.send.moved.4", "the event message sent to /acme/conversation#slack:C1:U1:support went to the run a-client/4, not a-client/7"},
 	} {
 		notes = append(notes, client.Entry{ID: "a-client/1", Step: 5 + i, Time: sent, Status: "running",
-			Events: []instance.Arrived{{Event: machine.Event{Name: "note", Data: n.text}, Source: "ctl/inbox/ctl/" + n.message, Own: true}},
-			Asks:   []instance.Ask{{Kind: instance.AskNote, Text: n.text}}})
+			Events: []run.Arrived{{Event: machine.Event{Name: "note", Data: n.text}, Source: "ctl/inbox/ctl/" + n.message, Own: true}},
+			Asks:   []run.Ask{{Kind: run.AskNote, Text: n.text}}})
 	}
 	rows = rowsOf("a-client/1", notes, byID, nil, at, sent)
 	said = nil
@@ -845,19 +876,19 @@ func Test_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
 	// A job asked again has its own input and output: Corbie writes the
 	// ask as answering#2, and the end as from answering.
 	again := func(typ string, end string) []stepRow {
-		job := func(name, child, input string) instance.Ask {
+		job := func(name, child, input string) run.Ask {
 			if typ == "agent" {
-				return instance.Ask{Kind: instance.AskScript, Name: name, Job: &machine.Job{Script: "work.sh", Input: input}}
+				return run.Ask{Kind: run.AskScript, Name: name, Job: &machine.Job{Script: "work.sh", Input: input}}
 			}
-			return instance.Ask{Kind: instance.AskChild, Name: name, Child: child, Job: &machine.Job{Machine: "work", Input: input}}
+			return run.Ask{Kind: run.AskChild, Name: name, Child: child, Job: &machine.Job{Machine: "work", Input: input}}
 		}
-		ended := func(data string) []instance.Arrived {
-			return []instance.Arrived{{Event: machine.Event{Name: end, From: "answering", Data: data}}}
+		ended := func(data string) []run.Arrived {
+			return []run.Arrived{{Event: machine.Event{Name: end, From: "answering", Data: data}}}
 		}
 		runs := map[string]*client.Run{"a-client/1": {ID: "a-client/1", Machine: "conversation", Type: typ, Status: "running"}}
 		return rowsOf("a-client/1", []client.Entry{
-			{ID: "a-client/1", Step: 1, Time: sent, Status: "running", Asks: []instance.Ask{job("answering", "a-client/2", "first")}},
-			{ID: "a-client/1", Step: 2, Time: sent, Status: "running", Events: ended("one"), Asks: []instance.Ask{job("answering#2", "a-client/3", "second")}},
+			{ID: "a-client/1", Step: 1, Time: sent, Status: "running", Asks: []run.Ask{job("answering", "a-client/2", "first")}},
+			{ID: "a-client/1", Step: 2, Time: sent, Status: "running", Events: ended("one"), Asks: []run.Ask{job("answering#2", "a-client/3", "second")}},
 			{ID: "a-client/1", Step: 3, Time: sent, Status: "running", Events: ended("two")},
 		}, runs, nil, at, sent)
 	}
@@ -897,7 +928,7 @@ func Test_runs_a_step_shows_its_run_as_it_was(t *testing.T) {
 	}
 }
 
-func Test_runs_other_clients_run_shows_no_record(t *testing.T) {
+func Test_ui_runs_other_clients_run_shows_no_record(t *testing.T) {
 	_, viewer, id := local(t)
 	other, err := identity.New("other-client", identity.Client)
 	if err != nil {
@@ -927,10 +958,10 @@ func Test_runs_other_clients_run_shows_no_record(t *testing.T) {
 	}
 }
 
-func Test_runs_actions_run_their_commands(t *testing.T) {
+func Test_ui_runs_actions_run_their_commands(t *testing.T) {
 	var calls []page.Call
 	command := func(_ context.Context, c page.Call) page.Answer {
-		if found, _ := cli.Find(c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
+		if found, _ := cli.Find(cli.Commands, c.Words); found == nil || found.Name != strings.Join(c.Words, " ") {
 			t.Errorf("%q is not one of Corbie's commands", strings.Join(c.Words, " "))
 		}
 		calls = append(calls, c)
@@ -992,7 +1023,7 @@ func Test_runs_actions_run_their_commands(t *testing.T) {
 	}
 }
 
-func Test_runs_result_file_is_a_download(t *testing.T) {
+func Test_ui_runs_result_file_is_a_download(t *testing.T) {
 	w := httptest.NewRecorder()
 	download(w, "pages[2]", strings.NewReader("<script>alert(1)</script>"))
 	h := w.Header()
@@ -1012,7 +1043,7 @@ func (c *counting) Read(ctx context.Context, name string) ([]byte, store.Mark, e
 	return c.Store.Read(ctx, name)
 }
 
-func Test_runs_a_run_is_named_by_its_title(t *testing.T) {
+func Test_ui_runs_a_run_is_named_by_its_title(t *testing.T) {
 	l, viewer, _ := local(t)
 	ctx := context.Background()
 	submit(t, l, "/house", map[string]string{"door.yaml": "statechart: door\nlifetime: keyed\ntitle: \"door for ${input.who}\"\ninitial: shut\nstates:\n  shut:\n    on: { open: opened }\n  opened: { end: done }\n"})
@@ -1118,19 +1149,22 @@ func Test_runs_a_run_is_named_by_its_title(t *testing.T) {
 	if _, _, err := kept.of(ctx, c, runs); err != nil || counted.reads.Load() != once {
 		t.Errorf("a head that moved on had its title read %d more times: %v", counted.reads.Load()-once, err)
 	}
-	if kept.of(ctx, c, nil); len(kept.read) != 0 {
+	if _, _, err := kept.of(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(kept.read) != 0 {
 		t.Errorf("the titles of runs no longer listed are kept: %v", kept.read)
 	}
 }
 
-func Test_runs_a_child_is_named_by_its_title(t *testing.T) {
+func Test_ui_runs_a_child_is_named_by_its_title(t *testing.T) {
 	// A child with a title is named by it on its row and in Children, and
 	// one with none by its machine, though it is at its parent's location.
-	conversation := run("c-client/1", "conversation", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key = "/acme/conversation", "slack:D1:U1:support" })
-	titled := run("c-client/2", "turn", "flow", "running", time.Minute, 0, func(r *client.Run) {
+	conversation := newRun("c-client/1", "conversation", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location, r.Key = "/acme/conversation", "slack:D1:U1:support" })
+	titled := newRun("c-client/2", "turn", "flow", "running", time.Minute, 0, func(r *client.Run) {
 		r.Parent, r.Location, r.Title = conversation.ID, "/acme/conversation", "Zummed: hello"
 	})
-	bare := run("c-client/4", "reply", "flow", "running", 3*time.Minute, 0, func(r *client.Run) { r.Parent, r.Location = conversation.ID, "/acme/conversation" })
+	bare := newRun("c-client/4", "reply", "flow", "running", 3*time.Minute, 0, func(r *client.Run) { r.Parent, r.Location = conversation.ID, "/acme/conversation" })
 	v := listOf([]*client.Run{conversation, titled, bare}, noSteps, nil, narrowing{}, at, "")
 	var names []string
 	for _, r := range v.Busy.Lines[0].Rows[1:] {
@@ -1140,7 +1174,7 @@ func Test_runs_a_child_is_named_by_its_title(t *testing.T) {
 		t.Errorf("the line %s unfolds to rows named %s", v.Busy.Lines[0].Name, got)
 	}
 	// A keyed run with a title is named by it, followed by its key.
-	dm := run("c-client/5", "conversation", "statechart", "running", time.Hour, 0, func(r *client.Run) {
+	dm := newRun("c-client/5", "conversation", "statechart", "running", time.Hour, 0, func(r *client.Run) {
 		r.Location, r.Key, r.Title = "/acme/conversation", "slack:D2:U1:support", "slack dm: hello"
 	})
 	for _, c := range []struct {
@@ -1181,7 +1215,7 @@ func submit(t *testing.T, l *client.Local, prefix string, files map[string]strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := l.WaitReceipt(ctx, message, 0, client.LocalInterval)
+	receipt, err := message.Wait(ctx)
 	if err != nil || !receipt.Taken {
 		t.Fatalf("the submit was not taken: %+v %v", receipt, err)
 	}
@@ -1233,7 +1267,7 @@ func rowsAnswered(t *testing.T, h http.Handler, address string) []stepRow {
 	return decoded[[]stepRow](t, []byte(get(t, h, address)))
 }
 
-func Test_runs_a_send_shows_the_rows_it_caused(t *testing.T) {
+func Test_ui_runs_a_send_shows_the_rows_it_caused(t *testing.T) {
 	l, viewer, _ := local(t)
 	ctx := context.Background()
 	submit(t, l, "/house", map[string]string{
@@ -1256,10 +1290,11 @@ states:
     on: { pause: last }
   last: { end: done }
 `})
-	desk, err := l.Start(ctx, client.Start{At: "/house/desk"})
+	opened, err := l.Start(ctx, client.Start{At: "/house/desk"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	desk := opened.Run
 	finished(t, l.Client, desk)
 	room := waitFor(t, viewer, func(r *client.Run) bool { return r.Location == "/house/room" && r.HasEnded() })
 
@@ -1311,18 +1346,18 @@ states:
 	// it, and the steps that took the timers, jobs and runs those steps
 	// asked for, and nothing another send caused.
 	key := "1"
-	knocked := instance.Cause{Run: desk, Step: 2}
-	elsewhere := instance.Cause{Run: "lab-client/9", Step: 4}
+	knocked := run.Cause{Run: desk, Step: 2}
+	elsewhere := run.Cause{Run: "lab-client/9", Step: 4}
 	from := &machine.Address{At: "/house/desk", Run: desk}
 	entries := []client.Entry{
-		{ID: room, Step: 1, Time: at, Events: []instance.Arrived{{Event: machine.Event{Name: "start"}, Cause: instance.Cause{Client: "a-client", Message: "m"}}}},
-		{ID: room, Step: 2, Time: at, Events: []instance.Arrived{{Event: machine.Event{Name: "knock", Sender: from}, Cause: knocked}},
-			Asks: []instance.Ask{{Kind: instance.AskWake, What: "timer.pause"}, {Kind: instance.AskChild, Name: "open", Child: "a-client/8"}}},
-		{ID: room, Step: 3, Time: at, Events: []instance.Arrived{{Event: machine.Event{Name: "knock", Sender: &machine.Address{At: "/house/hall", Key: &key, Run: "lab-client/9"}}, Cause: elsewhere}},
-			Asks: []instance.Ask{{Kind: instance.AskScript, Name: "look"}}},
-		{ID: room, Step: 4, Time: at, Events: []instance.Arrived{{Event: machine.Event{Name: "timer", From: "pause"}}}},
-		{ID: room, Step: 5, Time: at, Events: []instance.Arrived{{Event: machine.Event{Name: "done", From: "look"}}}},
-		{ID: room, Step: 6, Time: at, Events: []instance.Arrived{{Event: machine.Event{Name: "done", From: "a-client/8"}, Cause: instance.Cause{Run: "a-client/8", Step: 3}}}},
+		{ID: room, Step: 1, Time: at, Events: []run.Arrived{{Event: machine.Event{Name: "start"}, Cause: run.Cause{Client: "a-client", Message: "m"}}}},
+		{ID: room, Step: 2, Time: at, Events: []run.Arrived{{Event: machine.Event{Name: "knock", Sender: from}, Cause: knocked}},
+			Asks: []run.Ask{{Kind: run.AskWake, What: "timer.pause"}, {Kind: run.AskChild, Name: "open", Child: "a-client/8"}}},
+		{ID: room, Step: 3, Time: at, Events: []run.Arrived{{Event: machine.Event{Name: "knock", Sender: &machine.Address{At: "/house/hall", Key: &key, Run: "lab-client/9"}}, Cause: elsewhere}},
+			Asks: []run.Ask{{Kind: run.AskScript, Name: "look"}}},
+		{ID: room, Step: 4, Time: at, Events: []run.Arrived{{Event: machine.Event{Name: "timer", From: "pause"}}}},
+		{ID: room, Step: 5, Time: at, Events: []run.Arrived{{Event: machine.Event{Name: "done", From: "look"}}}},
+		{ID: room, Step: 6, Time: at, Events: []run.Arrived{{Event: machine.Event{Name: "done", From: "a-client/8"}, Cause: run.Cause{Run: "a-client/8", Step: 3}}}},
 	}
 	byID := map[string]*client.Run{room: {ID: room, Machine: "room", Type: "statechart"}}
 	caused := causedBy(knocked, room, entries, byID)
@@ -1332,7 +1367,52 @@ states:
 	}
 }
 
-func Test_runs_a_call_shows_the_run_it_called(t *testing.T) {
+func TestASendShowsTheTimerItsStepSet(t *testing.T) {
+	l, viewer, _ := local(t)
+	ctx := context.Background()
+	submit(t, l, "/house", map[string]string{
+		"room.yaml": `statechart: room
+lifetime: keyed
+initial: open
+states:
+  open:
+    on: { knock: waiting }
+  waiting:
+    timers: { bell: 1s }
+    on: { bell: closed }
+  closed: { end: done }
+`,
+		"desk.yaml": `statechart: desk
+allow: [send:room]
+initial: first
+states:
+  first:
+    entry:
+      send:
+        - { to: { at: room, key: "1" }, event: knock }
+    timers: { pause: 1s }
+    on: { pause: last }
+  last: { end: done }
+`})
+	started, err := l.Start(ctx, client.Start{At: "/house/desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	desk := started.Run
+	finished(t, l.Client, desk)
+	waitFor(t, viewer, func(r *client.Run) bool { return r.Location == "/house/room" && r.HasEnded() })
+
+	h := New(Config{List: &listed{from: viewer}, Lister: viewer, Client: l.Client, Interval: time.Second, Shell: page.Shell{}})
+	knocked := rowsAnswered(t, h, groupOf(t, get(t, h, "/run/"+desk), "knock to /house/room#1 · started room"))
+	_, set := saying(knocked, "timer bell set", "bell")
+	_, fired := saying(knocked, "timer bell fired", "bell")
+	_, closed := saying(knocked, "entered closed", "closed")
+	if !set || !fired || !closed {
+		t.Errorf("the knock's group does not hold the steps of the timer its step set: %+v", knocked)
+	}
+}
+
+func Test_ui_runs_a_call_shows_the_run_it_called(t *testing.T) {
 	l, viewer, _ := local(t)
 	ctx := context.Background()
 	submit(t, l, "/lab", map[string]string{
@@ -1340,10 +1420,11 @@ func Test_runs_a_call_shows_the_run_it_called(t *testing.T) {
 		"weather.yaml": "flow: weather\ntitle: weather for ${input.days} days\nstages:\n  look:\n    job: { script: ./look.js, input: \"${input}\" }\noutput: ${stages.look.output}\n",
 		"look.js":      "return { temp: 12, days: input.days }",
 	})
-	trip, err := l.Start(ctx, client.Start{At: "/lab/trip"})
+	started, err := l.Start(ctx, client.Start{At: "/lab/trip"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	trip := started.Run
 	if r := finished(t, l.Client, trip); r.Status != "done" {
 		t.Fatalf("the trip ended %s: %s", r.Status, r.Error)
 	}
@@ -1379,7 +1460,7 @@ func Test_runs_a_call_shows_the_run_it_called(t *testing.T) {
 	}
 }
 
-func Test_runs_follow_returns_to_the_newest_row(t *testing.T) {
+func Test_ui_runs_follow_returns_to_the_newest_row(t *testing.T) {
 	// A running run's Steps have Follow, hidden until the person selects a
 	// row other than the newest; an ended run's have none. The script shows
 	// it when the selection stops following and follows again on a press.
@@ -1387,7 +1468,7 @@ func Test_runs_follow_returns_to_the_newest_row(t *testing.T) {
 		status string
 		follow bool
 	}{{"running", true}, {"done", false}} {
-		parts := runParts(runView{Run: run("a-client/1", "conversation", "statechart", c.status, time.Hour, 0, nil), Mine: true, Reads: true})
+		parts := runParts(runView{Run: newRun("a-client/1", "conversation", "statechart", c.status, time.Hour, 0, nil), Mine: true, Reads: true})
 		if parts.Steps == nil || parts.Steps.Ended != !c.follow {
 			t.Errorf("a %s run's Steps are sent as %+v", c.status, parts)
 		}
@@ -1395,17 +1476,35 @@ func Test_runs_follow_returns_to_the_newest_row(t *testing.T) {
 	// On the page, Follow selects the newest row: see run_test.js.
 }
 
-func Test_runs_a_run_links_to_its_machine(t *testing.T) {
+func Test_ui_runs_steps_say_why_the_record_is_not_followed(t *testing.T) {
+	// A follow of the record that fails is kept, the page is told, and
+	// Steps are sent with why.
+	rec := newRecord()
+	told := rec.Changed()
+	rec.fail(fmt.Errorf("the record of a-client/1 cannot be read: permission denied"))
+	select {
+	case <-told:
+	default:
+		t.Error("the page was not told the follow failed")
+	}
+	parts := runParts(runView{Run: newRun("a-client/1", "conversation", "statechart", "running", time.Hour, 0, nil), Mine: true, Reads: true, Failed: rec.failure()})
+	if parts.Steps == nil || parts.Steps.Failed != "the record of a-client/1 cannot be read: permission denied" {
+		t.Errorf("the Steps of a run whose follow failed are sent as %+v", parts.Steps)
+	}
+	// On the page, Steps show it: see run_test.js.
+}
+
+func Test_ui_runs_a_run_links_to_its_machine(t *testing.T) {
 	// A root's machine is its location's file; a child's is its root's,
 	// unfolded down the cards of the jobs that started each child. A run
 	// whose machine, or one above it, was made while running has none, nor
 	// does a run whose facts are not read.
 	runs := []*client.Run{
-		run("a-client/1", "away", "flow", "done", time.Hour, 0, func(r *client.Run) { r.Location = "/home/schedules/away" }),
-		run("a-client/2", "pause", "statechart", "done", time.Hour, 0, func(r *client.Run) { r.Parent, r.Location = "a-client/1", "/home/schedules/away" }),
-		run("a-client/3", "nap", "flow", "done", time.Hour, 0, func(r *client.Run) { r.Parent, r.Location = "a-client/2", "/home/schedules/away" }),
-		run("a-client/4", "made", "flow", "done", time.Hour, 0, func(r *client.Run) { r.Parent, r.Location = "a-client/1", "/home/schedules/away" }),
-		run("b-client/5", "boiler", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location = "/home/devices/boiler" }),
+		newRun("a-client/1", "away", "flow", "done", time.Hour, 0, func(r *client.Run) { r.Location = "/home/schedules/away" }),
+		newRun("a-client/2", "pause", "statechart", "done", time.Hour, 0, func(r *client.Run) { r.Parent, r.Location = "a-client/1", "/home/schedules/away" }),
+		newRun("a-client/3", "nap", "flow", "done", time.Hour, 0, func(r *client.Run) { r.Parent, r.Location = "a-client/2", "/home/schedules/away" }),
+		newRun("a-client/4", "made", "flow", "done", time.Hour, 0, func(r *client.Run) { r.Parent, r.Location = "a-client/1", "/home/schedules/away" }),
+		newRun("b-client/5", "boiler", "statechart", "running", time.Hour, 0, func(r *client.Run) { r.Location = "/home/devices/boiler" }),
 	}
 	byID := map[string]*client.Run{}
 	for _, r := range runs {
@@ -1449,13 +1548,14 @@ func Test_runs_a_run_links_to_its_machine(t *testing.T) {
 }
 
 // An agent's job for a toolkit, its open or a call of one of its tools, is
-// marked as the entry it goes through, which is the card the drawing has.
-func Test_runs_agent_marks_a_toolkits_jobs_as_its_entry(t *testing.T) {
+// marked as the agent's tool it goes through, which is the card the drawing
+// has.
+func Test_ui_runs_agent_marks_a_toolkits_jobs_as_its_tool(t *testing.T) {
 	call := &machine.Job{Name: "net_show", Tool: map[string]any{"toolkit": "net", "name": "show"}}
-	entries := []client.Entry{{ID: "a-client/1", Step: 1, Asks: []instance.Ask{
-		{Kind: instance.AskChild, Name: "open#1", Child: "a-client/2", Job: &machine.Job{Name: "open", Tool: map[string]any{"toolkit": "net", "open": true}}},
-		{Kind: instance.AskChild, Name: "net_show#1", Child: "a-client/3", Job: call},
-		{Kind: instance.AskScript, Name: "add#1", Job: &machine.Job{Name: "add", Tool: map[string]any{"name": "add"}}},
+	entries := []client.Entry{{ID: "a-client/1", Step: 1, Asks: []run.Ask{
+		{Kind: run.AskChild, Name: "open#1", Child: "a-client/2", Job: &machine.Job{Name: "open", Tool: map[string]any{"toolkit": "net", "open": true}}},
+		{Kind: run.AskChild, Name: "net_show#1", Child: "a-client/3", Job: call},
+		{Kind: run.AskScript, Name: "add#1", Job: &machine.Job{Name: "add", Tool: map[string]any{"name": "add"}}},
 	}}}
 	byID := map[string]*client.Run{"a-client/1": {ID: "a-client/1", Machine: "helper", Type: "agent"}}
 	st := &client.State{Jobs: []client.Job{{Name: call.Name}}}
@@ -1481,14 +1581,13 @@ func narrowedTo(t *testing.T, q url.Values) narrowing {
 // A client that a file's read: lists is shown the run as the command line
 // shows it: its record and what it waits on. One whose key cannot open the
 // run's steps is shown what `corbie run show` gives it, the head alone.
-func Test_runs_a_listed_client_reads_the_run(t *testing.T) {
+func TestAListedClientReadsTheRun(t *testing.T) {
 	ctx := context.Background()
-	l, err := client.NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, func(string, error) {})
+	l, err := client.NewTest(ctx, func(string, error) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.Close)
-	l.Controller.AnyRunner = true
 	as := func(id *identity.Identity) *client.Client {
 		return client.New(id, l.Controller.ID.Card, l.Memory.As(store.Party{Kind: store.Client, Name: id.Name, Controller: l.Controller.ID.Name}))
 	}

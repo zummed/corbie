@@ -1,8 +1,10 @@
 package runner_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,9 +15,9 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 )
@@ -50,7 +52,7 @@ func (b *between) ReadPart(ctx context.Context, name string, from, length int64)
 	return b.Store.ReadPart(ctx, name, from, length)
 }
 
-func (b *between) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (b *between) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	written, err := b.Store.Write(ctx, name, value, how)
 	if b.written != nil {
 		return b.written(name, written, err)
@@ -58,11 +60,11 @@ func (b *between) Write(ctx context.Context, name string, value []byte, how stor
 	return written, err
 }
 
-func (b *between) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (b *between) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	if b.listing != nil {
 		b.listing(under)
 	}
-	return b.Store.List(ctx, under)
+	return b.Store.List(ctx, under, most)
 }
 
 func (b *between) Notice(under string) (<-chan struct{}, func()) {
@@ -83,24 +85,24 @@ func stand(r *runner.Runner, b *between) {
 func (w *world) cancel(message string) string {
 	w.t.Helper()
 	at := store.Message("r1", "ctl", message+".cancel")
-	data, err := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &instance.Message{Kind: instance.KindCancel, Instance: inst, Cancel: message}, w.run.Card)
+	data, err := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute), &run.Message{Kind: run.KindCancel, Run: id, Cancel: message}, w.run.Card)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if _, err := w.owner.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		w.t.Fatal(err)
 	}
 	return at
 }
 
 // emitted reads the entries a job's emits were written as, in order.
-func (w *world) emitted(job string) []*instance.Emit {
+func (w *world) emitted(job string) []*run.Emit {
 	w.t.Helper()
-	var entries []*instance.Emit
-	names, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", inst)+fmt.Sprintf("/%08d", w.number(job))))
+	var entries []*run.Emit
+	names, _ := store.Names(w.owner.List(ctx, store.Emits("ctl", id)+fmt.Sprintf("/%08d", w.number(job)), 0))
 	for _, name := range names {
 		data, _, _ := w.owner.Read(ctx, name)
-		var entry instance.Emit
+		var entry run.Emit
 		if _, err := identity.Read(data, name, w.run.Card, w.ctl, &entry); err != nil {
 			w.t.Fatalf("%s: %v", name, err)
 		}
@@ -111,7 +113,7 @@ func (w *world) emitted(job string) []*instance.Emit {
 
 // inbox lists what is waiting for the runner.
 func (w *world) inbox() []string {
-	names, _ := store.Names(w.owner.List(ctx, store.Inbox("r1")))
+	names, _ := store.Names(w.owner.List(ctx, store.Inbox("r1"), 0))
 	return names
 }
 
@@ -151,10 +153,10 @@ func marked(marker string) func() bool {
 	}
 }
 
-func Test_run_thawed_copy_does_not_start_overdue_job(t *testing.T) {
+func Test_runner_thawed_copy_does_not_start_overdue_job(t *testing.T) {
 	w := newWorld(t)
 	var script string
-	w.job(w.ctl, "late", `emit("ran", 1); return "ran"`, func(j *instance.Job) { script = j.Script.At })
+	w.job(w.ctl, "late", `emit("ran", 1); return "ran"`, func(j *run.Job) { script = j.Script.At })
 	r := w.runner("all")
 	// The copy is frozen while it fetches the script, after it has taken
 	// the job, and is thawed an hour on.
@@ -175,7 +177,7 @@ func Test_run_thawed_copy_does_not_start_overdue_job(t *testing.T) {
 	}
 }
 
-func Test_run_mark_whose_answer_was_lost_is_known_as_own(t *testing.T) {
+func Test_runner_mark_whose_answer_was_lost_is_known_as_own(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "work", `return "ran"`, nil)
 	r := w.runner("all")
@@ -197,14 +199,16 @@ func Test_run_mark_whose_answer_was_lost_is_known_as_own(t *testing.T) {
 	taken := w.job(w.ctl, "taken", `return "ran"`, nil)
 	at := store.Taken("r1", time.Now().Add(time.Minute), taken)
 	theirs, _ := w.run.Write(at, time.Now(), time.Time{}, map[string]any{"copy": "another", "due": time.Now().Add(time.Minute)})
-	w.owner.Write(ctx, at, theirs, store.OnlyIfNew)
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(theirs), store.OnlyIfNew); err != nil {
+		t.Fatal(err)
+	}
 	pass(t, r)
 	if left := w.inbox(); len(left) != 1 || w.results()["taken"] != nil {
 		t.Fatalf("a job another copy had marked: the inbox holds %v and its result is %+v", left, w.results()["taken"])
 	}
 }
 
-func Test_run_write_whose_answer_was_lost_is_sent_again(t *testing.T) {
+func Test_runner_write_whose_answer_was_lost_is_sent_again(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "work", `emit("note", 1); return "ran"`, nil)
 	r := w.runner("all")
@@ -228,7 +232,7 @@ func Test_run_write_whose_answer_was_lost_is_sent_again(t *testing.T) {
 	}
 }
 
-func Test_run_freed_place_takes_waiting_job_at_once(t *testing.T) {
+func Test_runner_freed_place_takes_waiting_job_at_once(t *testing.T) {
 	w := newWorld(t)
 	for _, name := range []string{"a", "b", "c", "d"} {
 		w.job(w.ctl, name, `return job.name`, nil)
@@ -250,13 +254,13 @@ func Test_run_freed_place_takes_waiting_job_at_once(t *testing.T) {
 	}
 }
 
-func Test_run_job_taken_only_if_limit_fits_time_left(t *testing.T) {
+func Test_runner_job_taken_only_if_limit_fits_time_left(t *testing.T) {
 	w := newWorld(t)
 	// The host gave this copy a hundred seconds, and thirty have gone by
 	// when it looks at its jobs. A job that may run for 62 seconds leaves
 	// no time to write its result.
-	long := w.job(w.ctl, "long", `return "ran"`, func(j *instance.Job) { j.Timeout = machine.Duration(62 * time.Second) })
-	w.job(w.ctl, "short", `return "ran"`, func(j *instance.Job) { j.Timeout = machine.Duration(5 * time.Second) })
+	long := w.job(w.ctl, "long", `return "ran"`, func(j *run.Job) { j.Timeout = machine.Duration(62 * time.Second) })
+	w.job(w.ctl, "short", `return "ran"`, func(j *run.Job) { j.Timeout = machine.Duration(5 * time.Second) })
 	r := w.runner("all")
 	passCtx, cancel := context.WithTimeout(ctx, 100*time.Second)
 	defer cancel()
@@ -279,7 +283,7 @@ func Test_run_job_taken_only_if_limit_fits_time_left(t *testing.T) {
 	if left := w.inbox(); len(left) != 1 || !strings.HasSuffix(left[0], "/"+long) {
 		t.Fatalf("the inbox holds %v", left)
 	}
-	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"))); len(marks) != 1 || strings.HasSuffix(marks[0], "/"+long) {
+	if marks, _ := store.Names(w.owner.List(ctx, store.TakenList("r1"), 0)); len(marks) != 1 || strings.HasSuffix(marks[0], "/"+long) {
 		t.Fatalf("the marks are %v", marks)
 	}
 	// With no limit from its host, the copy takes it.
@@ -290,13 +294,13 @@ func Test_run_job_taken_only_if_limit_fits_time_left(t *testing.T) {
 	}
 }
 
-func Test_run_job_no_call_could_finish_fails_at_once(t *testing.T) {
+func Test_runner_job_no_call_could_finish_fails_at_once(t *testing.T) {
 	w := newWorld(t)
 	// The host gives every call a minute. A job that may run for five can
 	// never be taken, however fresh the copy: it fails now and says why,
 	// and does not wait out its time in the inbox.
-	w.job(w.ctl, "long", `return "ran"`, func(j *instance.Job) { j.Timeout = machine.Duration(5 * time.Minute) })
-	w.job(w.ctl, "short", `return "ran"`, func(j *instance.Job) { j.Timeout = machine.Duration(5 * time.Second) })
+	w.job(w.ctl, "long", `return "ran"`, func(j *run.Job) { j.Timeout = machine.Duration(5 * time.Minute) })
+	w.job(w.ctl, "short", `return "ran"`, func(j *run.Job) { j.Timeout = machine.Duration(5 * time.Second) })
 	r := w.runner("all")
 	passCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -317,7 +321,7 @@ func Test_run_job_no_call_could_finish_fails_at_once(t *testing.T) {
 	}
 }
 
-func Test_run_emit_cannot_take_a_name_of_corbies(t *testing.T) {
+func Test_runner_emit_cannot_take_a_name_of_corbies(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "work", `emit("done", 1); return "ran"`, nil)
 	pass(t, w.runner("all"))
@@ -327,11 +331,11 @@ func Test_run_emit_cannot_take_a_name_of_corbies(t *testing.T) {
 	}
 }
 
-func Test_run_result_written_after_all_emits(t *testing.T) {
+func Test_runner_result_written_after_all_emits(t *testing.T) {
 	w := newWorld(t)
 	// More than one batch, the last of them not full when the script
 	// returns, and every value one the machine wants to be told of.
-	w.job(w.ctl, "work", `for (let i = 0; i < 40; i++) emit("n", i); return "done"`, func(j *instance.Job) { j.Wants = []string{"n"} })
+	w.job(w.ctl, "work", `for (let i = 0; i < 40; i++) emit("n", i); return "done"`, func(j *run.Job) { j.Wants = []string{"n"} })
 	pass(t, w.runner("all"))
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -342,7 +346,7 @@ func Test_run_result_written_after_all_emits(t *testing.T) {
 		}
 		switch {
 		case strings.Contains(op.Name, "/emits/"):
-			var entry instance.Emit
+			var entry run.Emit
 			if _, err := identity.Read(op.Value, op.Name, w.run.Card, w.ctl, &entry); err != nil {
 				t.Fatal(err)
 			}
@@ -351,12 +355,12 @@ func Test_run_result_written_after_all_emits(t *testing.T) {
 			}
 			values += len(entry.Values)
 		case strings.HasPrefix(op.Name, "ctl/inbox/r1/"):
-			var msg instance.Message
+			var msg run.Message
 			if _, err := identity.Read(op.Value, op.Name, w.run.Card, w.ctl, &msg); err != nil {
 				t.Fatal(err)
 			}
 			switch {
-			case msg.Kind == instance.KindResult:
+			case msg.Kind == run.KindResult:
 				results++
 			case results > 0:
 				t.Fatalf("the controller was told of the emit %d after the result", msg.Emit.Index)
@@ -370,17 +374,17 @@ func Test_run_result_written_after_all_emits(t *testing.T) {
 	}
 }
 
-func Test_run_result_stays_good_while_controller_is_away(t *testing.T) {
+func Test_runner_result_stays_good_while_controller_is_away(t *testing.T) {
 	w := newWorld(t)
 	// The job is due in a minute. Its controller comes back in a year.
-	w.job(w.ctl, "work", `emit("n", 1); return "done"`, func(j *instance.Job) { j.Wants = []string{"n"} })
+	w.job(w.ctl, "work", `emit("n", 1); return "done"`, func(j *run.Job) { j.Wants = []string{"n"} })
 	pass(t, w.runner("all"))
 	later := time.Now().AddDate(1, 0, 0)
-	names, _ := store.Names(w.owner.List(ctx, store.Inbox("ctl")))
+	names, _ := store.Names(w.owner.List(ctx, store.Inbox("ctl"), 0))
 	kinds := map[string]int{}
 	for _, name := range names {
 		data, _, _ := w.owner.Read(ctx, name)
-		var msg instance.Message
+		var msg run.Message
 		v, err := identity.Read(data, name, w.run.Card, w.ctl, &msg)
 		if err != nil {
 			t.Fatal(err)
@@ -390,15 +394,15 @@ func Test_run_result_stays_good_while_controller_is_away(t *testing.T) {
 		}
 		kinds[msg.Kind]++
 	}
-	if kinds[instance.KindResult] != 1 || kinds[instance.KindEmit] != 1 {
+	if kinds[run.KindResult] != 1 || kinds[run.KindEmit] != 1 {
 		t.Fatalf("the controller was sent %v", kinds)
 	}
 }
 
-func Test_run_cancel_reaches_the_copy_that_runs_the_job(t *testing.T) {
+func TestCancelReachesTheCopyThatRunsTheJob(t *testing.T) {
 	w := newWorld(t)
 	marker := filepath.Join(t.TempDir(), "running")
-	message := w.job(w.ctl, "long", running, func(j *instance.Job) {
+	message := w.job(w.ctl, "long", running, func(j *run.Job) {
 		j.Input, j.Timeout = map[string]any{"marker": marker}, machine.Duration(5*time.Second)
 	})
 	a, b := w.runner("all"), w.runner("all")
@@ -408,11 +412,11 @@ func Test_run_cancel_reaches_the_copy_that_runs_the_job(t *testing.T) {
 	stand(a, &between{listing: func(under string) {
 		if under == store.Inbox("r1") {
 			hold.RLock()
-			hold.RUnlock()
+			hold.RUnlock() //nolint:staticcheck // SA2001: the lock is a gate, which this waits at
 		}
 	}})
 	end := passing(a)
-	defer end()
+	defer func() { _ = end() }()
 	soon(t, "the job to start", marked(marker))
 	hold.Lock()
 	cancel := w.cancel(message)
@@ -434,30 +438,32 @@ func Test_run_cancel_reaches_the_copy_that_runs_the_job(t *testing.T) {
 	})
 }
 
-// A cancel for another instance stops nothing: a job is stopped only by a
-// cancel for its own instance, whatever the cancel names.
-func Test_run_cancel_stops_only_a_job_of_its_instance(t *testing.T) {
+// A cancel for another run stops nothing: a job is stopped only by a
+// cancel for its own run, whatever the cancel names.
+func Test_runner_cancel_stops_only_a_job_of_its_run(t *testing.T) {
 	w := newWorld(t)
 	other := func(message string) {
 		at := store.Message("r1", "ctl", message+".cancel")
 		data, _ := w.ctl.Write(at, time.Now(), time.Now().Add(time.Minute),
-			&instance.Message{Kind: instance.KindCancel, Instance: "c1/20260101T000000.000Z-aa", Cancel: message}, w.run.Card)
-		w.owner.Write(ctx, at, data, store.OnlyIfNew)
+			&run.Message{Kind: run.KindCancel, Run: "c1/20260101T000000.000Z-aa", Cancel: message}, w.run.Card)
+		if _, err := w.owner.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// A job that is waiting, with the cancel there before it is taken.
 	waiting := w.job(w.ctl, "waiting", `return 1`, nil)
 	other(waiting)
 	pass(t, w.runner("all"))
-	if got := w.results()["waiting"]; got == nil || got.Status != instance.Done {
+	if got := w.results()["waiting"]; got == nil || got.Status != run.Done {
 		t.Fatalf("the waiting job: %+v", got)
 	}
 	// A job that is running, with the cancel left while it runs.
 	marker := filepath.Join(t.TempDir(), "running")
-	long := w.job(w.ctl, "long", running, func(j *instance.Job) {
+	long := w.job(w.ctl, "long", running, func(j *run.Job) {
 		j.Input, j.Timeout = map[string]any{"marker": marker}, machine.Duration(3*time.Second)
 	})
 	end := passing(w.runner("all"))
-	defer end()
+	defer func() { _ = end() }()
 	soon(t, "the job to start", marked(marker))
 	other(long)
 	soon(t, "the job to be answered", func() bool { return w.results()["long"] != nil })
@@ -466,7 +472,7 @@ func Test_run_cancel_stops_only_a_job_of_its_instance(t *testing.T) {
 	}
 }
 
-func Test_run_cancel_for_job_this_copy_finished_is_deleted(t *testing.T) {
+func TestCancelForJobThisCopyFinishedIsDeleted(t *testing.T) {
 	w := newWorld(t)
 	message := w.job(w.ctl, "quick", `return "ran"`, nil)
 	a, b := w.runner("all"), w.runner("all")
@@ -484,15 +490,15 @@ func Test_run_cancel_for_job_this_copy_finished_is_deleted(t *testing.T) {
 	}
 }
 
-func Test_run_emits_batched_by_count_or_short_time(t *testing.T) {
+func Test_runner_emits_batched_by_count_or_short_time(t *testing.T) {
 	w := newWorld(t)
 	// Seventy values in one go, and then the script does not end.
-	w.job(w.ctl, "work", `for (let i = 0; i < 70; i++) emit("n", i); for (;;) {}`, func(j *instance.Job) { j.Timeout = machine.Duration(20 * time.Second) })
+	w.job(w.ctl, "work", `for (let i = 0; i < 70; i++) emit("n", i); for (;;) {}`, func(j *run.Job) { j.Timeout = machine.Duration(20 * time.Second) })
 	end := passing(w.runner("all"))
-	defer end()
+	defer func() { _ = end() }()
 	// All seventy are in the record while the job is still running: the
 	// last few do not wait for a batch to fill.
-	var entries []*instance.Emit
+	var entries []*run.Emit
 	soon(t, "the last values to be written", func() bool {
 		entries = w.emitted("work")
 		count := 0
@@ -525,7 +531,7 @@ func Test_run_emits_batched_by_count_or_short_time(t *testing.T) {
 	}
 }
 
-func Test_run_long_inbox_read_only_where_a_job_can_be_taken(t *testing.T) {
+func Test_runner_long_inbox_read_only_where_a_job_can_be_taken(t *testing.T) {
 	w := newWorld(t)
 	// Forty jobs wait, and other copies have marked all but the first.
 	var jobs []string
@@ -535,7 +541,9 @@ func Test_run_long_inbox_read_only_where_a_job_can_be_taken(t *testing.T) {
 	for _, job := range jobs[1:] {
 		at := store.Taken("r1", time.Now().Add(time.Minute), job)
 		theirs, _ := w.run.Write(at, time.Now(), time.Time{}, map[string]any{"copy": "another"})
-		w.owner.Write(ctx, at, theirs, store.OnlyIfNew)
+		if _, err := w.owner.Write(ctx, at, bytes.NewReader(theirs), store.OnlyIfNew); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r := w.runner("all")
 	read := map[string]int{}
@@ -574,14 +582,14 @@ func init() {
 	}})
 }
 
-func Test_run_script_map_reaches_a_plugin_in_its_order(t *testing.T) {
+func Test_runner_script_map_reaches_a_plugin_in_its_order(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "work", `const first = { zeta: 1, inner: { m: 1, b: 2 }, list: [{ y: 1, x: 2 }] }
 		first.added = true
 		return { keys: ordering.keys(first, { with: { q: 1, a: 2 } }) }`, nil)
 	pass(t, w.runner("all"))
 	got := w.results()["work"]
-	if got == nil || got.Status != instance.Done {
+	if got == nil || got.Status != run.Done {
 		t.Fatalf("the result is %+v", got)
 	}
 	want := []any{[]any{"zeta", "inner", "list", "added"}, []any{"m", "b"}, []any{"y", "x"}, []any{"q", "a"}}

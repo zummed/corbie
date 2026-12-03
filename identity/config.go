@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/store"
 )
 
@@ -22,7 +24,6 @@ import (
 //	<config>/runner/trust/<name>      a controller the runner serves
 //	<config>/client/identity          the client's keys
 //	<config>/client/trust/<name>      the client's controller
-//	<config>/member/identity          the keys of this computer as a member of a store
 //
 // In place of identity, a party's directory may hold identity-address: the
 // address of the bucket that keeps its keys.
@@ -66,7 +67,7 @@ func (c Config) IdentityAddress(kind Kind) (string, error) {
 // An identity stays where it was made: a config that holds the file, or
 // records another address, is refused.
 func (c Config) SetIdentityAddress(kind Kind, address string) error {
-	if !strings.HasPrefix(address, "s3://") {
+	if store.KindOf(address) != store.BucketAddress {
 		return errors.New("an identity's address is a bucket's: s3://bucket/path?region=…")
 	}
 	recorded, err := c.IdentityAddress(kind)
@@ -99,7 +100,7 @@ func (c Config) bucket(kind Kind) (store.Store, error) {
 	if Exists(c.identityPath(kind)) {
 		return nil, fmt.Errorf("this config holds the %s's identity as a file and the address of one in a bucket: remove one of the two", kind)
 	}
-	return store.Open(address)
+	return store.Open(address, store.Proof{})
 }
 
 // read reads the identity of the kind from the bucket that keeps it, and
@@ -165,7 +166,7 @@ func (c Config) Make(ctx context.Context, kind Kind, name string) (*Identity, er
 	}
 	// Only-if-new: of two that make it at once, one writes and the other
 	// reads what the first wrote.
-	written, err := s.Write(ctx, Kept(kind), data, store.OnlyIfNew)
+	written, err := s.Write(ctx, Kept(kind), bytes.NewReader(data), store.OnlyIfNew)
 	if err != nil || written {
 		return id, err
 	}
@@ -174,6 +175,59 @@ func (c Config) Make(ctx context.Context, kind Kind, name string) (*Identity, er
 
 // Keep saves an identity as the config's own of its kind.
 func (c Config) Keep(id *Identity) error { return id.Save(c.identityPath(id.Kind)) }
+
+// SetUp makes a controller, a runner and a client in the config, named
+// after name, each trusting the others, on the store at an address, and
+// sets the store up. identityAddress, where given, is the address
+// --identity gives, of the bucket that keeps the identities. The runner
+// gives the controller the ceiling.
+func (c Config) SetUp(ctx context.Context, s store.Store, address, name, identityAddress string, ceiling permission.Layer) (ctl, runner, client *Identity, err error) {
+	if err := store.SetUp(ctx, s); err != nil {
+		return nil, nil, nil, err
+	}
+	// A controller this config has yet to make has signed nothing: trust
+	// held in the store under its name is another controller's, and nothing
+	// is made here under a name that is taken there.
+	ctlName := name + "-controller"
+	if !c.Has(Controller) {
+		held, err := store.Names(s.List(ctx, store.TrustList(ctlName), 1))
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if len(held) > 0 {
+			return nil, nil, nil, fmt.Errorf("the name %q is taken on that store: another controller holds trust there under it. Give this computer's controller, runner and client another name with --name", ctlName)
+		}
+	}
+	if identityAddress != "" {
+		for _, kind := range []Kind{Controller, Runner, Client} {
+			if err := c.SetIdentityAddress(kind, identityAddress); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+	}
+	if ctl, err = c.Make(ctx, Controller, ctlName); err != nil {
+		return nil, nil, nil, err
+	}
+	if runner, err = c.Make(ctx, Runner, name+"-runner"); err != nil {
+		return nil, nil, nil, err
+	}
+	if client, err = c.Make(ctx, Client, name+"-client"); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := TrustOwn(ctx, s, ctl, runner.Card, client.Card, ceiling); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := c.SetControllerStore(address); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := c.SetTrust(Runner, Trust{Card: ctl.Card, Store: address, Ceiling: ceiling}); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := c.SetTrust(Client, Trust{Card: ctl.Card, Store: address}); err != nil {
+		return nil, nil, nil, err
+	}
+	return ctl, runner, client, nil
+}
 
 // ControllerStore is the address of the controller's store.
 func (c Config) ControllerStore() (string, error) {
@@ -267,4 +321,68 @@ func (c Config) TrustList(kind Kind) ([]Trust, error) {
 	}
 	slices.SortFunc(all, func(a, b Trust) int { return strings.Compare(a.Card.Name, b.Card.Name) })
 	return all, nil
+}
+
+// A Party is a party of a config as it opens a store: its identity, nil for
+// a client with none, the controller it works with, and the address of that
+// controller's store the config records.
+type Party struct {
+	ID         *Identity
+	Controller Card
+	Store      string
+}
+
+// ErrTrustsNone is the error of a config whose client trusts no controller.
+var ErrTrustsNone = errors.New("this computer's client trusts no controller yet: corbie init sets one computer up, and corbie client trust takes a controller's card")
+
+// Party gives the config's controller, or its client with the controller it
+// trusts. A runner works with each controller it trusts, and is refused.
+func (c Config) Party(ctx context.Context, kind Kind) (Party, error) {
+	switch kind {
+	case Controller:
+		return c.controller(ctx)
+	case Client:
+		return c.client(ctx)
+	}
+	if kind == Runner {
+		return Party{}, errors.New("a runner works with each controller it trusts: a config gives one controller to its controller and its client")
+	}
+	return Party{}, fmt.Errorf("a config gives no controller to a %q", kind)
+}
+
+// controller gives the config's controller at the store it records.
+func (c Config) controller(ctx context.Context) (Party, error) {
+	id, err := c.Load(ctx, Controller)
+	if err != nil {
+		return Party{}, err
+	}
+	address, err := c.ControllerStore()
+	if err != nil {
+		return Party{}, err
+	}
+	return Party{ID: id, Controller: id.Card, Store: address}, nil
+}
+
+// client gives the config's client with the controller it trusts, the last
+// by name where it trusts several. With no identity it is a viewer.
+func (c Config) client(ctx context.Context) (Party, error) {
+	trusted, err := c.TrustList(Client)
+	if err != nil {
+		return Party{}, err
+	}
+	var p Party
+	for _, t := range trusted {
+		if t.Trusted() {
+			p.Controller, p.Store = t.Card, t.Store
+		}
+	}
+	if p.Controller.IsZero() {
+		return Party{}, ErrTrustsNone
+	}
+	if c.Has(Client) {
+		if p.ID, err = c.Load(ctx, Client); err != nil {
+			return Party{}, err
+		}
+	}
+	return p, nil
 }

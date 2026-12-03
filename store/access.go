@@ -22,8 +22,9 @@ const (
 	Owner
 )
 
-// A Party is one row of the table of who may touch what. Controller is the
-// controller whose area a runner, a client or a viewer works in.
+// A Party is one row of the table of who may read and write what.
+// Controller is the controller whose area a runner, a client or a viewer
+// works in.
 type Party struct {
 	Kind       Kind
 	Name       string
@@ -66,8 +67,13 @@ type grant struct {
 	pattern string
 }
 
-// Grants is the party's row of the table, as patterns. It is the one source
-// for what the memory store enforces and what a bucket's policy says.
+// anyRun is any run's name in a pattern: a run's name is <client>/<id>.
+const anyRun = "*/*"
+
+// grants is the party's row of the table, as patterns: the layout's names
+// with "*" and "**" in place of the parts a pattern leaves open. It is the
+// one source for what the memory store enforces and what a bucket's policy
+// says.
 func (p Party) grants() []grant {
 	c, n := p.Controller, p.Name
 	version := grant{ActRead, VersionName}
@@ -78,33 +84,33 @@ func (p Party) grants() []grant {
 		return []grant{
 			{ActRead | ActAdd, VersionName},
 			{actsAll, n + "/**"},
-			{ActAdd, "*/inbox/" + n + "/*"},
+			{ActAdd, Message("*", n, "*")},
 		}
 	case Runner:
 		return []grant{
 			version,
-			{ActAdd, c + "/inbox/" + n + "/*"},
-			{ActAdd, c + "/records/*/*/emits/**"},
-			{ActAdd | ActRead, c + "/records/*/*/blobs/*"},
-			{actsAll, n + "/inbox/**"},
-			{actsAll, n + "/taken/**"},
+			{ActAdd, Message(c, n, "*")},
+			{ActAdd, Emits(c, anyRun) + "/**"},
+			{ActAdd | ActRead, Blob(c, anyRun, "*")},
+			{actsAll, Inbox(n) + "/**"},
+			{actsAll, TakenList(n) + "/**"},
 		}
 	case Client:
 		return []grant{
 			version,
-			{ActAdd, c + "/inbox/" + n + "/*"},
-			{ActAdd, c + "/uploads/" + n + "/*/*"},
-			{ActAdd, c + "/records/" + n + "/*/blobs/*"},
-			{ActRead | ActList, c + "/receipts/" + n + "/**"},
-			{ActRead | ActList, c + "/running/**"},
-			{ActRead | ActList, c + "/finished/**"},
-			{ActRead | ActList, c + "/records/**"},
+			{ActAdd, Message(c, n, "*")},
+			{ActAdd, Upload(c, n, "*", "*")},
+			{ActAdd, Blob(c, n+"/*", "*")},
+			{ActRead | ActList, Receipts(c, n) + "/**"},
+			{ActRead | ActList, Running(c) + "/**"},
+			{ActRead | ActList, Finished(c) + "/**"},
+			{ActRead | ActList, Records(c) + "/**"},
 		}
 	case Viewer:
 		return []grant{
 			version,
-			{ActRead | ActList, c + "/running/**"},
-			{ActRead | ActList, c + "/finished/**"},
+			{ActRead | ActList, Running(c) + "/**"},
+			{ActRead | ActList, Finished(c) + "/**"},
 		}
 	}
 	return []grant{version}
@@ -205,18 +211,11 @@ func (h held) ReadPart(ctx context.Context, name string, from, length int64) ([]
 	return h.s.ReadPart(ctx, name, from, length)
 }
 
-func (h held) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
+func (h held) Write(ctx context.Context, name string, value io.Reader, how How) (bool, error) {
 	if err := h.may(actOf(how, false), name); err != nil {
 		return false, err
 	}
 	return h.s.Write(ctx, name, value, how)
-}
-
-func (h held) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := h.may(ActAdd, name); err != nil {
-		return false, err
-	}
-	return h.s.WriteFrom(ctx, name, r)
 }
 
 func (h held) Copy(ctx context.Context, from, to string) (bool, error) {
@@ -239,24 +238,14 @@ func (h held) Delete(ctx context.Context, name string, how How) (bool, error) {
 	return h.s.Delete(ctx, name, how)
 }
 
-func (h held) List(ctx context.Context, under string) ([]Listed, error) {
+func (h held) List(ctx context.Context, under string, most int) ([]Listed, error) {
 	if err := checkUnder(under); err != nil {
 		return nil, err
 	}
 	if err := h.p.check(ActList, under); err != nil {
 		return nil, err
 	}
-	return h.s.List(ctx, under)
-}
-
-func (h held) First(ctx context.Context, under string, n int) ([]Listed, error) {
-	if err := checkUnder(under); err != nil {
-		return nil, err
-	}
-	if err := h.p.check(ActList, under); err != nil {
-		return nil, err
-	}
-	return h.s.First(ctx, under, n)
+	return h.s.List(ctx, under, most)
 }
 
 // may says whether the party may do act to name, a name no store takes

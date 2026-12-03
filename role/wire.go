@@ -70,7 +70,7 @@ func (w *Wire) Receive(piece any) error {
 	if err := json.Unmarshal(data, piece); err != nil {
 		// Its bytes all came: this is not the channel ending, whatever the
 		// reading of them says.
-		return fmt.Errorf("a piece that cannot be read: %v", err)
+		return fmt.Errorf("a piece that cannot be read: %v", err) //nolint:errorlint // not wrapped, as the comment says
 	}
 	return nil
 }

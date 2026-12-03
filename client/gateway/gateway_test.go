@@ -61,7 +61,10 @@ func (c caller) listed(path, id string) (int, string) {
 
 func (c caller) send(method, path, kind string, body io.Reader) (int, map[string]any, string) {
 	c.t.Helper()
-	req, _ := http.NewRequest(method, c.url+path, body)
+	req, err := http.NewRequest(method, c.url+path, body)
+	if err != nil {
+		c.t.Fatal(err)
+	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)
@@ -71,10 +74,20 @@ func (c caller) send(method, path, kind string, body io.Reader) (int, map[string
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	// An answer in JSON is read: an object is given as the map.
 	var v map[string]any
-	json.Unmarshal(data, &v)
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		var answer any
+		if err := json.Unmarshal(data, &answer); err != nil {
+			c.t.Fatalf("%s %s was answered %d with JSON that cannot be read: %v\n%s", method, path, resp.StatusCode, err, data)
+		}
+		v, _ = answer.(map[string]any)
+	}
 	return resp.StatusCode, v, string(data)
 }
 
@@ -103,9 +116,9 @@ func (c caller) uploadTo(route string, parts ...part) (int, map[string]any, stri
 		if err != nil {
 			c.t.Fatal(err)
 		}
-		io.WriteString(w, p.contents)
+		_, _ = io.WriteString(w, p.contents)
 	}
-	form.Close()
+	_ = form.Close()
 	return c.send("POST", route, form.FormDataContentType(), &body)
 }
 
@@ -128,7 +141,7 @@ func (c caller) place(src string, files map[string]string) string {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	receipt, err := c.client.WaitReceipt(ctx, message, time.Minute, 10*time.Millisecond)
+	receipt, err := message.Wait(ctx)
 	if err != nil || !receipt.Taken {
 		c.t.Fatalf("the submit of %s has the receipt %+v: %v", at, receipt, err)
 	}
@@ -158,7 +171,7 @@ func form(c caller, request map[string]any) []part {
 	return []part{{name: "start", contents: string(data)}}
 }
 
-func TestGateway(t *testing.T) {
+func Test_client_gateway(t *testing.T) {
 	local, err := client.NewLocal(context.Background(), permission.Layer{}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +236,7 @@ func TestGateway(t *testing.T) {
 			stream <- err.Error()
 			return
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		var all strings.Builder
 		lines := bufio.NewScanner(resp.Body)
 		for lines.Scan() {
@@ -309,7 +322,9 @@ func TestOnlyTheWholeTokenIsTaken(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
+		if err := resp.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("Authorization: %s was answered %d", shown, resp.StatusCode)
 		}

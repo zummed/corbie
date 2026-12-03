@@ -1,4 +1,4 @@
-# R-mach-10
+# R-machine-10
 test: root.yaml
 in: .
 at: /case

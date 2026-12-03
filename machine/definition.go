@@ -22,11 +22,11 @@ type Definition struct {
 	Type    string         `json:"type"`
 	Name    string         `json:"name"`
 	Input   map[string]any `json:"input,omitzero"`   // the shape of its input
-	Keep    Duration       `json:"keep,omitzero"`    // how long its instances are kept
-	Timeout string         `json:"timeout,omitzero"` // how long an instance may run: a length of time, or an expression
+	Keep    Duration       `json:"keep,omitzero"`    // how long its runs are kept
+	Timeout string         `json:"timeout,omitzero"` // how long a run may take: a length of time, or an expression
 	Title   string         `json:"title,omitzero"`   // what a run is called: text, or text with expressions
 	Depth   *int           `json:"depth,omitzero"`   // how many levels of machines may be below it; sixteen if not said
-	Jobs    int            `json:"jobs,omitzero"`    // how many jobs an instance may start
+	Jobs    int            `json:"jobs,omitzero"`    // how many jobs a run may start
 	Allow   []string       `json:"allow,omitzero"`
 	Deny    []string       `json:"deny,omitzero"`
 	// Approve lists the permissions that mark a job for approval: a job
@@ -97,9 +97,9 @@ type JobSpec struct {
 	Restart *Restart     `json:"restart,omitzero"`
 	Memory  int64        `json:"memory,omitzero"`
 	Tags    []string     `json:"tags,omitzero"`
-	// Client is an act of a client, which the controller carries out as the
-	// client of the run's tree: export, submit, ls or show.
-	Client  string `json:"client,omitzero"`
+	// Command is one of Corbie's commands, which the controller carries out
+	// as the client of the run's tree: export, submit, ls or show.
+	Command string `json:"command,omitzero"`
 	Approve bool   `json:"approve,omitzero"`
 	// Meta is data the job's hooks read, and nothing else does.
 	Meta any `json:"meta,omitzero"`
@@ -134,19 +134,19 @@ func (s *JobSpec) IsMachine() bool { return s.Machine != "" }
 func (s *JobSpec) IsSend() bool { return s.Send != nil }
 func (s *JobSpec) IsCall() bool { return s.Call != nil }
 
-// IsClient says whether the job is a client's act.
-func (s *JobSpec) IsClient() bool { return s.Client != "" }
+// IsCommand says whether the job is a command.
+func (s *JobSpec) IsCommand() bool { return s.Command != "" }
 
-// The acts of a client a job may name.
+// The commands a job may name.
 const (
-	ActExport = "export"
-	ActSubmit = "submit"
-	ActLs     = "ls"
-	ActShow   = "show"
+	CommandExport = "export"
+	CommandSubmit = "submit"
+	CommandLs     = "ls"
+	CommandShow   = "show"
 )
 
-// ClientActs are the acts of a client a job may name, in order.
-var ClientActs = []string{ActExport, ActSubmit, ActLs, ActShow}
+// Commands are the commands a job may name, in order.
+var Commands = []string{CommandExport, CommandSubmit, CommandLs, CommandShow}
 
 // A SendSpec is an event a job sends, as a definition writes it.
 type SendSpec struct {
@@ -247,7 +247,7 @@ func (s *AddressSpec) fillCall(e *Evaluator, scope Scope, place string) (*Addres
 // cannot be filled gives the error of every part that failed.
 func (s *JobSpec) Fill(e *Evaluator, scope Scope, place, name string) (*Job, error) {
 	job := &Job{Name: name, Files: s.Files, Deny: s.Deny, Restart: s.Restart,
-		Memory: s.Memory, Tags: s.Tags, Client: s.Client, Approve: s.Approve, Meta: s.Meta, Alone: s.Alone}
+		Memory: s.Memory, Tags: s.Tags, Command: s.Command, Approve: s.Approve, Meta: s.Meta, Alone: s.Alone}
 	var errs []error
 	var err error
 	job.Input, err = e.Fill(s.Input, scope, place+".input")
@@ -455,16 +455,16 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 	}
 	c.jobs = append(c.jobs, PlacedJob{Place: place, Job: s})
 	kinds := 0
-	for _, is := range []bool{s.Script != "", s.Machine != "", s.IsSend(), s.IsCall(), s.IsClient()} {
+	for _, is := range []bool{s.Script != "", s.Machine != "", s.IsSend(), s.IsCall(), s.IsCommand()} {
 		if is {
 			kinds++
 		}
 	}
 	switch {
 	case kinds > 1:
-		c.Problem(place, "a job writes one of script:, machine:, call:, send: and client:")
+		c.Problem(place, "a job writes one of script:, machine:, call:, send: and command:")
 	case kinds == 0:
-		c.Problem(place, "a job writes one of script:, machine:, call:, send: and client:, and this one writes none")
+		c.Problem(place, "a job writes one of script:, machine:, call:, send: and command:, and this one writes none")
 	case s.IsSend():
 		if s.Input != nil || s.Timeout != "" || s.Restart != nil || s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 {
 			c.Problem(place, "a send takes to, event and data, and approve, meta, allow and deny: it has no input, timeout, restart, memory, tags or files")
@@ -501,12 +501,12 @@ func (c *Checker) Job(place string, s *JobSpec, names ...string) {
 				c.Problem(place+".key", "%v", err)
 			}
 		}
-	case s.IsClient():
+	case s.IsCommand():
 		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 || s.Restart != nil {
-			c.Problem(place, "a client's act takes input, timeout, approve, meta, allow and deny: it has no restart, memory, tags or files")
+			c.Problem(place, "a command takes input, timeout, approve, meta, allow and deny: it has no restart, memory, tags or files")
 		}
-		if !slices.Contains(ClientActs, s.Client) {
-			c.Problem(place+".client", "%q: a client's act is written out, and is one of %s", s.Client, strings.Join(ClientActs, ", "))
+		if !slices.Contains(Commands, s.Command) {
+			c.Problem(place+".command", "%q: a command is written out, and is one of %s", s.Command, strings.Join(Commands, ", "))
 		}
 	case s.IsMachine():
 		if s.Memory != 0 || len(s.Tags) > 0 || len(s.Files) > 0 {
@@ -569,7 +569,7 @@ func (c *Checker) Address(place string, s *AddressSpec, names ...string) {
 		}
 	}
 	if s.Run != "" && !HasExpr(s.Run) {
-		if err := store.CheckInstance(s.Run); err != nil {
+		if err := store.CheckRun(s.Run); err != nil {
 			c.Problem(place+".run", "%v", err)
 		}
 	}
@@ -751,8 +751,8 @@ func check(def *Definition) *Checker {
 			if job != nil && HasExpr(job.Machine) {
 				c.Problem(place, "a hook's machine is named by its file, with no expression")
 			}
-			if job != nil && job.IsClient() {
-				c.Problem(place, "a hook is a script, a machine, a call or a send, and no client's act")
+			if job != nil && job.IsCommand() {
+				c.Problem(place, "a hook is a script, a machine, a call or a send, and no command")
 			}
 		}
 		names := []string{"input", "job"}
@@ -899,12 +899,12 @@ type Draft struct {
 	written *node
 }
 
-// Store writes a draft into an instance's record, and gives the stored
+// Store writes a draft into a run's record, and gives the stored
 // definition's reference. What bounds how many requests are open at once is
 // a store from store.Bounded.
-func (d *Draft) Store(ctx context.Context, s store.Store, ctl, instance string) (blob.Ref, error) {
+func (d *Draft) Store(ctx context.Context, s store.Store, ctl, run string) (blob.Ref, error) {
 	return d.Write(ctx, func(typ string, contents []byte) (blob.Ref, error) {
-		return blob.Write(ctx, s, store.Blob(ctl, instance, blob.NewName()), typ, blob.NewKey(), bytes.NewReader(contents))
+		return blob.Write(ctx, s, store.Blob(ctl, run, blob.NewName()), typ, blob.NewKey(), bytes.NewReader(contents))
 	})
 }
 

@@ -52,7 +52,7 @@ func written(tool any) string {
 	data, _ := json.Marshal(map[string]any{"name": field(tool, "name"), "description": field(tool, "description"), "args": field(tool, "args")})
 	// The same definition is written the same whatever order its keys have.
 	one := jsontext.Value(data)
-	one.Canonicalize()
+	_ = one.Canonicalize()
 	return string(one)
 }
 

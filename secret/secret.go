@@ -3,6 +3,7 @@
 package secret
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"strings"
@@ -50,7 +51,7 @@ func keep(ctx context.Context, s store.Store, ctl *identity.Identity, kind, at, 
 	if err != nil {
 		return err
 	}
-	_, err = s.Write(ctx, path, data, store.Overwrite)
+	_, err = s.Write(ctx, path, bytes.NewReader(data), store.Overwrite)
 	return err
 }
 
@@ -130,7 +131,7 @@ func Parse(ctl, file string) (Setting, bool) {
 // of them was set at a location of another case. limit is how many are read
 // side by side.
 func Under(ctx context.Context, s store.Store, ctl, prefix string, limit int) (set []Setting, refused, err error) {
-	under, err := store.Names(s.List(ctx, strings.TrimSuffix(store.LocationDir(ctl, prefix), "/+")))
+	under, err := store.Names(s.List(ctx, strings.TrimSuffix(store.LocationDir(ctl, prefix), "/+"), 0))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -209,7 +210,7 @@ func Values(ctx context.Context, s store.Store, ctl *identity.Identity, location
 	values := map[string]string{}
 	above := store.Above(location)
 	for i := len(above) - 1; i >= 0; i-- {
-		listed, err := store.Names(s.List(ctx, store.Values(ctl.Name, above[i])))
+		listed, err := store.Names(s.List(ctx, store.Values(ctl.Name, above[i]), 0))
 		if err != nil {
 			return nil, err
 		}
@@ -307,7 +308,7 @@ func ListValues(ctx context.Context, s store.Store, ctl *identity.Identity) ([]E
 }
 
 func list(ctx context.Context, s store.Store, ctl, kind string) ([]Entry, error) {
-	names, err := store.Names(s.List(ctx, store.Locations(ctl)))
+	names, err := store.Names(s.List(ctx, store.Locations(ctl), 0))
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +325,7 @@ func list(ctx context.Context, s store.Store, ctl, kind string) ([]Entry, error)
 // follows the rule for a secret's.
 func CheckValueName(name string) error {
 	if permission.CheckSecretName(name) != nil {
-		return fmt.Errorf("%q is not a name a value can have: a name holds no @, :, =, *, $, {, }, slash, backslash or blank, and does not start with - or .", name)
+		return fmt.Errorf("%q is not a name a value can have: a name holds no @, :, =, *, $, {, }, slash, backslash or blank, and does not start with - or .", name) //nolint:staticcheck // ST1005: the message ends with the character .
 	}
 	return nil
 }

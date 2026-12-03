@@ -1,4 +1,4 @@
-# R-ctl-112: a run keeps the definition it started from, whatever a later
+# R-controller-112: a run keeps the definition it started from, whatever a later
 # submit records at its location; update: drain is the default for a transient
 # file.
 test: root.yaml
@@ -7,6 +7,6 @@ at: /case
 cases:
   tree changed file drains:
     steps:
-      - {submit: changed, machine: waiting, status: running}
+      - {submit: .changed, machine: waiting, status: running}
       - {send: go, machine: waiting, status: running}
     expect: {output: old}

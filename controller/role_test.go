@@ -43,14 +43,9 @@ func (o *open) ReadPart(ctx context.Context, name string, from, length int64) ([
 	return o.Store.ReadPart(ctx, name, from, length)
 }
 
-func (o *open) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (o *open) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	defer o.begin()()
 	return o.Store.Write(ctx, name, value, how)
-}
-
-func (o *open) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	defer o.begin()()
-	return o.Store.WriteFrom(ctx, name, r)
 }
 
 func (o *open) Copy(ctx context.Context, from, to string) (bool, error) {
@@ -63,14 +58,9 @@ func (o *open) Delete(ctx context.Context, name string, how store.How) (bool, er
 	return o.Store.Delete(ctx, name, how)
 }
 
-func (o *open) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (o *open) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	defer o.begin()()
-	return o.Store.List(ctx, under)
-}
-
-func (o *open) First(ctx context.Context, under string, n int) ([]store.Listed, error) {
-	defer o.begin()()
-	return o.Store.First(ctx, under, n)
+	return o.Store.List(ctx, under, most)
 }
 
 // wide is a chart whose first step asks for a number of jobs at once.
@@ -86,17 +76,17 @@ func Test_role_pass_bounded_side_by_side(t *testing.T) {
 	w := newWorld(t)
 	w.enrol(w.party("r1", identity.Runner), permission.Layer{}, nil)
 	o := &open{Store: w.ctrl.Store}
-	w.ctrl = controller.New(w.ctl, o)
+	w.ctrl = controller.New(w.ctl, o, controller.Reads{})
 	w.ctrl.Now = w.clock
-	// Forty instances are owed a step in one pass, and each step asks for
-	// forty jobs: the pass works on the instances side by side, and on each
+	// Forty runs are owed a step in one pass, and each step asks for
+	// forty jobs: the pass works on the runs side by side, and on each
 	// one's jobs side by side.
-	const instances, jobs = 40, 40
-	for range instances {
+	const runs, jobs = 40, 40
+	for range runs {
 		w.submit(wide(jobs), map[string]string{"work.js": "return 1"}, nil)
 	}
 	w.pass()
-	if sent := len(w.list(store.Inbox("r1"))); sent != instances*jobs {
+	if sent := len(w.list(store.Inbox("r1"))); sent != runs*jobs {
 		t.Fatalf("%d jobs were sent", sent)
 	}
 	if most := o.most.Load(); most > int64(w.ctrl.SideBySide) || most < 2 {
@@ -104,7 +94,7 @@ func Test_role_pass_bounded_side_by_side(t *testing.T) {
 	}
 }
 
-func Test_role_empty_pass_only_lists(t *testing.T) {
+func TestEmptyPassOnlyLists(t *testing.T) {
 	only := func(w *world, when string) {
 		t.Helper()
 		w.noted()
@@ -126,7 +116,9 @@ func Test_role_empty_pass_only_lists(t *testing.T) {
 	// later.
 	run := w.submit(door, nil, map[string]any{"greeting": "x"})
 	w.settle()
-	w.client.Send(ctx, w.to(run), "open", nil, 0)
+	if _, err := w.client.Send(ctx, w.to(run), "open", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	if head := w.head(run); head.Timers != 1 || len(head.Tickets) != 1 {
 		t.Fatalf("the run waits as %+v", head)

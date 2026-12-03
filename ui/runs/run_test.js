@@ -136,6 +136,15 @@ test("a_step_that_arrives_is_followed", async () => {
   await until(() => !rowOf("a step that arrived"), "the row sent to go");
 });
 
+test("steps_say_why_the_record_is_not_followed", async () => {
+  await following();
+  const was = copy(parts.steps);
+  receive({ type: "part", id: "steps", data: copy({ ...was, Failed: "the record cannot be read: permission denied" }) });
+  await until(() => text(document.querySelector("#steps > p.unfollowed")) === "the record cannot be read: permission denied", "Steps to say why the record is not followed");
+  receive({ type: "part", id: "steps", data: copy(was) });
+  await until(() => !document.querySelector("#steps > p.unfollowed"), "the failure to go");
+});
+
 test("a_failed_answer_says_why_and_is_asked_again", async () => {
   await following();
   // A row of the review no test before asks for.

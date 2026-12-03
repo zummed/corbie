@@ -33,7 +33,7 @@ func (c caller) fetch(id, path string) (int, string, string) {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	contents, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, resp.Header.Get("Content-Type"), string(contents)
 }
@@ -142,7 +142,7 @@ func TestStartTakesAPartAsAFieldOrAFile(t *testing.T) {
 
 // A start that is not the form a start is, is refused, the answer says
 // what is wrong, and nothing is uploaded and nothing sent.
-func TestStartThatIsNoUploadFormIsRefused(t *testing.T) {
+func Test_client_start_that_is_no_upload_form_is_refused(t *testing.T) {
 	c0, c := alone(t)
 	start := part{name: "start", contents: `{"at": "/door"}`}
 	for what, sent := range map[string]struct {
@@ -173,21 +173,21 @@ func TestStartThatIsNoUploadFormIsRefused(t *testing.T) {
 	if status, _, text := c.do("POST", "/runs", `{"definition": "statechart: door"}`); status != 400 || !strings.Contains(text, "upload form") {
 		t.Errorf("a start that is JSON was answered %d %s", status, text)
 	}
-	if names, _ := store.Names(c0.Store.List(context.Background(), store.Records("controller")+"/client")); len(names) != 0 {
+	if names, _ := store.Names(c0.Store.List(context.Background(), store.Records("controller")+"/client", 0)); len(names) != 0 {
 		t.Fatalf("the refused starts left %d values in the store: %v", len(names), names)
 	}
 }
 
-// looking is a client's store that is told when a value is written from
-// a reader, which is how a blob is.
+// looking is a client's store that is told when a value is written, as a
+// blob is.
 type looking struct {
 	store.Store
 	writing func()
 }
 
-func (l looking) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
+func (l looking) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	l.writing()
-	return l.Store.WriteFrom(ctx, name, r)
+	return l.Store.Write(ctx, name, value, how)
 }
 
 // Nothing of an upload remains on the gateway's machine once the gateway
@@ -243,7 +243,7 @@ type sentThenLooking struct {
 	looked func()
 }
 
-func (l sentThenLooking) Write(ctx context.Context, name string, data []byte, how store.How) (bool, error) {
+func (l sentThenLooking) Write(ctx context.Context, name string, data io.Reader, how store.How) (bool, error) {
 	done, err := l.Store.Write(ctx, name, data, how)
 	if strings.HasPrefix(name, store.Inbox("controller")+"/") {
 		l.sent.Store(true)
@@ -292,7 +292,7 @@ func TestCancelEventAndAnswerTakeALife(t *testing.T) {
 	if status != http.StatusGatewayTimeout || id == "" || !strings.Contains(text, "not taken up") {
 		t.Fatalf("a start with a life of 90s and no controller was answered %d %s", status, text)
 	}
-	if sent, err := store.Names(owner.List(ctx, store.Inbox("controller"))); err != nil || len(sent) != 1 || goodFor(sent[0]) != 90*time.Second {
+	if sent, err := store.Names(owner.List(ctx, store.Inbox("controller"), 0)); err != nil || len(sent) != 1 || goodFor(sent[0]) != 90*time.Second {
 		t.Fatalf("a start with a life of 90s left %v in the inbox (%v)", sent, err)
 	}
 	life.Store(int64(200 * time.Millisecond))
@@ -302,7 +302,7 @@ func TestCancelEventAndAnswerTakeALife(t *testing.T) {
 		"/tickets": `{"ticket": "the-ticket", "value": true, "life": "200ms"}`,
 	} {
 		ahead.Store(0)
-		before, err := store.Names(owner.List(ctx, store.Inbox("controller")))
+		before, err := store.Names(owner.List(ctx, store.Inbox("controller"), 0))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -314,7 +314,7 @@ func TestCancelEventAndAnswerTakeALife(t *testing.T) {
 		if took := time.Since(began); took > 10*time.Second {
 			t.Errorf("%s with a life of 200ms was answered after %v", path, took)
 		}
-		after, err := store.Names(owner.List(ctx, store.Inbox("controller")))
+		after, err := store.Names(owner.List(ctx, store.Inbox("controller"), 0))
 		if err != nil || len(after) != len(before)+1 {
 			t.Fatalf("%s left %d messages in the inbox where there were %d (%v)", path, len(after), len(before), err)
 		}
@@ -331,7 +331,7 @@ func TestCancelEventAndAnswerTakeALife(t *testing.T) {
 				t.Errorf("%s given %s was answered %d %s", path, wrong, status, text)
 			}
 		}
-		if again, _ := store.Names(owner.List(ctx, store.Inbox("controller"))); len(again) != len(before)+1 {
+		if again, _ := store.Names(owner.List(ctx, store.Inbox("controller"), 0)); len(again) != len(before)+1 {
 			t.Errorf("%s given a life that is none sent a message", path)
 		}
 	}

@@ -22,7 +22,7 @@ import (
 // script runs one script as a job and gives the run.
 func script(t *testing.T, l *client.Local, source string, extra string) *client.Run {
 	t.Helper()
-	return run(t, l, `
+	return runToEnd(t, l, `
 		flow: one
 		stages:
 		  it: { job: { script: ./it.js, files: [./lib.js], `+extra+` } }
@@ -110,13 +110,13 @@ func TestScriptIsWrappedInAFlowOfOneStage(t *testing.T) {
 	}
 }
 
-func Test_run_script_cannot_close_its_function(t *testing.T) {
+func TestScriptCannotCloseItsFunction(t *testing.T) {
 	l := local(t)
 	r := script(t, l, "return 1 }); (function () { emit('outside', 1)", "timeout: 5s")
 	wantError(t, r, "error", "not the body of one function")
 }
 
-func Test_run_error_position_matches_script_as_written(t *testing.T) {
+func Test_runner_error_position_matches_script_as_written(t *testing.T) {
 	l := local(t)
 	wantThrown(t, l, script(t, l, "throw new Error('first line')", "timeout: 5s"), "first line", "thrown at line 1, column 7")
 	wantThrown(t, l, script(t, l, "const a = 1\n\n  throw new Error('third line')", "timeout: 5s"), "third line", "thrown at line 3, column 9")
@@ -127,27 +127,27 @@ func Test_run_error_position_matches_script_as_written(t *testing.T) {
 	wantError(t, script(t, l, "let a = 1\nlet a = 2", "timeout: 5s"), "error", "the script cannot be read: Identifier 'a' has already been declared at line 2, column 5")
 	loads := "flow: one\nstages:\n  it: { job: { script: ./it.js, files: [./top.js] } }\n"
 	files := map[string]string{"it.js": `require("./top.js")`, "top.js": `exports.one = 1; throw new Error("first line")`}
-	wantThrown(t, l, run(t, l, loads, files, nil), "first line", "thrown at top.js line 1, column 24")
+	wantThrown(t, l, runToEnd(t, l, loads, files, nil), "first line", "thrown at top.js line 1, column 24")
 	files["top.js"] = "exports.a = 1 +* 2"
-	wantError(t, run(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected token * at line 1, column 16`)
+	wantError(t, runToEnd(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected token * at line 1, column 16`)
 	files["top.js"] = "exports.a = (\n"
-	wantError(t, run(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected end at line 1, column 14`)
+	wantError(t, runToEnd(t, l, loads, files, nil), "error", `the file "./top.js" cannot be read: Unexpected end at line 1, column 14`)
 }
 
 // A run failed by a hook whose script threw, before or after a job, shows
 // where the hook's script threw.
-func TestShowGivesWhereAHooksScriptThrew(t *testing.T) {
+func Test_client_show_gives_where_a_hooks_script_threw(t *testing.T) {
 	l := local(t, "all")
 	for when, failure := range map[string]string{"before": "denied", "after": "error"} {
 		def := "flow: hooked\nhooks: { b: { " + when + ": ./b.js } }\nstages:\n  s: { job: ./s.js }\n"
-		r := run(t, l, def, map[string]string{"s.js": "return 1", "b.js": "const a = 1\n  throw new Error(\"late\")"}, nil)
+		r := runToEnd(t, l, def, map[string]string{"s.js": "return 1", "b.js": "const a = 1\n  throw new Error(\"late\")"}, nil)
 		if r.Status != "failed" || r.Failure != failure || r.Error != "s: the hook b failed: late" || r.Thrown != "line 2, column 9" {
 			t.Errorf("with a hook %s the job, the run ended %s (%s) with %q, thrown at %q", when, r.Status, r.Failure, r.Error, r.Thrown)
 		}
 	}
 	// A hook that says no threw nothing.
 	def := "flow: hooked\nhooks: { b: { before: ./b.js } }\nstages:\n  s: { job: ./s.js }\n"
-	r := run(t, l, def, map[string]string{"s.js": "throw new Error('never')", "b.js": "return { ok: false, note: 'no' }"}, nil)
+	r := runToEnd(t, l, def, map[string]string{"s.js": "throw new Error('never')", "b.js": "return { ok: false, note: 'no' }"}, nil)
 	if r.Failure != "denied" || r.Thrown != "" {
 		t.Errorf("a hook that said no: the run ended %s (%s) with %q, thrown at %q", r.Status, r.Failure, r.Error, r.Thrown)
 	}
@@ -155,10 +155,10 @@ func TestShowGivesWhereAHooksScriptThrew(t *testing.T) {
 
 // A run failed by a job that restarted, or that its state asked for
 // again, shows where the last of its scripts threw.
-func TestShowGivesWhereTheLastAttemptThrew(t *testing.T) {
+func Test_client_show_gives_where_the_last_attempt_threw(t *testing.T) {
 	l := local(t, "all")
 	src := "if (job.attempt == 1) throw new Error(\"first\")\n\nthrow new Error(\"last\")"
-	r := run(t, l, "flow: again\nstages:\n  rd: { job: { script: ./rd.js, restart: { limit: 1, delay: 10ms } } }\n",
+	r := runToEnd(t, l, "flow: again\nstages:\n  rd: { job: { script: ./rd.js, restart: { limit: 1, delay: 10ms } } }\n",
 		map[string]string{"rd.js": src}, nil)
 	if r.Status != "failed" || r.Error != "rd: last" || r.Thrown != "line 3, column 7" {
 		t.Errorf("the restarted job ended %s with %q, thrown at %q", r.Status, r.Error, r.Thrown)
@@ -171,7 +171,7 @@ states:
     on: { again: a }
 `
 	src = "if (job.request.endsWith(\"#2\")) throw new Error(\"second\")\nemit(\"again\")\nthrow new Error(\"x\")"
-	r = run(t, l, chart, map[string]string{"a.js": src}, nil)
+	r = runToEnd(t, l, chart, map[string]string{"a.js": src}, nil)
 	if r.Status != "failed" || r.Error != "a: second" || r.Thrown != "line 1, column 39" {
 		t.Errorf("the job asked for again ended %s with %q, thrown at %q", r.Status, r.Error, r.Thrown)
 	}
@@ -180,7 +180,7 @@ states:
 // A run failed by a job that is a machine or a call shows where the script
 // threw in the run the job started. A call into a tree of another client,
 // which this client cannot read, shows no place.
-func TestShowFollowsAThrownErrorToTheRunThatThrew(t *testing.T) {
+func Test_client_show_follows_a_thrown_error_to_the_run_that_threw(t *testing.T) {
 	l := local(t, "all")
 	inner := map[string]string{
 		"inner.yaml": "flow: inner\nreceive: [/x/calls, /x/far]\nstages:\n  book: { job: ./book.js }\n",
@@ -200,13 +200,13 @@ func TestShowFollowsAThrownErrorToTheRunThatThrew(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r := wait(t, l, id); r.Status != "failed" || r.Error != "it: book: no car" || r.Thrown != place {
+		if r := wait(t, l, id.Run); r.Status != "failed" || r.Error != "it: book: no car" || r.Thrown != place {
 			t.Errorf("the run at %s ended %s with %q, thrown at %q; want it thrown at %q", at, r.Status, r.Error, r.Thrown, place)
 		}
 	}
 	// Of two items that fail, the place is that of the item the error names.
 	items := "flow: items\nstages:\n  t: { each: [0, 1], job: { script: ./t.js, input: \"${item}\" } }\n"
-	r := run(t, l, items, map[string]string{"t.js": "if (input == 0) throw new Error(\"zero\")\nthrow new Error(\"one\")"}, nil)
+	r := runToEnd(t, l, items, map[string]string{"t.js": "if (input == 0) throw new Error(\"zero\")\nthrow new Error(\"one\")"}, nil)
 	if want := map[string]string{"t item 0: zero": "line 1, column 23", "t item 1: one": "line 2, column 7"}; want[r.Error] != r.Thrown || r.Thrown == "" {
 		t.Errorf("the flow of two items failed with %q, thrown at %q", r.Error, r.Thrown)
 	}
@@ -259,14 +259,16 @@ func TestAnErrorInALoadedFileNamesIt(t *testing.T) {
 		"const a = 1\nreturn agents.conversation(null)":             {"Cannot read property 'turns' of undefined", "thrown at line 2, column 27"},
 	} {
 		files["it.js"] = source
-		wantThrown(t, l, run(t, l, def, files, nil), want[0], want[1])
+		wantThrown(t, l, runToEnd(t, l, def, files, nil), want[0], want[1])
 	}
 }
 
-func Test_run_require_reads_only_listed_files(t *testing.T) {
+func Test_runner_require_reads_only_listed_files(t *testing.T) {
 	l := local(t, "all")
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "on-disk.js"), []byte("exports.x = 1"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "on-disk.js"), []byte("exports.x = 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if r := script(t, l, `return require("./lib.js").two`, "timeout: 5s"); r.Output != 2.0 {
 		t.Fatalf("a listed file: %v %s", r.Output, r.Error)
 	}
@@ -283,7 +285,7 @@ func TestRequireOfAFileThatFailsFailsAgain(t *testing.T) {
 		"it.js":   `const r = []; for (let i = 0; i < 2; i++) { try { r.push(require("./half.js")) } catch (e) { r.push(e.message) } }; return r`,
 		"half.js": `exports.n = 1; throw new Error("half")`,
 	}
-	r := run(t, l, def, files, nil)
+	r := runToEnd(t, l, def, files, nil)
 	check(t, r.Status, r.Output, "done", `["half", "half"]`)
 }
 
@@ -302,14 +304,14 @@ func TestRequireReadsFromTheRequiringFile(t *testing.T) {
 		"lib/util.js":  `exports.two = require("../top.js").one * 2`,
 		"top.js":       `exports.one = 1`,
 	}
-	if r := run(t, l, def, files, nil); r.Output != 2.0 {
+	if r := runToEnd(t, l, def, files, nil); r.Output != 2.0 {
 		t.Fatalf("the run ended %s with %v: %s", r.Status, r.Output, r.Error)
 	}
 	files["lib/fetch.js"] = `return require("./lib/util.js").two`
-	wantError(t, run(t, l, def, files, nil), "error", `the file "./lib/lib/util.js" is not among the files the job lists`)
+	wantError(t, runToEnd(t, l, def, files, nil), "error", `the file "./lib/lib/util.js" is not among the files the job lists`)
 }
 
-func Test_run_plugin_cannot_take_a_scripts_own_name(t *testing.T) {
+func Test_runner_plugin_cannot_take_a_scripts_own_name(t *testing.T) {
 	for _, name := range []string{"input", "job", "emit", "log", "progress", "require"} {
 		func() {
 			defer func() {
@@ -322,7 +324,7 @@ func Test_run_plugin_cannot_take_a_scripts_own_name(t *testing.T) {
 	}
 }
 
-func Test_run_value_nested_too_deep_is_an_error(t *testing.T) {
+func TestScriptResultNestedTooDeepIsAnError(t *testing.T) {
 	l := local(t)
 	r := script(t, l, "let v = {}; let top = v; for (let i = 0; i < 5000; i++) { v.next = {}; v = v.next }\nreturn top", "timeout: 10s")
 	wantError(t, r, "error", "nested too deep")
@@ -330,7 +332,7 @@ func Test_run_value_nested_too_deep_is_an_error(t *testing.T) {
 	wantError(t, script(t, l, "const a = {}; a.self = a; return a", "timeout: 10s"), "error", "nested too deep")
 }
 
-func Test_run_enormous_sparse_value_stopped_at_time_limit(t *testing.T) {
+func Test_runner_enormous_sparse_value_stopped_at_time_limit(t *testing.T) {
 	l := local(t)
 	started := time.Now()
 	r := script(t, l, "const a = []; a.length = 4000000000; return a", "timeout: 2s")
@@ -339,7 +341,7 @@ func Test_run_enormous_sparse_value_stopped_at_time_limit(t *testing.T) {
 	}
 }
 
-func Test_run_time_limit_stops_script_stuck_in_a_call(t *testing.T) {
+func Test_runner_time_limit_stops_script_stuck_in_a_call(t *testing.T) {
 	l := local(t, "all")
 	started := time.Now()
 	// A program that outlasts the script's time limit, inside a call.
@@ -354,7 +356,7 @@ func Test_run_time_limit_stops_script_stuck_in_a_call(t *testing.T) {
 	wantError(t, script(t, l, "for (;;) {}", "timeout: 1s"), "error", "time limit")
 }
 
-func Test_run_result_too_large_is_an_error_result(t *testing.T) {
+func Test_runner_result_too_large_is_an_error_result(t *testing.T) {
 	l := local(t)
 	r := script(t, l, `return "x".repeat(400000)`, "timeout: 10s")
 	wantError(t, r, "error", "too large to send; put large output in a blob")
@@ -373,7 +375,7 @@ func Test_run_result_too_large_is_an_error_result(t *testing.T) {
 	}
 }
 
-func Test_run_emitted_value_too_large_fails_the_job(t *testing.T) {
+func Test_runner_emitted_value_too_large_fails_the_job(t *testing.T) {
 	l := local(t)
 	flow := `
 		flow: one
@@ -382,11 +384,11 @@ func Test_run_emitted_value_too_large_fails_the_job(t *testing.T) {
 		output: ${stages.it.emitted}
 	`
 	// The flow reads what the job emits, so each value is sent to the controller.
-	r := run(t, l, flow, map[string]string{"it.js": `emit("e", "x".repeat(400000)); return "ok"`}, nil)
+	r := runToEnd(t, l, flow, map[string]string{"it.js": `emit("e", "x".repeat(400000)); return "ok"`}, nil)
 	wantError(t, r, "error", `the emitted value "e" is`)
 	wantError(t, r, "error", "too large to send; put large values in a blob")
 	// In a blob it goes.
-	r = run(t, l, flow, map[string]string{"it.js": `emit("e", blobs.make("x".repeat(400000))); return "ok"`}, nil)
+	r = runToEnd(t, l, flow, map[string]string{"it.js": `emit("e", blobs.make("x".repeat(400000))); return "ok"`}, nil)
 	if r.Status != "done" {
 		t.Fatalf("a large emitted value in a blob: %s %s", r.Status, r.Error)
 	}
@@ -397,7 +399,7 @@ func Test_run_emitted_value_too_large_fails_the_job(t *testing.T) {
 	}
 }
 
-func Test_run_value_that_is_not_data_fails_the_job(t *testing.T) {
+func Test_runner_value_that_is_not_data_fails_the_job(t *testing.T) {
 	l := local(t)
 	for source, holds := range map[string]string{
 		`return NaN`:                  "NaN is not data",
@@ -433,7 +435,7 @@ func TestEmitTakesATextNameAndOneValue(t *testing.T) {
 	check(t, r.Status, r.Output, "done", "1")
 }
 
-func Test_run_script_cannot_swap_what_corbie_uses_of_the_language(t *testing.T) {
+func Test_runner_script_cannot_swap_what_corbie_uses_of_the_language(t *testing.T) {
 	l := local(t)
 	r := script(t, l, `
 		JSON.stringify = () => '"swapped"'
@@ -445,7 +447,7 @@ func Test_run_script_cannot_swap_what_corbie_uses_of_the_language(t *testing.T) 
 	check(t, r.Status, r.Output, "done", `{"real": [1, 2], "text": "kept"}`)
 }
 
-func Test_run_plugin_values_show_only_listed_calls(t *testing.T) {
+func Test_runner_plugin_values_show_only_listed_calls(t *testing.T) {
 	l := local(t)
 	r := script(t, l, `
 		const b = blobs.make("some text")
@@ -455,7 +457,7 @@ func Test_run_plugin_values_show_only_listed_calls(t *testing.T) {
 	check(t, r.Status, r.Output, "done", `{"keys": ["size", "type"], "json": "{\"type\":\"text/plain\",\"size\":9}", "symbols": 0, "inside": []}`)
 }
 
-func Test_run_emit_entries_numbered_from_one_without_gaps(t *testing.T) {
+func Test_runner_emit_entries_numbered_from_one_without_gaps(t *testing.T) {
 	l := local(t)
 	id, err := l.Run(ctx, draft(t, `
 		flow: emits
@@ -493,7 +495,7 @@ func Test_run_emit_entries_numbered_from_one_without_gaps(t *testing.T) {
 		}
 	}
 	// Written a few at a time, numbered from one with none left out.
-	entries, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, "controller/records/"+id+"/emits"))
+	entries, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, "controller/records/"+id+"/emits", 0))
 	if len(entries) < 2 || len(entries) > 20 {
 		t.Fatalf("102 emits were written as %d entries", len(entries))
 	}
@@ -532,7 +534,7 @@ func Test_store_record_names_say_nothing_chosen(t *testing.T) {
 	if !slices.Contains(jobs, "zebrastage zebranote") {
 		t.Fatalf("the follow gave the emits as %v", jobs)
 	}
-	names, err := store.Names(l.Memory.As(ownerOf()).List(ctx, "controller/records"))
+	names, err := store.Names(l.Memory.As(ownerOf()).List(ctx, "controller/records", 0))
 	if err != nil || len(names) == 0 {
 		t.Fatal(err)
 	}
@@ -543,7 +545,7 @@ func Test_store_record_names_say_nothing_chosen(t *testing.T) {
 	}
 }
 
-func Test_run_stray_print_cannot_corrupt_result(t *testing.T) {
+func Test_runner_stray_print_cannot_corrupt_result(t *testing.T) {
 	l := local(t, "all")
 	// A program the job starts prints to the job's own output and error.
 	r := script(t, l, `
@@ -612,10 +614,10 @@ func TestRequireOfADataFileGivesItsData(t *testing.T) {
 		"bridge/groups.json": `{"groups": ["net", "house"]}`,
 		"bridge/bad.yml":     "a: [\n",
 	}
-	r := run(t, l, def, files, nil)
+	r := runToEnd(t, l, def, files, nil)
 	check(t, r.Status, r.Output, "done", `{"first": {"name": "alice", "since": "2026-01-02"}, "groups": ["net", "house"], "same": true}`)
 	files["bridge/who.js"] = `return require("./bad.yml")`
-	wantError(t, run(t, l, def, files, nil), "error", `the file "./bridge/bad.yml" cannot be read: the document cannot be read: line`)
+	wantError(t, runToEnd(t, l, def, files, nil), "error", `the file "./bridge/bad.yml" cannot be read: the document cannot be read: line`)
 }
 
 // require of one of the job's text files that is not JavaScript, YAML or
@@ -634,7 +636,7 @@ func TestRequireOfAnotherFileGivesItsText(t *testing.T) {
 		"prompts/system.md": "# House\n\nAnswer for ${input.room}.\n",
 		"notes":             "plain\n",
 	}
-	r := run(t, l, def, files, nil)
+	r := runToEnd(t, l, def, files, nil)
 	check(t, r.Status, r.Output, "done", `{"system": "# House\n\nAnswer for ${input.room}.\n", "notes": "plain\n", "same": true, "lib": 1}`)
 }
 
@@ -664,7 +666,7 @@ func TestDataReadKeepsTheOrderOfItsKeys(t *testing.T) {
 		"data.yaml": "z: 1\na: { y: 2 }\nm: 3\n",
 		"data.json": `{"m": {"z": 1, "a": 2}}`,
 	}
-	r := run(t, l, def, files, nil)
+	r := runToEnd(t, l, def, files, nil)
 	if r.Status != "done" {
 		t.Fatalf("%s: %s", r.Status, r.Error)
 	}
@@ -677,7 +679,7 @@ func TestDataReadKeepsTheOrderOfItsKeys(t *testing.T) {
 // inherits.
 func TestAMapKeyProtoIsAKey(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: proto
 		stages:
 		  it: { job: { script: ./it.js, input: "${input}" } }
@@ -693,7 +695,7 @@ func TestAMapKeyProtoIsAKey(t *testing.T) {
 		"parsed": ["__proto__", "name"], "parsed_admin": true, "again": true}`)
 }
 
-// An object is data when it is a plain object, as a class's instance is, a
+// An object is data when it is a plain object, as a class's run is, a
 // list, a Date or bytes, a DataView among them.
 func TestObjectsThatAreData(t *testing.T) {
 	l := local(t)
@@ -705,7 +707,7 @@ func TestObjectsThatAreData(t *testing.T) {
 	check(t, r.Status, r.Output, "done", `{"p": {"x": 1}, "bare": {"a": 1}, "at": "1970-01-01T00:00:00Z", "view": 2}`)
 }
 
-func Test_plug_text_given_to_a_script_is_utf8(t *testing.T) {
+func Test_plugin_text_given_to_a_script_is_utf8(t *testing.T) {
 	t.Setenv("CORBIE_TEST_BYTES", "a\xffb")
 	l := local(t, "all")
 	r := script(t, l, `
@@ -717,7 +719,7 @@ func Test_plug_text_given_to_a_script_is_utf8(t *testing.T) {
 	check(t, r.Status, r.Output, "done", `{"s": "a�b", "code": 65533, "same": true, "env": "a�b", "bytes": 5}`)
 }
 
-func TestLogWritesDataAsJSONAndAnyOtherValueAsJavaScriptDoes(t *testing.T) {
+func Test_runner_log_writes_data_as_json_and_any_other_value_as_javascript_does(t *testing.T) {
 	l := local(t)
 	r := script(t, l, `
 		log("text", { a: 1, b: [1, "x"] }, 2, null, undefined, NaN)

@@ -233,7 +233,7 @@ func (s *Server) Answer(m map[string]any, session string, web bool) map[string]a
 		// Two tools a page.
 		from := 0
 		if cursor, ok := params["cursor"].(string); ok {
-			fmt.Sscan(cursor, &from)
+			_, _ = fmt.Sscan(cursor, &from)
 		}
 		offered := tools
 		if s.Only != nil {
@@ -354,7 +354,7 @@ func (s *Server) Serve(in io.Reader, out io.Writer) {
 		}
 		if answer := s.Answer(m, "", false); answer != nil {
 			line, _ := json.Marshal(answer)
-			fmt.Fprintf(out, "%s\n", line)
+			_, _ = fmt.Fprintf(out, "%s\n", line)
 		}
 	}
 }
@@ -387,7 +387,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply := func(status int, answer map[string]any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(answer)
+		_ = json.NewEncoder(w).Encode(answer)
 	}
 	if s.Legacy != "" {
 		s.mu.Lock()
@@ -460,7 +460,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	progress, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/progress", "params": map[string]any{"progress": 1}})
 	whole, _ := json.Marshal(answer)
-	fmt.Fprintf(w, ": the call has begun\n\nevent: message\ndata: %s\n\ndata: %s\n\n", progress, whole)
+	_, _ = fmt.Fprintf(w, ": the call has begun\n\nevent: message\ndata: %s\n\ndata: %s\n\n", progress, whole)
 }
 
 // decoded reads a header's value written in base64.

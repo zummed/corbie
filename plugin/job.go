@@ -49,6 +49,9 @@ type Job struct {
 	// runner searches what the job's process prints, which the process
 	// cannot do for itself, and learns the forms this way.
 	Noted func(form, names string)
+	// Manual gives the pages of the manual the binary carries, in the
+	// manual's order.
+	Manual func() []ManualPage
 
 	mu      sync.Mutex
 	closers []func()
@@ -64,12 +67,12 @@ type Channel interface {
 	WriteBlob(typ string, size int64, contents io.Reader) (blob.Ref, error)
 	Define(source string, files map[string]string) (blob.Ref, error)
 	// BuildTree reads a tree with files written over its own, a nil file
-	// removed. It gives what is wrong with each file that is no machine or,
+	// removed. It gives what is wrong with each file that has a problem or,
 	// with nothing wrong, the tree written out, as a blob the job made.
 	BuildTree(tree Tree, files map[string][]byte) (problems []TreeProblem, built *blob.Ref, err error)
 }
 
-// A Tree is a tree's files as a job with client: export gives them: its
+// A Tree is a tree's files as a job with command: export gives them: its
 // prefix, its version, each file by its path and, for a tree of one file,
 // that file's path.
 type Tree struct {
@@ -159,7 +162,9 @@ func (j *Job) Dial(ctx context.Context, address string, with ...*Secret) (net.Co
 			}
 			continue
 		}
-		j.Perms.Check(permission.Net, named, at)
+		if r := j.Perms.Check(permission.Net, named, at); r != nil {
+			return nil, r
+		}
 		if r := j.bound(with, permission.Net+":"+named); r != nil {
 			return nil, r
 		}
@@ -198,7 +203,7 @@ func (j *Job) connect(ctx context.Context, address string) (net.Conn, error) {
 		}
 		return nil, Errorf(Refused, "could not connect to %s: %v", address, err)
 	}
-	j.OnEnd(func() { conn.Close() })
+	j.OnEnd(func() { _ = conn.Close() })
 	return conn, nil
 }
 
@@ -678,7 +683,7 @@ type Told struct {
 
 // Add takes the next piece, and emits what can no longer be part of a
 // value: all but the end, as long as the longest form less one.
-func (t *Told) Add(piece string) {
+func (t *Told) Add(piece string) error {
 	t.held = t.job.Mask(t.held + piece)
 	cut := len(t.held)
 	if forms := t.job.maskForms(); len(forms) > 0 {
@@ -687,22 +692,26 @@ func (t *Told) Add(piece string) {
 	for cut > 0 && cut < len(t.held) && !utf8.RuneStart(t.held[cut]) {
 		cut--
 	}
-	if cut > 0 {
-		t.emit(t.held[:cut])
-		t.held = t.held[cut:]
+	if cut <= 0 {
+		return nil
 	}
+	text := t.held[:cut]
+	t.held = t.held[cut:]
+	return t.emit(text)
 }
 
 // End emits what was held back: nothing more is coming.
-func (t *Told) End() {
-	t.emit(t.held)
+func (t *Told) End() error {
+	text := t.held
 	t.held = ""
+	return t.emit(text)
 }
 
-func (t *Told) emit(text string) {
-	if text != "" && t.job.Channel != nil {
-		t.job.Channel.Emit(t.name, text)
+func (t *Told) emit(text string) error {
+	if text == "" || t.job.Channel == nil {
+		return nil
 	}
+	return t.job.Channel.Emit(t.name, text)
 }
 
 // maskForm is one form a secret's value can leave in.

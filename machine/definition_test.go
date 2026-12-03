@@ -56,7 +56,9 @@ func (probe) Check(c *Checker, def *Definition) {
 
 func (probe) Step(in *StepIn) (*StepOut, error) {
 	var body probeBody
-	json.Unmarshal(in.Definition.Body, &body)
+	if err := json.Unmarshal(in.Definition.Body, &body); err != nil {
+		return nil, err
+	}
 	out := &StepOut{State: map[string]any{}}
 	eval := NewEvaluator(in.Time, in.Seed, in.Run)
 	for _, name := range sortedKeys(body.Jobs) {
@@ -185,7 +187,7 @@ work:
 	}
 }
 
-func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
+func Test_machine_unknown_or_repeated_field_is_refused(t *testing.T) {
 	if got := problems(t, "probe: p\nvalue: 1\nvalue: 2\n", nil); !strings.Contains(got, "written twice") {
 		t.Fatalf("a repeated field: %s", got)
 	}
@@ -194,7 +196,7 @@ func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
 	if got := problems(t, "probe: p\nValue: 1\n", nil); !strings.Contains(got, `"Value" is not a field that belongs here: a probe takes probe, description, input, keep, limits, allow, deny, approve, hooks, title, meta, lifetime, update, receive, read, work, value`) {
 		t.Fatalf("a name in the wrong case: %s", got)
 	}
-	if got := problems(t, "probe: p\nwork:\n  a: { script: ./a.js, retries: 3 }\n", map[string]string{"a.js": ""}); !strings.Contains(got, `"retries" is not a field that belongs here: a job takes script, files, machine, send, call, key, client, input, allow, deny, timeout, restart, memory, tags, approve`) {
+	if got := problems(t, "probe: p\nwork:\n  a: { script: ./a.js, retries: 3 }\n", map[string]string{"a.js": ""}); !strings.Contains(got, `"retries" is not a field that belongs here: a job takes script, files, machine, send, call, key, command, input, allow, deny, timeout, restart, memory, tags, approve`) {
 		t.Fatalf("an unknown field of a job: %s", got)
 	}
 	// A value written where a mapping should be is refused the same way.
@@ -203,9 +205,9 @@ func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
 	want := []string{
 		"work.a.call: a call is written as its location: call: services/weather",
 		"work.b.send: this should be a mapping of fields, and is text: an event a job sends takes to, event, data",
-		"work.c: this should be a mapping of fields, and is a number: a job takes script, files, machine, send, call, key, client, input, allow, deny, timeout, restart, memory, tags, approve, meta",
+		"work.c: this should be a mapping of fields, and is a number: a job takes script, files, machine, send, call, key, command, input, allow, deny, timeout, restart, memory, tags, approve, meta",
 		"work.d.restart: this should be a mapping of fields, and is a number: a job's restart policy takes after, limit, delay",
-		"work.d: a job writes one of script:, machine:, call:, send: and client:, and this one writes none",
+		"work.d: a job writes one of script:, machine:, call:, send: and command:, and this one writes none",
 	}
 	if lines := strings.Split(got, "\n"); len(lines) != len(want) {
 		t.Fatalf("a value that is no mapping gave:\n%s", got)
@@ -235,7 +237,7 @@ func Test_mach_unknown_or_repeated_field_is_refused(t *testing.T) {
 	}
 }
 
-func Test_mach_problem_is_one_line(t *testing.T) {
+func TestProblemIsOneLine(t *testing.T) {
 	got := problems(t, "probe: p\nvalue: \"a long prompt\\nof several lines\\nthen ${input.a +} more\"\n", nil)
 	for _, line := range strings.Split(got, "\n") {
 		if !strings.Contains(line, "value") {
@@ -247,7 +249,7 @@ func Test_mach_problem_is_one_line(t *testing.T) {
 // An alias that contains itself is refused, and so is a document whose
 // aliases make far more than it writes, at once. Aliases as people write
 // them are read.
-func Test_mach_alias_growth_is_refused(t *testing.T) {
+func Test_machine_alias_growth_is_refused(t *testing.T) {
 	bomb := func(levels int) string {
 		text := "probe: p\nvalue:\n  l0: &l0 [x,x,x,x,x,x,x,x,x,x]\n"
 		for i := 1; i < levels; i++ {
@@ -277,17 +279,17 @@ func Test_mach_alias_growth_is_refused(t *testing.T) {
 // What a definition holds is counted as it is stored: the size counted for
 // each machine is the size of the definition Store writes, its files and
 // child definitions named by their references.
-func Test_mach_definition_counted_as_stored(t *testing.T) {
+func Test_machine_definition_counted_as_stored(t *testing.T) {
 	contents := map[string]string{"a.js": "return 1", "b.js": strings.Repeat("x", 3000), "lib/c.js": "", "kid.yaml": "probe: kid\nwork:\n  one: ./a.js\n"}
 	draft, err := Parse([]byte("probe: p\nmeta: { owner: alice }\nwork:\n  a: { script: ./a.js, files: [./lib/c.js] }\n  b: ./b.js\n  kid: { machine: ./kid.yaml }\n  here: { machine: { probe: here, work: { one: ./b.js } } }\n"), files(contents))
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.OpenDirectory(t.TempDir())
+	st, err := store.Open(t.TempDir(), store.Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := draft.Store(context.Background(), st, "ctl", store.NewInstance("c", time.Now()))
+	ref, err := draft.Store(context.Background(), st, "ctl", store.NewRun("c", time.Now()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,13 +330,13 @@ func Test_mach_definition_counted_as_stored(t *testing.T) {
 	}
 }
 
-func Test_mach_unquoted_expression_gets_quoting_hint(t *testing.T) {
+func TestUnquotedExpressionGetsQuotingHint(t *testing.T) {
 	if got := problems(t, "probe: p\nwork:\n  a: { script: ./a.js, input: { n: ${input.n} } }\n", nil); !strings.Contains(got, "put it in quotes") {
 		t.Fatalf("an unquoted expression: %s", got)
 	}
 }
 
-func Test_mach_date_like_value_stays_text(t *testing.T) {
+func Test_machine_date_like_value_stays_text(t *testing.T) {
 	draft, err := Parse([]byte("probe: p\nvalue: { day: 2026-10-01, time: 12:30:00, n: 3, yes: true, none: null, text: hello }\n"), files(nil))
 	if err != nil {
 		t.Fatal(err)
@@ -347,7 +349,7 @@ func Test_mach_date_like_value_stays_text(t *testing.T) {
 	}
 }
 
-func Test_mach_stored_expression_reads_back_as_written(t *testing.T) {
+func TestStoredExpressionReadsBackAsWritten(t *testing.T) {
 	draft, err := Parse([]byte("probe: p\nvalue: \"${input.a && input.b < 3 ? '<ok>' : 'no'}\"\n"), files(nil))
 	if err != nil {
 		t.Fatal(err)
@@ -357,7 +359,7 @@ func Test_mach_stored_expression_reads_back_as_written(t *testing.T) {
 	}
 }
 
-func Test_mach_check_compiles_every_expression(t *testing.T) {
+func Test_machine_check_compiles_every_expression(t *testing.T) {
 	for src, want := range map[string]string{
 		"probe: p\nvalue: \"${input.a +}\"\n":              "value",
 		"probe: p\nvalue: { deep: [1, \"${let = 3}\"] }\n": "value.deep[1]",
@@ -463,7 +465,9 @@ work:
 		t.Fatal(err)
 	}
 	var body probeBody
-	json.Unmarshal(draft.Definition.Body, &body)
+	if err := json.Unmarshal(draft.Definition.Body, &body); err != nil {
+		t.Fatal(err)
+	}
 	job := body.Jobs["job"]
 	if job.Script != "./a.js" || job.Memory != 256<<20 || job.Timeout != "90s" || job.Restart == nil || job.Restart.Limit != 2 || len(job.Files) != 1 {
 		t.Fatalf("the job is %+v", job)
@@ -482,7 +486,7 @@ work:
 	}
 }
 
-func Test_mach_step_taken_twice_makes_the_same_names(t *testing.T) {
+func TestStepTakenTwiceMakesTheSameNames(t *testing.T) {
 	draft, err := Parse([]byte("probe: p\nwork:\n  a: { script: ./a.js, input: { r: \"${Math.random()}\", at: \"${Date.now()}\" } }\n"), files(map[string]string{"a.js": ""}))
 	if err != nil {
 		t.Fatal(err)
@@ -495,7 +499,7 @@ func Test_mach_step_taken_twice_makes_the_same_names(t *testing.T) {
 		data, _ := json.Marshal(out.Requests, json.Deterministic(true))
 		return string(data)
 	}
-	if take("s") != take("s") {
+	if first := take("s"); first != take("s") {
 		t.Fatal("the same step taken twice asked for different things")
 	}
 	if take("s") == take("other") {
@@ -518,7 +522,7 @@ func TestDurations(t *testing.T) {
 
 // A file that is not YAML names the line its problem is on, whether the
 // YAML reader's parser or its scanner found it.
-func Test_mach_not_yaml_names_its_line(t *testing.T) {
+func TestNotYAMLNamesItsLine(t *testing.T) {
 	for src, line := range map[string]string{
 		"probe: p\n# c\n# c\ninput: { days: number? }\n": "line 4:",
 		"probe: p\nmeta: [1, 2\n":                        "line 2:",

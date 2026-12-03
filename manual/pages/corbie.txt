@@ -5,10 +5,10 @@ What it is
 
 A machine is a YAML definition. It contains jobs, and it defines the control
 flow between them: which jobs run, in what order and under what conditions. A
-job is a script, a machine, a send, or a client's act. A machine is named by
-its file (`machine:`) or by its location (`call:`), a send delivers an event
-and returns nothing, and a client's act (`client:`) is one the controller
-carries out.
+job is a script, a machine or a send, or it runs a command. A machine is named
+by its file (`machine:`) or by its location (`call:`), a send delivers an event
+and returns nothing, and a job with `command:` runs one of Corbie's commands,
+which the controller carries out.
 
     # title.yaml
     flow: fetch-title
@@ -43,7 +43,7 @@ There are five types of machine. Two of them call an AI model.
   statechart   states, with transitions on events and timers
   agent        an AI model that calls tools in a loop until it answers
   decision     an AI model that answers fixed questions with probabilities
-  toolkit      tools that any machine opens and calls with a job
+  toolkit      tools with instructions; a job opens it and calls its tools
 
 In a flow each stage has a job, in a statechart a state can have one, and in
 an agent each tool is one. A decision has one job, which Corbie supplies. In

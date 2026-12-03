@@ -12,9 +12,9 @@ import (
 
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	_ "github.com/zummed/corbie/machine/flow"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -49,32 +49,18 @@ func (s *stopping) Read(ctx context.Context, name string) ([]byte, store.Mark, e
 	return s.Store.Read(ctx, name)
 }
 
-func (s *stopping) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (s *stopping) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}
-	return s.Store.List(ctx, under)
+	return s.Store.List(ctx, under, most)
 }
 
-func (s *stopping) First(ctx context.Context, under string, n int) ([]store.Listed, error) {
-	if err := s.check(); err != nil {
-		return nil, err
-	}
-	return s.Store.First(ctx, under, n)
-}
-
-func (s *stopping) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (s *stopping) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	if err := s.spend(); err != nil {
 		return false, err
 	}
 	return s.Store.Write(ctx, name, value, how)
-}
-
-func (s *stopping) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := s.spend(); err != nil {
-		return false, err
-	}
-	return s.Store.WriteFrom(ctx, name, r)
 }
 
 func (s *stopping) Copy(ctx context.Context, from, to string) (bool, error) {
@@ -123,26 +109,26 @@ func (w *world) story() string {
 	heads := append(w.list(store.Running("ctl")), w.list(store.Finished("ctl"))...)
 	byMachine := map[string]string{}
 	for _, at := range heads {
-		inst := store.InstanceOf("ctl", at)
-		if head := w.head(inst); head != nil {
-			byMachine[head.Machine] = inst
+		id := store.RunOf("ctl", at)
+		if head := w.head(id); head != nil {
+			byMachine[head.Machine] = id
 		}
 	}
 	for _, machine := range []string{"parent", "child"} {
-		inst, ok := byMachine[machine]
+		id, ok := byMachine[machine]
 		if !ok {
-			fmt.Fprintf(&b, "%s: no instance\n", machine)
+			fmt.Fprintf(&b, "%s: no run\n", machine)
 			continue
 		}
-		head := w.head(inst)
+		head := w.head(id)
 		fmt.Fprintf(&b, "%s: %s at step %d\n", machine, head.Status, head.Step)
-		for _, step := range w.steps(inst) {
+		for _, step := range w.steps(id) {
 			fmt.Fprintf(&b, "  step %d:", step.Number)
 			for _, event := range step.Events {
 				fmt.Fprintf(&b, " <-%s", event.Name)
 			}
 			for _, ask := range step.Asks {
-				if ask.Kind == instance.AskReceipt || (ask.Kind == instance.AskWake && (ask.What == "trim" || ask.What == "remove")) {
+				if ask.Kind == run.AskReceipt || (ask.Kind == run.AskWake && (ask.What == "trim" || ask.What == "remove")) {
 					continue
 				}
 				fmt.Fprintf(&b, " ->%s", ask.Kind)
@@ -167,7 +153,7 @@ func play(t *testing.T, stopAfter int64) (string, bool) {
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(stopAfter)
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 	for range 12 {
 		if _, err := w.ctrl.Pass(ctx); err != nil {
@@ -177,7 +163,7 @@ func play(t *testing.T, stopAfter int64) (string, bool) {
 	}
 	// A controller that has never run before, with only its key and the
 	// store's address.
-	w.ctrl = controller.New(w.ctl, inner)
+	w.ctrl = controller.New(w.ctl, inner, controller.Reads{})
 	w.ctrl.Now = w.clock
 	for range 8 {
 		w.settle()
@@ -216,7 +202,7 @@ func TestTwoCopiesAtOnce(t *testing.T) {
 	for round := range 20 {
 		w := newWorld(t)
 		w.submit(family, nil, nil)
-		other := controller.New(w.ctl, w.ctrl.Store)
+		other := controller.New(w.ctl, w.ctrl.Store, controller.Reads{})
 		other.Now = w.clock
 		for range 10 {
 			done := make(chan error, 2)
@@ -254,7 +240,7 @@ func (s *cutShort) spend() {
 	}
 }
 
-func (s *cutShort) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (s *cutShort) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	s.spend()
 	return s.Store.Write(ctx, name, value, how)
 }
@@ -267,20 +253,20 @@ func (s *cutShort) Copy(ctx context.Context, from, to string) (bool, error) {
 // passes runs passes that each end after a number of writes, until the run
 // has ended, and gives how many it took. The run asks for many things in
 // one step: more than one such pass can carry out.
-func passes(t *testing.T, w *world, run string, writes int64) int {
+func passes(t *testing.T, w *world, id string, writes int64) int {
 	t.Helper()
 	inner := w.ctrl.Store
 	for n := 1; n <= 400; n++ {
 		limited, end := context.WithCancel(ctx)
 		s := &cutShort{Store: inner, end: end}
 		s.left.Store(writes)
-		w.ctrl = controller.New(w.ctl, s)
+		w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 		w.ctrl.Now = w.clock
-		w.ctrl.Pass(limited)
+		_, _ = w.ctrl.Pass(limited)
 		end()
-		if head := w.head(run); head != nil && head.Status != instance.Running {
-			if head.Status != instance.Done {
-				t.Fatalf("the run ended %s: %+v", head.Status, w.latest(run).State.Error)
+		if head := w.head(id); head != nil && head.Status != run.Running {
+			if head.Status != run.Done {
+				t.Fatalf("the run ended %s: %+v", head.Status, w.latest(id).State.Error)
 			}
 			return n
 		}
@@ -300,9 +286,9 @@ func manyItems() map[string]any {
 	return map[string]any{"items": items}
 }
 
-func Test_ctl_carry_out_larger_than_a_pass_finishes(t *testing.T) {
+func Test_controller_carry_out_larger_than_a_pass_finishes(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(`
+	id := w.submit(`
 		flow: wide
 		input: { items: any }
 		stages:
@@ -320,15 +306,15 @@ func Test_ctl_carry_out_larger_than_a_pass_finishes(t *testing.T) {
 	// One step asks for three hundred children, and a pass ends after a
 	// hundred and fifty writes.
 	w.noted()
-	n := passes(t, w, run, 150)
-	if got, _ := w.latest(run).State.Output.([]any); len(got) != many {
+	n := passes(t, w, id, 150)
+	if got, _ := w.latest(id).State.Output.([]any); len(got) != many {
 		t.Fatalf("after %d passes the run gave %d results", n, len(got))
 	}
 	// The note of how far a carry-out has got is written as everything a
 	// role writes is: never whatever is there.
 	notes := 0
 	for _, op := range w.noted() {
-		if op.Name == store.Carried("ctl", run) && op.Act != store.ActRead && op.Act != store.ActDelete {
+		if op.Name == store.Carried("ctl", id) && op.Act != store.ActRead && op.Act != store.ActDelete {
 			notes++
 			if op.How == store.Overwrite {
 				t.Fatalf("the note of how far the carry-out had got was overwritten")
@@ -340,10 +326,10 @@ func Test_ctl_carry_out_larger_than_a_pass_finishes(t *testing.T) {
 	}
 }
 
-func Test_role_long_carry_out_finishes_over_several_passes(t *testing.T) {
+func TestLongCarryOutFinishesOverSeveralPasses(t *testing.T) {
 	w := newWorld(t)
 	w.enrol(w.party("r1", identity.Runner), permission.Layer{Allow: []string{"all"}}, nil)
-	run := w.submit(`
+	id := w.submit(`
 		flow: wide
 		input: { items: any }
 		stages:
@@ -357,12 +343,12 @@ func Test_role_long_carry_out_finishes_over_several_passes(t *testing.T) {
 		limited, end := context.WithCancel(ctx)
 		s := &cutShort{Store: inner, end: end}
 		s.left.Store(200)
-		w.ctrl = controller.New(w.ctl, s)
+		w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 		w.ctrl.Now = w.clock
-		w.ctrl.Pass(limited)
+		_, _ = w.ctrl.Pass(limited)
 		end()
 		if sent := len(w.list(store.Inbox("r1"))); sent == many {
-			if head := w.head(run); head == nil || head.Step != 1 {
+			if head := w.head(id); head == nil || head.Step != 1 {
 				t.Fatalf("every job is sent and the head is %+v", head)
 			}
 			break
@@ -393,18 +379,18 @@ func TestStoppedBetweenDeletesLeavesNoWake(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)
-	run := w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
+	id := w.submit(oneJob, map[string]string{"work.js": "return 1"}, nil)
 	w.settle()
 	if due := w.wakes(); len(due) != 1 {
 		t.Fatalf("the wakes are %v", due)
 	}
-	w.result(r1, run, "working", instance.Result{Attempt: 1, Status: instance.Done, Output: "in time"})
+	w.result(r1, id, "working", run.Result{Attempt: 1, Status: run.Done, Output: "in time"})
 	inner := w.ctrl.Store
 	w.afresh(keeps{inner, func(name string) bool { return strings.Contains(name, "/due.working") }})
 	if _, err := w.ctrl.Pass(ctx); err == nil {
 		t.Fatal("a pass that was stopped ended as if it had done everything")
 	}
-	if head := w.head(run); head.Status != instance.Done {
+	if head := w.head(id); head.Status != run.Done {
 		t.Fatalf("the run is %+v", head)
 	}
 	w.afresh(inner)
@@ -433,7 +419,7 @@ func (e *early) Read(ctx context.Context, name string) ([]byte, store.Mark, erro
 	return data, mk, err
 }
 
-func (e *early) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (e *early) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	// The controller's own hourly wake is not part of any step.
 	if strings.Contains(name, "/house/") {
 		return e.Store.Write(ctx, name, value, how)
@@ -441,11 +427,6 @@ func (e *early) Write(ctx context.Context, name string, value []byte, how store.
 	e.names.Store("write "+name, true)
 	e.writes.Add(1)
 	return e.Store.Write(ctx, name, value, how)
-}
-
-func (e *early) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	e.writes.Add(1)
-	return e.Store.WriteFrom(ctx, name, r)
 }
 
 func (e *early) Copy(ctx context.Context, from, to string) (bool, error) {
@@ -459,20 +440,20 @@ func (e *early) Delete(ctx context.Context, name string, how store.How) (bool, e
 	return e.Store.Delete(ctx, name, how)
 }
 
-func Test_ctl_copy_that_read_too_early_finishes_nothing(t *testing.T) {
+func Test_controller_copy_that_read_too_early_finishes_nothing(t *testing.T) {
 	w := newWorld(t)
-	run := w.submit(family, nil, nil)
+	id := w.submit(family, nil, nil)
 	// A second copy reads the start from the inbox, and before it does
 	// anything more the first copy takes the step, carries it all out and
 	// deletes the start.
 	e := &early{Store: w.ctrl.Store}
 	e.then = func() { w.pass() }
-	other := controller.New(w.ctl, e)
+	other := controller.New(w.ctl, e, controller.Reads{})
 	other.Now = w.clock
 	if _, err := other.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if head := w.head(run); head == nil || head.Step < 1 {
+	if head := w.head(id); head == nil || head.Step < 1 {
 		t.Fatalf("the first copy did not take the step: %+v", head)
 	}
 	// The second finds the step written, the head up to date and the

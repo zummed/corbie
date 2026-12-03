@@ -1,4 +1,4 @@
-# R-ctl-155: a call of a singleton is answered by its run.
+# R-controller-155: a call of a singleton is answered by its run.
 test: root.yaml
 in: .
 at: /case

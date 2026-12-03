@@ -9,8 +9,8 @@ import (
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -18,7 +18,7 @@ import (
 // written for, and only where the checks a submit is given pass at that
 // moment. A message under the name of an earlier submit, with another
 // content, records nothing.
-func Test_ctl_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
+func Test_controller_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
 	plain := "flow: plain\nstages:\n  s: { job: { script: ./one.js } }\n"
 	hashAt := func(w *world, location string) string {
 		t.Helper()
@@ -50,14 +50,14 @@ func Test_ctl_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: "/t",
-			Files: map[string]instance.SubmitFile{"/t/m": {Definition: def, Hash: "planted"}}}}
+		msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/t",
+			Files: map[string]run.SubmitFile{"/t/m": {Definition: def, Hash: "planted"}}}}
 		at := store.Message("ctl", c.Name, name)
 		data, err := c.Write(at, w.clock(), w.clock().Add(time.Minute), msg, w.ctl.Card)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := cl.Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+		if _, err := cl.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 			t.Fatal(err)
 		}
 		w.tick(10 * time.Minute)
@@ -71,10 +71,11 @@ func Test_ctl_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
 		w.enrol(c2, permission.Layer{Allow: []string{"network", "at:/t"}}, nil)
 		cl := w.clientOf(c2)
 		tree := w.tree("/t", "", map[string]string{"/t/m": plain}, map[string]string{"one.js": "return 1"})
-		name, err := cl.Submit(ctx, tree, 0)
+		sent, err := cl.Submit(ctx, tree, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
+		name := w.inboxed(c2)
 		w.settle()
 		first := hashAt(w, "/t/m")
 		// A day later the receipt is gone, and the tree's entry still names
@@ -96,7 +97,7 @@ func Test_ctl_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
 		if got := hashAt(w, "/t/m"); got != first {
 			t.Errorf("with the ceiling kept %v, a message under a used name changed the file at /t/m to %q", ceilingKept, got)
 		}
-		if r, _ := cl.Receipt(ctx, name); r == nil || r.Taken {
+		if r, _ := sent.Receipt(ctx); r == nil || r.Taken {
 			t.Errorf("with the ceiling kept %v, the reused name's receipt is %+v", ceilingKept, r)
 		}
 		if left := w.list(store.Inbox("ctl")); len(left) > 0 {
@@ -120,9 +121,9 @@ func Test_ctl_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
 		inner := w.ctrl.Store
 		s := &stopping{Store: inner}
 		s.left.Store(1)
-		w.ctrl = controller.New(w.ctl, s)
+		w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 		w.ctrl.Now = w.clock
-		w.ctrl.Pass(ctx)
+		_, _ = w.ctrl.Pass(ctx)
 		if !s.stopped.Load() || hashAt(w, "/t/m") != "" {
 			t.Fatal("the controller did not stop after the tree's entry")
 		}
@@ -130,9 +131,9 @@ func Test_ctl_submit_carried_on_only_as_entered_and_allowed(t *testing.T) {
 		if !ceilingKept {
 			w.enrol(c2, permission.Layer{Allow: []string{"network"}}, nil)
 		}
-		w.tick(instance.MessageLife + identity.ClockAllowance + time.Minute)
+		w.tick(run.MessageLife + identity.ClockAllowance + time.Minute)
 		w.settle()
-		r, _ := cl.Receipt(ctx, message)
+		r, _ := message.Receipt(ctx)
 		recorded := hashAt(w, "/t/m") != ""
 		switch {
 		case ceilingKept && (r == nil || !r.Taken || !recorded):

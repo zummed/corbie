@@ -5,14 +5,13 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"time"
 	"unicode/utf8"
 
 	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -57,28 +56,32 @@ func (e *Exported) check(prefix string) error {
 
 // Export gives the files of the tree at a prefix, which only the tree's
 // client is given. A refusal is an error.
-func (c *Client) Export(ctx context.Context, prefix string, life, interval time.Duration) (*Exported, error) {
-	if c.remote != nil {
-		out, err := c.remote.export(ctx, prefix)
-		if err != nil {
-			return nil, err
-		}
-		return out, out.check(prefix)
-	}
-	if err := c.identity(); err != nil {
-		return nil, err
-	}
-	msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: prefix, Export: true}}
-	message := c.sender.Next(c.Now())
-	if err := c.send(ctx, message, life, msg); err != nil {
-		return nil, err
-	}
-	receipt, err := c.WaitReceipt(ctx, message, life, interval)
+func (c *Client) Export(ctx context.Context, prefix string, life time.Duration) (*Exported, error) {
+	out, err := c.adapter().export(ctx, prefix, life)
 	if err != nil {
 		return nil, err
 	}
-	if !receipt.Taken || receipt.Tree == nil {
-		return nil, fmt.Errorf("%w: %s", ErrRefused, receipt.Refused)
+	return out, out.check(prefix)
+}
+
+// export asks the controller for a tree's files, then reads each from the
+// store.
+func (a storeAdapter) export(ctx context.Context, prefix string, life time.Duration) (*Exported, error) {
+	c := a.c
+	if err := c.identity(); err != nil {
+		return nil, err
+	}
+	msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: prefix, Export: true}}
+	sent, err := c.sendNamed(ctx, c.sender.Next(c.Now()), life, msg)
+	if err != nil {
+		return nil, err
+	}
+	receipt, err := sent.Wait(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if receipt.Tree == nil {
+		return nil, fmt.Errorf("the controller's answer to the export of %s holds no tree", prefix)
 	}
 	out := &Exported{Version: receipt.Tree.Version, Files: map[string][]byte{}}
 	paths := slices.Sorted(maps.Keys(receipt.Tree.Files))
@@ -93,31 +96,6 @@ func (c *Client) Export(ctx context.Context, prefix string, life, interval time.
 	}
 	for i, name := range paths {
 		out.Files[name] = contents[i]
-	}
-	return out, out.check(prefix)
-}
-
-// export asks a gateway for a tree's files.
-func (r *remote) export(ctx context.Context, prefix string) (*Exported, error) {
-	var got struct {
-		Version string                  `json:"version"`
-		Files   map[string]ExportedFile `json:"files"`
-	}
-	query := url.Values{"at": {prefix}}
-	if err := r.get(ctx, "/trees?"+query.Encode(), &got); err != nil {
-		return nil, err
-	}
-	out := &Exported{Version: got.Version, Files: map[string][]byte{}}
-	for name, file := range got.Files {
-		if file.Text != nil {
-			out.Files[name] = []byte(*file.Text)
-			continue
-		}
-		contents, err := base64.StdEncoding.DecodeString(file.Base64)
-		if err != nil {
-			return nil, fmt.Errorf("the file %s the gateway gave: %w", name, err)
-		}
-		out.Files[name] = contents
 	}
 	return out, nil
 }

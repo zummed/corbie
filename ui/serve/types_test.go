@@ -22,7 +22,7 @@ import (
 // declarations, from the Go types the UI sends, so a page's script is
 // checked against them. When the file differs, the test writes it and
 // fails, so the change is seen and committed.
-func Test_serve_types_are_what_pages_are_sent(t *testing.T) {
+func TestTypesAreWhatPagesAreSent(t *testing.T) {
 	roots := []struct {
 		name string
 		v    any

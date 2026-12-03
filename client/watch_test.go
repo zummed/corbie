@@ -54,7 +54,7 @@ func TestStandingChartIsFoundAndUsed(t *testing.T) {
 	for n := 1; n <= 2; n++ {
 		message, _ := l.Send(ctx, addressOf(t, l.Client, id), "go", map[string]any{"n": n}, 0)
 		waitFor(t, l, func([]*client.Run) string {
-			if r, _ := l.Receipt(ctx, message); r != nil && r.Acted != nil && *r.Acted {
+			if r, _ := message.Receipt(ctx); r != nil && r.Acted != nil && *r.Acted {
 				return "acted"
 			}
 			return ""
@@ -68,7 +68,9 @@ func TestStandingChartIsFoundAndUsed(t *testing.T) {
 			return ""
 		})
 	}
-	l.Send(ctx, addressOf(t, l.Client, id), "stop", nil, 0)
+	if _, err := l.Send(ctx, addressOf(t, l.Client, id), "stop", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	r := wait(t, l, id)
 	check(t, r.Status, r.Output, "done", `{"did": 2}`)
 }
@@ -86,11 +88,13 @@ func TestWatchingAListing(t *testing.T) {
 	defer stop()
 	var mu sync.Mutex
 	var told []client.Update
-	go l.Watch(watchCtx, client.Filter{Finished: true}, 20*time.Millisecond, func(u client.Update) {
-		mu.Lock()
-		told = append(told, u)
-		mu.Unlock()
-	})
+	go func() {
+		_ = l.Watch(watchCtx, client.Filter{Finished: true}, 20*time.Millisecond, func(u client.Update) {
+			mu.Lock()
+			told = append(told, u)
+			mu.Unlock()
+		})
+	}()
 	seen := func(want func([]client.Update) bool) {
 		t.Helper()
 		deadline := time.Now().Add(10 * time.Second)
@@ -116,7 +120,9 @@ func TestWatchingAListing(t *testing.T) {
 		}
 		return false
 	})
-	l.Send(ctx, addressOf(t, l.Client, first), "stop", nil, 0)
+	if _, err := l.Send(ctx, addressOf(t, l.Client, first), "stop", nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	seen(func(u []client.Update) bool {
 		for _, one := range u[2:] {
 			if one.Run != nil && one.Run.ID == first && !one.New && one.Run.Status == "done" {
@@ -178,7 +184,7 @@ func Test_client_start_receipt_found_from_run_name(t *testing.T) {
 		t.Fatalf("a refused start is shown as %+v", shown)
 	}
 	if runs, _ := l.List(ctx, client.Filter{Finished: true}); len(runs) != 0 {
-		t.Fatalf("a refused start left an instance: %+v", runs[0])
+		t.Fatalf("a refused start left a run: %+v", runs[0])
 	}
 }
 
@@ -186,7 +192,7 @@ func Test_client_start_receipt_found_from_run_name(t *testing.T) {
 // for it by; its key is never shown; and the path gives the blob.
 func TestBlobInAResult(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: files
 		stages:
 		  make: { job: { script: ./make.js } }
@@ -210,7 +216,7 @@ func TestBlobInAResult(t *testing.T) {
 	}
 	// The raw store shows no key and none of the text.
 	owner := l.Memory.As(store.Party{Kind: store.Owner})
-	names, _ := store.Names(owner.List(ctx, "controller"))
+	names, _ := store.Names(owner.List(ctx, "controller", 0))
 	for _, name := range names {
 		raw, _, _ := owner.Read(ctx, name)
 		if strings.Contains(string(raw), "the report's text") {
@@ -220,9 +226,9 @@ func TestBlobInAResult(t *testing.T) {
 }
 
 // A file named in several places is stored once in the run's record.
-func Test_client_file_named_twice_uploaded_once(t *testing.T) {
+func TestFileNamedTwiceUploadedOnce(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: shared
 		stages:
 		  a: { job: { script: ./add.js, input: { n: 1 } } }
@@ -232,7 +238,7 @@ func Test_client_file_named_twice_uploaded_once(t *testing.T) {
 	if r.Status != "done" {
 		t.Fatal(r.Error)
 	}
-	blobs, _ := store.Names(l.Memory.As(store.Party{Kind: store.Owner}).List(ctx, "controller/records/"+r.ID+"/blobs"))
+	blobs, _ := store.Names(l.Memory.As(store.Party{Kind: store.Owner}).List(ctx, "controller/records/"+r.ID+"/blobs", 0))
 	if len(blobs) != 3 { // the script, the definition, and the one the client wrote with the start
 		t.Fatalf("a script used by three stages left %d blobs in the record", len(blobs))
 	}
@@ -369,7 +375,7 @@ func Test_blob_reference_to_nothing_handed_up_opens_nothing(t *testing.T) {
 		t.Fatalf("the file beside them reads %q", text)
 	}
 	// Nothing but blobs was copied anywhere.
-	names, _ := store.Names(l.Memory.As(store.Party{Kind: store.Owner}).List(ctx, store.Records("controller")))
+	names, _ := store.Names(l.Memory.As(store.Party{Kind: store.Owner}).List(ctx, store.Records("controller"), 0))
 	for _, name := range names {
 		if strings.HasSuffix(name, "/"+path.Base(trust)) || strings.HasSuffix(name, "/passwd") {
 			t.Errorf("%s was copied as if it were a blob", name)

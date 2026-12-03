@@ -16,7 +16,7 @@ import (
 // the overview.
 func TestHelpNamesEveryFlagACommandTakes(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	overview := overview()
+	overview := own(Commands).overview()
 	for i := range Commands {
 		cmd := &Commands[i]
 		e := cmd.env(context.Background(), strings.NewReader(""), io.Discard, io.Discard)
@@ -26,7 +26,7 @@ func TestHelpNamesEveryFlagACommandTakes(t *testing.T) {
 			t.Errorf("corbie %s --help did not ask for help: %v", cmd.Name, err)
 			continue
 		}
-		help := own().helpOf(cmd)
+		help := own(Commands).helpOf(cmd)
 		e.Flags.VisitAll(func(f *flag.Flag) {
 			// The name as a whole flag: --input is not named by --input-file.
 			named := regexp.MustCompile(`--` + regexp.QuoteMeta(f.Name) + `([^a-z-]|$)`)
@@ -46,12 +46,12 @@ func TestHelpNamesEveryFlagACommandTakes(t *testing.T) {
 // the usual width, with a command's usage left to its own help.
 func TestHelpFitsATerminal(t *testing.T) {
 	t.Setenv("PATH", "")
-	texts := map[string]string{"corbie help": overview()}
+	texts := map[string]string{"corbie help": own(Commands).overview()}
 	for _, c := range Commands {
 		words := strings.Fields(c.Name)
 		for i := 1; i < len(words); i++ {
 			group := strings.Join(words[:i], " ")
-			texts["corbie "+group] = own().groupHelp(group)
+			texts["corbie "+group] = own(Commands).groupHelp(group)
 		}
 	}
 	for name, text := range texts {

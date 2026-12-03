@@ -1,4 +1,4 @@
-# R-mach-48 and R-chart-10: a failed event carries whatever output the job
+# R-machine-48 and R-statechart-10: a failed event carries whatever output the job
 # still gave, so the parent reads the failed final state's output in the
 # second round.
 test: root.yaml

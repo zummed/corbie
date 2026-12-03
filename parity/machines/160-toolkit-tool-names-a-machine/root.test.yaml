@@ -1,4 +1,4 @@
-# R-kit-09: a tool written machine: or call: takes its description and its
+# R-toolkit-09: a tool written machine: or call: takes its description and its
 # arguments from the machine it names, without the names it fixes, and runs
 # that machine with the fixed input over the arguments. Its approve: and meta:
 # are its job's, which the toolkit's hook reads with job.tool.
@@ -11,7 +11,7 @@ cases:
       output:
         open:
           instructions: ''
-          entries:
+          tools:
             - kind: tool
               name: change_file
               description: Change one file of a project.

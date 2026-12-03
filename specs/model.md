@@ -1,10 +1,23 @@
 # Models
 
-An agent's turns are calls to a model, made through the `llm` plugin. This area is that plugin and the model services behind it. The plugin has three calls: `chat` holds a conversation with a model, `decide` puts questions with fixed answers to a System One model, and `takes` says whether a service accepts a blob as content.
+An agent's turns are calls to a model, made through the `llm` plugin. This area is that plugin and the model services behind it. The plugin has three calls:
+
+```
+  chat     holds a conversation with a model
+  decide   puts questions with fixed answers to a System One model
+  takes    says whether a service accepts a blob as content
+```
 
 ## Chat
 
-A script calls a model with one call: it gives the model's name, the conversation so far, the tools on offer and what shape of answer is wanted, and gets back what the model said, the tools it asked for, why it stopped, and how many tokens were used. The conversation is a list of parts of role `user`, `assistant` or `tool`, and a part of any other role fails the call before anything is sent. A message's content and a tool's result are text, or data the plugin writes as JSON. A tool's arguments and the shape of answer are each a JSON Schema, and the plugin takes no other form. A field marked `format: blob` with no `description` is described to the model as the name of a blob as it was shown. A service that has a way of its own to hold an answer to a shape is given the shape that way, and any other is told it in the system text, and its text is given as the model wrote it, unchecked. The model's text is emitted as it arrives, a few pieces at a time, so a watcher sees a reply being written.
+A script calls a model with one call: it gives the model's name, the conversation so far, the tools on offer and what shape of answer is wanted, and gets back what the model said, the tools it asked for, why it stopped, and how many tokens were used.
+
+- The conversation is a list of parts of role `user`, `assistant` or `tool`, and a part of any other role fails the call before anything is sent.
+- A message's content and a tool's result are text, or data the plugin writes as JSON.
+- A tool's arguments and the shape of answer are each a JSON Schema, and the plugin takes no other form.
+- A field marked `format: blob` with no `description` is described to the model as the name of a blob as it was shown.
+- A service that has a way of its own to hold an answer to a shape is given the shape that way. Any other is told it in the system text, and its text is given as the model wrote it, unchecked.
+- The model's text is emitted as it arrives, a few pieces at a time, so a watcher sees a reply being written.
 
 Why the model stopped is always passed on. A reply that ended because it ran out of room is told apart from one that was finished. A reply the model refused to give, and a tool call whose arguments are not a JSON object, fail the call.
 
@@ -60,11 +73,11 @@ An agent's model is of a service that has `chat`, and a decision's of one that h
 
 ## Services
 
-Each model service is an extension, kept apart from the rest and from each other. It says which kinds of content it accepts beside text, such as images or documents, and which levels of effort it takes. A definition that asks a service for something it does not take is refused when the definition is checked. A model, and a tool of a program's own, may be named by any name.
+Each model service is an extension, kept apart from the rest and from each other. It lists the kinds of content it accepts beside text, such as images or documents, and the levels of effort it takes; a definition that asks it for anything else is refused when the definition is checked. A model, and a tool of a program's own, may be named by any name.
 
 A model's part of a definition holds what its service's models hold, and nothing else. One of a service on the web has an address and may be held to a size of reply; one of a program has neither, and has tools of its own. A field its service's models do not hold is refused when the definition is checked.
 
-There are two kinds. A service **on the web** speaks one service's way of talking, and is reached with two things: an address and a key. The address is the service's scheme, host and port, and the plugin adds the path. An address that starts `http://` sends the key over a connection that is not encrypted.
+There are two kinds. A service **on the web** speaks one service's way of talking, and is called with two things: an address and a key. The address is the service's scheme, host and port, and the plugin adds the path; an address that starts `http://` sends the key over a connection that is not encrypted.
 
 Corbie comes with four ways of talking: Anthropic's, OpenAI's two, and the System One format. Each knows where its service usually lives, so a definition that names a `claude-…` or `gpt-…` model need say nothing more. A model anywhere else that speaks one of these ways, self-hosted or offered by a cloud, is named by the way it speaks and its own address.
 
@@ -74,7 +87,7 @@ model: { name: my-model, service: openai-chat, address: https://models.example, 
 model: { name: sonnet, service: claude-code }
 ```
 
-A service that is **a program** starts that program on the runner's computer and has it write one reply. Corbie comes with one, for Claude Code. It has no address, it cannot be held to a size of reply, and its key is optional: without one, the program is signed in as the runner's user is. Its key is a key of the API, or a subscription's token (`claude setup-token` prints one), so a runner with nobody signed in on it can still use a subscription.
+A service that is **a program** starts that program on the runner's computer and has it write one reply; Corbie comes with one, for Claude Code. It has no address, it cannot be held to a size of reply, and its key is optional: without one, the program is signed in as the runner's user is. Its key is a key of the API, or a subscription's token (`claude setup-token` prints one), so a runner with nobody signed in on it can still use a subscription.
 
 ## Content beside text
 
@@ -103,4 +116,8 @@ The program names an offered tool `mcp__corbie__<name>`, and Corbie records the 
 
 ## Keys
 
-A model service's key is an ordinary secret. When an agent's definition is submitted, the client writes into each turn's permissions exactly what the turn needs: the connection to the service, and the key bound to that connection. For a model run as a program, the turn is written the start of that program in place of a connection, with the key bound to the program or, where there is none, the variable that says where the runner's user is signed in; and for each of the program's own tools that is switched on, the group it needs. A turn gets nothing else from the definition's permissions.
+A model service's key is an ordinary secret. When an agent's definition is submitted, the client writes into each turn's permissions exactly what the turn needs, and nothing else from the definition's permissions:
+
+- For a service on the web, the client writes the connection to the service, and the key bound to that connection.
+- For a model run as a program, the client writes the start of that program in place of a connection, with the key bound to the program or, where there is none, the variable that says where the runner's user is signed in.
+- For each of the program's own tools that is switched on, the client writes the group it needs.

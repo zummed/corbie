@@ -40,13 +40,13 @@ func Start(command []string, dir string, out io.Writer) (*Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer toChild.Close()
+	defer func() { _ = toChild.Close() }()
 	fromChildR, fromChild, err := os.Pipe()
 	if err != nil {
-		toChildW.Close()
+		_ = toChildW.Close()
 		return nil, err
 	}
-	defer fromChild.Close()
+	defer func() { _ = fromChild.Close() }()
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Env = []string{} // nothing of the starter's
 	cmd.Dir = dir
@@ -55,8 +55,8 @@ func Start(command []string, dir string, out io.Writer) (*Process, error) {
 	cmd.WaitDelay = Grace
 	ownGroup(cmd)
 	if err := cmd.Start(); err != nil {
-		toChildW.Close()
-		fromChildR.Close()
+		_ = toChildW.Close()
+		_ = fromChildR.Close()
 		return nil, err
 	}
 	return &Process{Cmd: cmd, Wire: &Wire{R: fromChildR, W: toChildW}, to: toChildW, from: fromChildR}, nil
@@ -69,15 +69,15 @@ func (p *Process) Kill() { killGroup(p.Cmd) }
 // printed read to its end.
 func (p *Process) Ended() {
 	killGroup(p.Cmd)
-	p.Cmd.Wait()
+	_ = p.Cmd.Wait()
 	killGroup(p.Cmd) // once more, for what started at the last moment
 }
 
 // Close ends the process and closes the starter's ends of the channel.
 func (p *Process) Close() {
 	p.Ended()
-	p.to.Close()
-	p.from.Close()
+	_ = p.to.Close()
+	_ = p.from.Close()
 }
 
 // Open is how a process started by Start begins: it takes its ends of the

@@ -10,7 +10,7 @@ import (
 )
 
 // A restart's limit and delay read as they are written.
-func Test_mach_a_restart_reads_as_written(t *testing.T) {
+func Test_machine_a_restart_reads_as_written(t *testing.T) {
 	read := func(written string) (*JobSpec, error) {
 		draft, err := Parse([]byte("probe: p\nwork:\n  a: { script: ./a.js, restart: "+written+" }\n"), Given(map[string]string{"./a.js": "return 1"}))
 		if err != nil {
@@ -63,7 +63,7 @@ func Test_mach_a_restart_reads_as_written(t *testing.T) {
 
 // A definition sent by a client that wrote it by hand is checked as a written
 // one is.
-func Test_mach_a_restart_is_checked(t *testing.T) {
+func Test_machine_a_restart_is_checked(t *testing.T) {
 	for _, bad := range []Restart{{Limit: -1, Delay: 1, Longest: 1}, {Within: -1, Limit: 1, Delay: 1, Longest: 1}, {Delay: 0, Longest: 1}, {Delay: 2, Longest: 1}, {Within: 1, Delay: 1, Longest: 1}} {
 		c := &Checker{def: &Definition{Scripts: map[string]blob.Ref{"./a.js": {}}}}
 		c.Job("work.a", &JobSpec{Script: "./a.js", Restart: &bad})
@@ -75,7 +75,7 @@ func Test_mach_a_restart_is_checked(t *testing.T) {
 
 // A delay doubles to its longest wait, and starts again once an attempt has stayed
 // up for twice that.
-func Test_mach_a_delay_doubles_and_starts_again(t *testing.T) {
+func Test_machine_a_delay_doubles_and_starts_again(t *testing.T) {
 	r := &Restart{Delay: Duration(time.Second), Longest: Duration(5 * time.Second)}
 	doubled := 0
 	var waits []time.Duration
@@ -106,7 +106,7 @@ func Test_mach_a_delay_doubles_and_starts_again(t *testing.T) {
 }
 
 // What a step's process wrote cannot give a wait of nothing or overflow it.
-func Test_mach_a_wait_takes_nothing_on_trust(t *testing.T) {
+func Test_machine_a_wait_takes_nothing_on_trust(t *testing.T) {
 	for _, r := range []Restart{{}, {Delay: -5, Longest: -5}, {Delay: 1, Longest: 1<<63 - 1}, {Delay: 1<<63 - 1, Longest: 1}} {
 		doubled := 0
 		for range 200 {

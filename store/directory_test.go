@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,14 +24,11 @@ func TestMain(m *testing.M) {
 		helper(dir, os.Getenv("CORBIE_STORE_HELPER"))
 		return
 	}
-	// The members' clocks run fast in every test: a leader is elected in a
-	// fifth of a second.
-	memberTick = 20 * time.Millisecond
 	os.Exit(m.Run())
 }
 
 func helper(dir, what string) {
-	s, _ := OpenDirectory(dir)
+	s, _ := openDirectory(dir)
 	switch what {
 	case "count":
 		// Add one to a number, only-if-unchanged, fifty times.
@@ -38,8 +36,12 @@ func helper(dir, what string) {
 			for {
 				value, mark, _ := s.Read(ctx, "n/count")
 				var n int
-				fmt.Sscan(string(value), &n)
-				if done, _ := s.Write(ctx, "n/count", fmt.Append(nil, n+1), OnlyIfUnchanged(mark)); done {
+				if value != nil {
+					if _, err := fmt.Sscan(string(value), &n); err != nil {
+						panic(err)
+					}
+				}
+				if done, _ := s.Write(ctx, "n/count", bytes.NewReader(fmt.Append(nil, n+1)), OnlyIfUnchanged(mark)); done {
 					break
 				}
 			}
@@ -47,14 +49,20 @@ func helper(dir, what string) {
 	case "write", "delete":
 		// Write or delete the one name given.
 		name := os.Getenv("CORBIE_STORE_HELPER_NAME")
+		var err error
 		if what == "write" {
-			s.Write(ctx, name, []byte("written"), Overwrite)
+			_, err = s.Write(ctx, name, strings.NewReader("written"), Overwrite)
 		} else {
-			s.Delete(ctx, name, Overwrite)
+			_, err = s.Delete(ctx, name, Overwrite)
+		}
+		if err != nil {
+			panic(err)
 		}
 	case "hold":
 		// Take the directory's lock alone, say so, and wait to be killed.
-		s.(*directory).lock(ctx, true)
+		if _, err := s.(*directory).lock(ctx, true); err != nil {
+			panic(err)
+		}
 		fmt.Println("held")
 		time.Sleep(time.Hour)
 	}
@@ -68,20 +76,20 @@ func helperCmd(dir, what string) *exec.Cmd {
 
 func newDirectory(t *testing.T) (Store, string) {
 	dir := t.TempDir()
-	s, err := OpenDirectory(dir)
+	s, err := openDirectory(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s, dir
 }
 
-func Test_store_directory_value_whole_or_absent(t *testing.T) {
+func TestDirectoryValueWholeOrAbsent(t *testing.T) {
 	s, dir := newDirectory(t)
 	a, b := bytes.Repeat([]byte("a"), 1<<20), bytes.Repeat([]byte("b"), 1<<20)
 	// The value is there before the first read, and is written over until
 	// the reading is done: so every read falls beside a write, however
 	// the two are given their turns.
-	if _, err := s.Write(ctx, "big/value", b, Overwrite); err != nil {
+	if _, err := s.Write(ctx, "big/value", bytes.NewReader(b), Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	const overwritten = 20
@@ -99,7 +107,7 @@ func Test_store_directory_value_whole_or_absent(t *testing.T) {
 			if i%2 == 1 {
 				value = b
 			}
-			if _, err := s.Write(ctx, "big/value", value, Overwrite); err != nil {
+			if _, err := s.Write(ctx, "big/value", bytes.NewReader(value), Overwrite); err != nil {
 				t.Error(err)
 				writes.Store(overwritten)
 				return
@@ -124,8 +132,10 @@ func Test_store_directory_value_whole_or_absent(t *testing.T) {
 	wg.Wait()
 
 	// A writer killed partway leaves a temporary file and the name as it was.
-	os.WriteFile(filepath.Join(dir, "big", tmpPrefix+"killed"), []byte("half"), 0o600)
-	names, err := Names(s.List(ctx, "big"))
+	if err := os.WriteFile(filepath.Join(dir, "big", tmpPrefix+"killed"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	names, err := Names(s.List(ctx, "big", 0))
 	if err != nil || !slices.Equal(names, []string{"big/value"}) {
 		t.Fatalf("listing shows %v (%v)", names, err)
 	}
@@ -145,20 +155,26 @@ func Test_store_directory_only_if_new_while_directory_comes_and_goes(t *testing.
 				return
 			default:
 			}
-			s.Write(ctx, "d/sub/churn", []byte("x"), Overwrite)
-			s.Delete(ctx, "d/sub/churn", Overwrite)
+			if _, err := s.Write(ctx, "d/sub/churn", strings.NewReader("x"), Overwrite); err != nil {
+				t.Error(err)
+			}
+			if _, err := s.Delete(ctx, "d/sub/churn", Overwrite); err != nil {
+				t.Error(err)
+			}
 		}
 	})
 	for i := range 500 {
 		name := fmt.Sprintf("d/sub/n%d", i)
-		done, err := s.Write(ctx, name, []byte("v"), OnlyIfNew)
+		done, err := s.Write(ctx, name, strings.NewReader("v"), OnlyIfNew)
 		if err != nil || !done {
 			t.Fatalf("write %s: done=%v err=%v", name, done, err)
 		}
-		if done, err := s.Write(ctx, name, []byte("w"), OnlyIfNew); err != nil || done {
+		if done, err := s.Write(ctx, name, strings.NewReader("w"), OnlyIfNew); err != nil || done {
 			t.Fatalf("second write %s: done=%v err=%v", name, done, err)
 		}
-		s.Delete(ctx, name, Overwrite)
+		if _, err := s.Delete(ctx, name, Overwrite); err != nil {
+			t.Fatal(err)
+		}
 	}
 	close(stop)
 	wg.Wait()
@@ -171,11 +187,13 @@ func Test_store_directory_write_survives_vanishing_directory_and_temporary_file(
 		taken := 0
 		tempWritten = func(tmp string) {
 			if taken++; taken <= 2 {
-				os.Remove(tmp)
-				os.Remove(filepath.Dir(tmp))
+				if err := os.Remove(tmp); err != nil {
+					t.Fatal(err)
+				}
+				_ = os.Remove(filepath.Dir(tmp))
 			}
 		}
-		done, err := s.Write(ctx, "v/sub/"+how.String(), []byte("value"), how)
+		done, err := s.Write(ctx, "v/sub/"+how.String(), strings.NewReader("value"), how)
 		tempWritten = func(string) {}
 		if err != nil || !done {
 			t.Fatalf("%s: done=%v err=%v", how, done, err)
@@ -188,13 +206,19 @@ func Test_store_directory_write_survives_vanishing_directory_and_temporary_file(
 
 func Test_store_directory_clearing_spares_temporary_file_in_use(t *testing.T) {
 	s, dir := newDirectory(t)
-	must[bool](t)(s.Write(ctx, "t/a", []byte("x"), Overwrite))
+	must[bool](t)(s.Write(ctx, "t/a", strings.NewReader("x"), Overwrite))
 	fresh := filepath.Join(dir, "t", tmpPrefix+"fresh")
 	old := filepath.Join(dir, "t", tmpPrefix+"old")
-	os.WriteFile(fresh, []byte("in use"), 0o600)
-	os.WriteFile(old, []byte("left over"), 0o600)
-	os.Chtimes(old, time.Now().Add(-2*tmpMaxAge), time.Now().Add(-2*tmpMaxAge))
-	if _, err := Names(s.List(ctx, "t")); err != nil {
+	if err := os.WriteFile(fresh, []byte("in use"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("left over"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(old, time.Now().Add(-2*tmpMaxAge), time.Now().Add(-2*tmpMaxAge)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Names(s.List(ctx, "t", 0)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(fresh); err != nil {
@@ -211,7 +235,7 @@ func Test_store_directory_list_while_names_replaced(t *testing.T) {
 	for i := range 200 {
 		name := fmt.Sprintf("l/n%03d", i)
 		want = append(want, name)
-		must[bool](t)(s.Write(ctx, name, []byte("0"), Overwrite))
+		must[bool](t)(s.Write(ctx, name, strings.NewReader("0"), Overwrite))
 	}
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -223,12 +247,14 @@ func Test_store_directory_list_while_names_replaced(t *testing.T) {
 					return
 				default:
 				}
-				s.Write(ctx, want[(i*7+w*50)%len(want)], fmt.Append(nil, i), Overwrite)
+				if _, err := s.Write(ctx, want[(i*7+w*50)%len(want)], bytes.NewReader(fmt.Append(nil, i)), Overwrite); err != nil {
+					t.Error(err)
+				}
 			}
 		})
 	}
 	for range 200 {
-		names, err := Names(s.List(ctx, "l"))
+		names, err := Names(s.List(ctx, "l", 0))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,18 +271,18 @@ func Test_store_directory_list_while_names_replaced(t *testing.T) {
 // listed with another mark.
 func Test_store_directory_listing_follows_contents(t *testing.T) {
 	s, dir := newDirectory(t)
-	must[bool](t)(s.Write(ctx, "c/x", []byte("one"), Overwrite))
+	must[bool](t)(s.Write(ctx, "c/x", strings.NewReader("one"), Overwrite))
 	file := filepath.Join(dir, "c", "x")
 	info, err := os.Stat(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := must[[]Listed](t)(s.List(ctx, "c"))
-	must[bool](t)(s.Write(ctx, "c/x", []byte("two"), Overwrite))
+	before := must[[]Listed](t)(s.List(ctx, "c", 0))
+	must[bool](t)(s.Write(ctx, "c/x", strings.NewReader("two"), Overwrite))
 	if err := os.Chtimes(file, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	after := must[[]Listed](t)(s.List(ctx, "c"))
+	after := must[[]Listed](t)(s.List(ctx, "c", 0))
 	if _, mark := read(t, s, "c/x"); len(after) != 1 || after[0].Mark != mark || after[0].Mark == before[0].Mark {
 		t.Fatalf("a value rewritten at the same size and time was listed with %v, and before with %v", after, before)
 	}
@@ -265,7 +291,7 @@ func Test_store_directory_listing_follows_contents(t *testing.T) {
 func Test_store_directory_write_not_starved_by_listings(t *testing.T) {
 	s, _ := newDirectory(t)
 	for i := range 300 {
-		must[bool](t)(s.Write(ctx, fmt.Sprintf("s/n%03d", i), []byte("0"), OnlyIfNew))
+		must[bool](t)(s.Write(ctx, fmt.Sprintf("s/n%03d", i), strings.NewReader("0"), OnlyIfNew))
 	}
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -277,7 +303,9 @@ func Test_store_directory_write_not_starved_by_listings(t *testing.T) {
 					return
 				default:
 				}
-				Names(s.List(ctx, "s"))
+				if _, err := Names(s.List(ctx, "s", 0)); err != nil {
+					t.Error(err)
+				}
 			}
 		})
 	}
@@ -285,7 +313,7 @@ func Test_store_directory_write_not_starved_by_listings(t *testing.T) {
 	deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for i := range 50 {
-		if _, err := s.Write(deadline, "s/n000", fmt.Append(nil, i), Overwrite); err != nil {
+		if _, err := s.Write(deadline, "s/n000", bytes.NewReader(fmt.Append(nil, i)), Overwrite); err != nil {
 			t.Fatalf("write %d did not get its turn: %v", i, err)
 		}
 	}
@@ -295,7 +323,7 @@ func Test_store_directory_write_not_starved_by_listings(t *testing.T) {
 
 func Test_store_directory_only_if_unchanged_across_processes(t *testing.T) {
 	s, dir := newDirectory(t)
-	must[bool](t)(s.Write(ctx, "n/count", []byte("0"), OnlyIfNew))
+	must[bool](t)(s.Write(ctx, "n/count", strings.NewReader("0"), OnlyIfNew))
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
@@ -320,7 +348,7 @@ func hold(t *testing.T, dir string) *exec.Cmd {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	buf := make([]byte, 5)
 	if _, err := out.Read(buf); err != nil || string(buf[:4]) != "held" {
 		t.Fatalf("the helper did not take the lock: %q %v", buf, err)
@@ -330,17 +358,17 @@ func hold(t *testing.T, dir string) *exec.Cmd {
 
 func Test_store_directory_wait_ends_with_deadline(t *testing.T) {
 	s, dir := newDirectory(t)
-	must[bool](t)(s.Write(ctx, "w/a", []byte("x"), Overwrite))
+	must[bool](t)(s.Write(ctx, "w/a", strings.NewReader("x"), Overwrite))
 	hold(t, dir)
 
 	// A call whose deadline has passed waits for nothing.
 	past, cancel := context.WithCancel(ctx)
 	cancel()
 	start := time.Now()
-	if _, err := s.Write(past, "w/a", []byte("y"), Overwrite); err == nil {
+	if _, err := s.Write(past, "w/a", strings.NewReader("y"), Overwrite); err == nil {
 		t.Fatal("a write past its deadline went ahead")
 	}
-	if _, err := Names(s.List(past, "w")); err == nil {
+	if _, err := Names(s.List(past, "w", 0)); err == nil {
 		t.Fatal("a listing past its deadline went ahead")
 	}
 	if time.Since(start) > time.Second {
@@ -351,7 +379,7 @@ func Test_store_directory_wait_ends_with_deadline(t *testing.T) {
 	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
 	start = time.Now()
-	if _, err := s.Write(short, "w/a", []byte("y"), Overwrite); err == nil {
+	if _, err := s.Write(short, "w/a", strings.NewReader("y"), Overwrite); err == nil {
 		t.Fatal("a write got past a lock held elsewhere")
 	}
 	if took := time.Since(start); took > 2*time.Second {
@@ -364,14 +392,14 @@ func Test_store_directory_wait_ends_with_deadline(t *testing.T) {
 
 func Test_store_directory_many_waiting_writes_few_threads(t *testing.T) {
 	s, dir := newDirectory(t)
-	must[bool](t)(s.Write(ctx, "m/a", []byte("x"), Overwrite))
+	must[bool](t)(s.Write(ctx, "m/a", strings.NewReader("x"), Overwrite))
 	holder := hold(t, dir)
 	before := threads()
 	var wg sync.WaitGroup
 	var done atomic.Int32
 	for i := range 2000 {
 		wg.Go(func() {
-			if _, err := s.Write(ctx, "m/a", fmt.Append(nil, i), Overwrite); err != nil {
+			if _, err := s.Write(ctx, "m/a", bytes.NewReader(fmt.Append(nil, i)), Overwrite); err != nil {
 				t.Error(err)
 			}
 			done.Add(1)
@@ -384,7 +412,9 @@ func Test_store_directory_many_waiting_writes_few_threads(t *testing.T) {
 	if done.Load() != 0 {
 		t.Fatal("a write got past a lock held elsewhere")
 	}
-	holder.Process.Kill()
+	if err := holder.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
 	wg.Wait()
 }
 
@@ -400,24 +430,26 @@ func threads() int {
 
 func Test_store_directory_killed_party_blocks_nobody(t *testing.T) {
 	s, dir := newDirectory(t)
-	must[bool](t)(s.Write(ctx, "k/a", []byte("x"), Overwrite))
+	must[bool](t)(s.Write(ctx, "k/a", strings.NewReader("x"), Overwrite))
 	holder := hold(t, dir)
-	holder.Process.Kill()
-	holder.Wait()
+	if err := holder.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = holder.Wait()
 	deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if _, err := s.Write(deadline, "k/a", []byte("y"), Overwrite); err != nil {
+	if _, err := s.Write(deadline, "k/a", strings.NewReader("y"), Overwrite); err != nil {
 		t.Fatal("a killed party still holds the lock:", err)
 	}
-	if _, err := Names(s.List(deadline, "k")); err != nil {
+	if _, err := Names(s.List(deadline, "k", 0)); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestDirectoryIsPlainFiles(t *testing.T) {
 	s, dir := newDirectory(t)
-	must[bool](t)(s.Write(ctx, "ctl/running/c1/i1", []byte("head"), Overwrite))
-	must[bool](t)(s.Write(ctx, "ctl/records/c1/i1/steps/00000001", []byte("step"), OnlyIfNew))
+	must[bool](t)(s.Write(ctx, "ctl/running/c1/i1", strings.NewReader("head"), Overwrite))
+	must[bool](t)(s.Write(ctx, "ctl/records/c1/i1/steps/00000001", strings.NewReader("step"), OnlyIfNew))
 	if b, err := os.ReadFile(filepath.Join(dir, "ctl", "running", "c1", "i1")); err != nil || string(b) != "head" {
 		t.Fatalf("the head is not a plain file: %q %v", b, err)
 	}
@@ -437,7 +469,7 @@ func TestDirectoryIsPlainFiles(t *testing.T) {
 
 func Test_store_directory_answered_change_is_on_disk(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenDirectory(dir)
+	s, err := openDirectory(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,12 +485,12 @@ func Test_store_directory_answered_change_is_on_disk(t *testing.T) {
 		do   func() (bool, error)
 		dir  string
 	}{
-		{"only-if-new", func() (bool, error) { return s.Write(ctx, "a/b/one", []byte("1"), OnlyIfNew) }, "a/b"},
-		{"overwrite", func() (bool, error) { return s.Write(ctx, "a/b/one", []byte("2"), Overwrite) }, "a/b"},
+		{"only-if-new", func() (bool, error) { return s.Write(ctx, "a/b/one", strings.NewReader("1"), OnlyIfNew) }, "a/b"},
+		{"overwrite", func() (bool, error) { return s.Write(ctx, "a/b/one", strings.NewReader("2"), Overwrite) }, "a/b"},
 		{"only-if-unchanged", func() (bool, error) {
-			return s.Write(ctx, "a/b/one", []byte("3"), OnlyIfUnchanged(markOf([]byte("2"))))
+			return s.Write(ctx, "a/b/one", strings.NewReader("3"), OnlyIfUnchanged(markOf([]byte("2"))))
 		}, "a/b"},
-		{"a value read from elsewhere", func() (bool, error) { return s.WriteFrom(ctx, "a/b/two", bytes.NewReader([]byte("4"))) }, "a/b"},
+		{"a value read from elsewhere", func() (bool, error) { return s.Write(ctx, "a/b/two", strings.NewReader("4"), OnlyIfNew) }, "a/b"},
 		{"copy", func() (bool, error) { return s.Copy(ctx, "a/b/one", "a/c/one") }, "a/c"},
 		// A delete that empties its directory takes the directory away:
 		// what is made safe is the one left holding the change.
@@ -480,7 +512,7 @@ func Test_store_directory_answered_change_is_on_disk(t *testing.T) {
 	}
 	// A write that changes nothing has nothing to make safe.
 	synced = nil
-	if done, err := s.Write(ctx, "a/b/one", []byte("5"), OnlyIfNew); done || err != nil || len(synced) != 0 {
+	if done, err := s.Write(ctx, "a/b/one", strings.NewReader("5"), OnlyIfNew); done || err != nil || len(synced) != 0 {
 		t.Errorf("an only-if-new write that found a value: %v %v, synced %v", done, err, synced)
 	}
 }

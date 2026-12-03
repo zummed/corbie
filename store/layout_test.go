@@ -34,9 +34,9 @@ func Test_store_wake_names_sort_by_time(t *testing.T) {
 	}
 	slices.Sort(names)
 	for i, name := range names {
-		at, instance, what, ok := ParseWake("ctl", name)
-		if !ok || !at.Equal(times[i].Truncate(time.Millisecond)) || instance != "c1/i" || what != "timer.x" {
-			t.Fatalf("wake %d is %s: %v %s %s", i, name, at, instance, what)
+		at, run, what, ok := ParseWake("ctl", name)
+		if !ok || !at.Equal(times[i].Truncate(time.Millisecond)) || run != "c1/i" || what != "timer.x" {
+			t.Fatalf("wake %d is %s: %v %s %s", i, name, at, run, what)
 		}
 	}
 }
@@ -59,8 +59,8 @@ func Test_store_message_names_sort_in_order_sent(t *testing.T) {
 
 func Test_store_no_name_is_a_path_above_another(t *testing.T) {
 	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
-	i := NewInstance("c1", now)
-	child := ChildInstance(i, now, "fetch.0")
+	i := NewRun("c1", now)
+	child := ChildRun(i, now, "fetch.0")
 	names := []string{
 		VersionName, Message("ctl", "c1", "m1"), Receipt("ctl", "c1", "m1"),
 		RunningHead("ctl", i), FinishedHead("ctl", i), RunningHead("ctl", child),
@@ -88,16 +88,16 @@ func Test_store_no_name_is_a_path_above_another(t *testing.T) {
 			}
 		}
 	}
-	if CheckInstance(i) != nil || CheckInstance(child) != nil || CheckInstance("c1/../x") == nil || CheckInstance("x") == nil {
-		t.Fatal("instance names are not checked")
+	if CheckRun(i) != nil || CheckRun(child) != nil || CheckRun("c1/../x") == nil || CheckRun("x") == nil {
+		t.Fatal("run names are not checked")
 	}
-	if InstanceClient(child) != "c1" || InstanceOf("ctl", Step("ctl", child, 4)) != child || InstanceOf("ctl", RunningHead("ctl", i)) != i {
-		t.Fatal("an instance's name does not say where it is")
+	if RunClient(child) != "c1" || RunOf("ctl", Step("ctl", child, 4)) != child || RunOf("ctl", RunningHead("ctl", i)) != i {
+		t.Fatal("a run's name does not say where it is")
 	}
-	if at, err := InstanceTime(child); err != nil || !at.Equal(now) {
-		t.Fatalf("an instance's name does not carry its time: %v %v", at, err)
+	if at, err := RunTime(child); err != nil || !at.Equal(now) {
+		t.Fatalf("a run's name does not carry its time: %v %v", at, err)
 	}
-	if ChildInstance(i, now, "fetch.0") != child || ChildInstance(i, now, "fetch.1") == child {
+	if ChildRun(i, now, "fetch.0") != child || ChildRun(i, now, "fetch.1") == child {
 		t.Fatal("a child's name does not follow from what asked for it")
 	}
 }
@@ -142,5 +142,74 @@ func Test_store_location_part_cannot_be_plus(t *testing.T) {
 	}
 	if message, ok := ReceiptMessage("ctl", Result("ctl", "c1", "m1")); !ok || message != "m1" {
 		t.Errorf("a call's result is read as of %q", message)
+	}
+}
+
+// Each reader gives back what its maker made, and ok false for a name of
+// another form, or with a part too many or too few.
+func TestReadersGiveBackWhatMakersMade(t *testing.T) {
+	if sender, message, ok := MessageOf("ctl", Message("ctl", "c1", "m1")); !ok || sender != "c1" || message != "m1" {
+		t.Errorf("a message is read as from %q, %q", sender, message)
+	}
+	for _, name := range []string{"ctl/inbox/c1", "ctl/inbox/c1/m1/x", "r1/inbox/c1/m1", "ctl/receipts/c1/m1", "ctl/inbox",
+		"ctl/inbox/c1/", "ctl/inbox//m1"} {
+		if _, _, ok := MessageOf("ctl", name); ok {
+			t.Errorf("%s is read as a message in ctl's inbox", name)
+		}
+	}
+
+	at := time.Date(2026, 10, 10, 9, 59, 59, 123456789, time.FixedZone("far", 11*3600))
+	var sender Sender
+	for _, message := range []string{sender.Next(at), JobSubmit(at, "c1/i", 3, 0)} {
+		if sent, ok := MessageTime(message); !ok || !sent.Equal(at.Truncate(time.Microsecond)) {
+			t.Errorf("%s is read as sent at %v", message, sent)
+		}
+	}
+	for _, message := range []string{"a-name-of-the-clients-own", "", "20261010T", Stamp(at) + "-abcdef", "owner-" + sender.Next(at)} {
+		if _, ok := MessageTime(message); ok {
+			t.Errorf("%q is read as carrying a time", message)
+		}
+	}
+
+	if message, ok := UploadOf("ctl", Upload("ctl", "c1", "m1", "f1")); !ok || message != "m1" {
+		t.Errorf("an upload is read as of %q", message)
+	}
+	for _, name := range []string{Uploaded("ctl", "c1", "m1"), "ctl/uploads/c1/m1/f1/x", "ctl/receipts/c1/m1/f1", "other/uploads/c1/m1/f1",
+		Uploaded("ctl", "c1", "m1") + "/", "ctl/uploads/c1//f1"} {
+		if _, ok := UploadOf("ctl", name); ok {
+			t.Errorf("%s is read as an upload", name)
+		}
+	}
+
+	if !IsReceiptBlob("ctl", ReceiptBlob("ctl", "c1", "m1", "b1")) {
+		t.Error("a receipt's blob is not read as one")
+	}
+	for _, name := range []string{Receipt("ctl", "c1", "m1"), Result("ctl", "c1", "m1"), ReceiptBlobs("ctl", "c1", "m1"),
+		"ctl/receipts/c1/m1/blobs/b1/x", "ctl/receipts/c1/m1/files/b1", "ctl/uploads/c1/m1/blobs/b1", "other/receipts/c1/m1/blobs/b1",
+		ReceiptBlobs("ctl", "c1", "m1") + "/", "ctl/receipts//m1/blobs/b1"} {
+		if IsReceiptBlob("ctl", name) {
+			t.Errorf("%s is read as a receipt's blob", name)
+		}
+	}
+	for _, name := range []string{Receipt("ctl", "c1", "m1"), Result("ctl", "c1", "m1"), ReceiptBlob("ctl", "c1", "m1", "b1")} {
+		if message, ok := ReceiptMessage("ctl", name); !ok || message != "m1" {
+			t.Errorf("%s is read as of %q", name, message)
+		}
+	}
+	for _, name := range []string{Receipts("ctl", "c1"), "ctl/receipts/c1/m1", "ctl/receipts/c1/m1/blobs/b1/x", "ctl/receipts/c1//receipt"} {
+		if _, ok := ReceiptMessage("ctl", name); ok {
+			t.Errorf("%s is read as a receipt's", name)
+		}
+	}
+	if stamped, err := ParseStamp(Stamp(at)); err != nil || !stamped.Equal(at.Truncate(time.Millisecond)) {
+		t.Errorf("%s is read as %v: %v", Stamp(at), stamped, err)
+	}
+	for _, text := range []string{"", "20261010T095959", Stamp(at) + "-x", at.Format(stampMicro)} {
+		if _, err := ParseStamp(text); err == nil {
+			t.Errorf("%q is read as a stamp", text)
+		}
+	}
+	if Uploads("ctl")+"/c1/m1" != Uploaded("ctl", "c1", "m1") {
+		t.Errorf("%s is not where every client's uploads are", Uploads("ctl"))
 	}
 }

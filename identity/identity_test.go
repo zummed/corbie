@@ -6,6 +6,7 @@ import (
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
@@ -57,7 +58,7 @@ func TestCard(t *testing.T) {
 	}
 }
 
-func Test_id_fingerprint_changes_with_either_key(t *testing.T) {
+func Test_identity_fingerprint_changes_with_either_key(t *testing.T) {
 	a := party(t, "p", Runner)
 	_, sign, _ := ed25519.GenerateKey(rand.Reader)
 	seal, _ := ecdh.X25519().GenerateKey(rand.Reader)
@@ -71,7 +72,7 @@ func Test_id_fingerprint_changes_with_either_key(t *testing.T) {
 	}
 }
 
-func Test_id_identity_file_readable_by_others_refused(t *testing.T) {
+func Test_identity_identity_file_readable_by_others_refused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runner", "identity")
 	id := party(t, "r1", Runner)
 	if err := id.Save(path); err != nil {
@@ -87,12 +88,14 @@ func Test_id_identity_file_readable_by_others_refused(t *testing.T) {
 	}
 }
 
-func Test_id_identity_file_written_whole(t *testing.T) {
+func Test_identity_identity_file_written_whole(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "identity")
 	// A party stopped while its identity was being made leaves a temporary
 	// file and nothing under the name.
-	os.WriteFile(filepath.Join(dir, ".tmp-123"), []byte(`{"name":"r1","ki`), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, ".tmp-123"), []byte(`{"name":"r1","ki`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if Exists(path) {
 		t.Fatal("half an identity is under the name")
 	}
@@ -108,14 +111,18 @@ func Test_id_identity_file_written_whole(t *testing.T) {
 	}
 }
 
-func Test_id_private_key_never_printed(t *testing.T) {
+func Test_identity_private_key_never_printed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "identity")
 	id := party(t, "r1", Runner)
-	id.Save(path)
+	if err := id.Save(path); err != nil {
+		t.Fatal(err)
+	}
 	data, _ := os.ReadFile(path)
 	secrets := []string{b64.EncodeToString(id.signKey.Seed()), b64.EncodeToString(id.sealKey.Bytes())}
 	for _, damaged := range [][]byte{data[:len(data)/2], bytes.Replace(data, []byte(`"name"`), []byte(`"nome"`), 1), append(bytes.Clone(data[:len(data)-4]), "!!}"...)} {
-		os.WriteFile(path, damaged, 0o600)
+		if err := os.WriteFile(path, damaged, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		_, err := Load(path)
 		if err == nil {
 			t.Fatal("a damaged identity file was read")
@@ -185,7 +192,7 @@ func TestSignedAndSealed(t *testing.T) {
 }
 
 // Runner B copies a result runner A wrote and files it as its own.
-func Test_id_unsigned_parts_of_message_not_believed(t *testing.T) {
+func Test_identity_unsigned_parts_of_message_not_believed(t *testing.T) {
 	ctl, a, b := party(t, "ctl", Controller), party(t, "a", Runner), party(t, "b", Runner)
 	at := "ctl/inbox/a/m1"
 	data, _ := a.Write(at, now, now.Add(time.Minute), note{"result", "x"}, ctl.Card)
@@ -211,7 +218,7 @@ func Test_id_unsigned_parts_of_message_not_believed(t *testing.T) {
 	}
 }
 
-func Test_id_signed_value_names_matched_exactly(t *testing.T) {
+func Test_identity_signed_value_names_matched_exactly(t *testing.T) {
 	ctl := party(t, "ctl", Controller)
 	sign := func(frame, body string) []byte {
 		signed := []byte(frame + "\n" + body)
@@ -235,7 +242,7 @@ func Test_id_signed_value_names_matched_exactly(t *testing.T) {
 	}
 }
 
-func Test_id_fast_receiver_clock_does_not_drop_good_messages(t *testing.T) {
+func TestFastReceiverClockDoesNotDropGoodMessages(t *testing.T) {
 	c := party(t, "c1", Client)
 	data, _ := c.Write("ctl/inbox/c1/m", now, now.Add(time.Minute), note{})
 	v, _ := Parse(data)
@@ -254,9 +261,9 @@ func Test_id_fast_receiver_clock_does_not_drop_good_messages(t *testing.T) {
 	}
 }
 
-func Test_id_removed_name_stays_reserved(t *testing.T) {
+func Test_identity_removed_name_stays_reserved(t *testing.T) {
 	ctx := context.Background()
-	s, _ := store.Open("memory:")
+	s, _ := store.Open("memory:", store.Proof{})
 	ctl := party(t, "ctl", Controller)
 	first, second := party(t, "laptop", Runner), party(t, "laptop", Runner)
 
@@ -278,8 +285,12 @@ func Test_id_removed_name_stays_reserved(t *testing.T) {
 	}
 	// Removed, the name stays on record with its key.
 	held.Removed = true
-	WriteTrust(ctx, s, ctl, *held)
-	held, _ = ReadTrust(ctx, s, ctl.Card, "laptop")
+	if err := WriteTrust(ctx, s, ctl, *held); err != nil {
+		t.Fatal(err)
+	}
+	if held, err = ReadTrust(ctx, s, ctl.Card, "laptop"); err != nil {
+		t.Fatal(err)
+	}
 	if held == nil || held.Trusted() {
 		t.Fatal("a removed party is erased or still trusted")
 	}
@@ -292,13 +303,15 @@ func Test_id_removed_name_stays_reserved(t *testing.T) {
 	}
 	// A trust value someone altered is refused.
 	raw, _, _ := s.Read(ctx, store.Trust("ctl", "laptop"))
-	s.Write(ctx, store.Trust("ctl", "laptop"), bytes.Replace(raw, []byte("gpu"), []byte("cpu"), 1), store.Overwrite)
+	if _, err := s.Write(ctx, store.Trust("ctl", "laptop"), bytes.NewReader(bytes.Replace(raw, []byte("gpu"), []byte("cpu"), 1)), store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := ReadTrust(ctx, s, ctl.Card, "laptop"); !errors.Is(err, ErrAltered) {
 		t.Fatalf("altered trust: %v", err)
 	}
 }
 
-func Test_id_replacement_does_not_inherit_ceiling(t *testing.T) {
+func Test_identity_replacement_does_not_inherit_ceiling(t *testing.T) {
 	first, second := party(t, "c1", Client), party(t, "c1", Client)
 	old := Trust{Card: first.Card, Ceiling: permission.Layer{Allow: []string{"all"}}, Tags: []string{"x"}}
 	got, err := Take(&old, second.Card, Client, true)
@@ -344,5 +357,27 @@ func TestConfigTrust(t *testing.T) {
 	}
 	if addr, _ := c.ControllerStore(); addr != "/srv/corbie" {
 		t.Fatalf("the controller's store is %q", addr)
+	}
+}
+
+// An identity's secret of some data is the same each time, differs for
+// other data, and no other identity gives it. It follows from no signature
+// the identity makes: neither of the data, nor of the data under a prefix.
+func TestSecret(t *testing.T) {
+	a, b := party(t, "ctl", Controller), party(t, "ctl", Controller)
+	one := a.Secret([]byte("one"))
+	for _, signed := range [][]byte{[]byte("one"), []byte("corbie secret 1\none")} {
+		sig := ed25519.Sign(a.signKey, signed)
+		if sum := sha256.Sum256(sig); bytes.Equal(one, sum[:]) || bytes.Equal(one, sig[:32]) {
+			t.Fatalf("the secret of one follows from the signature of %q", signed)
+		}
+	}
+	switch {
+	case len(one) != 32 || !bytes.Equal(one, a.Secret([]byte("one"))):
+		t.Fatalf("the secret of one is %x, then %x", one, a.Secret([]byte("one")))
+	case bytes.Equal(one, a.Secret([]byte("two"))):
+		t.Fatal("one and two have the same secret")
+	case bytes.Equal(one, b.Secret([]byte("one"))):
+		t.Fatal("another identity gives the same secret")
 	}
 }

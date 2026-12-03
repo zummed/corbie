@@ -17,7 +17,6 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/page"
 )
@@ -83,7 +82,7 @@ func (h *handler) mux() http.Handler {
 	mux.HandleFunc("POST /runs/at/{act}", h.atAct)
 	mux.HandleFunc("GET /runs/script.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		w.Write(script)
+		_, _ = w.Write(script)
 	})
 	mux.HandleFunc("GET /run/{who}/{stamp}", h.runPage)
 	mux.HandleFunc("GET /run/{who}/{stamp}/stream", h.runStream)
@@ -162,7 +161,7 @@ func (h *handler) listPage(w http.ResponseWriter, r *http.Request) {
 	v, _ := h.listOf(r.Context(), n)
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = "Runs", "Runs", "/runs/stream"+n.query(), "/runs/script.js"
-	page.Write(w, s, listParts(v))
+	_ = page.Write(w, s, listParts(v))
 }
 
 func (h *handler) listStream(w http.ResponseWriter, r *http.Request) {
@@ -176,7 +175,7 @@ func (h *handler) listStream(w http.ResponseWriter, r *http.Request) {
 
 func idOf(r *http.Request) (string, error) {
 	id := r.PathValue("who") + "/" + r.PathValue("stamp")
-	return id, store.CheckInstance(id)
+	return id, store.CheckRun(id)
 }
 
 func (h *handler) runPage(w http.ResponseWriter, r *http.Request) {
@@ -187,9 +186,12 @@ func (h *handler) runPage(w http.ResponseWriter, r *http.Request) {
 	}
 	var entries []client.Entry
 	if h.reads(r.Context(), id) {
-		h.Client.Record(r.Context(), id, func(e client.Entry) { entries = append(entries, e) })
+		_, err = h.Client.Record(r.Context(), id, func(e client.Entry) { entries = append(entries, e) })
 	}
-	v, err := h.runOf(r.Context(), id, entries, &reading{})
+	var v runView
+	if err == nil {
+		v, err = h.runOf(r.Context(), id, entries, &reading{})
+	}
 	if err == nil {
 		err = h.newestShown(r.Context(), &v, entries)
 	}
@@ -203,7 +205,7 @@ func (h *handler) runPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = v.Name, "Runs", "/run/"+id+"/stream", "/runs/script.js"
-	page.Write(w, s, runParts(v))
+	_ = page.Write(w, s, runParts(v))
 }
 
 // newestShown gives a run in a tree of the UI's client the drawing and the
@@ -229,7 +231,11 @@ func (h *handler) runStream(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rec := newRecord()
 	if h.reads(ctx, id) {
-		go h.Client.Follow(ctx, id, h.Interval, rec.add)
+		go func() {
+			if _, err := h.Client.Follow(ctx, id, h.Interval, rec.add); err != nil && ctx.Err() == nil {
+				rec.fail(err)
+			}
+		}()
 	}
 	changed := func() <-chan struct{} { return either(ctx, h.List.Changed(), rec.Changed()) }
 	read := &reading{}
@@ -242,6 +248,7 @@ func (h *handler) runStream(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		v.Failed = rec.failure()
 		return runParts(v), nil
 	})
 }
@@ -284,7 +291,7 @@ func (h *handler) at(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.MarshalWrite(w, s, json.Deterministic(true))
+	_ = json.MarshalWrite(w, s, json.Deterministic(true))
 }
 
 // group answers the rows of a send's or a call's group, as JSON: the row named by
@@ -323,7 +330,7 @@ func (h *handler) group(w http.ResponseWriter, r *http.Request) {
 		depth = d
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.MarshalWrite(w, traced(row.Trace, reached, byID, h.reader(ctx), at, day, depth+1), json.Deterministic(true))
+	_ = json.MarshalWrite(w, traced(row.Trace, reached, byID, h.reader(ctx), at, day, depth+1), json.Deterministic(true))
 }
 
 // titled gives the runs of the list, each run in a tree of the UI's client
@@ -477,7 +484,7 @@ func download(w http.ResponseWriter, path string, r io.Reader) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	io.Copy(w, r)
+	_, _ = io.Copy(w, r)
 }
 
 // act runs the command of an action on a run, and answers with what it
@@ -535,45 +542,65 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	io.WriteString(w, receipt(answer))
+	_, _ = io.WriteString(w, receipt(answer))
 }
 
-// refusal is what a command that failed answered: the reason its receipt
-// gives, in words, or its error as it printed it.
+// refusal is what a command that failed answered: the refusal its receipt
+// gives, in words, for a cancel at a location each run's line, or its error
+// as it printed it.
 func refusal(a page.Answer) string {
-	if said := receipt(a); strings.HasPrefix(said, "refused: ") {
-		return said
+	each, list := receipts(a)
+	switch {
+	case list && len(each) > 0:
+		return eachRun(each)
+	case len(each) == 1 && !each[0].Taken:
+		return each[0].Text()
 	}
 	return a.Error()
 }
 
-// receipt is an action's answer in words: taken, refused with the reason,
-// for an event whether the machine acted on it and the run that took it,
-// for a start the run it started, and for a cancel at a location each run
-// it cancelled.
+// receipt is an action's answer in words: taken, for an event whether the
+// machine acted on it and the run that took it, for a start the run it
+// started, and for a cancel at a location each run it cancelled, or what the
+// command said when it cancelled none.
 func receipt(a page.Answer) string {
-	var got struct {
-		ID      string `json:"id"`
-		Taken   *bool  `json:"taken"`
-		Refused string `json:"refused"`
-	}
-	var each []string
-	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &each) == nil {
-		return strings.Join(each, "; ")
-	}
-	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &got) != nil {
-		return strings.TrimSpace(a.Said + "\n" + a.Out)
-	}
-	var taken instance.Receipt
+	each, list := receipts(a)
 	switch {
-	case got.Taken == nil && got.Refused != "":
-		return "refused: " + got.Refused
-	case got.ID != "":
-		return "started " + got.ID
-	case got.Taken != nil && json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &taken) == nil:
-		return taken.Text()
+	case list && len(each) > 0:
+		return eachRun(each)
+	case list:
+		return strings.TrimSpace(a.Said)
+	case len(each) == 1 && each[0].ID != "":
+		return "started " + each[0].ID
+	case len(each) == 1:
+		return each[0].Text()
 	}
-	return strings.TrimSpace(a.Said)
+	return strings.TrimSpace(a.Said + "\n" + a.Out)
+}
+
+// receipts reads the receipts a command printed as JSON: one, with the
+// run's ID for a start, or a list of them, one for each run a cancel at a
+// location cancelled.
+func receipts(a page.Answer) (each []client.RunReceipt, list bool) {
+	out := []byte(strings.TrimSpace(a.Out))
+	if json.Unmarshal(out, &each) == nil {
+		return each, true
+	}
+	var one client.RunReceipt
+	if json.Unmarshal(out, &one) != nil || one.Receipt == nil {
+		return nil, false
+	}
+	return []client.RunReceipt{one}, false
+}
+
+// eachRun gives each run's receipt as the command prints it, its ID beside
+// its receipt in words, on one line.
+func eachRun(each []client.RunReceipt) string {
+	said := make([]string, len(each))
+	for i, r := range each {
+		said[i] = r.ID + "  " + r.Text()
+	}
+	return strings.Join(said, "; ")
 }
 
 // jsonOf reads a value typed as JSON and gives it written out again, so a

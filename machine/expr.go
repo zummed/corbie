@@ -325,7 +325,9 @@ func (e *Evaluator) start() error {
 	vm.SetTimeSource(func() time.Time { return e.time })
 	vm.SetRandSource(e.random)
 	for _, name := range []string{"eval", "Function", "Proxy", "Reflect", "WeakRef", "FinalizationRegistry", "Promise", "globalThis"} {
-		vm.GlobalObject().Delete(name)
+		if err := vm.GlobalObject().Delete(name); err != nil {
+			return err
+		}
 	}
 	v, err := vm.RunProgram(prepProgram)
 	if err != nil {
@@ -916,7 +918,7 @@ func (e *Evaluator) Duration(text string, scope Scope, place string) (Duration, 
 	}
 	d, err := ParseDuration(written)
 	if err != nil {
-		return 0, fmt.Errorf("%s: %v", place, err)
+		return 0, fmt.Errorf("%s: %w", place, err)
 	}
 	return d, nil
 }

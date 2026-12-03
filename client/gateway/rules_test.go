@@ -135,7 +135,7 @@ func (c caller) waiting(at string) string {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	return id
+	return id.Run
 }
 
 // events reads a stream to its end and gives each event's name and data.
@@ -147,7 +147,7 @@ func (c caller) events(path string) (names []string, data []map[string]any) {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
 		c.t.Fatalf("the stream %s was answered %d", path, resp.StatusCode)
 	}
@@ -196,7 +196,7 @@ output: { report: "${stages.make.output.report}" }
 
 // A path shown in an entry of a run's stream is fetched as a path in its
 // result is.
-func Test_client_gateway_blob_in_stream_entry_can_be_fetched(t *testing.T) {
+func TestGatewayBlobInStreamEntryCanBeFetched(t *testing.T) {
 	_, c := served(t)
 	id := c.start(map[string]any{"definition": makes, "files": map[string]string{"./make.js": `
 		emit("draft", { early: blobs.make("an early draft", { type: "text/markdown" }) })
@@ -219,7 +219,9 @@ func Test_client_gateway_blob_in_stream_entry_can_be_fetched(t *testing.T) {
 				t.Fatal(err)
 			}
 			text, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			if err := resp.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
 			if resp.StatusCode != 200 {
 				t.Errorf("the path %q, shown in the stream's %s, was answered %d %s", path, names[i], resp.StatusCode, text)
 				continue
@@ -280,7 +282,7 @@ func Test_client_gateway_whole_output_blob_is_fetched_by_its_path(t *testing.T) 
 
 // An input of null in a start is no input: the machine sees what it sees
 // when nothing is sent.
-func Test_client_gateway_null_input_is_no_input(t *testing.T) {
+func TestGatewayNullInputIsNoInput(t *testing.T) {
 	_, c := served(t)
 	const sees = `
 statechart: sees
@@ -328,7 +330,7 @@ func quoted(text string) string {
 
 // Two gateways on one config answer alike for one run: each reads the
 // store afresh.
-func Test_client_gateway_two_copies_answer_alike(t *testing.T) {
+func TestGatewayTwoCopiesAnswerAlike(t *testing.T) {
 	local, one := served(t)
 	two := serve(t, client.New(local.ID, local.Client.Controller, local.Store))
 	id := one.start(map[string]any{"definition": door, "labels": map[string]string{"team": "ops"}})
@@ -423,7 +425,7 @@ func Test_client_gateway_unknown_run_is_not_found(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("the stream of a run just started was answered %d", resp.StatusCode)
 	}
@@ -537,7 +539,7 @@ states:
 
 // A start with no file is JSON: the request's body is what the part start
 // of an upload form holds.
-func TestStartIsJSONWhenItHasNoFile(t *testing.T) {
+func Test_client_start_is_json_when_it_has_no_file(t *testing.T) {
 	_, c := served(t)
 	at := c.place("statechart: sees\ninitial: over\nstates:\n  over: { end: done, output: \"${input.n}\" }\n", nil)
 	status, started, text := c.send("POST", "/runs", "application/json", strings.NewReader(`{"at": "`+at+`", "input": {"n": 7}}`))
@@ -563,18 +565,18 @@ type failing struct {
 	fail chan struct{}
 }
 
-func (f failing) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (f failing) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	select {
 	case <-f.fail:
 		return nil, io.ErrUnexpectedEOF
 	default:
-		return f.Store.List(ctx, under)
+		return f.Store.List(ctx, under, most)
 	}
 }
 
 // A stream the gateway stops because a look failed carries a last message
 // named error that gives the failure.
-func TestStreamSaysWhyItStopped(t *testing.T) {
+func Test_client_stream_says_why_it_stopped(t *testing.T) {
 	mem := store.NewMemory()
 	ctl, _ := identity.New("controller", identity.Controller)
 	cli, _ := identity.New("client", identity.Client)
@@ -589,7 +591,7 @@ func TestStreamSaysWhyItStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	lines := bufio.NewReader(resp.Body)
 	if first, err := lines.ReadString('\n'); err != nil || !strings.HasPrefix(first, "event: run") {
 		t.Fatalf("the stream began %q, %v", first, err)

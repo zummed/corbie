@@ -72,11 +72,11 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	}
 	w := &web{job: job, to: to, headers: headers, signIn: signIn, trusted: trusted}
 	s := &server{way: w, name: to.Host, web: true, limit: limit}
-	job.OnEnd(func() { s.close() })
+	job.OnEnd(func() { _ = s.close() })
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
 	if err := s.agree(ctx); err != nil {
-		s.close()
+		_ = s.close()
 		return nil, s.failure(ctx, err)
 	}
 	return s.object(), nil
@@ -132,7 +132,7 @@ func (w *web) close() {
 	}
 	w.write(req, nil)
 	if _, _, body, err := w.do(req); err == nil {
-		body.Close()
+		_ = body.Close()
 	}
 }
 
@@ -169,7 +169,7 @@ func (w *web) post(ctx context.Context, m *message, headers map[string]string, s
 	if err != nil {
 		return nil, err
 	}
-	defer got.Close()
+	defer func() { _ = got.Close() }()
 	if session := header.Get("Mcp-Session-Id"); session != "" {
 		w.session = session
 	}

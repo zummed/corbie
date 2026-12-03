@@ -50,11 +50,11 @@ type state struct {
 	// Opening are the opens of the toolkits that are opened before the
 	// first turn.
 	Opening []*opening `json:"opening,omitzero"`
-	// Opened are the toolkits that are open, each a list of entries, by the
-	// list's name: an entry's name, or a list's name and the name of a
+	// Opened are the toolkits that are open, each a list of tools, by the
+	// list's name: the agent's tool's name, or a list's name and the name of a
 	// toolkit in it.
 	Opened map[string]*kit `json:"opened,omitzero"`
-	// Unoffered are the entries whose when: did not hold when the run
+	// Unoffered are the agent's tools whose when: did not hold when the run
 	// started: the model is never shown them.
 	Unoffered []string `json:"unoffered,omitzero"`
 	// Toolkits is the name of the blob that holds the list of the agent's
@@ -68,9 +68,9 @@ type state struct {
 // task is a call of a toolkit's tool that ended working, or with requests
 // for input: what a resume needs to carry it on.
 type task struct {
-	Entry string   `json:"entry"`
-	Path  []string `json:"path,omitzero"`
-	Tool  string   `json:"tool"`
+	Toolkit string   `json:"toolkit"`
+	Path    []string `json:"path,omitzero"`
+	Tool    string   `json:"tool"`
 	// Args are the arguments the model gave the call, and Sent the same
 	// with each blob's name turned into the blob, where they hold one.
 	Args any `json:"args,omitzero"`
@@ -81,33 +81,33 @@ type task struct {
 	Requests any `json:"requests,omitzero"`
 }
 
-// opening is one open of a toolkit: the list it makes, the agent's entry
-// whose job opens it, and the names that lead to it inside that entry's
+// opening is one open of a toolkit: the list it makes, the agent's tool
+// whose job opens it, and the names that lead to it inside that tool's
 // toolkit.
 type opening struct {
-	Job   string   `json:"job,omitzero"`
-	List  string   `json:"list"`
-	Entry string   `json:"entry"`
-	Path  []string `json:"path,omitzero"`
-	Done  bool     `json:"done,omitzero"`
+	Job     string   `json:"job,omitzero"`
+	List    string   `json:"list"`
+	Toolkit string   `json:"toolkit"`
+	Path    []string `json:"path,omitzero"`
+	Done    bool     `json:"done,omitzero"`
 }
 
-// kit is an open toolkit: the entries its open gave. Every job for it is
-// the job of the agent's entry it came from.
+// kit is an open toolkit: the tools its open gave. Every job for it is
+// the job of the agent's tool it came from.
 type kit struct {
-	Entry   string   `json:"entry"`
-	Path    []string `json:"path,omitzero"`
-	Entries []*entry `json:"entries,omitzero"`
-	// Stored is the blob that holds the list's entries, where the list is
-	// too large to show. Entries are then the tools the model has opened.
+	Toolkit string     `json:"toolkit"`
+	Path    []string   `json:"path,omitzero"`
+	Tools   []*kitTool `json:"tools,omitzero"`
+	// Stored is the blob that holds the list's tools, where the list is
+	// too large to show. Tools are then those the model has opened.
 	Stored any `json:"stored,omitzero"`
 	// Blob is the name of the blob that holds the names of such a list,
 	// where they are too large to show too: the model searches it.
 	Blob string `json:"blob,omitzero"`
 }
 
-// entry is one item of an open toolkit's list.
-type entry struct {
+// kitTool is one tool of an open toolkit's list.
+type kitTool struct {
 	Kind        string         `json:"kind"`
 	Name        string         `json:"name"`
 	Description string         `json:"description,omitzero"`
@@ -146,8 +146,8 @@ type call struct {
 	Open *opening `json:"open,omitzero"`
 	// Task is the task the call carries on, for a call of resume.
 	Task string `json:"task,omitzero"`
-	// Find is the entry the call opens from a list that is stored, while
-	// its job reads the entry.
+	// Find is the tool the call opens from a list that is stored, while
+	// its job reads the tool.
 	Find *finding `json:"find,omitzero"`
 	Job  string   `json:"job,omitzero"` // the job that carries it out; none if it ran nothing
 	Args any      `json:"args,omitzero"`
@@ -162,7 +162,7 @@ type call struct {
 	Large bool `json:"large,omitzero"`
 }
 
-// finding is an open from a list that is stored: the list, the entry's
+// finding is an open from a list that is stored: the list, the tool's
 // name, and what the model said, which a hook of the toolkit's open reads.
 type finding struct {
 	List string `json:"list"`
@@ -177,7 +177,7 @@ type stepper struct {
 	st   *state
 	out  *machine.StepOut
 	eval *machine.Evaluator
-	// unread says, by the entry's name, why an entry written call: with a
+	// unread says, by the tool's name, why a tool written call: with a
 	// location in full has no description and no arguments.
 	unread map[string][]string
 }
@@ -263,19 +263,19 @@ func (s *stepper) arrive(event machine.Event) (bool, error) {
 			// A toolkit that fails to open before the first turn fails the
 			// agent, as a turn does.
 			if event.Name == machine.Failed {
-				s.fail(event, place(o.Entry))
+				s.fail(event, place(o.Toolkit))
 				return true, nil
 			}
 			instructions, err := s.take(o, event.Data)
 			if err != nil {
-				s.end(&machine.Error{Status: machine.StatusError, Error: place(o.Entry) + ": " + err.Error()})
+				s.end(&machine.Error{Status: machine.StatusError, Error: place(o.Toolkit) + ": " + err.Error()})
 				return true, nil
 			}
 			if instructions != "" {
 				s.st.Next = append([]any{map[string]any{"role": "user",
 					"content": fmt.Sprintf("(the toolkit %s is open; its instructions follow)\n%s", o.List, instructions)}}, s.st.Next...)
 			}
-			if s.large(s.listed(s.st.Opened[o.List].Entries)) {
+			if s.large(s.listed(s.st.Opened[o.List].Tools)) {
 				s.list(&preview{List: o.List})
 			} else if inside := s.toolkitsIn(o.List); len(inside) > 0 {
 				s.st.Next = append(s.st.Next, map[string]any{"role": "user", "content": map[string]any{"list": o.List, "toolkits": inside, "how": howToOpen(o.List)}})
@@ -348,7 +348,7 @@ func (s *stepper) done(c *call, output any) {
 		// What opening a toolkit gives is shown to the model whole, with the
 		// toolkits its list holds. A list too large to show is stored first.
 		c.Result = instructions
-		c.Large = s.large(s.listed(s.st.Opened[c.Open.List].Entries))
+		c.Large = s.large(s.listed(s.st.Opened[c.Open.List].Tools))
 		if inside := s.toolkitsIn(c.Open.List); len(inside) > 0 && !c.Large {
 			c.Result = map[string]any{"instructions": instructions, "list": c.Open.List, "toolkits": inside, "how": howToOpen(c.Open.List)}
 		}
@@ -360,7 +360,7 @@ func (s *stepper) done(c *call, output any) {
 		}
 	case f != nil && f.kit != nil:
 		var ended bool
-		if output, ended = s.goesOn(c, &task{Entry: f.entry, Path: f.kit.Path, Tool: f.name, Args: c.Args, Sent: c.Sent}, output); !ended {
+		if output, ended = s.goesOn(c, &task{Toolkit: f.own, Path: f.kit.Path, Tool: f.name, Args: c.Args, Sent: c.Sent}, output); !ended {
 			return
 		}
 	case f != nil && f.tool.Agent:
@@ -411,18 +411,18 @@ func (s *stepper) look(p *preview, input map[string]any) {
 	s.request(machine.Request{Job: &machine.Job{Name: p.Job, Script: previewScript, Alone: true, Input: input}})
 }
 
-// list asks for the job that stores a toolkit's list: its entries as one
+// list asks for the job that stores a toolkit's list: its tools as one
 // blob, and their names for the model to choose by.
 func (s *stepper) list(p *preview) {
 	s.name(p)
 	s.request(machine.Request{Job: &machine.Job{Name: p.Job, Script: listScript, Alone: true,
-		Input: map[string]any{"entries": s.listed(s.st.Opened[p.List].Entries), "limit": float64(s.show())}}})
+		Input: map[string]any{"tools": s.listed(s.st.Opened[p.List].Tools), "limit": float64(s.show())}}})
 }
 
-// listed gives a list's entries as they are stored.
-func (s *stepper) listed(entries []*entry) []any {
+// listed gives a list's tools as they are stored.
+func (s *stepper) listed(tools []*kitTool) []any {
 	out := []any{}
-	for _, e := range entries {
+	for _, e := range tools {
 		item := map[string]any{"kind": e.Kind, "name": e.Name, "description": e.Description}
 		if e.Kind == toolkit.KindTool {
 			item["args"] = e.Args
@@ -442,17 +442,17 @@ func (s *stepper) large(list []any) bool {
 // howToSearch tells the model what to do with a list whose names are a
 // blob, and howToChoose with one whose names it is shown.
 func howToSearch(list string) string {
-	return fmt.Sprintf("search this blob with the blob tools, then call open with { list: %q, name: <an entry's name> }", list)
+	return fmt.Sprintf("search this blob with the blob tools, then call open with { list: %q, name: <a name> }", list)
 }
 
 func howToChoose(list string) string {
-	return fmt.Sprintf("call open with { list: %q, name: <an entry's name> }: a tool is offered from your next turn", list)
+	return fmt.Sprintf("call open with { list: %q, name: <a name> }: a tool is offered from your next turn, and a toolkit is opened", list)
 }
 
 // stored takes what a job stored of a list. The agent's own toolkits are
-// one blob, which the model searches. A toolkit's list is its entries as a
+// one blob, which the model searches. A toolkit's list is its tools as a
 // blob the agent keeps, and their names: shown to the model, or a blob it
-// searches. The model opens an entry by its name. A list that could not be
+// searches. The model calls open with a name. A list that could not be
 // stored is shown as a short one is.
 func (s *stepper) stored(p *preview, event machine.Event, found map[string]any) {
 	var c *call
@@ -467,21 +467,21 @@ func (s *stepper) stored(p *preview, event machine.Event, found map[string]any) 
 	if ref, searched := blob.AsRef(found["blob"]); searched {
 		p.Handle = s.named(ref)
 		s.st.Fresh = slices.DeleteFunc(s.st.Fresh, func(name string) bool { return name == p.Handle })
-		told["entries"], told["how"] = found["blob"], howToSearch(p.List)
+		told["tools"], told["how"] = found["blob"], howToSearch(p.List)
 	} else if names, shown := found["names"].([]any); shown && p.List != toolkitsList {
-		told["entries"], told["how"] = names, howToChoose(p.List)
+		told["tools"], told["how"] = names, howToChoose(p.List)
 	} else {
 		return
 	}
 	if p.List == toolkitsList {
 		s.st.Toolkits = p.Handle
 	} else {
-		entries, kept := blob.AsRef(found["entries"])
+		tools, kept := blob.AsRef(found["tools"])
 		if !kept {
 			return
 		}
 		k := s.st.Opened[p.List]
-		k.Stored, k.Blob, k.Entries = entries.Value(), p.Handle, nil
+		k.Stored, k.Blob, k.Tools = tools.Value(), p.Handle, nil
 	}
 	if c != nil {
 		told["instructions"] = c.Result
@@ -620,14 +620,15 @@ func (s *stepper) begin() error {
 		return err
 	}
 	// A conversation carried on brings the tasks still working. It is input,
-	// so a task is kept only where its entry is a toolkit that is offered.
+	// so a task is kept only where its agent's tool is a toolkit that is
+	// offered.
 	if tasks, ok := carried["tasks"].(map[string]any); ok {
 		for name, written := range tasks {
 			var t *task
 			if text, _ := json.Marshal(written); json.Unmarshal(text, &t) != nil || t == nil {
 				continue
 			}
-			if tool, ok := s.a.Tools[t.Entry]; ok && tool.Toolkit && s.offers(t.Entry) {
+			if tool, ok := s.a.Tools[t.Toolkit]; ok && tool.Toolkit && s.offers(t.Toolkit) {
 				if s.st.Tasks == nil {
 					s.st.Tasks = map[string]*task{}
 				}
@@ -637,7 +638,7 @@ func (s *stepper) begin() error {
 	}
 	// It brings the toolkits that were open too, each as the model was
 	// shown it. One is kept only where a call of open with no hook would
-	// open it: its entry is a toolkit that is offered and is not marked
+	// open it: its agent's tool is a toolkit that is offered and is not marked
 	// approve: true.
 	if lists, ok := carried["opened"].(map[string]any); ok {
 		for list, written := range lists {
@@ -645,13 +646,13 @@ func (s *stepper) begin() error {
 			if text, _ := json.Marshal(written); json.Unmarshal(text, &k) != nil || k == nil {
 				continue
 			}
-			tool, ok := s.a.Tools[k.Entry]
+			tool, ok := s.a.Tools[k.Toolkit]
 			_, shown := s.st.Handles[k.Blob]
 			_, stored := blob.AsRef(k.Stored)
-			if !ok || !tool.Toolkit || tool.Job.Approve || !s.offers(k.Entry) || k.Blob != "" && !shown || k.Stored != nil && !stored {
+			if !ok || !tool.Toolkit || tool.Job.Approve || !s.offers(k.Toolkit) || k.Blob != "" && !shown || k.Stored != nil && !stored {
 				continue
 			}
-			k.Entries = slices.DeleteFunc(k.Entries, func(e *entry) bool { return e == nil })
+			k.Tools = slices.DeleteFunc(k.Tools, func(e *kitTool) bool { return e == nil })
 			if s.st.Opened == nil {
 				s.st.Opened = map[string]*kit{}
 			}
@@ -660,10 +661,10 @@ func (s *stepper) begin() error {
 	}
 	// The list of the agent's own toolkits that the model can open is stored
 	// where it is too large to show.
-	var own []*entry
+	var own []*kitTool
 	for _, name := range sortedNames(s.a.Tools) {
 		if tool := s.a.Tools[name]; tool.Toolkit && !tool.Open && s.offers(name) {
-			own = append(own, &entry{Kind: toolkit.KindToolkit, Name: name, Description: tool.Description})
+			own = append(own, &kitTool{Kind: toolkit.KindToolkit, Name: name, Description: tool.Description})
 		}
 	}
 	if list := s.listed(own); s.large(list) {
@@ -679,11 +680,11 @@ func (s *stepper) begin() error {
 		if _, open := s.st.Opened[name]; open || !tool.Toolkit || !tool.Open || !s.offers(name) {
 			continue
 		}
-		o := &opening{Job: openTool, List: name, Entry: name}
+		o := &opening{Job: openTool, List: name, Toolkit: name}
 		if n := len(s.st.Opening); n > 0 {
 			o.Job = fmt.Sprintf("%s.%d", openTool, n)
 		}
-		job, err := s.ask(o.Entry, o.Job, map[string]any{"do": toolkit.Open}, map[string]any{"toolkit": name, "open": true})
+		job, err := s.ask(o.Toolkit, o.Job, map[string]any{"do": toolkit.Open}, map[string]any{"toolkit": name, "open": true})
 		if err != nil {
 			return err
 		}
@@ -693,7 +694,7 @@ func (s *stepper) begin() error {
 	return s.preview()
 }
 
-// offer checks the when: of each entry once, on the agent's input, and
+// offer checks the when: of each tool once, on the agent's input, and
 // keeps those that do not hold. A when: is checked once, so that every step
 // offers the model the same tools.
 func (s *stepper) offer(scope machine.Scope) error {
@@ -713,9 +714,9 @@ func (s *stepper) offer(scope machine.Scope) error {
 	return nil
 }
 
-// recorded fills in each entry written call: with a location in full from
+// recorded fills in each tool written call: with a location in full from
 // what the run read of the machine there as it started, and gives what is
-// wrong with each that cannot be filled in, by the entry's name.
+// wrong with each that cannot be filled in, by the tool's name.
 func (s *stepper) recorded() map[string][]string {
 	unread := map[string][]string{}
 	for name, tool := range s.a.Tools {
@@ -729,7 +730,7 @@ func (s *stepper) recorded() map[string][]string {
 	return unread
 }
 
-// readable says what is wrong with each entry that is offered and calls a
+// readable says what is wrong with each tool that is offered and calls a
 // location in full whose machine could not be read.
 func (s *stepper) readable() error {
 	var wrong []string
@@ -744,7 +745,7 @@ func (s *stepper) readable() error {
 	return nil
 }
 
-// offers says whether an entry of the definition is offered: its when:
+// offers says whether a tool of the definition is offered: its when:
 // held when the run started.
 func (s *stepper) offers(name string) bool { return !slices.Contains(s.st.Unoffered, name) }
 
@@ -761,8 +762,8 @@ func shownAs(list, name string) string {
 	}, name)
 }
 
-// ask gives the job that puts a request to the toolkit an entry names: the
-// entry's job, whose input is the input the entry fixes and the request.
+// ask gives the job that puts a request to the toolkit a tool names: the
+// tool's job, whose input is the input the tool fixes and the request.
 func (s *stepper) ask(name, jobName string, request, shown map[string]any) (*machine.Job, error) {
 	job, err := s.a.Tools[name].Job.Fill(s.eval, machine.Scope{"input": s.in.Input}, place(name), jobName)
 	if err != nil {
@@ -782,21 +783,21 @@ func (s *stepper) ask(name, jobName string, request, shown map[string]any) (*mac
 }
 
 // openable gives the toolkits the model can open, each as the open that
-// would open it: the agent's entries that name a toolkit and are offered,
+// would open it: the agent's tools that name a toolkit and are offered,
 // in the list toolkits, and the toolkits in each open list. One that is
 // open is opened again by the same open.
 func (s *stepper) openable() map[string]*opening {
 	out := map[string]*opening{}
 	for name, tool := range s.a.Tools {
 		if tool.Toolkit && s.offers(name) {
-			out[name] = &opening{List: name, Entry: name}
+			out[name] = &opening{List: name, Toolkit: name}
 		}
 	}
 	for list, k := range s.st.Opened {
-		for _, e := range k.Entries {
+		for _, e := range k.Tools {
 			if e.Kind == toolkit.KindToolkit {
 				as := shownAs(list, e.Name)
-				out[as] = &opening{List: as, Entry: k.Entry, Path: append(slices.Clone(k.Path), e.Name)}
+				out[as] = &opening{List: as, Toolkit: k.Toolkit, Path: append(slices.Clone(k.Path), e.Name)}
 			}
 		}
 	}
@@ -804,12 +805,12 @@ func (s *stepper) openable() map[string]*opening {
 }
 
 // told gives the toolkits the model is told it can open: those it can
-// open, but for an entry with open: true, which the agent opens before the
+// open, but for a tool with open: true, which the agent opens before the
 // first turn.
 func (s *stepper) told() map[string]*opening {
 	out := s.openable()
 	for as, o := range out {
-		if len(o.Path) == 0 && s.a.Tools[o.Entry].Open {
+		if len(o.Path) == 0 && s.a.Tools[o.Toolkit].Open {
 			delete(out, as)
 		}
 	}
@@ -820,12 +821,12 @@ func (s *stepper) told() map[string]*opening {
 // and its description.
 func (s *stepper) within(o *opening) (list, name, description string) {
 	if len(o.Path) == 0 {
-		return toolkitsList, o.Entry, s.a.Tools[o.Entry].Description
+		return toolkitsList, o.Toolkit, s.a.Tools[o.Toolkit].Description
 	}
 	name = o.Path[len(o.Path)-1]
 	for list, k := range s.st.Opened {
-		for _, e := range k.Entries {
-			if k.Entry == o.Entry && e.Kind == toolkit.KindToolkit && shownAs(list, e.Name) == o.List {
+		for _, e := range k.Tools {
+			if k.Toolkit == o.Toolkit && e.Kind == toolkit.KindToolkit && shownAs(list, e.Name) == o.List {
 				return list, name, e.Description
 			}
 		}
@@ -914,11 +915,11 @@ func (s *stepper) taken(name, shown string) string {
 	return ""
 }
 
-// asEntry reads one entry of a list, or gives nothing for what is not one.
+// asKitTool reads one tool of a list, or gives nothing for what is not one.
 // A blob among a tool's arguments is the name the model was shown.
-func asEntry(item any) *entry {
+func asKitTool(item any) *kitTool {
 	written, _ := item.(map[string]any)
-	e := &entry{}
+	e := &kitTool{}
 	e.Kind, _ = written["kind"].(string)
 	e.Name, _ = written["name"].(string)
 	e.Description, _ = written["description"].(string)
@@ -929,29 +930,29 @@ func asEntry(item any) *entry {
 	return e
 }
 
-// read takes the entry a job read from a stored list, for a call of open.
+// read takes the tool a job read from a stored list, for a call of open.
 // A tool is offered from the next turn. A toolkit is opened as any is, by
-// the job of the agent's entry.
+// the job of the agent's tool.
 func (s *stepper) read(c *call, output any) error {
 	f := c.Find
 	c.Find = nil
 	k := s.st.Opened[f.List]
-	e := asEntry(output)
+	e := asKitTool(output)
 	if e == nil || k == nil {
-		c.Error = fmt.Sprintf("there is no entry named %q in the list %q", f.Name, f.List)
+		c.Error = fmt.Sprintf("there is nothing named %q in the list %q", f.Name, f.List)
 		return nil
 	}
 	shown := shownAs(f.List, e.Name)
 	if e.Kind == toolkit.KindTool {
 		if c.Error = s.taken(e.Name, shown); c.Error == "" {
-			k.Entries = append(k.Entries, e)
-			c.Result = "Opened " + shown + ": it is offered from your next turn."
+			k.Tools = append(k.Tools, e)
+			c.Result = shown + " is offered from your next turn."
 		}
 		return nil
 	}
-	o := &opening{List: shown, Entry: k.Entry, Path: append(slices.Clone(k.Path), e.Name)}
-	tool := map[string]any{"toolkit": o.Entry, "open": true, "said": f.Said, "path": o.Path}
-	job, err := s.ask(o.Entry, c.Job, map[string]any{"do": toolkit.Open, "toolkit": o.Path}, tool)
+	o := &opening{List: shown, Toolkit: k.Toolkit, Path: append(slices.Clone(k.Path), e.Name)}
+	tool := map[string]any{"toolkit": o.Toolkit, "open": true, "said": f.Said, "path": o.Path}
+	job, err := s.ask(o.Toolkit, c.Job, map[string]any{"do": toolkit.Open, "toolkit": o.Path}, tool)
 	if err != nil {
 		return err
 	}
@@ -960,16 +961,16 @@ func (s *stepper) read(c *call, output any) error {
 	return nil
 }
 
-// take keeps the entries an open gave, as the list the open makes, and
+// take keeps the tools an open gave, as the list the open makes, and
 // gives the toolkit's instructions, or says what is wrong with the answer.
 // A tool is shown to the model under the list's name and its own.
 func (s *stepper) take(o *opening, answer any) (string, error) {
 	given, _ := answer.(map[string]any)
-	items, ok := given["entries"].([]any)
+	items, ok := given["tools"].([]any)
 	if !ok {
-		return "", fmt.Errorf("the toolkit gave no answer to an open: it answers { instructions, entries }")
+		return "", fmt.Errorf("the toolkit gave no answer to an open: it answers { instructions, tools }")
 	}
-	k := &kit{Entry: o.Entry, Path: o.Path}
+	k := &kit{Toolkit: o.Toolkit, Path: o.Path}
 	// A toolkit opened again gives its list afresh: the names its tools had
 	// are free for them. An answer that is refused leaves the list as it
 	// was.
@@ -986,9 +987,9 @@ func (s *stepper) take(o *opening, answer any) (string, error) {
 	}
 	seen := map[string]bool{}
 	for _, item := range items {
-		e := asEntry(item)
+		e := asKitTool(item)
 		if e == nil {
-			return refused(fmt.Errorf("the toolkit gave no answer to an open: an entry is { kind, name, description, args }"))
+			return refused(fmt.Errorf("the toolkit gave no answer to an open: an item of tools is { kind, name, description, args }"))
 		}
 		shown := shownAs(o.List, e.Name)
 		if e.Kind == toolkit.KindTool {
@@ -1000,7 +1001,7 @@ func (s *stepper) take(o *opening, answer any) (string, error) {
 			}
 			seen[shown] = true
 		}
-		k.Entries = append(k.Entries, e)
+		k.Tools = append(k.Tools, e)
 	}
 	s.st.Opened[o.List] = k
 	instructions, _ := given["instructions"].(string)
@@ -1011,7 +1012,7 @@ func (s *stepper) take(o *opening, answer any) (string, error) {
 // whether or not the model is offered it yet.
 func (s *stepper) has(name string) bool {
 	for list, k := range s.st.Opened {
-		for _, e := range k.Entries {
+		for _, e := range k.Tools {
 			if e.Kind == toolkit.KindTool && shownAs(list, e.Name) == name {
 				return true
 			}
@@ -1020,10 +1021,11 @@ func (s *stepper) has(name string) bool {
 	return false
 }
 
-// found is a tool the model knows by a name: an entry of the definition,
+// found is a tool the model knows by a name: a tool of the definition,
 // or a tool of an open toolkit, with the list it is in and its own name.
+// own is the agent's tool whose job runs it.
 type found struct {
-	entry       string
+	own         string
 	tool        *Tool
 	description string
 	args        map[string]any
@@ -1031,20 +1033,21 @@ type found struct {
 	name        string
 }
 
-// find gives the tool the model knows by a name: an entry that is offered
+// find gives the tool the model knows by a name: a tool of the definition
+// that is offered
 // and is one tool, or a tool of an open toolkit.
 func (s *stepper) find(name string) *found {
 	if tool, ok := s.a.Tools[name]; ok {
 		if tool.Toolkit || !s.offers(name) {
 			return nil
 		}
-		return &found{entry: name, tool: tool, description: tool.Description, args: tool.Args}
+		return &found{own: name, tool: tool, description: tool.Description, args: tool.Args}
 	}
 	for _, list := range sortedNames(s.st.Opened) {
 		k := s.st.Opened[list]
-		for _, e := range k.Entries {
+		for _, e := range k.Tools {
 			if e.Kind == toolkit.KindTool && shownAs(list, e.Name) == name {
-				return &found{entry: k.Entry, tool: s.a.Tools[k.Entry], description: e.Description, args: e.Args, kit: k, name: e.Name}
+				return &found{own: k.Toolkit, tool: s.a.Tools[k.Toolkit], description: e.Description, args: e.Args, kit: k, name: e.Name}
 			}
 		}
 	}
@@ -1052,14 +1055,14 @@ func (s *stepper) find(name string) *found {
 }
 
 // offered gives the tools the model is offered, each with its name, its
-// description and what arguments it takes: the entries that are one tool,
+// description and what arguments it takes: the agent's tools that are one,
 // the tools of each open toolkit, and the tool that opens a toolkit while
 // one is left to open. The model never sees how a tool is run or what it
 // is permitted.
 func (s *stepper) offered() []any {
 	names := slices.Collect(maps.Keys(s.a.Tools))
 	for list, k := range s.st.Opened {
-		for _, e := range k.Entries {
+		for _, e := range k.Tools {
 			if e.Kind == toolkit.KindTool {
 				names = append(names, shownAs(list, e.Name))
 			}
@@ -1186,25 +1189,25 @@ func (s *stepper) replied(data any) error {
 			}
 			return one.Tool
 		}
-		// A hook reads the call as job.tool: the toolkit's entry, the tool's
-		// own name, the arguments and what the model said.
+		// A hook reads the call as job.tool: the toolkit's name in tools:,
+		// the tool's own name, the arguments and what the model said.
 		through := func(o *kit, shown map[string]any) map[string]any {
-			shown["toolkit"], shown["said"] = o.Entry, text
+			shown["toolkit"], shown["said"] = o.Toolkit, text
 			if len(o.Path) > 0 {
 				shown["path"] = o.Path
 			}
 			return shown
 		}
 		if list, name := s.listNamed(one.Args); one.Tool == openTool && s.st.Opened[list] != nil && s.st.Opened[list].Stored != nil {
-			// An entry of a list that is stored is read from it, by a job.
+			// A tool of a list that is stored is read from it, by a job.
 			k := s.st.Opened[list]
-			if slices.ContainsFunc(k.Entries, func(e *entry) bool { return e.Name == name }) {
-				one.Done, one.Result = true, "Opened "+shownAs(list, name)+": it is offered from your next turn."
+			if slices.ContainsFunc(k.Tools, func(e *kitTool) bool { return e.Name == name }) {
+				one.Done, one.Result = true, shownAs(list, name)+" is offered from your next turn."
 				continue
 			}
 			one.Job, one.Find = named(), &finding{List: list, Name: name, Said: text}
-			s.request(machine.Request{Job: &machine.Job{Name: one.Job, Script: entryScript, Alone: true,
-				Input: map[string]any{"entries": k.Stored, "name": name}}})
+			s.request(machine.Request{Job: &machine.Job{Name: one.Job, Script: toolScript, Alone: true,
+				Input: map[string]any{"tools": k.Stored, "name": name}}})
 			continue
 		}
 		if one.Tool == openTool {
@@ -1218,7 +1221,7 @@ func (s *stepper) replied(data any) error {
 				request["toolkit"] = o.Path
 			}
 			one.Job, one.Open = named(), o
-			job, err := s.ask(o.Entry, one.Job, request, through(&kit{Entry: o.Entry, Path: o.Path}, map[string]any{"open": true}))
+			job, err := s.ask(o.Toolkit, one.Job, request, through(&kit{Toolkit: o.Toolkit, Path: o.Path}, map[string]any{"open": true}))
 			if err != nil {
 				return err
 			}
@@ -1238,7 +1241,7 @@ func (s *stepper) replied(data any) error {
 				continue
 			}
 			resumed[name] = true
-			// A resume is the call carried on: its job is the entry's, with
+			// A resume is the call carried on: its job is the agent's tool's, with
 			// the call's tool and arguments, so a hook that held the call
 			// holds the resume.
 			args := cmp.Or(t.Sent, t.Args)
@@ -1259,7 +1262,7 @@ func (s *stepper) replied(data any) error {
 				request["toolkit"] = t.Path
 			}
 			one.Job, one.Task = named(), name
-			job, err := s.ask(t.Entry, one.Job, request, through(&kit{Entry: t.Entry, Path: t.Path}, shown))
+			job, err := s.ask(t.Toolkit, one.Job, request, through(&kit{Toolkit: t.Toolkit, Path: t.Path}, shown))
 			if err != nil {
 				return err
 			}
@@ -1291,7 +1294,7 @@ func (s *stepper) replied(data any) error {
 				request["toolkit"] = f.kit.Path
 			}
 			one.Job = named()
-			job, err := s.ask(f.entry, one.Job, request, through(f.kit, map[string]any{"name": f.name, "args": given}))
+			job, err := s.ask(f.own, one.Job, request, through(f.kit, map[string]any{"name": f.name, "args": given}))
 			if err != nil {
 				return err
 			}
@@ -1313,8 +1316,8 @@ func (s *stepper) replied(data any) error {
 		if err != nil {
 			return err
 		}
-		// An entry that names a machine gives it the model's arguments as
-		// they were given, with the input the entry fixes over them.
+		// A tool that names a machine gives it the model's arguments as
+		// they were given, with the input the tool fixes over them.
 		if f.tool.Named() {
 			input := map[string]any{}
 			maps.Copy(input, args)

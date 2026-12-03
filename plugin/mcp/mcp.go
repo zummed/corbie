@@ -541,12 +541,12 @@ func (s *server) toolkit(job *plugin.Job, first any, _ plugin.Options) (any, err
 			}
 			for _, sk := range skills {
 				if _, tool := s.schemas[sk.name]; tool {
-					return nil, plugin.Errorf(plugin.Failed, "the server %s has a tool and a skill that are both named %q, and a toolkit's entries have one name each", s.name, sk.name)
+					return nil, plugin.Errorf(plugin.Failed, "the server %s has a tool and a skill that are both named %q, and the items of a toolkit's list have one name each", s.name, sk.name)
 				}
 				tools = append(tools, map[string]any{"kind": "toolkit", "name": sk.name, "description": sk.description})
 			}
 		}
-		return map[string]any{"instructions": s.instructions, "entries": tools}, nil
+		return map[string]any{"instructions": s.instructions, "tools": tools}, nil
 	case "call":
 		result, err := s.invoke(ctx, tool, args, nil, "")
 		if err != nil {
@@ -670,13 +670,13 @@ func (s *server) inSkill(ctx context.Context, name, do, tool string, args *plugi
 		if !isText {
 			return nil, plugin.Errorf(plugin.Failed, "the server %s gave a SKILL.md of the skill %q that is not text", s.name, name)
 		}
-		entries := []any{}
+		tools := []any{}
 		if len(paths) > 0 {
-			entries = append(entries, map[string]any{"kind": "tool", "name": "read", "description": "Read one of the files of the skill " + name + ".",
+			tools = append(tools, map[string]any{"kind": "tool", "name": "read", "description": "Read one of the files of the skill " + name + ".",
 				"args": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string", "enum": paths}},
 					"required": []any{"path"}, "additionalProperties": false}})
 		}
-		return map[string]any{"instructions": instructions, "entries": entries}, nil
+		return map[string]any{"instructions": instructions, "tools": tools}, nil
 	case do == "call" && tool == "read":
 		path, _ := args.Get("path").(string)
 		if !slices.Contains(paths, any(path)) {
@@ -1024,12 +1024,12 @@ Options:
   carries on. The plugin tells a server it takes requests made with a form,
   and the script gives the responses.
 - toolkit takes one of four requests:
-  { do: "open" }                             gives { instructions, entries }
+  { do: "open" }                             gives { instructions, tools }
   { do: "call", tool, args }                 gives { result }, { working, state } or { requests, state }
   { do: "resume", tool, state, responses }   gives the same three
   { do: "cancel", tool, state }              gives { result }
-  entries are the server's tools, each { kind: "tool", name, description,
-  args }. result is what call gives. state is what the toolkit's call or
+  tools holds { kind: "tool", name, description, args } for each of the
+  server's tools. result is what call gives. state is what the toolkit's call or
   resume gave, and not server.call's. responses are as for call. A
   request's said is not sent to the server.
 - A server with the Skills extension gives each skill in an open as
@@ -1112,5 +1112,5 @@ This script opens a server it starts, as a toolkit.
     allow: ["secret:NOTES_KEY@exec:notes-server"]
 
     const server = mcp.start("notes-server", { env: { NOTES_KEY: secrets.get("NOTES_KEY") } })
-    return server.toolkit({ do: "open" }).entries.map((entry) => entry.name)   // gives ["add_note", "find_notes"]
+    return server.toolkit({ do: "open" }).tools.map((tool) => tool.name)   // gives ["add_note", "find_notes"]
 `

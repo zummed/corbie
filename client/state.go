@@ -9,8 +9,8 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 )
 
 // A State is what a client that reads a run is given of the run after one
@@ -25,7 +25,7 @@ type State struct {
 	// Error is why a failed run failed, in words.
 	Error string
 	// Events are the events the step took, as its entry shows them.
-	Events []instance.Arrived
+	Events []run.Arrived
 	// Shown is a flow's stages, a statechart's active states or an agent's
 	// turn, with every blob as it is shown.
 	Shown machine.Shown
@@ -63,8 +63,8 @@ type Job struct {
 	Held bool
 	// Call is the address a call job calls, with #key at a key.
 	Call string
-	// Act is the client's act the job does.
-	Act string
+	// Command is the command the job runs.
+	Command string
 	// Runner is the runner the job was sent to.
 	Runner   string
 	Attempt  int
@@ -86,7 +86,7 @@ type Timer struct {
 func (s *State) In() []string {
 	names := slices.Clone(s.Shown.States)
 	for _, name := range slices.Sorted(maps.Keys(s.Shown.Stages)) {
-		if s.Shown.Stages[name] == instance.Running {
+		if s.Shown.Stages[name] == run.Running {
 			names = append(names, name)
 		}
 	}
@@ -98,10 +98,15 @@ func (s *State) In() []string {
 // whose steps are sealed to a key the client does not have. A client that
 // sends to a gateway, or has no identity, is given none.
 func (c *Client) Latest(ctx context.Context, id string, from int) (*State, error) {
-	if c.remote != nil || c.ID == nil {
+	return c.adapter().latest(ctx, id, from)
+}
+
+func (a storeAdapter) latest(ctx context.Context, id string, from int) (*State, error) {
+	c := a.c
+	if c.ID == nil {
 		return nil, nil
 	}
-	step, err := instance.Latest(ctx, c.Store, c.Controller, c.ID, id, from)
+	step, err := run.Latest(ctx, c.Store, c.Controller, c.ID, id, from)
 	return stateOf(step, err)
 }
 
@@ -109,16 +114,21 @@ func (c *Client) Latest(ctx context.Context, id string, from int) (*State, error
 // gives none where the record holds no such step, and for one sealed to a
 // key the client does not have.
 func (c *Client) StateAt(ctx context.Context, id string, number int) (*State, error) {
-	if c.remote != nil || c.ID == nil {
+	return c.adapter().stateAt(ctx, id, number)
+}
+
+func (a storeAdapter) stateAt(ctx context.Context, id string, number int) (*State, error) {
+	c := a.c
+	if c.ID == nil {
 		return nil, nil
 	}
-	step, err := instance.ReadStep(ctx, c.Store, c.Controller, c.ID, id, number)
+	step, err := run.ReadStep(ctx, c.Store, c.Controller, c.ID, id, number)
 	return stateOf(step, err)
 }
 
 // stateOf gives a step as a State, with every blob in what it shows as it
 // is shown.
-func stateOf(step *instance.Step, err error) (*State, error) {
+func stateOf(step *run.Step, err error) (*State, error) {
 	if errors.Is(err, identity.ErrNotForUs) {
 		return nil, nil
 	}
@@ -138,7 +148,7 @@ func stateOf(step *instance.Step, err error) (*State, error) {
 	out.Shown, out.Events = entry.Shown, entry.Events
 	for _, key := range slices.Sorted(maps.Keys(st.Jobs)) {
 		j := st.Jobs[key]
-		job := Job{Name: j.Name, Full: j.Full(), Hook: j.Hook, Held: j.Held, Act: j.Client, Runner: j.Runner, Attempt: j.Attempt, Restarts: j.Restarts,
+		job := Job{Name: j.Name, Full: j.Full(), Hook: j.Hook, Held: j.Held, Command: j.Command, Runner: j.Runner, Attempt: j.Attempt, Restarts: j.Restarts,
 			Began: j.Began, Due: j.Due, Again: j.Again}
 		if j.Call != nil {
 			job.Call = j.Call.At

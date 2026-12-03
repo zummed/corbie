@@ -29,20 +29,19 @@ func (c caller) json(method, path, body string) (int, map[string]any, string) {
 }
 
 // house is a directory of machines: a singleton, a flow with a script, a
-// file that is no machine, and a listed file the flow includes.
+// file with a problem, and a file with no type the flow includes.
 var house = map[string]string{
 	"devices/boiler.yaml": "statechart: boiler\nlifetime: singleton\ninitial: idle\nstates:\n  idle:\n    on: { stop: off }\n  off: { end: done }\n",
 	"greet.yaml":          "include: shared/base.yaml\nflow: greet\nstages:\n  say: { job: { script: ./greet.js, input: { name: \"${input.name}\" } } }\noutput: { text: \"${stages.say.output}\", from: \"${run.context}\" }\n",
 	"greet.js":            `return "hello " + input.name`,
 	"bad.yaml":            "flow: bad\nstages: 3\n",
-	".corbieignore":       "shared\n",
 	"shared/base.yaml":    "input: { name: any }\n",
 }
 
 // A submit sent to the gateway records a tree as corbie run submit records a
-// directory: each file at its location, a singleton started, a listed file
-// with no location, and a file with a problem named with what is wrong. The
-// directory the gateway read them from is gone when it answers.
+// directory: each file at its location, a singleton started, a file with no
+// type with no location and named, and a file with a problem named with what
+// is wrong. The directory the gateway read them from is gone when it answers.
 func Test_client_gateway_submits_a_tree(t *testing.T) {
 	// The directory for temporary files is a link, as it is on some systems.
 	temp := filepath.Join(t.TempDir(), "tmp")
@@ -73,6 +72,9 @@ func Test_client_gateway_submits_a_tree(t *testing.T) {
 	}
 	if problems, _ := answer["problems"].(map[string]any); len(problems) != 1 || !strings.Contains(problems["/house/bad"].(string), "stages") || strings.Contains(text, "corbie-tree-") {
 		t.Fatalf("the submit's problems are %v", answer["problems"])
+	}
+	if noType, _ := answer["no_type"].([]any); len(noType) != 1 || noType[0] != "shared/base.yaml" {
+		t.Fatalf("the submit's files with no type are %v", answer["no_type"])
 	}
 	// The singleton's start names the principal the token was given to.
 	var started map[string]any

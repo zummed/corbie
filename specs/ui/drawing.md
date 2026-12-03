@@ -35,7 +35,7 @@ When the graph changes, every card, holder and chip that stays glides to its new
 
 The pointer on a card lights its arrows and their chips, and the pointer on an arrow or a chip lights the two cards it joins. A page can light cards the same way, by their paths.
 
-Every card has one width and one corner radius: an icon for what its job is, its name, and one line for each fact about the job, such as `script: ./find.js` or `flow: people-find`, with `approve: true` where the job has it. A holder is drawn round cards: a statechart's state that holds states, an agent's tools, and each of its toolkits.
+Every card has one width and one corner radius: an icon for what its job is, its name, and one line for each fact about the job, such as `script: ./find.js` or `flow: people-find`, with `approve: true` where the job has it. A holder is drawn round cards: a statechart's state that holds states, an agent's tools and toolkits, and a toolkit's tools.
 
 A card's tooltip gives its `when:`, a tool's `description:`, and the job's limits where the definition sets them, each written as a definition writes it:
 
@@ -92,12 +92,12 @@ Which stage waits for which is the flow package's rule, which it keeps to itself
 An agent is three things, one below another, joined by two arrows.
 
 1. The model is a card, holding the model's name.
-2. Its entries are in one holder: each is a card, in the order of their names, six to a column, and each of the agent's hooks is a card below them, named as the hook is, with a dashed border where it has a `when:`. The chip on the arrow into the holder gives how many turns the agent has.
+2. Its tools and toolkits are in one holder: each is a card, in the order of their names, six to a column, and each of the agent's hooks is a card below them, named as the hook is, with a dashed border where it has a `when:`. The chip on the arrow into the holder gives how many turns the agent has.
 3. `reply` is a narrow card.
 
-- An entry with `when:` has a dashed border, and its tooltip gives the condition: `when: input.asker.scopes.includes('orders:read')`.
-- An entry written `machine:` or `call:` is the card of a job that runs or calls a machine: `machine: ./toolkits/net.yaml`, `call: people/find`. One that names a toolkit has the toolkit's icon, and its tooltip gives the toolkit's `description:`.
-- On a run, an entry that names a toolkit is marked by the jobs the run asked for through it: its opens and the calls of its tools.
+- A tool or toolkit with `when:` has a dashed border, and its tooltip gives the condition: `when: input.asker.scopes.includes('orders:read')`.
+- A tool or toolkit written `machine:` or `call:` is the card of a job that runs or calls a machine: `machine: ./toolkits/net.yaml`, `call: people/find`. A toolkit has the toolkit's icon, and its tooltip gives the toolkit's `description:`.
+- On a run, a toolkit is marked by the jobs the run asked for through it: its opens and the calls of its tools.
 - Tools that are Corbie's own, whose script begins `corbie:`, are not drawn.
 
 ## A decision
@@ -140,6 +140,8 @@ A run that ended is marked by how it ended. A stage still running when it ended 
 
 A statechart's run is followed through its steps: from the states it was in before a step, by the events the step took, to the states it is in after. A state it passed through within one step was entered, such as the state it started in and left at its first step. Where an event has rules to several states, the rule taken is the one to a state the run is in after the step.
 
-The transition the step drawn took is drawn in petrol, its chip's words too, heavier than the other arrows and over any arrow it shares a line with, or written in petrol in its card. Its arrow is drawn along its line from the state it leaves, in 0.7s, so a person sees it taken. A card's mark changes colour over 0.4s. The states a run that did not fail ended in are outlined in moss, as states it was in.
+The transition the step drawn took is drawn in petrol, its chip's words too, heavier than the other arrows and over any arrow it shares a line with, or written in petrol in its card. Its arrow is drawn along its line from the state it leaves, in 0.7s, so a person sees it taken.
+
+A card's mark changes colour over 0.4s. The states a run that did not fail ended in are outlined in moss, as states it was in.
 
 A flow's stage and a statechart's state whose job waits for a hook are outlined in amber, as held. An agent's hook is going while a tool waits for it: the tool is outlined in amber, as held, and the hook as going now. The run a hook's job started is linked from the hook's card.

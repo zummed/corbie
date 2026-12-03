@@ -197,7 +197,7 @@ func agentRefused(t *testing.T, def, want string) string {
 	return err.Error()
 }
 
-func Test_agent_bad_model_is_reported_once(t *testing.T) {
+func TestBadModelIsReportedOnce(t *testing.T) {
 	got := agentRefused(t, `
 		agent: nomodel
 		model: { name: mystery-model, secret: KEY }
@@ -322,11 +322,11 @@ func Test_agent_tool_reading_unnamed_argument_is_refused(t *testing.T) {
 
 func Test_agent_tool_cannot_take_an_agents_own_job_name(t *testing.T) {
 	for name, want := range map[string]string{
-		"turn":      `the tool "turn" has the name of a job the agent itself makes`,
-		"blob_read": `the tool "blob_read" has the name of one of the tools every agent has for blobs`,
-		"open":      `the tool "open" has a name Corbie's own tools for toolkits have`,
-		"toolkits":  `the tool "toolkits" has a name Corbie's own tools for toolkits have`,
-		"resume":    `the tool "resume" has a name Corbie's own tools for toolkits have`,
+		"turn":      `"turn" is the name of a job the agent itself makes`,
+		"blob_read": `"blob_read" is the name of one of the tools every agent has for blobs`,
+		"open":      `"open" is a name Corbie's own tools for toolkits have`,
+		"toolkits":  `"toolkits" is a name Corbie's own tools for toolkits have`,
+		"resume":    `"resume" is a name Corbie's own tools for toolkits have`,
 	} {
 		agentRefused(t, strings.Replace(agentDef("http://127.0.0.1:1", ""), "  add:\n", "  "+name+":\n", 1), want)
 	}
@@ -342,7 +342,7 @@ func Test_agent_cut_short_call_runs_nothing(t *testing.T) {
 	}
 }
 
-func Test_agent_failure_always_has_a_conversation(t *testing.T) {
+func TestFailureAlwaysHasAConversation(t *testing.T) {
 	m := newModel(t) // no replies: the first turn fails
 	l := local(t, "all")
 	r := runAgent(t, l, agentDef(m.URL, ""), scripts)
@@ -355,7 +355,7 @@ func Test_agent_failure_always_has_a_conversation(t *testing.T) {
 	}
 }
 
-func Test_agent_limit_reached_says_what_was_wrong_with_last_reply(t *testing.T) {
+func TestLimitReachedSaysWhatWasWrongWithLastReply(t *testing.T) {
 	m := newModel(t, says("not json"), says("still not json"))
 	l := local(t, "all")
 	r := runAgent(t, l, agentDef(m.URL, "limits: { turns: 2 }\n\t\treply: { answer: number }"), scripts)
@@ -825,7 +825,7 @@ func TestAgentAsATool(t *testing.T) {
 // A hook reads each call's tool by name: for a call of a toolkit's tool, the
 // entry's name as toolkit and the tool's own name, and for any other tool
 // its name and no toolkit.
-func TestAgentHookReadsTheToolOfEachCall(t *testing.T) {
+func Test_agent_hook_reads_the_tool_of_each_call(t *testing.T) {
 	both := llmstandin.Reply{Text: "let me see", Calls: []llmstandin.ToolCall{{ID: "issue", Name: "github_create_issue", Args: `{"title":"Broken"}`}, {ID: "sum", Name: "add", Args: `{"n":1}`}}}
 	m := newModel(t, both, says("done"))
 	def := strings.Replace(agentDef(m.URL, ""), "tools:\n", `hooks: { check: { before: ./check.js, when: "${job.approve}" } }
@@ -853,7 +853,7 @@ func TestAgentHookReadsTheToolOfEachCall(t *testing.T) {
 
 // An agent's reply and its tools' arguments may have a shape that leads
 // back to itself.
-func Test_agent_tree_shaped_tools_and_reply(t *testing.T) {
+func TestTreeShapedToolsAndReply(t *testing.T) {
 	const tree = `{ type: object, properties: { name: { type: string }, kids: { type: array, items: { $ref: "#" } } }, required: [name] }`
 	def := func(address string) string {
 		return strings.ReplaceAll(strings.ReplaceAll(`
@@ -887,7 +887,7 @@ func Test_agent_tree_shaped_tools_and_reply(t *testing.T) {
 
 // A toolkit whose job answers for an MCP server gives an agent the server's
 // tools: one script opens it and calls the tool the model picks.
-func TestAgentWithTheToolsOfAnMCPServer(t *testing.T) {
+func Test_agent_with_the_tools_of_an_mcp_server(t *testing.T) {
 	notes := httptest.NewServer(&standin.Server{Only: []string{"add_note", "find_notes"}})
 	t.Cleanup(notes.Close)
 	m := newModel(t, calls("c1", "notes_find_notes", `{"text": "tea"}`), says("Two notes."))
@@ -910,7 +910,7 @@ func TestAgentWithTheToolsOfAnMCPServer(t *testing.T) {
 
 // A call that an MCP server makes a task ends working, and a resume waits
 // for the task at the toolkit's location, asking the server on a timer.
-func TestAgentResumesAnMCPServersTask(t *testing.T) {
+func Test_agent_resumes_an_mcp_servers_task(t *testing.T) {
 	notes := httptest.NewServer(&standin.Server{Slow: 2})
 	t.Cleanup(notes.Close)
 	m := newModel(t, calls("c1", "notes_export_notes", `{}`), calls("c2", "resume", `{"task": "task1"}`), says("Exported."))
@@ -933,7 +933,7 @@ func TestAgentResumesAnMCPServersTask(t *testing.T) {
 
 // A skill of an MCP server is a toolkit in the server's list: the model
 // opens it, is shown its SKILL.md, and reads its other files with read.
-func TestAgentOpensASkillOfAnMCPServer(t *testing.T) {
+func Test_plugin_agent_opens_a_skill_of_an_mcp_server(t *testing.T) {
 	notes := httptest.NewServer(&standin.Server{Only: []string{"add_note"}, Skills: true})
 	t.Cleanup(notes.Close)
 	m := newModel(t, calls("c1", "open", `{"list": "notes", "name": "code-review"}`),
@@ -989,14 +989,14 @@ func Test_agent_tool_that_calls_shows_the_whole_result(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r, err := l.WaitReceipt(ctx, message, 0, client.LocalInterval); err != nil || !r.Taken {
+		if r, err := message.Wait(ctx); err != nil || !r.Taken {
 			t.Fatalf("the tree: %+v %v", r, err)
 		}
 		id, err := l.Start(ctx, client.Start{At: "/a/sums", Input: map[string]any{"question": "what is 41?"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r := wait(t, l, id); r.Status != "done" {
+		if r := wait(t, l, id.Run); r.Status != "done" {
 			t.Fatalf("the agent ended %s: %s", r.Status, r.Error)
 		}
 		shown := jsonOf(m.Calls[1])
@@ -1030,14 +1030,14 @@ func Test_agent_tool_that_sends_is_done_once_written(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := l.WaitReceipt(ctx, message, 0, client.LocalInterval); err != nil || !r.Taken {
+	if r, err := message.Wait(ctx); err != nil || !r.Taken {
 		t.Fatalf("the tree: %+v %v", r, err)
 	}
 	id, err := l.Start(ctx, client.Start{At: "/a/sums", Input: map[string]any{"question": "tell the room 41"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" || r.Output.(map[string]any)["reply"] != "told it" {
+	if r := wait(t, l, id.Run); r.Status != "done" || r.Output.(map[string]any)["reply"] != "told it" {
 		t.Fatalf("the agent ended %s: %s %v", r.Status, r.Error, r.Output)
 	}
 	if got, err := l.Show(ctx, waitForFinished(t, l, "room")); err != nil || got.Title != "room 41" || got.Status != "done" {

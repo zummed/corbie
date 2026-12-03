@@ -19,7 +19,7 @@ corbie ui client controller    acts as both; the client must trust the config's 
 Acting as no party, it is a viewer, which needs no identity: only the controller's card and the store's address. A config holds them after `corbie client trust`, or where the controller is in it.
 
 - A store another computer serves has no viewers: a UI there is started as the client.
-- On a bucket, the key in the environment, not the config, says what the UI can read.
+- On a bucket, the key in the environment, not the config, sets what the UI can read.
 
 ```
 --listen host:port    where it listens; default 127.0.0.1:8373, or a free port when that one is in use

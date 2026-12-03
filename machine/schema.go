@@ -109,7 +109,7 @@ func CompileShape(shape map[string]any) (*jsonschema.Schema, error) {
 	case errors.As(err, &outside):
 		return nil, fmt.Errorf("a $ref resolves only within its own shape, and %q is outside it", strings.TrimPrefix(outside.URL, "https://shape.invalid/"))
 	case errors.As(err, &invalid):
-		return nil, fmt.Errorf("it is not JSON Schema: %v", wrong(invalid.Err))
+		return nil, fmt.Errorf("it is not JSON Schema: %w", wrong(invalid.Err))
 	case err != nil:
 		return nil, fmt.Errorf("%s", strings.ReplaceAll(err.Error(), at, "the shape"))
 	}
@@ -173,7 +173,7 @@ func valueType(name string) string {
 	return name
 }
 
-// Input gives what an instance of a definition is started with: the input
+// Input gives what a run of a definition is started with: the input
 // it was given, with each default its shape gives filled in, checked
 // against the shape. A definition with no input: takes any input as it is.
 func Input(def *Definition, given any) (any, error) {
@@ -189,7 +189,7 @@ func Input(def *Definition, given any) (any, error) {
 	}
 	filled := withDefaults(schema, given)
 	if err := Fits(schema, filled); err != nil {
-		return given, fmt.Errorf("the input does not fit the definition's input: %v", err)
+		return given, fmt.Errorf("the input does not fit the definition's input: %w", err)
 	}
 	return filled, nil
 }

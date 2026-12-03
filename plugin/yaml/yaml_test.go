@@ -65,7 +65,7 @@ tools:
 when: 2026-10-29
 `
 
-func Test_yaml_document_as_data(t *testing.T) {
+func TestDocumentAsData(t *testing.T) {
 	doc, err := call(t, "parse", toolkit)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func Test_yaml_document_as_data(t *testing.T) {
 	}
 }
 
-func Test_yaml_not_a_document(t *testing.T) {
+func TestNotADocument(t *testing.T) {
 	for document, why := range map[string]string{
 		"a: [1, 2":           "did not find expected",
 		"a: 1\n---\nb: 2\n":  "more than one document",
@@ -119,7 +119,7 @@ func Test_yaml_not_a_document(t *testing.T) {
 
 // A tag that does not fit its value is refused, and a tag that is not one of
 // the five is ignored.
-func Test_yaml_tags(t *testing.T) {
+func TestTagThatDoesNotFitItsValueIsRefused(t *testing.T) {
 	for document, why := range map[string]string{
 		"a: !!int abc":       `line 1: the tag !!int does not fit the value "abc"`,
 		"a: 1\nb: !!float x": `line 2: the tag !!float does not fit the value "x"`,
@@ -138,7 +138,7 @@ func Test_yaml_tags(t *testing.T) {
 	}
 }
 
-func Test_yaml_write(t *testing.T) {
+func TestWriteSortsKeysAndRefusesWhatIsNotData(t *testing.T) {
 	out, err := call(t, "write", map[string]any{"name": "tea", "sizes": []any{1.0, 2.5}, "hot": "true", "none": nil, "deep": map[string]any{"b": "x", "a": "w"}})
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func Test_yaml_write(t *testing.T) {
 
 // A map is written with its keys in the order the script wrote them, at
 // every depth, and reads back in that order.
-func Test_plug_map_written_out_in_its_order(t *testing.T) {
+func Test_plugin_map_written_out_in_its_order(t *testing.T) {
 	data := plugin.NewOrdered().Set("name", "tea").Set("sizes", []any{1.0, 2.0}).Set("hot", "true").
 		Set("deep", plugin.NewOrdered().Set("b", "x").Set("a", "w"))
 	out, err := call(t, "write", data)

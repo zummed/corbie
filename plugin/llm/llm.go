@@ -515,7 +515,7 @@ func (svc *web) send(ctx context.Context, job *plugin.Job, address string, key a
 		return nil, plugin.Errorf(plugin.Refused, "the model service could not be reached: %v", errors.Unwrap(err))
 	}
 	if resp.StatusCode != 200 {
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, plugin.Errorf(plugin.Refused, "the model service answered %d: %s", resp.StatusCode, clip(job.Mask(string(data))))
 	}
@@ -540,7 +540,7 @@ func (svc *web) chat(job *plugin.Job, c *Call) (*Reply, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	answer, err := arriving(job, svc, body)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, plugin.Errorf(plugin.TimedOut, "the model did not finish its answer within %s", c.Limit)
@@ -560,7 +560,7 @@ func (svc *web) decide(job *plugin.Job, q *Questions) (*Answers, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(body, 64<<20))
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, plugin.Errorf(plugin.TimedOut, "the model did not finish its answer within %s", q.Limit)
@@ -589,7 +589,6 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 	whole := map[string]any{}
 	complete, events := false, 0
 	said := job.Telling("text")
-	defer said.End()
 	in := bufio.NewReader(io.LimitReader(body, 64<<20))
 	var data []string
 	for {
@@ -611,7 +610,9 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 				if err != nil {
 					return nil, err
 				}
-				said.Add(text)
+				if err := said.Add(text); err != nil {
+					return nil, err
+				}
 				complete = complete || done
 			}
 		}
@@ -624,6 +625,9 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 			}
 			return nil, plugin.Errorf(plugin.Refused, "the model's answer could not be read: %v", readErr)
 		}
+	}
+	if err := said.End(); err != nil {
+		return nil, err
 	}
 	if events == 0 {
 		return nil, plugin.Errorf(plugin.Refused, "the model service's answer is not an event stream")

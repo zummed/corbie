@@ -37,7 +37,7 @@ func init() { Register(astray{}) }
 // that reads a field the shape does not name, reads one as another kind
 // than the shape gives it, or leaves one the shape names unread, is a
 // fault of Corbie's that the first definition read brings out.
-func Test_mach_reader_reads_exactly_what_its_shape_names(t *testing.T) {
+func Test_machine_reader_reads_exactly_what_its_shape_names(t *testing.T) {
 	got := problems(t, "astray: a\n", nil)
 	for _, want := range []string{
 		`unnamed: Corbie reads a field "unnamed" here that its own account of a machine gone astray does not name`,
@@ -58,7 +58,7 @@ func Test_mach_reader_reads_exactly_what_its_shape_names(t *testing.T) {
 // What a definition of a type may hold is given whole: its type and name
 // field and what every type takes, the type's own, and each mapping's shape
 // once, by its name, so that a shape that holds itself is still finite.
-func Test_mach_a_type_is_described_by_what_its_reader_reads(t *testing.T) {
+func TestATypeIsDescribedByWhatItsReaderReads(t *testing.T) {
 	d, ok := Describe("probe")
 	if !ok {
 		t.Fatal("the probe is not described")
@@ -110,7 +110,9 @@ func TestShapeMayLeadBackToItself(t *testing.T) {
 		}
 	}
 	var shape map[string]any
-	json.Unmarshal([]byte(tree), &shape)
+	if err := json.Unmarshal([]byte(tree), &shape); err != nil {
+		t.Fatal(err)
+	}
 	schema, err := CompileShape(shape)
 	if err != nil {
 		t.Fatal(err)

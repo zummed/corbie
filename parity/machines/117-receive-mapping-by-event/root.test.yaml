@@ -1,4 +1,4 @@
-# R-ctl-120, R-mach-156: a receive: mapping lists the senders of each event by
+# R-controller-120, R-machine-156: a receive: mapping lists the senders of each event by
 # its name.
 test: root.yaml
 in: .

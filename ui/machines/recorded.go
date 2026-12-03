@@ -34,7 +34,7 @@ type location struct {
 
 // trees reads every tree the controller recorded, by prefix.
 func trees(ctx context.Context, s store.Store, ctl *identity.Identity) ([]tree, error) {
-	names, err := store.Names(s.List(ctx, store.Locations(ctl.Name)))
+	names, err := store.Names(s.List(ctx, store.Locations(ctl.Name), 0))
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func (c *indexed) current(ctx context.Context) (*index, error) {
 	sum := sha256.New()
 	for _, t := range found {
 		l := listed{Prefix: t.Prefix, Client: t.Client, Directory: t.Directory}
-		fmt.Fprintf(sum, "%q %q %q\n", t.Prefix, t.Client, t.Directory)
+		_, _ = fmt.Fprintf(sum, "%q %q %q\n", t.Prefix, t.Client, t.Directory)
 		for _, at := range t.Locations {
 			m, err := c.recorded(ctx, t.Prefix, at)
 			if err != nil {
@@ -154,7 +154,7 @@ func (c *indexed) current(ctx context.Context) (*index, error) {
 			def := m.Draft.Definition
 			l.Entries = append(l.Entries, entry{Location: at.At, Name: at.Name, Type: def.Type, First: typeAndName(def.Type, def.Name),
 				Lifetime: def.Lifetime, Description: def.Description})
-			fmt.Fprintf(sum, "%q %q\n", at.At, m.Hash)
+			_, _ = fmt.Fprintf(sum, "%q %q\n", at.At, m.Hash)
 		}
 		ix.Trees = append(ix.Trees, l)
 	}

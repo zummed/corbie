@@ -1,5 +1,5 @@
 # A flow stage runs a chart that waits on a ticket. A client replies to the
-# child's instance; the child's output is the stage's.
+# child's run; the child's output is the stage's.
 flow: parent
 stages:
   question:

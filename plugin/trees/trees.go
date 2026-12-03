@@ -51,10 +51,10 @@ func build(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	return out, nil
 }
 
-// exported reads what a job with client: export gave: the tree's prefix,
+// exported reads what a job with command: export gave: the tree's prefix,
 // its version, and each of its files as a blob.
 func exported(job *plugin.Job, first any) (plugin.Tree, error) {
-	wrong := plugin.Errorf(plugin.BadInput, "the first argument is the output of a job with client: export: { at, version, files }")
+	wrong := plugin.Errorf(plugin.BadInput, "the first argument is the output of a job with command: export: { at, version, files }")
 	given, ok := first.(*plugin.Ordered)
 	if !ok {
 		return plugin.Tree{}, wrong
@@ -83,22 +83,22 @@ func exported(job *plugin.Job, first any) (plugin.Tree, error) {
 
 const page = `trees: this plugin builds a tree from files, for a job that submits it.
 
-1. A job with client: export gives a tree's files.
+1. A job with command: export gives a tree's files.
 2. A script changes them and calls trees.build.
-3. A job with client: submit submits the tree that build gave.
+3. A job with command: submit submits the tree that build gave.
 
   trees.build(tree, { files })   returns { problems, tree }
 
-tree is the output of a job with client: export: { at, version, files }.
+tree is the output of a job with command: export: { at, version, files }.
 
 Options:
   files   a map from a file's path to its text, bytes or a blob, or to null for a file
           to remove; the tree's other files stay
 
 Returns:
-  problems   what is wrong with each file that is no machine: { path, text }
+  problems   what is wrong with each file that has a problem: { path, text }
   tree       with no problem, the tree written out, as a blob: the input.tree of a
-             job with client: submit
+             job with command: submit
 
 - build reads the tree in the job's process, as corbie run submit reads a
   directory, under the job's time and memory limits.
@@ -126,11 +126,11 @@ This flow reads its own tree, adds a file and submits the tree.
     # notes.yaml
     flow: notes
     stages:
-      read: { job: { client: export, input: { at: /notes }, allow: [at:/notes] } }
+      read: { job: { command: export, input: { at: /notes }, allow: [at:/notes] } }
       build: { job: { script: ./build.js, input: { tree: "${stages.read.output}" } } }
       submit:
         job:
-          client: submit
+          command: submit
           input: { at: /notes, tree: "${stages.build.output.tree}" }
           allow: [at:/notes]
     output: { problems: "${stages.build.output.problems}", missing: "${stages.submit.output.missing}" }

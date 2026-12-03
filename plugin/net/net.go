@@ -71,7 +71,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	c := &connection{address: address, host: host, conn: conn}
 	if encrypt {
 		if err := c.encrypt(job, opt, limit); err != nil {
-			conn.Close()
+			_ = conn.Close()
 			return nil, err
 		}
 	}
@@ -114,9 +114,9 @@ func (c *connection) encrypt(job *plugin.Job, opt plugin.Options, limit time.Dur
 	}
 	config.ServerName = c.host
 	secure := tls.Client(c.conn, config)
-	c.conn.SetDeadline(time.Now().Add(limit))
+	_ = c.conn.SetDeadline(time.Now().Add(limit))
 	err = secure.Handshake()
-	c.conn.SetDeadline(time.Time{})
+	_ = c.conn.SetDeadline(time.Time{})
 	if err != nil {
 		return c.failure(err, limit)
 	}
@@ -143,7 +143,7 @@ func (c *connection) open() error {
 // io.EOF once the other side has closed.
 func (c *connection) more(until time.Time, limit time.Duration) error {
 	buf := make([]byte, chunk)
-	c.conn.SetReadDeadline(until)
+	_ = c.conn.SetReadDeadline(until)
 	n, err := c.conn.Read(buf)
 	c.unread = append(c.unread, buf[:n]...)
 	switch {
@@ -172,7 +172,7 @@ func (c *connection) read(job *plugin.Job, opt plugin.Options) (any, error) {
 	}
 	if len(c.unread) == 0 {
 		switch err := c.more(time.Now().Add(limit), limit); {
-		case err == io.EOF:
+		case errors.Is(err, io.EOF):
 			return nil, nil
 		case err != nil:
 			return nil, err
@@ -203,9 +203,9 @@ func (c *connection) readLine(job *plugin.Job, opt plugin.Options) (any, error) 
 			return nil, plugin.Errorf(plugin.Failed, "%s sent more than %d bytes with no end of line: read them as bytes", c.address, maxLine)
 		}
 		switch err := c.more(until, limit); {
-		case err == io.EOF && len(c.unread) == 0:
+		case errors.Is(err, io.EOF) && len(c.unread) == 0:
 			return nil, nil
-		case err == io.EOF:
+		case errors.Is(err, io.EOF):
 			// A last line with no line end is a line too.
 			line := string(c.unread)
 			c.unread = nil
@@ -241,7 +241,7 @@ func (c *connection) write(job *plugin.Job, first any, opt plugin.Options) (any,
 			return nil, err
 		}
 	}
-	c.conn.SetWriteDeadline(time.Now().Add(limit))
+	_ = c.conn.SetWriteDeadline(time.Now().Add(limit))
 	if _, err := c.conn.Write(data); err != nil {
 		return nil, c.failure(err, limit)
 	}
@@ -269,7 +269,7 @@ func (c *connection) startTLS(job *plugin.Job, opt plugin.Options) (any, error) 
 func (c *connection) close() error {
 	if !c.closed {
 		c.closed = true
-		c.conn.Close()
+		_ = c.conn.Close()
 	}
 	return nil
 }

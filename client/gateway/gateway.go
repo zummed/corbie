@@ -23,10 +23,10 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -39,8 +39,8 @@ type Gateway struct {
 	// Issuer is the OIDC issuer whose tokens the gateway takes too, if it
 	// has one.
 	Issuer *Issuer
-	// Interval is how often a stream looks again at a store that cannot
-	// tell it when something was written.
+	// Interval is how often a stream, or a wait for a run to end, looks
+	// again at a store that cannot tell it when something was written.
 	Interval time.Duration
 	// MaxFiles is the most bytes the blobs of one run's output are given
 	// with the run, together; zero is plugin.MaxWhole.
@@ -123,7 +123,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case route == "trees" && r.Method == http.MethodGet:
 			if takes(w, query, "at") {
 				// A refusal is the caller's mistake: the tree is not its own.
-				tree, err := c.Export(ctx, query.Get("at"), 0, g.interval())
+				tree, err := c.Export(ctx, query.Get("at"), 0)
 				if errors.Is(err, client.ErrRefused) {
 					fail(w, http.StatusForbidden, err)
 				} else if err != nil {
@@ -189,7 +189,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, runs, err)
 	case len(parts) >= 3:
 		id := parts[1] + "/" + parts[2]
-		if store.CheckInstance(id) != nil {
+		if store.CheckRun(id) != nil {
 			fail(w, http.StatusNotFound, client.ErrNoRun)
 			return
 		}
@@ -250,7 +250,7 @@ func (p part) text() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer contents.Close()
+	defer func() { _ = contents.Close() }()
 	data, err := io.ReadAll(contents)
 	return string(data), err
 }
@@ -302,12 +302,12 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 		}
 	} else {
 		if err := r.ParseMultipartForm(held); err != nil {
-			fail(w, http.StatusBadRequest, fmt.Errorf("%s: %v", shape, err))
+			fail(w, http.StatusBadRequest, fmt.Errorf("%s: %w", shape, err))
 			return
 		}
 		// What was not held in memory is in temporary files, and they go
 		// before the gateway answers: it keeps nothing.
-		defer r.MultipartForm.RemoveAll()
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
 		parts, err := partsOf(r.MultipartForm)
 		if err != nil {
 			fail(w, http.StatusBadRequest, err)
@@ -325,14 +325,14 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 				var text string
 				if text, err = p.text(); err == nil {
 					if err := json.Unmarshal([]byte(text), &s, json.RejectUnknownMembers(true)); err != nil {
-						fail(w, http.StatusBadRequest, fmt.Errorf("the part start cannot be read: %v", err))
+						fail(w, http.StatusBadRequest, fmt.Errorf("the part start cannot be read: %w", err))
 						return
 					}
 				}
 			case kind == "input" && rest != "":
 				var contents io.ReadCloser
 				if contents, err = p.open(); err == nil {
-					defer contents.Close()
+					defer func() { _ = contents.Close() }()
 					files[rest] = client.InputFile{Name: p.filename, Contents: contents}
 				}
 			default:
@@ -367,12 +367,13 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	id, err := c.Start(r.Context(), st)
+	sent, err := c.Start(r.Context(), st)
 	if err != nil {
 		reply(w, nil, err)
 		return
 	}
-	receipt, err := c.WaitReceipt(r.Context(), client.StartMessage(id), st.Life, g.interval())
+	id := sent.Run
+	receipt, err := answered(r.Context(), sent)
 	if err == nil && receipt.Taken && r.URL.Query().Has("wait") {
 		// The start and the wait are one request: its answer is the run.
 		g.shown(w, r, c, id, limit, nil)
@@ -381,13 +382,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 	if err != nil {
 		err = ofRun{id, err}
 	}
-	reply(w, started{receipt, id}, err)
-}
-
-// started is the answer to a start: its receipt, and the run's ID.
-type started struct {
-	*instance.Receipt
-	ID string `json:"id"`
+	reply(w, client.RunReceipt{Receipt: receipt, ID: id}, err)
 }
 
 // waitLimit is the limit a wait gives itself, as ?wait=30s, or none.
@@ -398,7 +393,7 @@ func waitLimit(query url.Values) (time.Duration, error) {
 	}
 	d, err := machine.ParseDuration(limit)
 	if err != nil {
-		return 0, fmt.Errorf("wait: %v", err)
+		return 0, fmt.Errorf("wait: %w", err)
 	}
 	return time.Duration(d), nil
 }
@@ -464,10 +459,10 @@ type submit struct {
 func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Client) {
 	const shape = "a submit is an upload form (multipart/form-data) whose parts are submit and file:<path>"
 	if err := r.ParseMultipartForm(held); err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("%s: %v", shape, err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("%s: %w", shape, err))
 		return
 	}
-	defer r.MultipartForm.RemoveAll()
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
 	parts, err := partsOf(r.MultipartForm)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -483,7 +478,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusInternalServerError, err)
 		return
 	} else if err := json.Unmarshal([]byte(text), &s, json.RejectUnknownMembers(true)); err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("the part submit cannot be read: %v", err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("the part submit cannot be read: %w", err))
 		return
 	}
 	if err := store.CheckPrefix(s.At); err != nil {
@@ -499,7 +494,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer os.RemoveAll(dir)
+	defer func(made string) { _ = os.RemoveAll(made) }(dir)
 	// What reading the files says names them from the directory, and not
 	// where the gateway keeps them, which is named as links lead to it.
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
@@ -515,7 +510,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	for name, p := range parts {
 		kind, file, _ := strings.Cut(name, ":")
 		switch {
@@ -544,12 +539,12 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		return
 	}
 	tree.Directory, tree.Force = s.Directory, s.Force
-	message, err := c.Submit(r.Context(), tree, time.Duration(s.Life))
+	sent, err := c.Submit(r.Context(), tree, time.Duration(s.Life))
 	if err != nil {
 		reply(w, nil, err)
 		return
 	}
-	receipt, err := c.WaitReceipt(r.Context(), message, time.Duration(s.Life), g.interval())
+	receipt, err := answered(r.Context(), sent)
 	if err != nil {
 		reply(w, nil, err)
 		return
@@ -577,13 +572,13 @@ func place(root *os.Root, file string, p part) error {
 	if err != nil {
 		return err
 	}
-	defer contents.Close()
+	defer func() { _ = contents.Close() }()
 	out, err := root.OpenFile(filepath.FromSlash(file), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, contents); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	return out.Close()
@@ -607,19 +602,19 @@ func (g *Gateway) set(w http.ResponseWriter, r *http.Request, c *client.Client, 
 		return
 	}
 	ctx := r.Context()
-	send := map[string]func(life time.Duration) (string, error){
-		"secret set":    func(life time.Duration) (string, error) { return c.SetSecret(ctx, s.At, s.Name, s.Value, life) },
-		"secret remove": func(life time.Duration) (string, error) { return c.RemoveSecret(ctx, s.At, s.Name, life) },
-		"secret list":   func(life time.Duration) (string, error) { return c.ListSecrets(ctx, life) },
-		"value set":     func(life time.Duration) (string, error) { return c.SetValue(ctx, s.At, s.Name, s.Value, life) },
-		"value remove":  func(life time.Duration) (string, error) { return c.RemoveValue(ctx, s.At, s.Name, life) },
-		"value list":    func(life time.Duration) (string, error) { return c.ListValues(ctx, life) },
+	send := map[string]func(life time.Duration) (client.Sent, error){
+		"secret set":    func(life time.Duration) (client.Sent, error) { return c.SetSecret(ctx, s.At, s.Name, s.Value, life) },
+		"secret remove": func(life time.Duration) (client.Sent, error) { return c.RemoveSecret(ctx, s.At, s.Name, life) },
+		"secret list":   func(life time.Duration) (client.Sent, error) { return c.ListSecrets(ctx, life) },
+		"value set":     func(life time.Duration) (client.Sent, error) { return c.SetValue(ctx, s.At, s.Name, s.Value, life) },
+		"value remove":  func(life time.Duration) (client.Sent, error) { return c.RemoveValue(ctx, s.At, s.Name, life) },
+		"value list":    func(life time.Duration) (client.Sent, error) { return c.ListValues(ctx, life) },
 	}[of+" "+s.Act]
 	if send == nil {
 		fail(w, http.StatusBadRequest, fmt.Errorf("act is set, remove or list"))
 		return
 	}
-	g.receipt(w, r, c, s.Life, send)
+	g.receipt(w, r, s.Life, send)
 }
 
 // removed is the prefix of a tree to remove.
@@ -634,7 +629,7 @@ func (g *Gateway) removeTree(w http.ResponseWriter, r *http.Request, c *client.C
 	if !read(w, r, &s) {
 		return
 	}
-	g.receipt(w, r, c, s.Life, func(life time.Duration) (string, error) {
+	g.receipt(w, r, s.Life, func(life time.Duration) (client.Sent, error) {
 		return c.RemoveTree(r.Context(), s.At, life)
 	})
 }
@@ -660,10 +655,10 @@ func (g *Gateway) sendTo(w http.ResponseWriter, r *http.Request, c *client.Clien
 		return
 	}
 	ctx := r.Context()
-	g.receipt(w, r, c, s.Life, func(life time.Duration) (string, error) {
+	g.receipt(w, r, s.Life, func(life time.Duration) (client.Sent, error) {
 		to, err := c.Address(ctx, s.To)
 		if err != nil {
-			return "", fmt.Errorf("%w: %w", client.ErrStart, err)
+			return client.Sent{}, fmt.Errorf("%w: %w", client.ErrStart, err)
 		}
 		return c.Send(ctx, to, s.Event, s.Data, life)
 	})
@@ -703,15 +698,15 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 		// The record so far, and the run as it stands: what the stream
 		// gives, without staying.
 		entries := []client.Entry{}
-		run, err := c.Record(ctx, id, func(entry client.Entry) { entries = append(entries, entry) })
-		reply(w, map[string]any{"entries": entries, "run": run}, err)
+		got, err := c.Record(ctx, id, func(entry client.Entry) { entries = append(entries, entry) })
+		reply(w, map[string]any{"entries": entries, "run": got}, err)
 	case what == "record" && r.Method == http.MethodGet:
 		s := newStream(w)
-		run, err := c.Follow(ctx, id, g.interval(), func(entry client.Entry) { s.send("entry", entry) })
+		got, err := c.Follow(ctx, id, g.interval(), func(entry client.Entry) { s.send("entry", entry) })
 		// A stream of a record says when the run has ended and how, so
 		// its end is told apart from a connection that was lost.
-		if err == nil && run.HasEnded() {
-			s.send("end", run)
+		if err == nil && got.HasEnded() {
+			s.send("end", got)
 		}
 		s.failed(ctx, err)
 	case what == "definition" && r.Method == http.MethodGet:
@@ -740,19 +735,19 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 		}
 		w.Header().Set("Content-Type", file.Type)
 		w.Header().Set("Content-Length", fmt.Sprint(file.Size))
-		io.Copy(w, contents)
+		_, _ = io.Copy(w, contents)
 	case what == "cancel" && r.Method == http.MethodPost:
 		var stop cancel
 		if read(w, r, &stop) {
-			g.receipt(w, r, c, stop.Life, func(life time.Duration) (string, error) { return c.Cancel(ctx, id, life) })
+			g.receipt(w, r, stop.Life, func(life time.Duration) (client.Sent, error) { return c.Cancel(ctx, id, life) })
 		}
 	case what == "events" && r.Method == http.MethodPost:
 		var e event
 		if read(w, r, &e) {
-			g.receipt(w, r, c, e.Life, func(life time.Duration) (string, error) {
+			g.receipt(w, r, e.Life, func(life time.Duration) (client.Sent, error) {
 				to, err := c.Address(ctx, id)
 				if err != nil {
-					return "", err
+					return client.Sent{}, err
 				}
 				return c.Send(ctx, to, e.Event, e.Data, life)
 			})
@@ -760,7 +755,7 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 	case what == "tickets" && r.Method == http.MethodPost:
 		var a answer
 		if read(w, r, &a) {
-			g.receipt(w, r, c, a.Life, func(life time.Duration) (string, error) { return c.Reply(ctx, id, a.Ticket, a.Value, life) })
+			g.receipt(w, r, a.Life, func(life time.Duration) (client.Sent, error) { return c.Reply(ctx, id, a.Ticket, a.Value, life) })
 		}
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("there is no such route for a run"))
@@ -770,14 +765,25 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 // receipt sends a message, good for the life the request gives, and
 // answers with what the package reports for it: its receipt, or that it
 // was not taken up.
-func (g *Gateway) receipt(w http.ResponseWriter, r *http.Request, c *client.Client, life machine.Duration, send func(life time.Duration) (string, error)) {
-	message, err := send(time.Duration(life))
+func (g *Gateway) receipt(w http.ResponseWriter, r *http.Request, life machine.Duration, send func(life time.Duration) (client.Sent, error)) {
+	sent, err := send(time.Duration(life))
 	if err != nil {
 		reply(w, nil, err)
 		return
 	}
-	receipt, err := c.WaitReceipt(r.Context(), message, time.Duration(life), g.interval())
+	receipt, err := answered(r.Context(), sent)
 	reply(w, receipt, err)
+}
+
+// answered waits for the receipt of a message, taken or refused: the
+// gateway answers with either.
+func answered(ctx context.Context, sent client.Sent) (*run.Receipt, error) {
+	receipt, err := sent.Wait(ctx)
+	var refused *client.Refused
+	if errors.As(err, &refused) {
+		return refused.Receipt, nil
+	}
+	return receipt, err
 }
 
 // read reads a request's body, refusing a field the gateway does not know.
@@ -787,7 +793,7 @@ func read(w http.ResponseWriter, r *http.Request, into any) bool {
 		err = json.Unmarshal(body, into, json.RejectUnknownMembers(true))
 	}
 	if err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("the request cannot be read: %v", err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("the request cannot be read: %w", err))
 		return false
 	}
 	return true
@@ -797,8 +803,8 @@ func reply(w http.ResponseWriter, v any, err error) {
 	if err != nil {
 		status := http.StatusInternalServerError
 		var problems machine.Problems
-		var run ofRun
-		errors.As(err, &run)
+		var failed ofRun
+		errors.As(err, &failed)
 		switch {
 		case errors.Is(err, client.ErrFilesTooLarge):
 			status = http.StatusRequestEntityTooLarge
@@ -820,8 +826,8 @@ func reply(w http.ResponseWriter, v any, err error) {
 		case errors.Is(err, context.Canceled):
 			return
 		}
-		if run.id != "" {
-			err = ofRun{run.id, err}
+		if failed.id != "" {
+			err = ofRun{failed.id, err}
 		}
 		fail(w, status, err)
 		return
@@ -832,19 +838,19 @@ func reply(w http.ResponseWriter, v any, err error) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(append(data, '\n'))
+	_, _ = w.Write(append(data, '\n'))
 }
 
 func fail(w http.ResponseWriter, status int, err error) {
 	said := map[string]any{"error": err.Error()}
-	var run ofRun
-	if errors.As(err, &run) {
-		said["id"] = run.id
+	var failed ofRun
+	if errors.As(err, &failed) {
+		said["id"] = failed.id
 	}
 	data, _ := json.Marshal(said)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	w.Write(append(data, '\n'))
+	_, _ = w.Write(append(data, '\n'))
 }
 
 // failed tells the caller of a stream why it stopped, when the caller did
@@ -875,7 +881,7 @@ func (s *stream) send(name string, v any) {
 	if err != nil {
 		return
 	}
-	fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", name, data)
+	_, _ = fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", name, data)
 	if f, ok := s.w.(http.Flusher); ok {
 		f.Flush()
 	}

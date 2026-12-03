@@ -72,12 +72,12 @@ var (
 func (r Ref) String() string { return fmt.Sprintf("blob(%s, %d bytes)", r.Type, r.Size) }
 
 // Format keeps the key out of every way of printing a reference.
-func (r Ref) Format(f fmt.State, verb rune) { io.WriteString(f, r.String()) }
+func (r Ref) Format(f fmt.State, verb rune) { _, _ = io.WriteString(f, r.String()) }
 
-// Instance is the instance whose record the blob lives in.
-func (r Ref) Instance() string {
+// Run is the run whose record the blob lives in.
+func (r Ref) Run() string {
 	ctl, _, _ := strings.Cut(r.At, "/")
-	return store.InstanceOf(ctl, r.At)
+	return store.RunOf(ctl, r.At)
 }
 
 // A blob is stored as pieces, each encrypted and checked by itself, so a
@@ -124,7 +124,7 @@ func NewKey() string {
 	return base64.RawURLEncoding.EncodeToString(key)
 }
 
-// NewName makes a name for a new blob. Like an instance's, it carries the
+// NewName makes a name for a new blob. Like a run's, it carries the
 // time it was made: how old a blob is is read from its name, never from a
 // file's times.
 func NewName() string {
@@ -140,7 +140,7 @@ func Made(at string) time.Time {
 	if len(name) < len(store.Stamp(time.Time{})) {
 		return time.Time{}
 	}
-	made, err := time.Parse("20060102T150405.000Z", name[:len(store.Stamp(time.Time{}))])
+	made, err := store.ParseStamp(name[:len(store.Stamp(time.Time{}))])
 	if err != nil {
 		return time.Time{}
 	}
@@ -204,7 +204,7 @@ func Write(ctx context.Context, s store.Store, at, typ, key string, r io.Reader)
 		return Ref{}, err
 	}
 	enc := &encrypter{src: r, aead: aead}
-	if _, err := s.WriteFrom(ctx, at, enc); err != nil {
+	if _, err := s.Write(ctx, at, enc, store.OnlyIfNew); err != nil {
 		return Ref{}, err
 	}
 	if !enc.done {
@@ -290,7 +290,7 @@ func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
 func (r *Reader) Read(p []byte) (int, error) {
 	n, err := r.ReadAt(p, r.off)
 	r.off += int64(n)
-	if n > 0 && err == io.EOF {
+	if n > 0 && errors.Is(err, io.EOF) {
 		err = nil
 	}
 	return n, err
@@ -335,18 +335,24 @@ func ReadAll(ctx context.Context, s store.Store, ref Ref, limit int64) ([]byte, 
 // record, among a location's entries, beside a call's receipt, or among
 // the files a client sends with a message.
 func Copy(ctx context.Context, s store.Store, ref Ref, ctl, dir string) (Ref, error) {
-	if path.Dir(ref.At) == dir {
+	to := ref.In(dir)
+	if to == ref {
 		return ref, nil
 	}
 	if !kept(ctl, ref.At) {
 		return Ref{}, ErrGone
 	}
-	to := dir + "/" + path.Base(ref.At)
-	if _, err := s.Copy(ctx, ref.At, to); err != nil {
+	if _, err := s.Copy(ctx, ref.At, to.At); err != nil {
 		return Ref{}, gone(err)
 	}
-	ref.At = to
-	return ref, nil
+	return to, nil
+}
+
+// In gives the reference of a blob's copy in a directory of blobs, where
+// Copy puts it.
+func (r Ref) In(dir string) Ref {
+	r.At = dir + "/" + path.Base(r.At)
+	return r
 }
 
 // kept says whether a name is one a blob is kept under in a controller's
@@ -356,19 +362,12 @@ func Copy(ctx context.Context, s store.Store, ref Ref, ctl, dir string) (Ref, er
 // no store can hold is refused by the store.
 func kept(ctl, at string) bool {
 	name := path.Base(at)
-	if instance := store.InstanceOf(ctl, at); instance != "" {
-		return at == store.Blob(ctl, instance, name)
+	if run := store.RunOf(ctl, at); run != "" {
+		return at == store.Blob(ctl, run, name)
 	}
 	if location, _, ok := store.ParseLocation(ctl, at); ok {
 		return at == store.LocationBlob(ctl, location, name) || at == store.SourceBlob(ctl, location, name)
 	}
-	rest, ok := strings.CutPrefix(at, ctl+"/")
-	parts := strings.Split(rest, "/")
-	switch {
-	case ok && len(parts) == 5 && parts[0] == "receipts":
-		return at == store.ReceiptBlob(ctl, parts[1], parts[2], name)
-	case ok && len(parts) == 4 && parts[0] == "uploads":
-		return at == store.Upload(ctl, parts[1], parts[2], name)
-	}
-	return false
+	_, upload := store.UploadOf(ctl, at)
+	return upload || store.IsReceiptBlob(ctl, at)
 }

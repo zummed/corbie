@@ -1,4 +1,4 @@
-# R-mach-172: a step that cannot fill its values reports every expression that
+# R-machine-172: a step that cannot fill its values reports every expression that
 # failed, each naming its place, in the order of their places.
 test: root.yaml
 in: .

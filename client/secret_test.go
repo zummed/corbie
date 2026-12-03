@@ -18,7 +18,7 @@ func echo(t *testing.T) *httptest.Server {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		w.Header().Set("X-Seen", r.Header.Get("Authorization"))
-		io.WriteString(w, "you sent "+r.Header.Get("Authorization")+" and "+string(body)+" to "+r.URL.RawQuery)
+		_, _ = io.WriteString(w, "you sent "+r.Header.Get("Authorization")+" and "+string(body)+" to "+r.URL.RawQuery)
 	}))
 	t.Cleanup(s.Close)
 	return s
@@ -76,7 +76,7 @@ func TestSecretIsUsedAndNeverSeen(t *testing.T) {
 	}
 }
 
-func Test_sec_every_conversion_throws(t *testing.T) {
+func Test_secret_every_conversion_throws(t *testing.T) {
 	l := local(t, "all")
 	r := runWithSecret(t, l, usesSecret, map[string]string{"call.js": `
 		const token = secrets.get("TOKEN")
@@ -141,7 +141,7 @@ func TestSecretGoesOnlyWhereItIsBound(t *testing.T) {
 	}
 }
 
-func Test_sec_secret_file_private(t *testing.T) {
+func Test_secret_secret_file_private(t *testing.T) {
 	dir := t.TempDir()
 	l := local(t, "all")
 	def := strings.Replace(usesSecret, `"net:${input.host}", "secret:TOKEN@*"`, `"fs.write:${input.host}/**", "secret:TOKEN@fs.write:${input.host}/key"`, 1)
@@ -167,7 +167,7 @@ func TestStartedProgramDoesNotInheritTheJobsChannel(t *testing.T) {
 		t.Skip("needs /proc")
 	}
 	l := local(t, "all")
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: fds
 		stages:
 		  look:

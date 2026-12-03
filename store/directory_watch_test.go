@@ -1,9 +1,8 @@
 package store
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,7 +105,7 @@ func Test_store_directory_tells_of_another_processs_write(t *testing.T) {
 	}
 
 	// A write of this process is told wherever it is.
-	if _, err := s.Write(ctx, Step("ctl", "client/run", 2), []byte("step"), OnlyIfNew); err != nil {
+	if _, err := s.Write(ctx, Step("ctl", "client/run", 2), strings.NewReader("step"), OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	if !told(records) || !told(area) {
@@ -122,7 +121,7 @@ func Test_store_bucket_tells_the_process_that_wrote(t *testing.T) {
 	other, stop := waiter.Notice(Inbox("runner"))
 	defer stop()
 	message := Message("ctl", "client", "m1")
-	if done, err := writer.Write(ctx, message, []byte("message"), OnlyIfNew); err != nil || !done {
+	if done, err := writer.Write(ctx, message, strings.NewReader("message"), OnlyIfNew); err != nil || !done {
 		t.Fatal(done, err)
 	}
 	select {
@@ -130,7 +129,7 @@ func Test_store_bucket_tells_the_process_that_wrote(t *testing.T) {
 	default:
 		t.Fatal("a write to a bucket was not told to the same process, waiting on the path through another store opened on the bucket")
 	}
-	if done, err := writer.Write(ctx, message, []byte("again"), OnlyIfNew); err != nil || done {
+	if done, err := writer.Write(ctx, message, strings.NewReader("again"), OnlyIfNew); err != nil || done {
 		t.Fatal(done, err)
 	}
 	select {
@@ -159,7 +158,7 @@ func Test_store_directory_says_why_it_is_not_watched(t *testing.T) {
 	newWatcher = func() (*fsnotify.Watcher, error) { return nil, refusal }
 	defer func() { newWatcher = given }()
 
-	s, dir := newDirectory(t)
+	s, _ := newDirectory(t)
 	if err := Unreported(s); err != nil {
 		t.Fatalf("a directory nobody waits on says %v", err)
 	}
@@ -168,17 +167,8 @@ func Test_store_directory_says_why_it_is_not_watched(t *testing.T) {
 	if err := Unreported(s); !errors.Is(err, refusal) {
 		t.Fatalf("a directory the system would not watch says %v", err)
 	}
-	// A party that opens the directory with its identity is told the same.
-	_, key, _ := ed25519.GenerateKey(rand.Reader)
-	here, err := OpenLocal(dir, "", "here", proofOf(t, key), keyOf(key))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Unreported(here); !errors.Is(err, refusal) {
-		t.Fatalf("a directory the system would not watch, opened with an identity, says %v", err)
-	}
 	// A write of this process is told all the same.
-	if _, err := s.Write(ctx, Message("ctl", "client", "m1"), []byte("message"), OnlyIfNew); err != nil {
+	if _, err := s.Write(ctx, Message("ctl", "client", "m1"), strings.NewReader("message"), OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	if !told(inbox) {

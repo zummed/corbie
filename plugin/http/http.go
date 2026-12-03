@@ -203,7 +203,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 			return nil, failure(err, target, limit)
 		}
 		if follow && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			next, err := target.Parse(plugin.EscapedAddress(resp.Header.Get("Location")))
 			if err != nil || (next.Scheme != "http" && next.Scheme != "https") {
 				return nil, plugin.Errorf(plugin.Refused, "the server redirected to something that is not a web address")
@@ -224,7 +224,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 			address = next.String()
 			continue
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		out := map[string]any{"status": float64(resp.StatusCode), "url": target.String(), "headers": headersOf(resp.Header)}
 		// A body going into a blob is passed on as it arrives, whatever its
 		// size; one handed to the script is held whole, and has a largest

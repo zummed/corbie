@@ -1,20 +1,16 @@
 package controller
 
 import (
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/zummed/corbie/blob"
+	"github.com/zummed/corbie/controller/internal/delivery"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -39,148 +35,74 @@ import (
 //     with that run, nor that run with the job.
 
 // addresses says a request sends to a run by its address, calls a location
-// or does a client's act: what a machine made while running may not ask for.
+// or runs a command: what a machine made while running may not ask for.
 func addresses(r machine.Request) bool {
-	return sendsTo(r) || r.Job != nil && (r.Job.IsCall() || r.Job.IsSend() || r.Job.IsClient())
+	return sendsTo(r) || r.Job != nil && (r.Job.IsCall() || r.Job.IsSend() || r.Job.IsCommand())
 }
 
 // isCall says a start is of a run a call starts: a call job's, or a
 // client's call into a tree it does not own.
-func isCall(s *instance.Start) bool {
+func isCall(s *run.Start) bool {
 	return s != nil && s.Above != nil && (s.Above.CallJob != "" || s.Above.CallReceipt != nil)
 }
 
 // callJob says an arrival starts a run for a call job.
 func (a *arrival) callJob() bool {
-	return !a.wake && a.kind == identity.Controller && a.msg.Kind == instance.KindStart && isCall(a.msg.Start) && a.msg.Start.Above.CallJob != ""
+	return a.class != wake && a.kind == identity.Controller && a.msg.Kind == run.KindStart && isCall(a.msg.Start) && a.msg.Start.Above.CallJob != ""
 }
 
-// callTo works out the location a call job calls, and checks it as a send
-// is checked: against the job's own lists, the lists the run was started
-// under and its tree client's ceiling. It gives the failure of a call that
-// cannot be made.
-func (b *build) callTo(job *instance.Going, in string) (string, *machine.Error, error) {
-	at := job.Call.At
-	if !strings.HasPrefix(at, "/") && b.st.Tree == "" {
-		return "", b.p.failf("%s is read from the tree's prefix, and the run is in no tree", at), nil
+// jobTo checks the location a send job or a call job names as a send
+// action's is checked: against the job's own lists, the lists the run was
+// started under and its tree client's ceiling. The job then names the
+// location in full. An address that names no location is not checked: it
+// is not delivered, and the job fails. An answer to a call needs no send:
+// entry. known is false where the client has not been read.
+func (b *build) jobTo(job *run.Going, in string) (failure *machine.Error, known bool) {
+	addr := job.Call
+	if job.IsSend() {
+		addr = job.Send.At
 	}
-	at = machine.Resolve(b.st.Tree, at)
-	if err := store.CheckLocation(at); err != nil {
-		return "", b.p.failf("%v", err), nil
+	to, ok := b.locationOf(addr)
+	if !ok {
+		return nil, true
 	}
-	refused, err := b.refusedSend(at, layersOf(b.st, &job.Job, in))
-	return at, refused, err
-}
-
-// sendJobTo works out the location a send job sends to, which its job then
-// names in full, and checks it as callTo does. A send that is not delivered
-// is no failure: it is noted as the job is carried out. An answer to a call
-// needs no send: entry.
-func (b *build) sendJobTo(job *instance.Going, in string) (*machine.Error, error) {
-	at, why := b.addressAt(job.Send.At)
-	if why != "" {
-		return nil, nil
+	refused, known := b.refusedSend(to.At, layersOf(b.st, &job.Job, in))
+	if refused != nil || !known {
+		return refused, known
 	}
-	var refused *machine.Error
-	var err error
-	if job.Send.At.Job == "" {
-		refused, err = b.refusedSend(at, layersOf(b.st, &job.Job, in))
-	}
-	if refused == nil && err == nil {
-		to := *job.Send.At
-		to.At = at
+	if job.IsSend() {
 		job.Send = &machine.Send{At: &to, Event: job.Send.Event, Data: job.Send.Data}
+	} else {
+		job.Call = &to
 	}
-	return refused, err
+	return nil, true
 }
 
-// call starts the run a call job calls: a root of the location's tree
-// client, named from the message that starts it. A location with nothing
-// recorded, one that is not transient, or one at its limit of runs, fails
-// the job before anything is sent. The run is counted in the step as a
-// send's is.
-func (b *build) call(job *instance.Going) {
-	at := job.Call.At
-	file, err := b.p.readLocated(at)
-	if err != nil && !isAltered(err) {
-		b.err = err
-		return
+// call asks delivery for a call job: it starts a run of a transient
+// location, or gives the event call to the run that has a keyed location's
+// key or a singleton's, which answers the job before its timeout. A call
+// not delivered fails the job.
+func (b *build) call(job *run.Going) error {
+	to, ok := b.locationOf(job.Call)
+	if ok {
+		b.used(permission.Send + ":" + to.At)
 	}
-	switch {
-	case file == nil:
-		b.fail(job, "%s", nothingAt(at))
-		return
-	case file.Lifetime != machine.LifetimeTransient:
-		b.callRun(job, at, file)
-		return
-	case job.Call.Key != nil:
-		b.fail(job, "%s", notKeyed(at))
-		return
-	}
-	if file.Runs > 0 {
-		t, err := b.targetAt(at, "")
-		if err != nil {
-			b.err = err
-			return
-		}
-		if _, _, why := t.aim(at, false); why != "" {
-			b.fail(job, "%s", why)
-			return
-		}
-		b.counted(at)
-	}
-	message := b.message("call")
-	job.Called = store.RootInstance(file.Client, b.time, message)
-	b.ask(instance.Ask{Kind: instance.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Run: job.Called, Message: message})
-}
-
-// callRun gives a call of a keyed location or a singleton to the run that
-// has the key, or to the run the call starts at a key: the event call, with
-// the input as its data, as a send there goes. The job waits for the answer
-// until its timeout. A call that goes to no run fails the job at once.
-func (b *build) callRun(job *instance.Going, at string, file *located) {
-	keyed := job.Call.Key != nil
-	switch {
-	case !keyed && file.Lifetime == machine.LifetimeKeyed:
-		b.fail(job, "%s is keyed: a call to it names a key, with key: beside call:", at)
-		return
-	case keyed && file.Lifetime != machine.LifetimeKeyed:
-		b.fail(job, "%s", notKeyed(at))
-		return
-	}
-	key := keyOf(job.Call)
-	if keyed {
-		if err := machine.CheckKey(key); err != nil {
-			b.fail(job, "%v", err)
-			return
-		}
-	}
-	t, err := b.targetAt(at, key)
-	if err != nil {
-		b.err = err
-		return
-	}
-	to, starts, why := t.aim(at, keyed)
-	if why != "" {
-		b.fail(job, "%s", why)
-		return
-	}
-	message := b.message("call")
-	if starts {
-		to = store.RootInstance(t.file.Client, b.time, message)
-		t.holder = to
-		b.counted(at)
-	}
-	job.Answer = true
-	job.Due = b.sendTime().Add(time.Duration(timeout(job)))
-	job.Wake = b.wakeFor(wakeAnswer, job.Full())
-	ask := instance.Ask{Kind: instance.AskCall, Name: job.Full(), Job: &job.Job, Location: at, Key: key, To: to,
-		Event: &machine.Event{Name: machine.Call, Data: job.Input}, Message: message}
-	if starts {
-		ask.Run = to
+	ask, ok, err := b.deliver(delivery.Sending{Origin: b.origin("call"), To: to, Job: &job.Job, Name: job.Full()})
+	if !ok {
+		return err
 	}
 	b.ask(ask)
-	b.ask(instance.Ask{Kind: instance.AskWake, At: job.Due, What: job.Wake})
+	switch {
+	case ask.Undelivered:
+	case ask.To == "":
+		job.Called = ask.Run
+	default:
+		job.Answer = true
+		job.Due = b.sendTime().Add(time.Duration(timeout(job)))
+		job.Wake = b.wakeFor(wakeAnswer, job.Full())
+		b.ask(run.Ask{Kind: run.AskWake, At: job.Due, What: job.Wake})
+	}
+	return nil
 }
 
 // took notes, in the run that takes a call, the caller it is to answer. The
@@ -190,8 +112,8 @@ func (b *build) took(sender *machine.Address) {
 		return
 	}
 	b.st.Callers = append(b.st.Callers, *sender)
-	if len(b.st.Callers) > instance.MaxCallers {
-		b.unanswered(b.st.Callers[0], fmt.Sprintf("the run %s has %d calls it has not answered, and fails the oldest", b.inst, instance.MaxCallers))
+	if len(b.st.Callers) > run.MaxCallers {
+		b.unanswered(b.st.Callers[0], fmt.Sprintf("the run %s has %d calls it has not answered, and fails the oldest", b.id, run.MaxCallers))
 	}
 }
 
@@ -202,7 +124,7 @@ func (b *build) unanswered(caller machine.Address, why string) {
 		return
 	}
 	b.st.Callers = slices.Delete(b.st.Callers, i, i+1)
-	b.ask(instance.Ask{Kind: instance.AskAnswer, To: caller.Run, Answer: caller.Job, Message: b.message("answer"),
+	b.ask(run.Ask{Kind: run.AskAnswer, To: caller.Run, Answer: caller.Job, Message: b.message("answer"),
 		Error: &machine.Error{Status: machine.StatusError, Error: why}})
 }
 
@@ -218,120 +140,81 @@ func (b *build) ignoredCalls(ignored []int) {
 	}
 	for _, event := range events {
 		if event.Name == machine.Call && event.Sender != nil {
-			b.unanswered(*event.Sender, fmt.Sprintf("the run %s has no rule for call in the state it is in", b.inst))
+			b.unanswered(*event.Sender, fmt.Sprintf("the run %s has no rule for call in the state it is in", b.id))
 		}
 	}
 }
 
-// answerCall takes a send to the address of a call the run took: it is that
-// call's answer, and the event's data the calling job's output. One to a
-// call the run has answered, or never took, is not delivered.
-func (b *build) answerCall(ask *instance.Ask, s *machine.Send) {
-	caller := *s.At
-	i := slices.IndexFunc(b.st.Callers, func(c machine.Address) bool { return c.Run == caller.Run && c.Job == caller.Job })
+// answerCall gives what delivery answered for a send: where the send was
+// to the address of a call the run took, the call's answer, and the event's
+// data the calling job's output. One to a call the run has answered, or
+// never took, is not delivered.
+func (b *build) answerCall(ask run.Ask, to machine.Address) run.Ask {
+	if to.Job == "" || ask.Undelivered {
+		return ask
+	}
+	i := slices.IndexFunc(b.st.Callers, func(c machine.Address) bool { return c.Run == to.Run && c.Job == to.Job })
 	if i < 0 {
-		ask.Location, ask.Undelivered = caller.At, true
-		ask.Text = fmt.Sprintf("the job %s of the run %s waits for no answer from this run", caller.Job, caller.Run)
-		b.ask(*ask)
-		return
+		ask.Undelivered, ask.Text = true, fmt.Sprintf("the job %s of the run %s waits for no answer from this run", to.Job, to.Run)
+		return ask
 	}
 	b.st.Callers = slices.Delete(b.st.Callers, i, i+1)
-	if ask.Message == "" {
-		ask.Message = b.message("answer")
-	}
-	ask.Kind, ask.To, ask.Answer, ask.Output = instance.AskAnswer, caller.Run, caller.Job, s.Data
-	b.ask(*ask)
+	ask.Kind, ask.To, ask.Answer, ask.Output = run.AskAnswer, to.Run, to.Job, ask.Event.Data
+	return ask
 }
 
 // giveAnswer carries out an answer to a call, or the failure of its job: the
 // result of the calling job, with the blobs the output names copied into the
 // caller's record first. A send job that answered then ends done.
-func (p *pass) giveAnswer(inst string, step *instance.Step, ask *instance.Ask) error {
-	var msg *instance.Message
+func (p *pass) giveAnswer(id string, step *run.Step, ask *run.Ask) error {
+	var msg *run.Message
 	if ask.Error != nil {
-		msg = jobFailed(ask.To, inst, ask.Answer, asked(inst, step), ask.Error, ask.Final)
+		msg = jobFailed(ask.To, id, ask.Answer, asked(id, step), ask.Error, false)
 	} else {
 		output, err := p.handUp(ask.Output, ask.To)
 		if err != nil {
 			return err
 		}
-		msg = &instance.Message{Kind: instance.KindResult, Instance: ask.To, From: inst, Cause: asked(inst, step),
-			Result: &instance.Result{Job: ask.Answer, Status: instance.Done, Output: output}}
+		msg = &run.Message{Kind: run.KindResult, Run: ask.To, From: id, Cause: asked(id, step),
+			Result: &run.Result{Job: ask.Answer, Status: run.Done, Output: output}}
 	}
-	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
-	if err != nil {
+	f := failing{to: ask.To, from: id, job: ask.Answer, cause: asked(id, step), message: ask.Message + ".failed"}
+	if _, err := p.sendOrFail(ask.Message, noEnd, msg, p.c.ID.Card, f, "the answer could not be given to the call: "); err != nil {
 		return err
-	}
-	if failure != nil {
-		failure.Error, failure.Status = "the answer could not be given to the call: "+failure.Error, machine.StatusError
-		msg = jobFailed(ask.To, inst, ask.Answer, asked(inst, step), failure, true)
-		if _, err := p.send(store.Message(p.ctl, p.ctl, ask.Message+".failed"), noEnd, msg, p.c.ID.Card); err != nil {
-			return err
-		}
 	}
 	if ask.Job == nil {
 		return nil
 	}
-	done := &instance.Message{Kind: instance.KindResult, Instance: inst, From: inst,
-		Result: &instance.Result{Job: ask.Name, Status: instance.Done, Final: true}}
-	_, err = p.send(store.Message(p.ctl, p.ctl, ask.Message+".done"), noEnd, done, p.c.ID.Card)
+	done := &run.Message{Kind: run.KindResult, Run: id, From: id,
+		Result: &run.Result{Job: ask.Name, Status: run.Done, Final: true}}
+	_, err := p.send(store.Message(p.ctl, p.ctl, ask.Message+".done"), noEnd, done, p.c.ID.Card)
 	return err
 }
 
-// called carries out a call job: the start of the run it calls, with the
-// blobs its input names copied into that run's record first. The run counts
-// one level below the caller, and takes nothing else from it.
-func (p *pass) called(inst string, step *instance.Step, ask *instance.Ask) error {
-	st := &step.State
-	input, err := p.handUp(ask.Job.Input, ask.Run)
-	if err != nil {
-		return err
-	}
-	sender := runOf(inst, st).Address()
-	mac := hmac.New(sha256.New, st.Seed)
-	mac.Write([]byte("call\x00" + ask.Message))
-	msg := &instance.Message{Kind: instance.KindStart, Instance: ask.Run, From: inst, Sender: sender, Cause: asked(inst, step), Start: &instance.Start{
-		Location: ask.Location, Input: input, Timeout: ask.Job.Timeout, Seed: mac.Sum(nil),
-		Above: &instance.Above{Depth: st.Above.Depth + 1, CallJob: ask.Name}}}
-	failure, err := p.send(store.Message(p.ctl, p.ctl, ask.Message), noEnd, msg, p.c.ID.Card)
-	if err != nil || failure == nil {
-		return err
-	}
-	failure.Error = "the call could not be made: " + failure.Error
-	return p.failJob(inst, ask.Name, ask.Message+".failed", failure)
-}
-
 // callIn takes a client's start of a location in a tree another client
-// owns: it is a call. The controller checks the client's ceiling first,
-// then the location's lifetime, and writes to itself the start of a run named under the tree's client, with
-// the client's input copied into that run's record. That run answers the
-// client: its first step writes the receipt, and its end the result beside
-// it. A call done again writes the same start.
-func (b *build) callIn(start *arrival, file *located, s *instance.Start) error {
-	p := b.p
-	answered, err := p.answered(start)
-	if err != nil {
-		return err
-	}
-	base := start.name[strings.LastIndexByte(start.name, '/')+1:]
-	name := clientPrefix + start.sender + "." + base
-	if !answered {
-		_, mark, err := p.store.Read(p.ctx, store.Message(p.ctl, p.ctl, name))
-		if err != nil {
-			return err
-		}
-		answered = mark != store.None
-	}
-	if answered {
+// owns: it is a call. The controller checks the client's ceiling, the
+// location's lifetime and the start, and asks delivery for the call, which
+// is carried out once the start is left out: a run named under the tree's
+// client starts with the client's input, its blobs copied into that run's
+// record, or the receipt refuses the call. That run answers the client: its
+// first step writes the receipt, and its end the result beside it. It
+// writes nothing, and a call done again writes the same start.
+func (b *build) callIn(start *arrival, file *delivery.Location, s *run.Start) error {
+	o := clientOrigin(b.ctl, start)
+	done, known := b.already(start, o.Name)
+	switch {
+	case !known:
+		return nil
+	case done:
 		b.drop(start)
 		return nil
 	}
-	client, err := p.trusted(start.sender)
-	if err != nil || client == nil {
-		return err
+	client, known := b.trustOf(start.sender)
+	if !known {
+		return nil
 	}
-	if r := overCeiling(client, permission.Send, s.Location); r != nil {
-		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: &instance.Receipt{Refused: r.Error(), Denied: denied(r)}})
+	if r := overClientCeiling(client, s.Location); r != nil {
+		b.out.dropped = append(b.out.dropped, dropped{a: start, receipt: r})
 		return nil
 	}
 	switch {
@@ -342,56 +225,35 @@ func (b *build) callIn(start *arrival, file *located, s *instance.Start) error {
 		b.refuse(start, "%s is in a tree of the client %s: a call gives an input and a timeout, and labels and an allow list are for runs of the client's own trees", s.Location, file.Client)
 		return nil
 	}
-	input, why, err := b.clientInput(s)
-	if err != nil || why != "" {
-		if why != "" {
-			b.refuse(start, "%s", why)
-		}
-		return err
-	}
-	run := store.RootInstance(file.Client, start.sent, name)
-	if input, err = p.handUp(input, run); err != nil {
-		return err
-	}
-	seed := make([]byte, 32)
-	rand.Read(seed)
-	msg := &instance.Message{Kind: instance.KindStart, Instance: run, Sender: &machine.Address{Client: start.sender},
-		Cause: &instance.Cause{Client: start.sender, Message: base, Principal: start.msg.Principal}, Start: &instance.Start{
-			Location: s.Location, Input: input, Timeout: s.Timeout, Seed: seed,
-			Above: &instance.Above{CallReceipt: &instance.CallReceipt{Client: start.sender, Message: base}}}}
-	failure, err := p.send(store.Message(p.ctl, p.ctl, name), noEnd, msg, p.c.ID.Card)
-	if err != nil {
-		return err
-	}
-	if failure != nil {
-		b.refuse(start, "the call could not be made: %s", failure.Error)
+	input, known := b.clientInput(s)
+	switch {
+	case !known:
+		return nil
+	case input.why != "":
+		b.refuse(start, "%s", input.why)
 		return nil
 	}
-	p.later()
-	b.drop(start)
-	return nil
-}
-
-// noCall leaves out the start of a run a call started that does not start:
-// a call job fails, and a client is told in its receipt.
-func (b *build) noCall(start *arrival, why string) {
-	if start.callJob() {
-		b.out.dropped = append(b.out.dropped, dropped{a: start, failed: why})
-		return
+	to := machine.Address{At: s.Location}
+	ask, ok, err := b.deliver(delivery.Sending{Origin: o, To: to, Job: &machine.Job{Call: &to, Input: input.value, Timeout: s.Timeout}})
+	if ok {
+		b.out.dropped = append(b.out.dropped, dropped{a: start, call: &clientCall{o, ask}})
 	}
-	b.refuse(start, "%s", why)
+	return err
 }
 
-// callFailed fails the job of a call whose run did not start: the caller
-// is given the failure in the run's place. Written under a name that
-// follows from the start's, before the start is deleted, so it is written
-// once.
-func (p *pass) callFailed(a *arrival, why string) error {
-	s := a.msg.Start
-	msg := jobFailed(a.msg.From, a.msg.Instance, s.Above.CallJob, a.msg.Cause, &machine.Error{Status: machine.StatusError, Error: why}, true)
-	if _, err := p.send(a.name+".failed", noEnd, msg, p.c.ID.Card); err != nil {
+// A clientCall is a client's call as delivery answered it.
+type clientCall struct {
+	origin delivery.Origin
+	ask    run.Ask
+}
+
+// carryIn carries out a client's call that a step left out, and then
+// deletes the client's start.
+func (p *pass) carryIn(a *arrival, c *clientCall) error {
+	if err := delivery.Carry(p.ctx, p.env(), c.origin, &c.ask); err != nil {
 		return err
 	}
+	p.later()
 	_, err := p.store.Delete(p.ctx, a.name, store.Overwrite)
 	return err
 }
@@ -400,7 +262,7 @@ func (p *pass) callFailed(a *arrival, why string) error {
 // receipt: the blobs its output names first, and then the result, sealed
 // to the client. A client the controller no longer has a card for is
 // written nothing, and the receipt kept for the result goes.
-func (p *pass) result(ask *instance.Ask) error {
+func (p *pass) result(ask *run.Ask) error {
 	to, err := p.trusted(ask.Sender)
 	if err != nil {
 		return err
@@ -426,55 +288,48 @@ func (p *pass) result(ask *instance.Ask) error {
 }
 
 // recorded reads, at a run's first step, the machine recorded at each
-// location the definition calls in full: its description, input, type and
-// lifetime, given only where a call from the run would pass, and otherwise
-// why a call would not. A machine made while running calls nothing, and
-// reads nothing.
-func (b *build) recorded(def *machine.Definition) error {
-	if b.st.Above.Made {
-		return nil
+// location the definition calls in full, side by side: its description,
+// input, type and lifetime, given only where a call from the run would
+// pass, and otherwise why a call would not. A machine made while running
+// calls nothing, and reads nothing.
+func (b *build) recorded(def *machine.Definition) {
+	calls := machine.Calls(def)
+	if b.st.Above.Made || len(calls) == 0 {
+		return
 	}
-	for _, at := range machine.Calls(def) {
-		r, err := b.recordedAt(def, at)
-		if err != nil {
-			return err
-		}
-		if b.st.Recorded == nil {
-			b.st.Recorded = map[string]machine.Recorded{}
+	to := make([]machine.Address, len(calls))
+	for i, at := range calls {
+		to[i] = machine.Address{At: at}
+	}
+	if !b.addressed(to) {
+		return
+	}
+	b.st.Recorded = map[string]machine.Recorded{}
+	for _, at := range calls {
+		r, known := b.recordedAt(def, at)
+		if !known {
+			return
 		}
 		b.st.Recorded[at] = r
 	}
-	return nil
 }
 
-// recordedAt reads the machine recorded at one location, checked as a call
-// to it is: against every layer of the run and the receiver's receive:.
-func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded, error) {
+// recordedAt gives the machine recorded at one location, checked as a call
+// to it is: against every layer of the run, and by delivery. known is
+// false where the client has not been read.
+func (b *build) recordedAt(def *machine.Definition, at string) (machine.Recorded, bool) {
 	own := fmt.Sprintf("the definition of %q", def.Name)
 	layer := permission.Layer{Name: own, Allow: []string{"send:" + at}, Deny: def.Deny, Fix: "add the line %s to the allow list of " + own}
-	refused, err := b.refusedSend(at, append([]permission.Layer{layer}, b.st.Above.Layers...))
-	if err != nil {
-		return machine.Recorded{}, err
+	refused, known := b.refusedSend(at, append([]permission.Layer{layer}, b.st.Above.Layers...))
+	switch {
+	case !known:
+		return machine.Recorded{}, false
+	case refused != nil:
+		return machine.Recorded{Refused: refused.Error}, true
 	}
-	if refused != nil {
-		return machine.Recorded{Refused: refused.Error}, nil
+	file, target, why := b.delivery.Callable(at, *b.run().Address())
+	if why != "" {
+		return machine.Recorded{Refused: why}, true
 	}
-	file, err := b.p.readLocated(at)
-	if err != nil && !isAltered(err) {
-		return machine.Recorded{}, err
-	}
-	if file == nil {
-		return machine.Recorded{Refused: nothingAt(at)}, nil
-	}
-	target, err := b.p.definitionAt(file.Definition)
-	if errors.Is(err, machine.ErrDefinition) {
-		return machine.Recorded{Refused: fmt.Sprintf("the file at %s: %v", at, err)}, nil
-	}
-	if err != nil {
-		return machine.Recorded{}, err
-	}
-	if sender := b.run().Address(); !machine.ReceivesFrom(target, file.Tree, sender, machine.Call) {
-		return machine.Recorded{Refused: fmt.Sprintf("%s does not receive a call from %s", at, addressText(sender))}, nil
-	}
-	return machine.Recorded{Description: target.Description, Input: target.Input, Type: target.Type, Lifetime: file.Lifetime}, nil
+	return machine.Recorded{Description: target.Description, Input: target.Input, Type: target.Type, Lifetime: file.Lifetime}, true
 }

@@ -83,7 +83,7 @@ svg.g.m { stroke: url(#sheen); }
 form[data-act] { display: inline-flex; align-items: center; gap: 8px; }
 .said { font: 12px var(--mono); color: var(--ink2); }
 .said:empty { display: none; }
-.said.bad { color: var(--rowan); }
+.said.bad { color: var(--rowan); white-space: pre-wrap; }
 .said a { color: var(--ink); text-decoration: underline 1px color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
 .said a:hover { text-decoration-color: currentColor; }
 .said.waiting { animation: wait 1.2s ease-in-out infinite; }
@@ -468,6 +468,7 @@ form.enrol pre.said { flex: 1 1 100%; margin: 0; white-space: pre-wrap; overflow
 
 /* Machines: why the file chosen could not be shown at the address asked for. */
 .view > p.failed { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.steps > p.unfollowed { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--rowan); }
 
 /* With the computer's setting for reduced motion, pages and files change without a cross-fade. */
 @media (prefers-reduced-motion: reduce) {

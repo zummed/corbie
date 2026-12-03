@@ -10,9 +10,8 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
-	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/ui/page"
 	"github.com/zummed/corbie/ui/page/pagetest"
 )
@@ -67,8 +66,8 @@ func (l *poked) poke() {
 }
 
 // latest reads a run's latest step, as the Runs page's steps do.
-func latest(ctx context.Context, c *client.Client, run *client.Run) (*client.State, error) {
-	return c.Latest(ctx, run.ID, run.Step)
+func latest(ctx context.Context, c *client.Client, r *client.Run) (*client.State, error) {
+	return c.Latest(ctx, r.ID, r.Step)
 }
 
 // A house is a store in memory with a controller and a runner, to which a
@@ -87,12 +86,11 @@ type house struct {
 func newHouse(t *testing.T, interval time.Duration) *house {
 	t.Helper()
 	ctx := context.Background()
-	l, err := client.NewLocal(ctx, permission.Layer{Allow: []string{"all"}}, func(string, error) {})
+	l, err := client.NewTest(ctx, func(string, error) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(l.Close)
-	l.Controller.AnyRunner = true
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"room.yaml": room, "clean.js": "return 'clean'", "inner.yaml": inner})
 	tree, err := client.ReadTree(dir, "/house")
@@ -103,7 +101,7 @@ func newHouse(t *testing.T, interval time.Duration) *house {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if receipt, err := l.WaitReceipt(ctx, message, 0, client.LocalInterval); err != nil || !receipt.Taken {
+	if receipt, err := message.Wait(ctx); err != nil || !receipt.Taken {
 		t.Fatalf("the submit was not taken: %+v %v", receipt, err)
 	}
 	h := &house{dir: dir, l: l, list: &poked{from: l.Client}}
@@ -111,7 +109,7 @@ func newHouse(t *testing.T, interval time.Duration) *house {
 		h.send(t, key, event)
 	}
 	h.waitFor(t, func(runs []*client.Run) bool {
-		return len(runs) == 4 && slices.ContainsFunc(runs, func(r *client.Run) bool { return r.Status == instance.Failed })
+		return len(runs) == 4 && slices.ContainsFunc(runs, func(r *client.Run) bool { return r.Status == run.Failed })
 	})
 	h.pages = New(Config{Controller: l.Controller.ID, Store: l.Controller.Store, List: h.list, Client: l.Client, Latest: latest,
 		Interval: interval, Shell: page.Shell{Offered: []string{"Runs", "Machines"}}})
@@ -143,7 +141,7 @@ func (h *house) waitFor(t *testing.T, match func([]*client.Run) bool) []*client.
 	}
 }
 
-func Test_machines_a_location_counts_its_runs(t *testing.T) {
+func Test_ui_machines_a_location_counts_its_runs(t *testing.T) {
 	h := newHouse(t, time.Second)
 	p := h.pages
 	ix, err := p.h.index.current(context.Background())
@@ -194,15 +192,15 @@ func (h *house) submit(t *testing.T, files map[string]string) {
 	(&lab{l: h.l}).submit(t, h.dir, "/house")
 }
 
-func Test_machines_a_run_differs_from_the_definition_recorded(t *testing.T) {
+func Test_ui_machines_a_run_differs_from_the_definition_recorded(t *testing.T) {
 	h := newHouse(t, time.Second)
 	ctx := context.Background()
 	runs, err := h.list.Runs()
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := runs[slices.IndexFunc(runs, func(r *client.Run) bool { return r.Key == "1" })]
-	def := must(latest(ctx, h.l.Client, run)).Definition
+	shown := runs[slices.IndexFunc(runs, func(r *client.Run) bool { return r.Key == "1" })]
+	def := must(latest(ctx, h.l.Client, shown)).Definition
 	differs := func() []string {
 		t.Helper()
 		got, err := h.pages.Differs(ctx, "/house/room", def)
@@ -233,12 +231,12 @@ func Test_machines_a_run_differs_from_the_definition_recorded(t *testing.T) {
 	}
 }
 
-// Test_machines_counts_in_the_browser runs counts_test.js on the room of a
+// TestCountsInTheBrowser runs counts_test.js on the room of a
 // house with runs, as the UI acting as the controller and its client shows
 // it. The page reads again only when the list of runs changes: its
 // interval is an hour. POST /started starts the room's run at a key and
 // pokes the list, as the UI's list does when it reads a change.
-func Test_machines_counts_in_the_browser(t *testing.T) {
+func TestCountsInTheBrowser(t *testing.T) {
 	h := newHouse(t, time.Hour)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /started", func(w http.ResponseWriter, r *http.Request) {

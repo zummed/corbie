@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
@@ -43,7 +43,7 @@ type starting struct {
 // close closes the files given as input.
 func (s *starting) close() {
 	for _, file := range s.opened {
-		file.Close()
+		_ = file.Close()
 	}
 }
 
@@ -357,17 +357,13 @@ func cmdTest(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	// Everything in this process, the store in memory, nothing set up: the
-	// ceilings allow everything, and the definition's own permissions
-	// still apply.
-	local, err := client.NewLocal(e.ctx, permission.Layer{Allow: []string{"all"}}, func(role string, err error) {
+	local, err := client.NewTest(e.ctx, func(role string, err error) {
 		e.Say("%s: %v", role, err)
 	})
 	if err != nil {
 		return err
 	}
 	defer local.Close()
-	local.Controller.AnyRunner = true
 	for name, value := range set {
 		if err := local.SetValue(e.ctx, "/", name, value); err != nil {
 			return err
@@ -382,70 +378,108 @@ func cmdTest(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	moving, stop := local.WhileMoving(e.ctx)
-	defer stop()
-	run, err := e.wait(moving, local.Client, id, s.watch)
-	if err != nil {
-		return err
+	var tell func(client.Entry)
+	if s.watch {
+		tell = e.entryOnce()
 	}
-	// A run that has not ended, and was not cut short by the person, waits
-	// on what nothing can move, or the look at the store failed.
-	still := false
-	if cause := context.Cause(moving); cause != nil && !run.HasEnded() && e.ctx.Err() == nil {
-		if !errors.Is(cause, client.ErrStill) {
-			return cause
+	// At a terminal, a person answers a ticket each time nothing else can
+	// move the runs, and the runs go on.
+	var r *client.Run
+	var still bool
+	for {
+		if r, still, err = e.untilStill(local, id, tell); err != nil {
+			return err
 		}
-		still = true
-	}
-	// Beside the run, the runs a person would not otherwise see: each one
-	// that failed, each one the submit or a send started at a singleton or
-	// keyed location, and, when nothing can move them, each one running.
-	lifetimes := map[string]string{}
-	for _, m := range tree.Machines {
-		lifetimes[m.Location] = m.Draft.Definition.Lifetime
-	}
-	ctx := context.WithoutCancel(e.ctx)
-	runs, err := local.List(ctx, client.Filter{Finished: true})
-	if err != nil {
-		return err
-	}
-	var others []*client.Run
-	for _, other := range runs {
-		lifetime := lifetimes[other.Location]
-		started := other.Parent == "" && (lifetime == machine.LifetimeSingleton || lifetime == machine.LifetimeKeyed)
-		stuck := still && other.Status == instance.Running
-		if other.ID == id || !started && !stuck && other.Status != instance.Failed {
-			continue
+		if !still || !e.terminal || e.json {
+			break
 		}
-		shown, err := local.Show(ctx, other.ID)
+		tickets, err := local.Unanswered(e.ctx)
 		if err != nil {
 			return err
 		}
-		others = append(others, shown)
+		if len(tickets) == 0 {
+			break
+		}
+		typed, err := e.answerTicket(local.Client, tickets[0])
+		if e.ctx.Err() != nil {
+			// Cut short by the person: the run is printed as it stands.
+			still = false
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if !typed {
+			break
+		}
 	}
-	if err := e.printTested(run, others, isScript(files[0])); err != nil {
+	stopped, err := local.Stopped(context.WithoutCancel(e.ctx), tree, id, still)
+	if err != nil {
+		return err
+	}
+	if err := e.printTested(r, stopped.Others, isScript(files[0])); err != nil {
 		return err
 	}
 	switch {
 	case still:
-		// A send that was not delivered is why a run waits.
-		sends, err := local.Undelivered(ctx)
-		if err != nil {
-			return err
+		lines := stopped.Why
+		if in == "" && stopped.SentInTree {
+			lines = append(lines, files[0]+" ran alone: give --in, the directory of the tree it is in")
 		}
-		text, alone := "", false
-		for _, send := range sends {
-			text += "\n  " + send.Text
-			alone = alone || in == "" && strings.HasPrefix(send.Location, tree.Prefix+"/")
-		}
-		if alone {
-			text += fmt.Sprintf("\n  %s ran alone: give --in, the directory of the tree it is in", files[0])
-		}
-		return fmt.Errorf("%w%s", client.ErrStill, text)
-	case run.HasEnded() && run.Status != instance.Done:
+		return fmt.Errorf("%w%s", client.ErrStill, client.Indented(lines))
+	case r.HasEnded() && r.Status != run.Done:
 		return errRunFailed
 	}
 	return nil
+}
+
+// untilStill waits for a run while anything can move the runs, following
+// its record with tell where given, and says whether nothing can move them.
+func (e *Env) untilStill(local *client.Local, id string, tell func(client.Entry)) (*client.Run, bool, error) {
+	moving, stop := local.WhileMoving(e.ctx)
+	defer stop()
+	r, err := e.wait(moving, local.Client, id, tell)
+	if err != nil {
+		return nil, false, err
+	}
+	// A run that has not ended, and was not cut short by the person, waits
+	// on what nothing can move, or the look at the store failed.
+	cause := context.Cause(moving)
+	if cause == nil || r.HasEnded() || e.ctx.Err() != nil {
+		return r, false, nil
+	}
+	if !errors.Is(cause, client.ErrStill) {
+		return nil, false, cause
+	}
+	return r, true, nil
+}
+
+// answerTicket asks the person at the terminal for a ticket's answer, read
+// as corbie run reply reads it, and replies with it. It gives false once
+// nothing more can be typed. A refused reply is printed, and fails the
+// command.
+func (e *Env) answerTicket(c *client.Client, t client.Ticket) (bool, error) {
+	_, _ = fmt.Fprintf(e.Err, "The run %s waits on the ticket %s. Type its answer, as JSON or text: ", t.Run, t.Name)
+	line, err := e.typedLine(false)
+	switch {
+	case errors.Is(err, io.EOF):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	// An empty line answers with no value.
+	var answer any
+	if line != "" {
+		answer = value([]string{line}, 0)
+	}
+	sent, err := c.Reply(e.ctx, t.Run, t.Value, answer, 0)
+	if err != nil {
+		return false, err
+	}
+	if _, err := e.taken(sent, 0, receiptOf); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // recordIn reads a directory as a tree, as a submit with no --at reads it,
@@ -463,12 +497,17 @@ func recordIn(e *Env, file, dir string) (*client.Tree, *client.Machine, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	i := slices.IndexFunc(tree.Machines, func(m *client.Machine) bool { return m.Path == filepath.ToSlash(rel) })
+	i := slices.IndexFunc(tree.Machines, func(m *client.Machine) bool { return m.Path == rel })
 	switch {
 	case !inside:
 		return nil, nil, Mistake("%s is not in %s", file, dir)
-	case i < 0:
-		return nil, nil, Mistake("%s is no machine of the tree in %s: .corbieignore lists it", file, dir)
+	case i >= 0:
+	case machine.NoLocation(rel) != "":
+		return nil, nil, Mistake("%s is no machine of the tree in %s: it %s", file, dir, machine.NoLocation(rel))
+	case slices.Contains(tree.NoType, rel):
+		return nil, nil, Mistake("%s is no machine of the tree in %s: it names no type", file, dir)
+	default:
+		return nil, nil, Mistake("%s is no machine of the tree in %s: the directory has no file %s", file, dir, rel)
 	}
 	if err := reportProblems(e, tree); err != nil {
 		return nil, nil, err
@@ -579,46 +618,29 @@ func cmdRunStart(e *Env, args []string) error {
 		return err
 	}
 	start.At = names[0]
-	id, err := c.Start(e.ctx, start)
+	sent, err := c.Start(e.ctx, start)
 	if err != nil {
 		return err
 	}
-	return e.started(c, id, &s, start.Life)
+	return e.started(c, sent, &s, start.Life)
 }
 
 // started waits for a start's receipt, for no longer than a controller may
 // take a start sent with the life given. It prints the refusal, or the run's
 // ID, or with --wait or --watch stays until the run ends.
-func (e *Env) started(c *client.Client, id string, s *starting, life time.Duration) error {
-	receipt, err := e.receipt(c, client.StartMessage(id), life)
+func (e *Env) started(c *client.Client, sent client.Sent, s *starting, life time.Duration) error {
+	id := sent.Run
+	withID := func(r *run.Receipt) any { return client.RunReceipt{Receipt: r, ID: id} }
+	receipt, err := e.taken(sent, life, withID)
 	if err != nil {
 		return err
 	}
-	if !receipt.Taken {
-		if err := e.Print(receipt, func() string { return refusal(receipt) }); err != nil {
-			return err
-		}
-		return errRunFailed
-	}
 	if !s.wait && !s.watch {
 		// The ID and nothing else: other commands take it.
-		return e.Print(map[string]string{"id": id}, func() string { return id + "\n" })
+		return e.Print(withID(receipt), func() string { return id + "\n" })
 	}
 	e.Say("%s", id)
 	return e.await(c, id, s.watch, false)
-}
-
-// refusal is a refused start as text: the reason, and for a permission what
-// was refused, the layer that refused it and the fix.
-func refusal(receipt *instance.Receipt) string {
-	if d := receipt.Denied; d != nil {
-		return fmt.Sprintf("refused: %s\n  by: %s\n  fix: %s\n", d.Refused, d.Layer, d.Fix)
-	}
-	text := "refused: " + receipt.Refused + "\n"
-	if len(receipt.Problems) > 0 {
-		text += "  " + strings.ReplaceAll(receipt.Problems.Error(), "\n", "\n  ") + "\n"
-	}
-	return text
 }
 
 // directories tells whether the names are all directories, and refuses
@@ -640,14 +662,34 @@ func directories(names []string) (bool, error) {
 // waits for: longer than a running controller takes.
 const quiet = 2 * time.Second
 
-// receipt waits for the receipt of a message sent with a life.
-func (e *Env) receipt(c *client.Client, message string, life time.Duration) (*instance.Receipt, error) {
-	var receipt *instance.Receipt
+// taken waits for a controller to take a message sent with a life, and
+// gives its receipt. A refusal is printed, and the command fails.
+func (e *Env) taken(sent client.Sent, life time.Duration, answer func(*run.Receipt) any) (*run.Receipt, error) {
+	var receipt *run.Receipt
 	err := e.waiting(life, func() (err error) {
-		receipt, err = c.WaitReceipt(e.ctx, message, life, interval)
+		receipt, err = sent.Wait(e.ctx)
 		return err
 	})
-	return receipt, err
+	return receipt, e.refusal(err, answer)
+}
+
+// refusal prints the refusal a wait gave, as text or as the JSON answer
+// makes of its receipt, and fails the command. Any other error it gives
+// back as it is.
+func (e *Env) refusal(err error, answer func(*run.Receipt) any) error {
+	var refused *client.Refused
+	if !errors.As(err, &refused) {
+		return err
+	}
+	if err := e.Print(answer(refused.Receipt), func() string { return refused.Error() + "\n" }); err != nil {
+		return err
+	}
+	return errRunFailed
+}
+
+// receiptOf is the JSON of a refusal: its receipt.
+func receiptOf(r *run.Receipt) any {
+	return r
 }
 
 // waiting runs a wait for a controller to take a message sent with a life.
@@ -692,21 +734,17 @@ func (e *Env) submit(tree *client.Tree) error {
 	if err != nil {
 		return err
 	}
-	message, err := c.Submit(e.ctx, tree, 0)
-	if err != nil {
-		return err
-	}
-	receipt, err := e.receipt(c, message, 0)
+	sent, err := c.Submit(e.ctx, tree, 0)
 	if err != nil {
 		return err
 	}
 	// The JSON is the answer a gateway gives to a submit, with the problems
 	// by location, as the text gives them under each file.
-	printed := tree.Answer(receipt)
-	if !receipt.Taken {
-		e.Print(printed, func() string { return "refused: " + receipt.Refused + "\n" })
-		return errRunFailed
+	receipt, err := e.taken(sent, 0, func(r *run.Receipt) any { return tree.Answer(r) })
+	if err != nil {
+		return err
 	}
+	printed := tree.Answer(receipt)
 	done := receipt.Tree
 	if err := c.Submitted(e.ctx, done, interval); err != nil {
 		return err
@@ -726,6 +764,9 @@ func (e *Env) submit(tree *client.Tree) error {
 				what += " " + row.Run
 			}
 			fmt.Fprintf(&b, "%-*s   %-9s   %s\n", width, row.Location, row.Lifetime, what)
+		}
+		for _, name := range tree.NoType {
+			fmt.Fprintf(&b, "no type: %s\n", name)
 		}
 		for _, id := range done.Cancelled {
 			fmt.Fprintf(&b, "cancelled: %s\n", id)
@@ -796,7 +837,7 @@ func (e *Env) treeAndDirectory(args []string, made bool) (prefix, dir string, tr
 		return "", "", nil, nil, err
 	}
 	err = e.waiting(0, func() (err error) {
-		tree, err = c.Export(e.ctx, rest[0], 0, interval)
+		tree, err = c.Export(e.ctx, rest[0], 0)
 		return err
 	})
 	if err != nil {
@@ -870,7 +911,7 @@ func cmdExport(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	done := struct {
 		Version string   `json:"version"`
 		Written []string `json:"written,omitzero"`
@@ -928,17 +969,13 @@ func cmdRemoveTree(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	message, err := c.RemoveTree(e.ctx, rest[0], 0)
+	sent, err := c.RemoveTree(e.ctx, rest[0], 0)
 	if err != nil {
 		return err
 	}
-	receipt, err := e.receipt(c, message, 0)
+	receipt, err := e.taken(sent, 0, receiptOf)
 	if err != nil {
 		return err
-	}
-	if !receipt.Taken {
-		e.Print(receipt, func() string { return "refused: " + receipt.Refused + "\n" })
-		return errRunFailed
 	}
 	done := receipt.Tree
 	if err := c.Submitted(e.ctx, done, interval); err != nil {
@@ -981,7 +1018,7 @@ func contextOf(file string) (context, rel string, err error) {
 // test file of the directories and each test file named. It fails if a
 // machine has a problem or a case fails.
 func (e *Env) checkMachines(names []string) error {
-	var paths, problems, listed, tests []string
+	var paths, problems, noType, tests []string
 	nothing := map[string][]string{}
 	for _, dir := range names {
 		if client.IsTest(dir) {
@@ -1007,12 +1044,8 @@ func (e *Env) checkMachines(names []string) error {
 			paths = append(paths, filepath.ToSlash(filepath.Join(dir, m.Path)))
 			problems = append(problems, strings.Join(lines, "\n"))
 		}
-		for _, name := range tree.Listed {
-			full := filepath.ToSlash(filepath.Join(dir, name))
-			if strings.HasSuffix(name, "/") {
-				full += "/"
-			}
-			listed = append(listed, full)
+		for _, name := range tree.NoType {
+			noType = append(noType, filepath.ToSlash(filepath.Join(dir, name)))
 		}
 		for _, name := range tree.Tests {
 			tests = append(tests, filepath.ToSlash(filepath.Join(dir, name)))
@@ -1021,14 +1054,11 @@ func (e *Env) checkMachines(names []string) error {
 	bad := 0
 	report := struct {
 		Files   map[string]string   `json:"files"`
-		Listed  []string            `json:"listed,omitzero"`
+		NoType  []string            `json:"no_type,omitzero"`
 		Nothing map[string][]string `json:"nothing_at,omitzero"`
 		Tests   []tested            `json:"tests,omitzero"`
-	}{map[string]string{}, listed, nothing, e.runTests(tests)}
+	}{map[string]string{}, noType, nothing, e.runTests(tests)}
 	width := 0
-	for _, path := range listed {
-		width = max(width, len(shown(path)))
-	}
 	for i, path := range paths {
 		width = max(width, len(shown(path)))
 		report.Files[path] = "ok"
@@ -1049,8 +1079,8 @@ func (e *Env) checkMachines(names []string) error {
 				fmt.Fprintf(&b, "    %s\n", line)
 			}
 		}
-		for _, path := range listed {
-			fmt.Fprintf(&b, "%-*s  listed\n", width, shown(path))
+		for _, path := range noType {
+			fmt.Fprintf(&b, "no type: %s\n", shown(path))
 		}
 		for _, at := range slices.Sorted(maps.Keys(nothing)) {
 			fmt.Fprintf(&b, "nothing in the tree is at %s, named by %s\n", at, strings.Join(nothing[at], ", "))
@@ -1073,39 +1103,56 @@ func (e *Env) checkMachines(names []string) error {
 // way if asked to. A command that waits for a run fails on a run that
 // ended badly.
 func (e *Env) await(c *client.Client, id string, watch, script bool) error {
-	run, err := e.wait(e.ctx, c, id, watch)
+	var tell func(client.Entry)
+	if watch {
+		tell = e.entry
+	}
+	r, err := e.wait(e.ctx, c, id, tell)
 	if err != nil {
 		return err
 	}
-	if err := e.printRun(run, script); err != nil {
+	if err := e.printRun(r, script); err != nil {
 		return err
 	}
 	// A wait that was cut short has printed the run as it stands, and that
 	// is no failure of the run's.
-	if run.HasEnded() && run.Status != instance.Done {
+	if r.HasEnded() && r.Status != run.Done {
 		return errRunFailed
 	}
 	return nil
 }
 
 // wait stays until a run ends, or the context does, and gives the run as it
-// stands, following its record on the way if asked to.
-func (e *Env) wait(ctx context.Context, c *client.Client, id string, watch bool) (*client.Run, error) {
-	if watch {
-		return c.Follow(ctx, id, interval, func(entry client.Entry) { e.entry(entry) })
+// stands, giving each entry of its record to tell on the way where given.
+func (e *Env) wait(ctx context.Context, c *client.Client, id string, tell func(client.Entry)) (*client.Run, error) {
+	if tell != nil {
+		return c.Follow(ctx, id, interval, tell)
 	}
 	return c.Wait(ctx, id, interval)
 }
 
+// entryOnce gives what prints each entry of a record once, however often
+// the record is followed.
+func (e *Env) entryOnce() func(client.Entry) {
+	printed := map[string]bool{}
+	return func(entry client.Entry) {
+		key := fmt.Sprint(entry.ID, entry.Step, entry.Job, entry.Name, entry.Time.UnixNano())
+		if !printed[key] {
+			printed[key] = true
+			e.entry(entry)
+		}
+	}
+}
+
 // printTested prints the run corbie test ran and, after it, the others it
 // shows. In JSON they are one value: the run, with the others as others.
-func (e *Env) printTested(run *client.Run, others []*client.Run, script bool) error {
+func (e *Env) printTested(r *client.Run, others []*client.Run, script bool) error {
 	tested := struct {
 		*client.Run `json:",inline"`
 		Others      []*client.Run `json:"others,omitzero"`
-	}{run, others}
+	}{r, others}
 	return e.Print(tested, func() string {
-		text := runText(run, script)
+		text := runText(r, script)
 		for _, other := range others {
 			text += runText(other, false)
 		}
@@ -1114,101 +1161,101 @@ func (e *Env) printTested(run *client.Run, others []*client.Run, script bool) er
 }
 
 // printRun prints a run in the one shape.
-func (e *Env) printRun(run *client.Run, script bool) error {
-	return e.Print(run, func() string { return runText(run, script) })
+func (e *Env) printRun(r *client.Run, script bool) error {
+	return e.Print(r, func() string { return runText(r, script) })
 }
 
 // runText is a run in the one shape, as text.
-func runText(run *client.Run, script bool) string {
+func runText(r *client.Run, script bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s  %s", run.ID, run.Status)
-	if run.Failure != "" {
-		fmt.Fprintf(&b, " (%s)", run.Failure)
+	fmt.Fprintf(&b, "%s  %s", r.ID, r.Status)
+	if r.Failure != "" {
+		fmt.Fprintf(&b, " (%s)", r.Failure)
 	}
-	if run.Machine != "" {
-		fmt.Fprintf(&b, "  %s %s", run.Type, run.Machine)
+	if r.Machine != "" {
+		fmt.Fprintf(&b, "  %s %s", r.Type, r.Machine)
 	}
-	if run.Step > 0 {
-		fmt.Fprintf(&b, "  step %d", run.Step)
+	if r.Step > 0 {
+		fmt.Fprintf(&b, "  step %d", r.Step)
 	}
 	b.WriteString("\n")
-	if run.Title != "" {
-		fmt.Fprintf(&b, "  title: %s\n", run.Title)
+	if r.Title != "" {
+		fmt.Fprintf(&b, "  title: %s\n", r.Title)
 	}
-	if len(run.State.States) > 0 {
-		fmt.Fprintf(&b, "  states: %s\n", strings.Join(run.State.States, " "))
+	if len(r.State.States) > 0 {
+		fmt.Fprintf(&b, "  states: %s\n", strings.Join(r.State.States, " "))
 	}
-	if len(run.State.Stages) > 0 {
+	if len(r.State.Stages) > 0 {
 		var stages []string
-		for _, name := range slices.Sorted(maps.Keys(run.State.Stages)) {
-			stages = append(stages, name+" "+run.State.Stages[name])
+		for _, name := range slices.Sorted(maps.Keys(r.State.Stages)) {
+			stages = append(stages, name+" "+r.State.Stages[name])
 		}
 		fmt.Fprintf(&b, "  stages: %s\n", strings.Join(stages, ", "))
 	}
-	if run.State.Turn > 0 {
-		fmt.Fprintf(&b, "  turn: %d\n", run.State.Turn)
+	if r.State.Turn > 0 {
+		fmt.Fprintf(&b, "  turn: %d\n", r.State.Turn)
 	}
-	if waits := waitingOn(run); waits != "" && !run.HasEnded() {
+	if waits := waitingOn(r); waits != "" && !r.HasEnded() {
 		fmt.Fprintf(&b, "  waiting on %s\n", waits)
 	}
-	if run.Location != "" {
-		fmt.Fprintf(&b, "  at: %s\n", run.Location)
+	if r.Location != "" {
+		fmt.Fprintf(&b, "  at: %s\n", r.Location)
 	}
-	if run.Key != "" {
-		fmt.Fprintf(&b, "  key: %q\n", run.Key)
+	if r.Key != "" {
+		fmt.Fprintf(&b, "  key: %q\n", r.Key)
 	}
-	if run.Cause.Run != "" {
-		fmt.Fprintf(&b, "  cause: %s step %d\n", run.Cause.Run, run.Cause.Step)
+	if r.Cause.Run != "" {
+		fmt.Fprintf(&b, "  cause: %s step %d\n", r.Cause.Run, r.Cause.Step)
 	}
-	if run.Cause.Principal != "" {
-		fmt.Fprintf(&b, "  principal: %q\n", run.Cause.Principal)
+	if r.Cause.Principal != "" {
+		fmt.Fprintf(&b, "  principal: %q\n", r.Cause.Principal)
 	}
-	if len(run.Labels) > 0 {
-		fmt.Fprintf(&b, "  labels: %s\n", labelsOf(run))
+	if len(r.Labels) > 0 {
+		fmt.Fprintf(&b, "  labels: %s\n", labelsOf(r))
 	}
 	// A refusal is printed once, as its three parts: the error's text
 	// says the same again.
-	if run.Error != "" && run.Refused == "" {
-		fmt.Fprintf(&b, "  error: %s\n", run.Error)
+	if r.Error != "" && r.Refused == "" {
+		fmt.Fprintf(&b, "  error: %s\n", r.Error)
 	}
-	if run.Thrown != "" {
-		fmt.Fprintf(&b, "  thrown at: %s\n", run.Thrown)
+	if r.Thrown != "" {
+		fmt.Fprintf(&b, "  thrown at: %s\n", r.Thrown)
 	}
-	if run.Refused != "" {
-		fmt.Fprintf(&b, "  refused: %s\n  by: %s\n  fix: %s\n", run.Refused, run.Layer, run.Fix)
-		if script && strings.HasPrefix(run.Layer, wrapped) {
+	if r.Refused != "" {
+		fmt.Fprintf(&b, "  refused: %s\n  by: %s\n  fix: %s\n", r.Refused, r.Layer, r.Fix)
+		if script && strings.HasPrefix(r.Layer, wrapped) {
 			// A submitted script has no definition to change: what
 			// allows it, or what denies it, is on the command line. A
 			// layer further out is not changed there, and its own fix
 			// says how it is.
-			if entry, denied := strings.CutPrefix(run.Fix, "take the deny entry "); denied {
+			if entry, denied := strings.CutPrefix(r.Fix, "take the deny entry "); denied {
 				entry, _, _ = strings.Cut(entry, " out of ")
 				fmt.Fprintf(&b, "  for a script file, take off the command: --deny %s\n", entry)
 			} else {
-				fmt.Fprintf(&b, "  for a script file, add to the command: --allow %s\n", run.Refused)
+				fmt.Fprintf(&b, "  for a script file, add to the command: --allow %s\n", r.Refused)
 			}
 		}
 		// What the error says past the refusal, such as the stages that
 		// read the failure and were skipped, is printed on its own line.
-		if _, more, _ := strings.Cut(run.Error, "To allow it: "+run.Fix+"; "); more != "" {
+		if _, more, _ := strings.Cut(r.Error, "To allow it: "+r.Fix+"; "); more != "" {
 			fmt.Fprintf(&b, "  %s\n", more)
 		}
 	}
-	if run.Input != nil {
-		in, _ := json.Marshal(run.Input, json.Deterministic(true))
+	if r.Input != nil {
+		in, _ := json.Marshal(r.Input, json.Deterministic(true))
 		fmt.Fprintf(&b, "  input: %s\n", in)
 	}
-	if run.State.Outputs != nil {
-		outputs, _ := json.Marshal(run.State.Outputs, json.Deterministic(true))
+	if r.State.Outputs != nil {
+		outputs, _ := json.Marshal(r.State.Outputs, json.Deterministic(true))
 		fmt.Fprintf(&b, "  outputs: %s\n", outputs)
 	}
-	if run.Output != nil {
-		out, _ := json.Marshal(run.Output, json.Deterministic(true))
+	if r.Output != nil {
+		out, _ := json.Marshal(r.Output, json.Deterministic(true))
 		fmt.Fprintf(&b, "  output: %s\n", out)
 	}
-	if len(run.Used) > 0 {
+	if len(r.Used) > 0 {
 		b.WriteString("  used:")
-		for _, entry := range run.Used {
+		for _, entry := range r.Used {
 			b.WriteString(" " + shown(entry))
 		}
 		b.WriteString("\n")
@@ -1222,24 +1269,24 @@ const wrapped = `the job "` + client.ScriptStage + `" in the definition of `
 
 // labelsOf prints a run's labels: each name with its value, or alone if it
 // has none.
-func labelsOf(run *client.Run) string {
+func labelsOf(r *client.Run) string {
 	var labels []string
-	for _, name := range sortedKeys(run.Labels) {
-		labels = append(labels, strings.TrimSuffix(name+"="+run.Labels[name], "="))
+	for _, name := range sortedKeys(r.Labels) {
+		labels = append(labels, strings.TrimSuffix(name+"="+r.Labels[name], "="))
 	}
 	return strings.Join(labels, " ")
 }
 
-func waitingOn(run *client.Run) string {
+func waitingOn(r *client.Run) string {
 	var parts []string
-	if run.Jobs > 0 {
-		parts = append(parts, client.Counted(run.Jobs, "job"))
+	if r.Jobs > 0 {
+		parts = append(parts, client.Counted(r.Jobs, "job"))
 	}
-	if run.Timers > 0 {
-		parts = append(parts, client.Counted(run.Timers, "timer"))
+	if r.Timers > 0 {
+		parts = append(parts, client.Counted(r.Timers, "timer"))
 	}
-	if len(run.Tickets) > 0 {
-		parts = append(parts, "ticket "+strings.Join(run.Tickets, ", "))
+	if len(r.Tickets) > 0 {
+		parts = append(parts, "ticket "+strings.Join(r.Tickets, ", "))
 	}
 	return strings.Join(parts, ", ")
 }
@@ -1249,7 +1296,7 @@ func waitingOn(run *client.Run) string {
 func (e *Env) entry(entry client.Entry) {
 	if e.json {
 		data, _ := json.Marshal(entry, json.Deterministic(true))
-		fmt.Fprintln(e.Out, string(data))
+		_, _ = fmt.Fprintln(e.Out, string(data))
 		return
 	}
 	at := entry.Time.Format("15:04:05")
@@ -1257,13 +1304,13 @@ func (e *Env) entry(entry client.Entry) {
 	for _, line := range entry.Lines() {
 		switch line.Way {
 		case "emit":
-			fmt.Fprintf(e.Out, "%s %s  %s\n", at, short, line.Text)
+			_, _ = fmt.Fprintf(e.Out, "%s %s  %s\n", at, short, line.Text)
 		case "in":
-			fmt.Fprintf(e.Out, "%s %s  step %d  <- %s\n", at, short, entry.Step, line.Text)
+			_, _ = fmt.Fprintf(e.Out, "%s %s  step %d  <- %s\n", at, short, entry.Step, line.Text)
 		case "out":
-			fmt.Fprintf(e.Out, "%s %s  step %d  -> %s\n", at, short, entry.Step, line.Text)
+			_, _ = fmt.Fprintf(e.Out, "%s %s  step %d  -> %s\n", at, short, entry.Step, line.Text)
 		default:
-			fmt.Fprintf(e.Out, "%s %s  step %d  %s\n", at, short, entry.Step, line.Text)
+			_, _ = fmt.Fprintf(e.Out, "%s %s  step %d  %s\n", at, short, entry.Step, line.Text)
 		}
 	}
 }
@@ -1294,34 +1341,45 @@ func cmdLs(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	row := func(run *client.Run) string {
-		line := fmt.Sprintf("%s  %-9s  %s %s  step %d", run.ID, run.Status, run.Type, run.Machine, run.Step)
-		if waits := waitingOn(run); waits != "" {
+	row := func(r *client.Run) string {
+		line := fmt.Sprintf("%s  %-9s  %s %s  step %d", r.ID, r.Status, r.Type, r.Machine, r.Step)
+		if waits := waitingOn(r); waits != "" {
 			line += "  waiting on " + waits
 		}
-		if run.Location != "" {
-			line += "  at " + run.Location
+		if r.Location != "" {
+			line += "  at " + r.Location
 		}
-		if run.Parent != "" {
-			line += "  under " + run.Parent
+		if r.Parent != "" {
+			line += "  under " + r.Parent
 		}
-		if run.Key != "" {
-			line += fmt.Sprintf("  key %q", run.Key)
+		if r.Key != "" {
+			line += fmt.Sprintf("  key %q", r.Key)
 		}
-		if len(run.Labels) > 0 {
-			line += "  labels: " + labelsOf(run)
+		if len(r.Labels) > 0 {
+			line += "  labels: " + labelsOf(r)
 		}
 		return line + "\n"
 	}
 	if watch {
-		return c.Watch(e.ctx, filter, interval, func(u client.Update) {
-			e.Print(u, func() string {
+		// A watch ends when what it prints cannot be written.
+		ctx, stop := context.WithCancel(e.ctx)
+		defer stop()
+		var printed error
+		err := c.Watch(ctx, filter, interval, func(u client.Update) {
+			if printed != nil {
+				return
+			}
+			printed = e.Print(u, func() string {
 				if u.Listed {
 					return "-- everything that already existed is above --\n"
 				}
 				return row(u.Run)
 			})
+			if printed != nil {
+				stop()
+			}
 		})
+		return errors.Join(err, printed)
 	}
 	runs, err := c.List(e.ctx, filter)
 	if err != nil {
@@ -1332,8 +1390,8 @@ func cmdLs(e *Env, args []string) error {
 	}
 	return e.Print(runs, func() string {
 		var b strings.Builder
-		for _, run := range runs {
-			b.WriteString(row(run))
+		for _, r := range runs {
+			b.WriteString(row(r))
 		}
 		return b.String()
 	})
@@ -1423,19 +1481,19 @@ func cmdShow(e *Env, args []string) error {
 	case record:
 		// What --watch prints, without staying: the entries so far, then
 		// the run as it stands.
-		run, err := c.Record(e.ctx, id, func(entry client.Entry) { e.entry(entry) })
+		r, err := c.Record(e.ctx, id, func(entry client.Entry) { e.entry(entry) })
 		if err != nil {
 			return err
 		}
-		return e.printRun(run, false)
+		return e.printRun(r, false)
 	case watch || wait:
 		return e.await(c, id, watch, false)
 	}
-	run, err := c.Show(e.ctx, id)
+	r, err := c.Show(e.ctx, id)
 	if err != nil {
 		return err
 	}
-	return e.printRun(run, false)
+	return e.printRun(r, false)
 }
 
 // save writes the files of a run's result into a directory. Every name is
@@ -1504,7 +1562,7 @@ func value(args []string, at int) any {
 // answered sends a message and prints what became of it: the receipt. The
 // message is good for the life given with --life, and the command waits for
 // its receipt no longer than a controller may take it.
-func (e *Env) answered(args []string, usage string, takes func(n int) bool, send func(c *client.Client, rest []string, life time.Duration) (string, error)) error {
+func (e *Env) answered(args []string, usage string, takes func(n int) bool, send func(c *client.Client, rest []string, life time.Duration) (client.Sent, error)) error {
 	var lifeText string
 	e.Flags.StringVar(&lifeText, "life", "", "")
 	rest, err := e.Parse(args)
@@ -1526,21 +1584,15 @@ func (e *Env) answered(args []string, usage string, takes func(n int) bool, send
 	if err != nil {
 		return err
 	}
-	message, err := send(c, rest, life)
+	sent, err := send(c, rest, life)
 	if err != nil {
 		return err
 	}
-	receipt, err := e.receipt(c, message, life)
+	receipt, err := e.taken(sent, life, receiptOf)
 	if err != nil {
 		return err
 	}
-	if err := e.Print(receipt, func() string { return receipt.Text() + "\n" }); err != nil {
-		return err
-	}
-	if !receipt.Taken {
-		return errRunFailed
-	}
-	return nil
+	return e.Print(receipt, func() string { return receipt.Text() + "\n" })
 }
 
 func cmdCancel(e *Env, args []string) error {
@@ -1557,7 +1609,7 @@ func cmdCancel(e *Env, args []string) error {
 		return e.cancelAt(rest[0], lifeText)
 	}
 	return e.answered(args, "name one run by its ID, one location, or a location and a key as /location#key", func(n int) bool { return n == 1 },
-		func(c *client.Client, rest []string, life time.Duration) (string, error) {
+		func(c *client.Client, rest []string, life time.Duration) (client.Sent, error) {
 			return c.Cancel(e.ctx, rest[0], life)
 		})
 }
@@ -1583,30 +1635,41 @@ func (e *Env) cancelAt(location, lifeText string) error {
 	if err != nil {
 		return err
 	}
-	var lines []string
+	receipts := []client.RunReceipt{}
 	refused := false
-	for _, run := range runs {
-		message, err := c.Cancel(e.ctx, run.ID, life)
+	for _, r := range runs {
+		sent, err := c.Cancel(e.ctx, r.ID, life)
 		if err != nil {
 			return err
 		}
-		receipt, err := e.receipt(c, message, life)
-		if err != nil {
+		var receipt *run.Receipt
+		err = e.waiting(life, func() (err error) {
+			receipt, err = sent.Wait(e.ctx)
+			return err
+		})
+		var refusedCancel *client.Refused
+		switch {
+		case errors.As(err, &refusedCancel):
+			receipt, refused = refusedCancel.Receipt, true
+		case err != nil:
 			return err
 		}
-		line := run.ID + "  taken"
-		if !receipt.Taken {
-			line, refused = run.ID+"  refused: "+receipt.Refused, true
-		}
-		lines = append(lines, line)
+		receipts = append(receipts, client.RunReceipt{Receipt: receipt, ID: r.ID})
 	}
-	if len(lines) == 0 && keyed {
+	if len(receipts) == 0 && keyed {
 		return fmt.Errorf("no run of this client's is running at %s", location)
 	}
-	if len(lines) == 0 {
-		lines = []string{"no run of this client's is running at " + location}
+	if len(receipts) == 0 {
+		e.Say("no run of this client's is running at %s", location)
 	}
-	if err := e.Print(lines, func() string { return strings.Join(lines, "\n") + "\n" }); err != nil {
+	text := func() string {
+		var lines strings.Builder
+		for _, r := range receipts {
+			lines.WriteString(r.ID + "  " + r.Text() + "\n")
+		}
+		return lines.String()
+	}
+	if err := e.Print(receipts, text); err != nil {
 		return err
 	}
 	if refused {
@@ -1619,14 +1682,14 @@ func (e *Env) cancelAt(location, lifeText string) error {
 // the key given as /location#key.
 func (e *Env) runAt(c *client.Client, text string) (string, error) {
 	at, key, _ := strings.Cut(text, "#")
-	runs, err := c.List(e.ctx, client.Filter{Location: at, Key: key, Status: instance.Running})
+	runs, err := c.List(e.ctx, client.Filter{Location: at, Key: key, Status: run.Running})
 	if err != nil {
 		return "", err
 	}
 	var ids []string
-	for _, run := range runs {
-		if run.Parent == "" {
-			ids = append(ids, run.ID)
+	for _, r := range runs {
+		if r.Parent == "" {
+			ids = append(ids, r.ID)
 		}
 	}
 	switch len(ids) {
@@ -1640,13 +1703,13 @@ func (e *Env) runAt(c *client.Client, text string) (string, error) {
 
 func cmdSend(e *Env, args []string) error {
 	return e.answered(args, "name a run or a location, then an event, and optionally its data", func(n int) bool { return n == 2 || n == 3 },
-		func(c *client.Client, rest []string, life time.Duration) (string, error) {
+		func(c *client.Client, rest []string, life time.Duration) (client.Sent, error) {
 			to, err := c.Address(e.ctx, rest[0])
 			if errors.Is(err, client.ErrOthers) {
-				return "", err
+				return client.Sent{}, err
 			}
 			if err != nil {
-				return "", Mistake("%v", err)
+				return client.Sent{}, Mistake("%v", err)
 			}
 			return c.Send(e.ctx, to, rest[1], value(rest, 2), life)
 		})
@@ -1654,7 +1717,7 @@ func cmdSend(e *Env, args []string) error {
 
 func cmdReply(e *Env, args []string) error {
 	return e.answered(args, "name a run, the ticket, and optionally the answer", func(n int) bool { return n == 2 || n == 3 },
-		func(c *client.Client, rest []string, life time.Duration) (string, error) {
+		func(c *client.Client, rest []string, life time.Duration) (client.Sent, error) {
 			return c.Reply(e.ctx, rest[0], rest[1], value(rest, 2), life)
 		})
 }

@@ -15,7 +15,6 @@ import (
 // two of them fixing the project, and a toolkit at a location.
 func orders(address string) map[string]string {
 	return map[string]string{
-		".corbieignore": "toolkits/\n",
 		"agents/support.yaml": strings.ReplaceAll(`
 			agent: support
 			input: { question: any, team: string }
@@ -82,13 +81,13 @@ func offeredTool(tools []any, name string) map[string]any {
 	return nil
 }
 
-// An entry written call: <location> is offered with the description and
+// A tool written call: <location> is offered with the description and
 // the input of the machine at the location, without the names it fixes. The
 // machine is given the fixed input with the model's arguments, and an
 // optional argument left out is absent. A call marked approve: true waits for
 // the agent's hook, which reads the tool's name and the model's arguments.
 // A toolkit at a location is opened and called with no allow: of the agent's.
-func TestAgentToolCallsAMachineOfTheTree(t *testing.T) {
+func Test_agent_tool_calls_a_machine_of_the_tree(t *testing.T) {
 	m := newModel(t,
 		llmstandin.Reply{Text: "reading", Calls: []llmstandin.ToolCall{
 			{ID: "c2", Name: "read_file", Args: `{"path": "a.txt"}`},
@@ -106,7 +105,7 @@ func TestAgentToolCallsAMachineOfTheTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" {
+	if r := wait(t, l, id.Run); r.Status != "done" {
 		t.Fatalf("the agent ended %s: %s", r.Status, r.Error)
 	}
 	if shown := strings.ReplaceAll(jsonOf(m.Calls[0]), `\`, ""); !strings.Contains(shown, `{"description":"Orders and refunds.","name":"kit"}`) {
@@ -157,7 +156,7 @@ func Test_agent_call_tool_arguments_are_closed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" {
+	if r := wait(t, l, id.Run); r.Status != "done" {
 		t.Fatalf("the agent ended %s: %s", r.Status, r.Error)
 	}
 	shown := lastShown(m.Calls[1])
@@ -167,7 +166,7 @@ func Test_agent_call_tool_arguments_are_closed(t *testing.T) {
 }
 
 // A tool that calls an agent is shown what that agent replied.
-func TestAgentToolCallsAnAgent(t *testing.T) {
+func Test_agent_tool_calls_an_agent(t *testing.T) {
 	m := newModel(t, calls("c1", "helper", `{"question": "how?"}`), says("like this"), says("done"))
 	files := orders(m.URL)
 	files["agents/support.yaml"] = strings.Replace(files["agents/support.yaml"], "tools:\n", "tools:\n\t\t\t  helper: { call: agents/helper }\n", 1)
@@ -195,7 +194,7 @@ func TestAgentToolCallsAnAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := wait(t, l, id); r.Status != "done" {
+	if r := wait(t, l, id.Run); r.Status != "done" {
 		t.Fatalf("the agent ended %s: %s", r.Status, r.Error)
 	}
 	if shown := lastShown(m.Calls[2]); !strings.Contains(shown, `"content":"like this"`) || strings.Contains(shown, "conversation") {
@@ -236,24 +235,30 @@ func TestAgentCallToolTakesABlobByItsName(t *testing.T) {
 
 // What a tool that calls a machine names is checked as the tree is read,
 // and a file with any of these problems is not submitted.
-func TestAgentCallToolIsRefused(t *testing.T) {
+func Test_agent_call_tool_is_refused(t *testing.T) {
 	cases := []struct {
 		name, tool, want string
 		files            map[string]string
 	}{
 		{"no machine", "{ call: nowhere }", "tools.t.call: there is no machine at nowhere: the tree has no file nowhere.yaml", nil},
-		{"a listed file", "{ call: toolkits/orders }", "tools.t.call: there is no machine at toolkits/orders: .corbieignore lists toolkits/orders.yaml", nil},
+		{"a file with no type", "{ call: toolkits/orders }", "tools.t.call: there is no machine at toolkits/orders: toolkits/orders.yaml names no type", nil},
+		{"a file under a dot directory", "{ call: .packs/read }", "tools.t.call: there is no machine at .packs/read: .packs/read.yaml is under a directory whose name starts with .",
+			map[string]string{".packs/read.yaml": "flow: read\ndescription: Read.\nstages: { s: { job: gitlab/files/given.js } }\n"}},
+		{"a test file", "{ call: checks/read.test }", "tools.t.call: there is no machine at checks/read.test: checks/read.test.yaml is a test file",
+			map[string]string{"checks/read.test.yaml": "flow: read\ndescription: Read.\nstages: { s: { job: gitlab/files/given.js } }\n"}},
+		{"a file whose include is missing", "{ call: lost }", "tools.t.call: the machine at lost cannot be read: lost.yaml has problems of its own",
+			map[string]string{"lost.yaml": "include: shared/missing.yaml\n"}},
 		{"no description", "{ call: plain }", "tools.t.call: the machine at plain has no description:",
 			map[string]string{"plain.yaml": "flow: plain\nstages: { s: { job: gitlab/files/given.js } }\n"}},
 		{"a fixed name not in the input", "{ call: gitlab/files/read, input: { branch: main } }", `tools.t.input.branch: the machine at gitlab/files/read takes no input named "branch"`, nil},
-		{"job beside call", "{ call: gitlab/files/read, job: ./x.js }", "tools.t.job: an entry with machine: or call: has no job: the description and arguments come from the machine it names", nil},
-		{"args beside call", "{ call: gitlab/files/read, args: { a: string } }", "tools.t.args: an entry with machine: or call: has no args:", nil},
-		{"description beside call", "{ call: gitlab/files/read, description: Read }", "tools.t.description: an entry with machine: or call: has no description:", nil},
-		{"a singleton", "{ call: always }", "tools.t.call: the machine at always is singleton: an entry calls a transient location only",
+		{"job beside call", "{ call: gitlab/files/read, job: ./x.js }", "tools.t.job: a tool or toolkit with machine: or call: has no job: the description and arguments come from the machine it names", nil},
+		{"args beside call", "{ call: gitlab/files/read, args: { a: string } }", "tools.t.args: a tool or toolkit with machine: or call: has no args:", nil},
+		{"description beside call", "{ call: gitlab/files/read, description: Read }", "tools.t.description: a tool or toolkit with machine: or call: has no description:", nil},
+		{"a singleton", "{ call: always }", "tools.t.call: the machine at always is singleton: call: names a transient location only",
 			map[string]string{"always.yaml": "statechart: always\ndescription: Always.\nlifetime: singleton\ninitial: a\nstates: { a: {} }\n"}},
 		{"an expression", `{ call: "${input.where}" }`, "tools.t.call: \"${input.where}\": the location is written out", nil},
-		{"input without call", `{ description: D, args: {}, job: gitlab/files/given.js, input: { a: 1 } }`, "tools.t.input: input: belongs to an entry with machine: or call:", nil},
-		{"approve without call", `{ description: D, args: {}, job: gitlab/files/given.js, approve: true }`, "tools.t.approve: approve: belongs to an entry with machine: or call:", nil},
+		{"input without call", `{ description: D, args: {}, job: gitlab/files/given.js, input: { a: 1 } }`, "tools.t.input: input: belongs to a tool or toolkit with machine: or call:", nil},
+		{"approve without call", `{ description: D, args: {}, job: gitlab/files/given.js, approve: true }`, "tools.t.approve: approve: belongs to a tool or toolkit with machine: or call:", nil},
 		{"an input written with allOf", "{ call: anyof }", "tools.t.call: the input of the machine at anyof is written with allOf",
 			map[string]string{"anyof.yaml": "flow: anyof\ndescription: A.\ninput: { type: object, allOf: [{ required: [a] }] }\nstages: { s: { job: gitlab/files/given.js } }\n"}},
 	}

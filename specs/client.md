@@ -8,7 +8,16 @@ The client is a public Go package in the Corbie repository. An application writt
 
 It does two kinds of thing.
 
-It **sends**: submit a tree, export a tree, remove a tree, start a run of a location, cancel runs, send an event, answer a ticket, set, remove and list its secrets and values. To submit a tree it reads every file, writes each machine out with its includes resolved and its short forms filled out, checks the whole and reports everything wrong at once, and uploads the definitions, the files they name and every file of the directory side by side, a bounded number at a time. A start names a location and may carry input, labels, a list that narrows what the run may do, and a timeout. Any value in the input may be a file, and the start is sent once every file is in the store.
+It **sends**: submit a tree, export a tree, remove a tree, start a run of a location, cancel runs, send an event, answer a ticket, set, remove and list its secrets and values.
+
+To submit a tree, the package:
+
+1. Reads every file.
+2. Writes each machine out with its includes resolved and its short forms filled out.
+3. Checks the whole, and reports everything wrong at once.
+4. Uploads the definitions, the files they name and every file of the directory side by side, a bounded number at a time.
+
+A start names a location and may carry input, labels, a list that narrows what the run may do, and a timeout. Any value in the input may be a file, and the start is sent once every file is in the store.
 
 A label is `name=value`, or `name` alone with the empty value. A name is 1 to 256 characters, with no whitespace and no `=`, and a start gives each name once. The package reads labels written as text, for the command line, the gateway and `corbie ui`, and refuses a name given twice, naming it.
 
@@ -23,19 +32,35 @@ corbie run start /thumbs --input '{"files": [{"name": "a"}, {"name": "b"}]}' \
 - A list takes a new item at its end, and a place further on is refused.
 - A place that holds null takes the file, and a place that holds another value is refused.
 
-It **reads**: list runs and follow the list as it changes; show one run, where it stands and how it ended; read a run's record so far, children included, and follow it as it grows; fetch a file from a result; show the definition a run was started from.
+It **reads**: list runs and follow the list as it changes; show one run as it is now and how it ended; read a run's record so far, children included, and follow it as it grows; fetch a file from a result; show the definition a run was started from.
 
-Reading is the one way of watching described under Instances. The package owns the awkward corners so that nothing built on it meets them: a head that is a moment behind its record, a run that has been sent and not yet taken up, a start that was refused, a receipt that arrives before the head does, a head that is moving from running to finished.
+Reading is the one way of watching described under Runs. The package handles these cases, so nothing built on it has to:
 
-To a client a run is an instance: a root at a location in one of its trees, or one below it.
+- A head is a moment behind its record.
+- A run has been sent and not yet taken up.
+- A start was refused.
+- A receipt arrives before the head does.
+- A head is moving from running to finished.
+
+To a client a run is a root at a location in one of its trees, or one below it.
 
 ## One shape for a run
 
 Wherever a run is shown, it has the same shape and the same words.
 
-A run shows its location, its key at a keyed location, and its cause: the step of another run, or the client's message, that started it. A run is `waiting` to start, `running`, `done`, `failed` or `cancelled`. A failed run says why: an `error`, a `timeout`, or `denied` with the refusal and the rest of its error, such as the skipped stages that read the failure. A running run has its `state` after its latest step, with the outputs so far (see instance.md). A finished run has its output, and a list of the permissions it used, which for a machine are those of every job in it and below it.
+A run shows its location, its key at a keyed location, and its cause: the step of another run, or the client's message, that started it. A run is `waiting` to start, `running`, `done`, `failed` or `cancelled`, and shows more by its status:
 
-A run waiting on a ticket shows the ticket's name. The ticket's value is in the record, which only the client of the run's tree and the clients its file's `read:` lists can read. Only those clients are shown the run's title, its input, its output, the failure's text and the permissions it used, and a client's `run ls` lists only the runs of its trees and those whose head lists it. Another client that asks for more than the run's status is told there is no such run of its own, and which client's tree the run is in. A client that called the run from outside the tree is shown its status and its output or error, from the call's result, and the run its call started (see instance.md).
+| Run | It shows |
+|---|---|
+| running | its `state` after its latest step, with the outputs so far (see run.md) |
+| failed | why: an `error`, a `timeout`, or `denied` with the refusal and the rest of its error, such as the skipped stages that read the failure |
+| finished | its output, and the permissions it used: for a machine, those of every job in it and below it |
+
+A run waiting on a ticket shows the ticket's name. The ticket's value is in the record, which only the client of the run's tree and the clients its file's `read:` lists can read. Only those clients are shown the run's title, its input, its output, the failure's text and the permissions it used.
+
+- A client's `run ls` lists only the runs of its trees and those whose head lists it.
+- Another client that asks for more than the run's status is told there is no such run of its own, and which client's tree the run is in.
+- A client that called the run from outside the tree is shown its status and its output or error, from the call's result, and the run its call started (see run.md).
 
 A blob in any value is shown as its type, its size and the path to ask for it by. The path is the blob's place in the value, and `file` for a value that is itself a blob. Its key is never shown, at the command line, over HTTP or to a model.
 
@@ -73,7 +98,9 @@ corbie mcp                              serve the manual and the commands to a m
 corbie version                          print the version, the machine types and the plugins
 ```
 
-The commands form a tree. A word at the top is a command, or begins several commands, as `run` begins the seven that act on runs. `corbie help` prints the top, each word with its summary or the words that follow it, then the names of the programs on PATH. With `corbie-console` on PATH it prints:
+The commands form a tree. A word at the top is a command, or begins several commands, as `run` begins the seven that act on runs.
+
+`corbie help` prints the top, each word with its summary or the words that follow it, then the names of the programs on PATH. With `corbie-console` on PATH it prints:
 
 ```
   init         create a controller, a runner and a client on this computer
@@ -100,7 +127,7 @@ Programs on PATH, which corbie <name> runs: console.
 - A command's usage line is in its own help, never in these rows.
 - The rows fit 80 columns: a text too long goes on below, under itself.
 
-`run show` prints where a run stands: for a running run, its states, stages or turn and the outputs so far, from its latest step. `run show --record` prints what happened to it: each entry of its record so far, its children's included, and then the run as it stands.
+`run show` prints a run as it is now: for a running run, its states, stages or turn and the outputs so far, from its latest step. `run show --record` prints what happened to it: each entry of its record so far, its children's included, and then the run as it is now.
 
 ```
 $ corbie run show <id>
@@ -130,13 +157,36 @@ Following from a terminal is one flag, `--watch`. It prints what the command pri
 /home/chats#alice     the running run of key alice at a keyed location
 ```
 
+`run cancel <location>` prints a line for each run it cancelled, `<id>  taken` or `<id>  refused: <reason>`, and fails when one was refused. With `--json` it prints a list of their receipts, each with the run's ID as `id`. When no run is running there, it says `no run of this client's is running at <location>` on standard error, and with `--json` prints an empty list.
+
 `run send` to a key with no running run starts one, as the file's `lifetime: keyed` says, and `run send` to a transient location starts a new run of it. A client sends to the runs of its own trees with no `send:` entry, and only it cancels them. A send to another tree needs `send:` in the client's ceiling and `client:<its name>` in the receiver's `receive:` (see permission.md).
 
-For a run a script's error failed, `run show` prints `thrown at:` and the place logged by the job the run's error names, or by the hook that failed that job, as `line 2, column 7`, and `--json` gives it as `thrown`. For a job that restarted or ran more than once, the place is that of its last script. Where the job that failed the run is a machine or a call, the place is that of the run the job started, and a call into a tree of another client that this client cannot read gives none. `run show` prints a run's title, and `run ls` does not, since a listing reads only the heads. For a run another run started, `run show` prints `cause: <id> step <n>`. For a run a client's message started for a principal, it prints `principal:`, and `--record` writes the principal after each event a client sent for one. In `--json`, a listing's row and `run show` give `cause`, and each step of a record gives the cause of each event and the run's `state` (see instance.md). `run show` can also print one step, one job's input and output, or the definition, can save a result's files to a directory, and with `--wait` stays until the run ends and prints its result.
+For a run a script's error failed, `run show` prints `thrown at:` and the place logged by the job the run's error names, or by the hook that failed that job, as `line 2, column 7`, and `--json` gives it as `thrown`. For a job that restarted or ran more than once, the place is that of its last script. Where the job that failed the run is a machine or a call, the place is that of the run the job started, and a call into a tree of another client that this client cannot read gives none.
 
-`run start <location>` sends a start. Once the start is taken it prints the run's ID; a refused start prints the refusal, as `refused:`, `by:` and `fix:` lines for a permission, and fails. `run start --wait` then waits for the run and `run start --watch` follows it. The tree's client starts a transient location with no `send:` entry. Another client's start is a call: its ceiling needs `send:` for the location, the file's `receive:` must list `client:<its name>`, and the start takes no labels or `--allow`. Under the ID it printed, it is shown only the call's result: the run's status and its output or error, and the result's files. A cancel of that ID is refused, naming the run the call started and its tree's client, which alone cancels it.
+- `run show` prints a run's title, and `run ls` does not, since a listing reads only the heads.
+- For a run another run started, `run show` prints `cause: <id> step <n>`.
+- For a run a client's message started for a principal, `run show` prints `principal:`, and `--record` writes the principal after each event a client sent for one.
+- In `--json`, a listing's row and `run show` give `cause`, and each step of a record gives the cause of each event and the run's `state` (see run.md).
+- `run show` prints one step, one job's input and output, or the definition, saves a result's files to a directory, and with `--wait` stays until the run ends and prints its result.
+
+`run start <location>` sends a start. Once the start is taken it prints the run's ID; a refused start prints the refusal and fails. With `--json` it prints the start's receipt with the run's ID, as a gateway answers a start: `{"taken": true, "id": "<id>"}`, or `{"taken": false, "refused": "<reason>", "id": "<id>"}`. `run start --wait` then waits for the run and `run start --watch` follows it, and with `--json` a taken start prints the run in place of its receipt.
+
+The tree's client starts a transient location with no `send:` entry. Another client's start is a call:
+
+- Its ceiling needs `send:` for the location, the file's `receive:` must list `client:<its name>`, and the start takes no labels or `--allow`.
+- Under the ID it printed, the client is shown only the call's result: the run's status and its output or error, and the result's files.
+- A cancel of that ID is refused, naming the run the call started and its tree's client, which alone cancels it.
 
 A command that sends a message waits for its receipt while a controller may still take the message: for the message's life, five minutes by default or the time given with `--life`, and twice the clock allowance. When no receipt has come after two seconds the command prints one line to standard error, `waiting up to 15m for a controller to take it`, and when none comes at all it fails, saying the message was not taken up.
+
+A refused message is printed as `refused:` and the reason, and the command fails. A refusal by a permission adds the layer and the fix, and a refused definition its problems, on the lines below:
+
+```
+$ corbie run send /hello ping
+refused: send:/hello
+  by: the ceiling of the client "other"
+  fix: the controller's owner runs: corbie controller enrol other --allow send:/hello
+```
 
 A secret's value is never on the command line. It is read only from the source the command names, and a value not found there is a mistake that sends nothing:
 
@@ -148,7 +198,9 @@ controller secret set NAME -          standard input, to the end
 
 `client secret set` reads it from the same three sources.
 
-`--at <location>` sets a secret for the runs at that location and below. With no `--at`, `controller secret set` sets it at `/`, for every tree, and `client secret set` is a mistake. A client sets only where it could submit a tree, and its command prints `taken`, or the refusal and fails. A plain value is not secret, so it is given on the line (see secret.md):
+`--at <location>` sets a secret for the runs at that location and below. With no `--at`, `controller secret set` sets it at `/`, for every tree, and `client secret set` is a mistake. A client sets only where it could submit a tree, and its command prints `taken`, or the refusal and fails.
+
+A plain value is not secret, so it is given on the line (see secret.md):
 
 ```
 corbie controller value set DB_HOST db.prod.lan --at /prod
@@ -159,7 +211,14 @@ A file given alone is a tree of one file, at `--at`, by default `/` and the file
 
 A script file can be submitted as it is. The package wraps it in a flow of one stage, with the permissions it may use, its limits and the files it loads, which the command line takes as flags. The flow is read as a definition beside the script, so `--files ./lib.js` lists `lib.js` from the script's directory, as a job's `files:` lists it.
 
-`corbie check` is the last step of setting anything up. It submits a small transient machine of its own as a tree at `/corbie-check/<client>`, so several clients can check one controller, starts a run of it, which asks for one job and sets one timer, follows it as any client does, and reports each thing that had to happen, with how long it took. The run is kept for an hour. While it waits it says what for.
+`corbie check` is the last step of setting anything up:
+
+1. It submits a small transient machine of its own as a tree at `/corbie-check/<client>`, so several clients can check one controller.
+2. It starts a run of it, which asks for one job and sets one timer.
+3. It follows the run as any client does, and prints what it waits for while it waits.
+4. It reports each thing that had to happen, with how long it took.
+
+The run is kept for an hour.
 
 The client's ceiling needs an `at:` entry that matches `/corbie-check/<client>`. Without one, the check's first line is the refused submit, with the line to add.
 
@@ -171,9 +230,18 @@ corbie check
     call the runner's function when something is written under cloud-runner/inbox/ …
 ```
 
-A line that is not `ok` says what leaves it so, on a computer and on a serverless host. `never` is something that did not happen in the time waited. `late` is something that took more than twenty seconds: on a serverless host the once-a-minute call does whatever the bucket's own call should have, so a call that is missing shows only as slowness. A timer is never late, since on a serverless host it waits for that call. If the run ended for a reason of its own, such as no runner having a tag it was sent to, the check shows that reason.
+A line that is not `ok` gives the cause, on a computer and on a serverless host:
 
-The check asks the host nothing. What it reports is what turned up in the store, so it is the same check on every host, and it fails unless every line is `ok`.
+| Printed | What happened |
+|---|---|
+| `never` | it did not happen in the time waited |
+| `late` | it took more than twenty seconds |
+
+- On a serverless host the once-a-minute call does whatever the bucket's own call should have, so a missing call shows only as `late`.
+- A timer is never late, since on a serverless host it waits for that call.
+- When the run ended for a reason of its own, such as no runner having a tag it was sent to, the check shows that reason.
+
+The check asks the host nothing. It reports what appeared in the store, so it is the same check on every host, and it fails unless every line is `ok`.
 
 Every command can print its result as JSON, in the one shape above. A command ends with success, with a mistake in how it was written, or with failure, which includes a run that did not end well, and ends the same way whichever it prints.
 
@@ -196,7 +264,13 @@ When no program `corbie-<word>` is on PATH, `corbie` names the program it looked
 
 `corbie help` lists the programs `corbie <word>` runs by their names, and starts none of them. A command, the words that begin commands, and a program each print their help with `--help`.
 
-A program written in Go reads its command line with the package's `cli.Program`, from a table of commands as Corbie's own is made. It then reads as one of Corbie's commands: the same `--help`, `--json`, `--config` and `--store`, flags anywhere among its arguments, and the same mistakes, failures and exit statuses. Its help says which of the three flags it takes. The command named `""` is the one run when no other is named. A program `corbie-board` with one command is written:
+A program written in Go reads its command line with the package's `cli.Program`, from a table of commands as Corbie's own is made. It then reads as one of Corbie's commands:
+
+- It takes the same `--help`, `--json`, `--config` and `--store`, and flags anywhere among its arguments, with the same mistakes, failures and exit statuses.
+- Its help names which of the three flags it takes.
+- The command named `""` runs when no other is named.
+
+A program `corbie-board` with one command is written:
 
 ```go
 os.Exit(cli.Program("board", []cli.Command{
@@ -211,7 +285,9 @@ corbie board new: name one board
 usage: corbie board new <board>
 ```
 
-The program is given `manual` and `version` beside its own commands, and no `mcp`. `version` prints the program's version and the version of the Corbie it is built with. Its manual is Corbie's, with a page for each of its commands and any pages it adds to the manual. A model runs its commands through `corbie mcp`, as For a model says:
+The program is given `manual` and `version` beside its own commands, and no `mcp`. `version` prints the program's version and the version of the Corbie it is built with. Its manual is Corbie's, with a page for each of its commands and any pages it adds to the manual.
+
+A model runs its commands through `corbie mcp`, as For a model says:
 
 ```
 corbie board manual                       Corbie's pages, the program's pages and its commands
@@ -252,9 +328,9 @@ A program's word that is itself a role's or a program's name begins the next nam
 - Beside a gateway in the same process, its environment has the gateway's address in `CORBIE_GATEWAY` and its first token in `CORBIE_GATEWAY_TOKEN`.
 - When the program stops, `corbie start` stops the roles and the other programs, waits for them, and fails naming the program.
 - When `corbie start` is stopped, it interrupts each program and waits for it, for up to ten seconds before killing it.
+- On a serverless host, `corbie start` refuses a program before anything starts.
 
 `ui` is a command of the binary, and `corbie start` takes it as it takes a program's name. It starts `corbie ui` as a process of its own, from this binary, with the words written after `ui`. A binary built with the tag `noui` has no `ui` command.
-- On a serverless host, `corbie start` refuses a program before anything starts.
 
 `corbie up` does what `corbie init`, `corbie start` and `corbie run submit` do, in one process:
 
@@ -279,9 +355,17 @@ corbie up --store s3://…           a bucket as the store, when .corbie is set 
 - `--value`, `--value-env`, `--secret` and `--secret-env` set values and secrets at `/` as it starts, as `corbie test` takes them.
 - `--store` and `--ceiling` apply when the config is set up. `--config` names another config than `.corbie`.
 
-`corbie test` is an ordinary run: the same roles, in one process, on a store in memory, with ceilings that allow everything. It records the file as a tree of one file and starts it. A script file is wrapped as `run submit` wraps it, and runs alone with the files it loads given by `--files`. A singleton is started by that submit, so a flag of a start given with one is a mistake. A keyed file is refused: its runs start when an event is sent to a key. `corbie test <file> --in <dir>` records the directory as `corbie run submit <dir>` does, which starts its singletons, and runs the file at its location there, so its `call:` and `send:` reach the tree's machines. A file of the tree with a problem is reported, and nothing runs, as `corbie up` does. `corbie test <file> --definition` prints the machine as the client writes it out, each value with its file and line, runs nothing, and takes no flag of a start. With `--in <dir>` it reads the file at its location in that directory's tree, as a run with `--in` reads it.
+`corbie test` is an ordinary run: the same roles, in one process, on a store in memory, with ceilings that allow everything. It records the file as a tree of one file and starts it.
 
-In `corbie test`'s process only the runs send events, and nothing answers a ticket. When no run has a job, a timer, a timeout or a ticket outstanding, nothing can move any of them, so `corbie test` stops, prints each run still running, and fails:
+- A script file is wrapped as `run submit` wraps it, and runs alone with the files it loads given by `--files`.
+- A singleton is started by that submit, so a flag of a start given with one is a mistake.
+- A keyed file is refused, since its runs start when an event is sent to a key.
+- `corbie test <file> --in <dir>` records the directory as `corbie run submit <dir>` does, which starts its singletons, and runs the file at its location there, so its `call:` and `send:` go to the tree's machines.
+- With `--in`, a file of the tree with a problem is reported, and nothing runs, as `corbie up` does.
+- `corbie test <file> --definition` prints the machine as the client writes it out, each value with its file and line, runs nothing, and takes no flag of a start.
+- With `--definition --in <dir>`, it reads the file at its location in that directory's tree, as a run with `--in` reads it.
+
+In `corbie test`'s process only the runs send events. When no run has a job, a timer or a timeout outstanding, nothing can move any of them, so `corbie test` stops, prints each run still running, and fails:
 
 ```
 $ corbie test door.yaml
@@ -291,7 +375,7 @@ client/…  running  statechart door  step 1
 corbie test: each run still running waits on an event that nothing in this process sends
 ```
 
-Below that line `corbie test` prints each send of its runs that was not delivered, and why. For a file run alone that sent to another location of its tree, it says to give `--in`:
+Below that line `corbie test` prints each send of its runs that was not delivered, and why, and each ticket a run waits on. For a file run alone that sent to another location of its tree, it says to give `--in`:
 
 ```
 $ corbie test asker.yaml
@@ -299,6 +383,36 @@ $ corbie test asker.yaml
 corbie test: each run still running waits on an event that nothing in this process sends
   the event request sent to /asker/server was not delivered: nothing is recorded at /asker/server
   asker.yaml ran alone: give --in, the directory of the tree it is in
+```
+
+At a terminal, and without `--json`, `corbie test` asks for a ticket's answer when nothing else can move its runs, replies with it, waits for the receipt, and goes on. It reads the answer as JSON where it parses and as text otherwise, as `corbie run reply` does, and an empty line answers with no value. It asks for one ticket at a time, since an earlier answer can end a run or move it out of the state that issued a ticket. A run's ticket comes before those of the runs below it, and an older run's before a newer one's:
+
+```yaml
+statechart: ask
+initial: waiting
+states:
+  waiting:
+    ticket: verdict
+    on:
+      verdict: finished
+  finished: { end: done, output: "${event.data}" }
+```
+
+```
+$ corbie test ask.yaml
+The run client/… waits on the ticket verdict. Type its answer, as JSON or text: {"ok": true}
+client/…  done  statechart ask  step 2
+  at: /ask
+  output: {"ok":true}
+```
+
+Without a terminal, with `--json`, or once standard input ends, a chart that waits on a ticket stops the same way:
+
+```
+$ corbie test ask.yaml < /dev/null
+…
+corbie test: each run still running waits on an event that nothing in this process sends
+  the run client/… waits on the ticket verdict: without --json, corbie test asks for its answer at a terminal, and a test file gives it with reply: verdict
 ```
 
 Beside the run it started, `corbie test` prints each other run of its store that failed, and each run the submit or a send started at a singleton or keyed location, as the store holds them when it stops. With `--json` it prints one value, its run, with those runs as `others`.
@@ -314,12 +428,9 @@ Beside the run it started, `corbie test` prints each other run of its store that
 
 ## A tree
 
-`corbie run submit <dir> --at <prefix>` records a directory as a tree. Each `*.yaml` in it is a machine at a location: its path under the prefix, without `.yaml`. A file the directory's `.corbieignore` lists has no location. `--at` defaults to `/` and the directory's own name, and `.` uses the directory's real name.
+`corbie run submit <dir> --at <prefix>` records a directory as a tree. Each `*.yaml` in it that names its type, in itself or in a file it includes, is a machine at a location: its path under the prefix, without `.yaml`. `--at` defaults to `/` and the directory's own name, and `.` uses the directory's real name.
 
 ```yaml
-# house/.corbieignore
-shared/
-
 # house/devices/boiler.yaml
 statechart: boiler
 lifetime: singleton
@@ -331,7 +442,7 @@ states:
     job: { include: shared/boiler-job.yaml }
     on: { done: idle, failed: idle }
 
-# house/shared/boiler-job.yaml            listed: no location
+# house/shared/boiler-job.yaml            no type: no location
 script: ./boiler.js
 input: { target: "${event.data.target}" }
 allow: ["secret:BOILER_PASSWORD@net:boiler.lan:443"]
@@ -355,7 +466,7 @@ $ corbie run start /home/schedules/away --wait
 
 A submit does this, and exits when each run it cancelled has ended and each start has been taken. The controller's start of a singleton is good until it is taken, so the submit waits for it with no limit:
 
-1. It reads every `*.yaml` in the directory and below it, but for `.git`, `.corbie`, test files and what `.corbieignore` lists, and writes out and checks each machine.
+1. It reads every `*.yaml` in the directory and below it, but for directories whose names start with `.` and test files, and writes out and checks each machine.
 2. It records every file at its location in the store, and removes the locations whose files have gone, cancelling every run there. It sends every file in the directory and below it, but for `.git` and `.corbie`, and the store keeps them as the tree's files.
 3. For a changed file, the runs already running at its location do as its `update:` says.
 4. It starts each singleton with no running run, and nothing else.
@@ -374,17 +485,15 @@ It prints a row for each location, with its lifetime and what it did there:
 
 After the rows it prints `cancelled: <id>` for each run it cancelled, as `corbie run remove` does.
 
-`.corbieignore`, at the top of the directory, lists what in it is no machine. Only the one at the top is read.
+A `*.yaml` file is a machine when it names its type, in itself or in a file it includes, and no directory above it in the tree has a name starting with `.`.
 
-- Each line is a path from the directory. A directory, with or without `/` at its end, lists everything below it.
-- A line starting with `#` and an empty line are passed over.
-- A line that names the directory itself, such as `.`, or has a `..` segment, a `/` at its start, a `\` or a control character fails the submit, naming the line. A line naming nothing in the directory is no fault.
-- There are no patterns, so a line holding `*`, `?` or `[`, or starting with `!`, fails the submit too.
-- A listed file has no location: nothing runs there, and a send or a call to its path is to no location. A machine still includes it, runs it with `machine:` and reads it with `files:`.
-- A file listed after a submit is gone from the tree, so the next submit removes its location and cancels its runs.
-- A `*.yaml` that is no machine, such as `.github/workflows/test.yaml` or `docker-compose.yaml`, is a file with a problem until it is listed. Its problem gives the line to add.
+- A file with no type, such as `shared/base.yaml` or `docker-compose.yaml`, has no location: nothing runs there, and a send or a call to its path is to no location. A machine still includes it and reads it with `files:`.
+- A file under a directory whose name starts with `.`, such as `.packs/` or `.github/`, has no location whatever it holds. A machine still includes it, runs it with `machine:` and reads it with `files:`.
+- The submit prints each `*.yaml` it read with no type, as `no type: shared/base.yaml`, after the rows.
+- A `*.yaml` file that is not YAML, or whose include cannot be read, is a machine with a problem, and the submit fails.
+- A file whose type is removed after a submit is no machine, so the next submit removes its location and cancels its runs.
 - A file whose name ends in `.test.yaml` is a test file (see Test files). It has no location, and a submit sends nothing of it.
-- A file given alone, to `corbie run submit <file>` or `corbie test <file>`, is a tree of its own, and no list applies.
+- A file given alone, to `corbie run submit <file>` or `corbie test <file>`, is a tree of its own, and must name its type.
 
 A tree belongs to the client that first submitted it. Every run keeps the definition it started with, and a submit changes no other tree.
 
@@ -394,7 +503,7 @@ The store holds the tree's files, and a directory is a copy of them.
 
 ```
 corbie run submit <dir> --at <prefix>   replaces the tree's files with the directory's
-a job with client: submit               replaces them with the tree a script built (see plugin.md)
+a job with command: submit              replaces them with the tree a script built (see plugin.md)
 POST /trees, to a gateway               replaces them with the files of the form
 corbie run export <prefix> [<dir>]      writes the tree's files into the directory
 corbie run diff <prefix> [<dir>]        compares the tree's files with the directory, and writes nothing
@@ -472,14 +581,13 @@ the removal is in the controller's inbox; the controller acts on it when it next
 - A submit at a prefix inside or above another tree is refused, naming that tree. `/` is never a tree.
 - A submit at a tree another client owns is refused, naming the owner.
 - A submit at a prefix that no `at:` entry of the client's ceiling matches is refused.
-- A file under a directory whose name starts with a dot is read as any other: `.work/review.yaml` submitted at `/project` is at `/project/.work/review`.
 - A file beside a directory of the same name, as `boiler.yaml` beside `boiler/x.yaml`, is refused with the files below it, because a location has nothing below it. They are reported among the files with problems.
-- A file with a problem is reported, and its location keeps what was recorded before. A problem with one file leaves the rest done. With `--json` the command prints `{ taken, refused, tree, problems }`, as a gateway answers a submit: `tree` is what the submit did, and `problems` gives each problem's text by location.
+- A file with a problem is reported, and its location keeps what was recorded before. A problem with one file leaves the rest done. With `--json` the command prints `{ taken, refused, tree, problems, no_type }`, as a gateway answers a submit: `tree` is what the submit did, `problems` gives each problem's text by location, and `no_type` each `*.yaml` with no type.
 - A file that marks a job for approval and has no `before` hook is recorded, since it may run as another machine's child under that machine's hooks. A run started at its location is refused.
 - A singleton is given no input. One whose `input:` needs some is refused, and reported. It reads the context's absolute path as `${run.context}`.
 - When a client submits a different directory at a prefix it holds, the submit prints `/home: last submitted from /srv/old-house`.
 - `corbie run cancel <location>` after a submit cancels the runs there, so the next of each starts on the new definition.
-- `corbie test` given directories reads their machines as this command does, prints each one ok or its problems and each listed path, and starts and cancels nothing in any store but a test case's own. It reads no config and no store, so it changes nothing wherever it runs.
+- `corbie test` given directories reads their machines as this command does, prints each one ok or its problems and each `*.yaml` with no type, and starts and cancels nothing in any store but a test case's own. It reads no config and no store, so it changes nothing wherever it runs.
 - It reads each directory as a tree at / and the directory's name, as a submit with no `--at` does, and checks each send and call whose `at:` is written out and is in the tree as the controller would: that the lifetime of the file there fits the address, that its `receive:` lists the sender, that the event is not one of the file's own, such as a timer's name, and that the sender's own `allow:` and `deny:` hold `send:` for it. A machine is checked with the machines it starts, which send from its location, narrowed by the lists of the jobs that start them. A list with an expression in it is left out, as only a run fills it in. What fails is a problem of the sender's file.
 - A location of the tree that a send or a call names and that has no file is printed with where it is named, and fails nothing: the send may be one a condition leaves out.
 
@@ -526,7 +634,11 @@ refund.test.yaml
 3. It takes each step once the run can take it.
 4. It checks the run against `expect:` once the run has ended.
 
-`corbie test <dir>` prints each machine ok or its problems, then runs each test file in the directory and below it, but for those `.corbieignore` lists. It prints a line for each case, then how many of the cases run were ok, and fails when a machine has a problem, a test file is written wrong or a case fails. A test file written wrong prints a line for each thing wrong with it, and none of its cases run. A field of the wrong kind is printed by its line and its place: `line 4: cases.approved.clock: takes one value, and a mapping is written`. A case that fails prints what is not as it expects, each line naming the field, the value and the value wanted:
+`corbie test <dir>` prints each machine ok or its problems, then runs each test file in the directory and below it, but for those under a directory whose name starts with `.`. It prints a line for each case, then how many of the cases run were ok, and fails when a machine has a problem, a test file is written wrong or a case fails.
+
+A test file written wrong prints a line for each thing wrong with it, and none of its cases run. A field of the wrong kind is printed by its line and its place: `line 4: cases.approved.clock: takes one value, and a mapping is written`.
+
+A case that fails prints what is not as it expects, each line naming the field, the value and the value wanted:
 
 ```
 $ corbie test refund.test.yaml
@@ -579,7 +691,7 @@ A job's name is its stage's, state's, tool's or hook's, `turn` for an agent's mo
 - A name no job has, and a name the jobs of two machines have, fail the case before it runs, naming them.
 - A machine that a stood-in job would run does not run, and its jobs are not counted.
 - The job keeps its `input:`, `approve:`, `meta:`, `restart:` and `timeout:`.
-- A model needs no key under a stand-in, since nothing reaches it.
+- A model needs no key under a stand-in, since nothing calls it.
 
 A step does one thing, on the run tested by default:
 
@@ -644,22 +756,34 @@ Each item of `record:` is of the runs of one machine:
 
 ## The gateway
 
-The gateway offers the package over HTTP for applications not written in Go. Its routes do everything a client does: submit a tree, read a tree's files, remove a tree, start a run of a location with an input, list, show and cancel runs, read a run's record, one step of it, its definition, its tickets and its files, send events and answers to a run, send an event to a location or to a key at one, and set, remove and list secrets and values. One route says which client and principal the caller's token names. A listing and a record are each given as they stand, and with `?watch` as a stream that follows them. A stream the gateway closes ends with a message: `end` with the run when the run has ended, or `error` with the failure when the gateway could not read the store. A start is JSON, or an upload form when its input has files, which come out by their path in a result.
+The gateway offers the package over HTTP for applications not written in Go. Its routes do everything a client does: submit a tree, read a tree's files, remove a tree, start a run of a location with an input, list, show and cancel runs, read a run's record, one step of it, its definition, its tickets and its files, send events and answers to a run, send an event to a location or to a key at one, and set, remove and list secrets and values. One route gives the client and principal the caller's token names.
+
+- A listing and a record are each given as they are now, and with `?watch` as a stream that follows them.
+- A stream the gateway closes ends with a message: `end` with the run when the run has ended, or `error` with the failure when the gateway could not read the store.
+- A start is JSON, or an upload form when its input has files, which come out by their path in a result.
 
 A submit is an upload form: the prefix, and each file of the directory by its path from the directory.
 
 1. The gateway writes the files into a directory of its own computer.
 2. It reads them as `corbie run submit` reads a directory, and sends the submit as the caller's client.
-3. It answers with the receipt, and what is wrong with each file that is no machine, by its location.
+3. It answers with the receipt, and what is wrong with each file that has a problem, by its location.
+4. The directory is gone when it answers.
 
 `GET /trees?at=<prefix>` gives the tree's files to the tree's client, as `{ version, files }`. Each file is `{ text }`, or `{ base64 }` where its bytes are no UTF-8 text. `corbie run export` and `corbie run diff` through a gateway ask this route.
 
 ```
 GET  /trees?at=/house                  { "version": "3f9a…", "files": { "rooms/hall.yaml": { "text": "…" } } }
 ```
-4. The directory is gone when it answers.
 
-A start is the caller's client starting a transient location, as `corbie run start <location>` does. The location's file lists `client:<that client>` in `receive:`, or that client owns the tree. A start in a tree another client owns is a call, and the run is shown from the call's result. A route names a run by its ID. A listing narrowed with `?at=<location>`, and `&key=<key>` at a keyed location, gives the IDs of the runs there. `?under=<prefix>` narrows it to the runs at a prefix or under it, and `?newest=<n>` to at most n, the newest first.
+A start is the caller's client starting a transient location, as `corbie run start <location>` does. The location's file lists `client:<that client>` in `receive:`, or that client owns the tree. A start in a tree another client owns is a call, and the run is shown from the call's result.
+
+A route names a run by its ID. A listing gives the IDs of the runs, narrowed by:
+
+| Query | The runs |
+|---|---|
+| `?at=<location>` | the runs there; with `&key=<key>`, those of the key at a keyed location |
+| `?under=<prefix>` | the runs at the prefix or under it |
+| `?newest=<n>` | at most n, the newest first |
 
 A gateway is started with `corbie start gateway`, alone or beside a controller and a runner. A request with a field the gateway does not know is refused.
 
@@ -668,7 +792,7 @@ A gateway acts as one or more clients, and each of its tokens names one of them:
 1. A caller shows a token.
 2. The token names a client and the principal the token was given to.
 3. The gateway sends the request as that client, and writes the principal into each message it sends.
-4. The controller checks the message as it checks any client's, and writes the principal into the cause (see instance.md).
+4. The controller checks the message as it checks any client's, and writes the principal into the cause (see run.md).
 
 ```
 corbie start gateway                                                       this config's client, and a new token
@@ -798,7 +922,7 @@ It keeps nothing itself, so it runs as a process that listens, or on a serverles
 2. The gateway answers the request as it answers any, as the client its token names.
 3. The host sends the answer on as the gateway writes it, so a stream is a stream there too.
 
-- A request's time ends ten seconds before the host's limit for a call. `?wait` then answers with the run as it stands, a stream closes, and a request that waits for the controller is answered 504, saying its time ended.
+- A request's time ends ten seconds before the host's limit for a call. `?wait` then answers with the run as it is now, a stream closes, and a request that waits for the controller is answered 504, saying its time ended.
 - On a serverless host a stream goes on until its run ends or the request's time does, also after its caller has left.
 - The gateway takes its tokens from `--token-file` or from an issuer. With neither it does not start there: each copy of the function would make a token of its own.
 - `corbie start` starts it beside no controller and no runner there: the host calls those for a pass, and the gateway for a request.
@@ -824,7 +948,7 @@ corbie run submit house --gateway https://corbie.example.com
 - `corbie run …`, `corbie client show`, `corbie client secret …` and `corbie client value …` take `--gateway`. Any other command refuses it.
 - The command uses no config and no store, and holds no key.
 - A command prints the same through a gateway as with the client's own config.
-- A submit sends each file the directory's machines read: the machines, their scripts, the files they include and `.corbieignore`.
+- A submit sends each file the directory's machines read: the machines, their scripts and the files they include.
 - A file given to a start is at a place whose names are not empty and hold no `.`, `[` or `]`.
 - The gateway names the run a start starts.
 

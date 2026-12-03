@@ -1,4 +1,4 @@
-# R-ctl-121: a send to { at } with no singleton running is noted as
+# R-controller-121: a send to { at } with no singleton running is noted as
 # undelivered.
 test: root.yaml
 in: .

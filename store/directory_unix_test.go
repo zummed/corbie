@@ -17,29 +17,39 @@ func Test_store_directory_list_when_read_only(t *testing.T) {
 	}
 	for _, withLocks := range []bool{false, true} {
 		s, dir := newDirectory(t)
-		must[bool](t)(s.Write(ctx, "r/a", []byte("x"), OnlyIfNew))
+		must[bool](t)(s.Write(ctx, "r/a", strings.NewReader("x"), OnlyIfNew))
 		if withLocks {
-			must[bool](t)(s.Write(ctx, "r/b", []byte("x"), Overwrite))
-			s.Delete(ctx, "r/b", Overwrite)
+			must[bool](t)(s.Write(ctx, "r/b", strings.NewReader("x"), Overwrite))
+			if _, err := s.Delete(ctx, "r/b", Overwrite); err != nil {
+				t.Fatal(err)
+			}
 		}
 		var dirs []string
-		filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 			if d.IsDir() {
 				dirs = append(dirs, path)
 			} else {
-				os.Chmod(path, 0o400)
+				if err := os.Chmod(path, 0o400); err != nil {
+					t.Error(err)
+				}
 			}
 			return nil
-		})
+		}); err != nil {
+			t.Fatal(err)
+		}
 		for _, d := range dirs {
-			os.Chmod(d, 0o500)
+			if err := os.Chmod(d, 0o500); err != nil {
+				t.Fatal(err)
+			}
 		}
 		t.Cleanup(func() {
 			for _, d := range dirs {
-				os.Chmod(d, 0o700)
+				if err := os.Chmod(d, 0o700); err != nil {
+					t.Error(err)
+				}
 			}
 		})
-		names, err := Names(s.List(ctx, "r"))
+		names, err := Names(s.List(ctx, "r", 0))
 		if err != nil || !slices.Equal(names, []string{"r/a"}) {
 			t.Fatalf("listing a directory that can only be read: %v %v", names, err)
 		}
@@ -56,7 +66,7 @@ func TestCheckSaysADirectoryItMayNotRead(t *testing.T) {
 		t.Skip("root reads every file")
 	}
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}

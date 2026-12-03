@@ -7,13 +7,13 @@ The detailed rules behind the [Roles overview](../role.md).
 **R-role-01** A Corbie process runs as a controller, as a runner, or as both, and what it does is set by the roles it is started with and by nothing else.
 *Accept:* one binary with one config is started as `corbie start controller`, as `corbie start runner` and as `corbie start controller runner`. The first takes steps and runs no job, the second runs jobs and takes no step, the third does both.
 
-**R-role-02** A pass looks at the store, does everything that is owed, and stops: a controller's pass handles every message in its inbox and every wake that has come due, and no wake that has not; a runner's pass takes every job in its inbox that it can finish, and runs it.
-*Accept:* messages from two clients and two runners, for five instances, are waiting, with one wake due a minute ago and another due in an hour. After one controller's pass each message has led to its step or been refused with a receipt, none is left in the inbox, the first wake has been delivered and is gone, the second is untouched, and the pass returned of its own accord. Four short jobs wait for a runner set to run two at once: one pass runs all four, two at a time, writes four results and leaves the inbox empty.
+**R-role-02** A pass looks at the store, does everything that is due, and stops: a controller's pass handles every message in its inbox and every wake that has come due, and no wake that has not; a runner's pass takes every job in its inbox that it can finish, and runs it.
+*Accept:* messages from two clients and two runners, for five runs, are waiting, with one wake due a minute ago and another due in an hour. After one controller's pass each message has led to its step or been refused with a receipt, none is left in the inbox, the first wake has been delivered and is gone, the second is untouched, and the pass returned of its own accord. Four short jobs wait for a runner set to run two at once: one pass runs all four, two at a time, writes four results and leaves the inbox empty.
 
 **R-role-07** Nothing is carried in memory from one pass to the next: whatever a pass needs, it reads from the store.
-*Accept:* run a workload once with every pass in a process of its own and once with all the passes in one process: the names and the opened contents of everything written are the same. A controller process started for the first time, holding only its key and the store's address, carries on an instance that another copy began: who it trusts, its secrets, the instance's state and what it waits for all come from the store.
+*Accept:* run a workload once with every pass in a process of its own and once with all the passes in one process: the names and the opened contents of everything written are the same. A controller process started for the first time, holding only its key and the store's address, carries on a run that another copy began: who it trusts, its secrets, the run's state and what it waits for all come from the store. *Test:* `Test_role_fresh_process_every_pass_same_store`
 
-**C-role-05** However much is owed, a pass has a bounded number of store requests open at once. A process has a limit of open files and connections, and a pass that works on everything side by side reaches it. *Test:* `role_pass_bounded_side_by_side`
+**C-role-05** However much is due, a pass has a bounded number of store requests open at once. A process has a limit of open files and connections, and a pass that works on everything side by side exceeds it. *Test:* `Test_role_pass_bounded_side_by_side`
 
 ## Hosts
 
@@ -38,23 +38,23 @@ The detailed rules behind the [Roles overview](../role.md).
 **R-role-20** `corbie test` is the same loop, with every role in one process and the store in memory.
 *Accept:* a definition run by `corbie test`, and the same definition submitted with the same input to `corbie start controller runner` on a directory store, go through the same steps to the same result. `corbie test` needs nothing set up beforehand.
 
-**C-role-08** Nothing of a pass goes on after it has answered its host: no delete, no write, no look for the next wake. A host freezes a copy once it has answered, and work in flight is cut off or carried out minutes later when the copy thaws. *Test:* `role_nothing_runs_after_the_pass_answers`
+**C-role-08** Nothing of a pass goes on after it has answered its host: no delete, no write, no look for the next wake. A host freezes a copy once it has answered, and work in flight is cut off or carried out minutes later when the copy thaws. *Test:* `Test_role_nothing_runs_after_the_pass_answers`
 
-**C-role-10** A copy frozen at any write of its pass and thawed after another copy has done the same work changes nothing: it reads the store afresh, and every write it still makes is answered "already there" or "changed", or lands as something later passes drop. A thawed copy that trusts what it held before the freeze does the work a second time. *Test:* `role_copy_frozen_at_every_write_and_thawed_harms_nothing`
+**C-role-10** A copy frozen at any write of its pass and thawed after another copy has done the same work changes nothing: it reads the store afresh, and every write it still makes is answered "already there" or "changed", or lands as something later passes drop. A thawed copy that trusts what it held before the freeze does the work a second time. *Test:* `Test_role_copy_frozen_at_every_write_and_thawed_harms_nothing`
 
-**C-role-12** The controller's call once a minute takes the messages that are waiting as well as the wakes that are due. A bucket's notice of a write can be lost, and one newly set up takes minutes to come into force. *Test:* `role_minute_call_takes_waiting_messages`
+**C-role-12** The controller's call once a minute takes the messages that are waiting as well as the wakes that are due. A bucket's notice of a write can be lost, and one newly set up takes minutes to come into force. *Test:* `Test_role_minute_call_takes_waiting_messages`
 
-**C-role-14** On a serverless host a role that `corbie start` runs refuses a store that is a directory or memory. Copies on such a host share no disk and no memory, so each would see a store of its own. *Test:* `role_serverless_host_refuses_directory_and_memory`
+**C-role-14** On a serverless host a role that `corbie start` runs refuses a store that is a directory or memory. Copies on such a host share no disk and no memory, so each would see a store of its own. *Test:* `Test_role_serverless_host_refuses_directory_and_memory`
 
-**C-role-15** On a host that unpacks its package read-only and readable by everyone, a role copies its config to a place of its own and makes it its owner's alone before using it. An identity that others can read is not accepted, and the role would otherwise not start. *Test:* `role_host_package_readable_by_all_still_starts`
+**C-role-15** On a host that unpacks its package read-only and readable by everyone, a role copies its config to a place of its own and makes it its owner's alone before using it. An identity that others can read is not accepted, and the role would otherwise not start. *Test:* `Test_role_host_package_readable_by_all_still_starts`
 
-**C-role-16** In the loop, a pass that could not reach the store is followed by another after the interval, and the process does not stop. A store out of reach for a moment must not need a person to start the role again. *Test:* `role_loop_survives_store_out_of_reach`
+**C-role-16** In the loop, a pass that could not reach the store is followed by another after the interval, and the process does not stop. A store out of reach for a moment must not need a person to start the role again. *Test:* `Test_role_loop_survives_store_out_of_reach`
 
 **C-role-17** A copy of a newer build works beside a copy of an older one on one store, for as long as both know the layout's version. A host replaces a role's code while calls of the earlier code are still running. *Test:* none; it needs two builds, and is checked from the second release on against a store written by the release before.
 
 ## A process of its own
 
-**C-role-18** A job and a step in a process of its own are each started the one way, on every host: the same binary, with nothing of the role's environment, in a group of its own, over a channel of their own. A program built on Corbie that runs a job's process therefore runs a step's. Where the system can, it refuses a step's process memory past its limit, so that a request for more ends the process and fills nothing. *Test:* `role_made_step_on_a_host` and `role_system_refuses_memory_past_the_limit`
+**C-role-18** A job and a step in a process of its own are each started the one way, on every host: the same binary, with nothing of the role's environment, in a group of its own, over a channel of their own. A program built on Corbie that runs a job's process therefore runs a step's. Where the system can, it refuses a step's process memory past its limit, so that a request for more ends the process and fills nothing. *Test:* `Test_role_made_step_on_a_host` and `Test_role_system_refuses_memory_past_the_limit`
 
 ## Several copies
 
@@ -65,7 +65,7 @@ The detailed rules behind the [Roles overview](../role.md).
 *Accept:* on a memory store that notes every write, across that workload, neither a controller nor a runner ever overwrites a value.
 
 **R-role-29** A runner's pass that dies halfway does no harm.
-*Accept:* kill a runner's pass at each of these points and then run fresh passes. Before the mark is written: a later pass takes the job and its script runs once. After the mark and before the script starts, while the script runs, or after it returns and before the result is written: no copy runs the script again, the machine receives a timeout at the job's due time, and what the job had emitted stands. After the result is written and before the job is deleted: the result reaches the machine once and the script is not run again. In every case, once the job's due time has passed, the job and its mark are gone from the runner's area.
+*Accept:* kill a runner's pass at each of these points and then run fresh passes. Before the mark is written: a later pass takes the job and its script runs once. After the mark and before the script starts, while the script runs, or after it returns and before the result is written: no copy runs the script again, the machine receives a timeout at the job's due time, and what the job had emitted is kept. After the result is written and before the job is deleted: the result is given to the machine once and the script is not run again. In every case, once the job's due time has passed, the job and its mark are gone from the runner's area. *Test:* `Test_role_kill_runner_pass_at_every_write`
 
 **R-role-30** A step's outcome depends only on what went into it: the definition, the state before, and the events. Two copies that take the same step write the same thing, down to the names of the jobs it asks for.
 *Accept:* give the same definition, state and events to two copies of the controller, on two computers, at two different times, each on its own copy of the store. The step entries they write say the same thing once opened: the same state, the same requests, the same time and random values, and the same names for the jobs, wakes, children, keys and blobs.
@@ -79,7 +79,7 @@ The detailed rules behind the [Roles overview](../role.md).
 *Accept:* under a stand-in host that calls the controller once a minute, timers set for times spread across a minute are each delivered no later than a minute after their time, and none before it. Two copies of `corbie start controller` share a store, with the interval set to two seconds: a timer set by a step one copy took is delivered, by whichever copy, no later than about two seconds after its time, and not before it.
 
 **R-role-38** On a serverless host an HTTP server is called once for each request. It is given the request's method, path, query, headers and body, what it writes is sent to the host as it is written, with the status and the headers first, and its time ends before the host's limit. A call that is no HTTP request is answered 400 and told to the owner.
-*Accept:* under the stand-in for a serverless host, a `POST /things/one?a=1&b=two` with a body of bytes reaches the handler whole, and its answer of 201 with a header and a body is what the host is given. A handler that writes a second part only once the host has the first writes both. A handler that waits out a call of 600 ms is ended before that, and its answer is given. A call that holds a bucket's notice is answered 400, and the owner is told it is not an HTTP request. *Test:* `Test_role_serverless_host_calls_an_http_server_for_each_request`
+*Accept:* under the stand-in for a serverless host, a `POST /things/one?a=1&b=two` with a body of bytes is given to the handler whole, and its answer of 201 with a header and a body is what the host is given. A handler that writes a second part only once the host has the first writes both. A handler that waits out a call of 600 ms is ended before that, and its answer is given. A call that holds a bucket's notice is answered 400, and the owner is told it is not an HTTP request. *Test:* `Test_role_serverless_host_calls_an_http_server_for_each_request`
 
 **R-role-40** On a serverless host `corbie up` runs the controller, the runner and the gateway in the function's one process, with the config and the store in the copy's temporary directory by default, and refuses `--store` and `CORBIE_STORE`. The host calls the function for each request of the gateway, and the roles run while a request is being answered. No copy reads what another recorded.
 *Accept:* under the stand-in for a serverless host, `corbie up --in <directory> gateway --token-file <file>` prints the directory's locations and says the gateway answers the requests to the function's URL; a `POST /runs?wait` of a flow there is answered 200 with the run `done` and its output, a second with `?files` is answered with the blob's bytes, a `GET /runs?all` after them lists both runs, and the store is in the copy's temporary directory. With `--store`, or with `CORBIE_STORE` set, it ends 1 and says that each copy has a store of its own. *Test:* `Test_role_serverless_host_runs_a_whole_corbie`
@@ -89,14 +89,14 @@ The detailed rules behind the [Roles overview](../role.md).
 Uses:
 
 - **Store**: a pass lists an inbox and the due wakes and works only through the three ways of writing; a store wakes a role when its inbox is written, by the role's own process, and in a directory by any process on the computer (R-store-67).
-- **Controller**: what a controller's pass does with a message or a wake: the five things done for each instance, in their order, and what a controller stopped at any point leaves (R-ctl-31).
-- **Runner**: what a runner's pass does with a job: the mark that makes a job run once (R-run-04), the script's own process, the result, the number of jobs at once, which jobs it leaves for want of time (C-run-06), and how a cancel reaches the copy that runs a job.
-- **Identity**: the role's key, and who it trusts, read afresh in every pass (C-id-14).
-- **Instances**: the head and the record a killed pass leaves behind (R-inst-12, R-inst-13, C-ctl-16).
+- **Controller**: what a controller's pass does with a message or a wake: the five things done for each run, in their order, and what a controller stopped at any point leaves (R-controller-31).
+- **Runner**: what a runner's pass does with a job: the mark that makes a job run once (R-runner-04), the script's own process, the result, the number of jobs at once, which jobs it leaves for want of time (C-runner-06), and how the copy that runs a job finds a cancel.
+- **Identity**: the role's key, and who it trusts, read afresh in every pass (C-identity-14).
+- **Runs**: the head and the record a killed pass leaves behind (R-run-12, R-run-13, C-controller-16).
 - **Plugins**: a serverless host is an extension; it tells a pass how long it may run and calls for passes.
 
 Used by:
 
 - **Client**: `corbie start` starts the loop for the roles named, and `corbie test` starts it with every role in one process on a store in memory. On a serverless host `corbie start gateway` and `corbie up` have the host's HTTP requests given to the gateway.
 - **Controller** and **Runner**: each does its work only inside a pass, and relies on the three rules for what happens when a pass is killed or doubled.
-- **Machines**: a step is taken once however many copies take it (R-mach-04), and a timer is as punctual as its host allows (R-role-37).
+- **Machines**: a step is taken once however many copies take it (R-machine-04), and a timer is as punctual as its host allows (R-role-37).

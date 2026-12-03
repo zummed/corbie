@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 )
 
 // followAll runs a definition and gives every entry of its record.
@@ -21,7 +21,7 @@ func followAll(t *testing.T, l *client.Local, def string, files map[string]strin
 	}
 	var entries []client.Entry
 	r, err := l.Follow(ctx, id, 20*time.Millisecond, func(e client.Entry) { entries = append(entries, e) })
-	if err != nil || r.Status != instance.Done {
+	if err != nil || r.Status != run.Done {
 		t.Fatalf("the run ended %+v, %v", r, err)
 	}
 	return r, entries
@@ -41,7 +41,7 @@ func shownAfter(entries []client.Entry) []machine.Shown {
 // Each step is shown with the run's state, in one shape for every type:
 // a flow's stages with their statuses, a statechart's active states, an
 // agent's turns. Nothing the head says is in it.
-func Test_inst_step_shows_the_runs_state(t *testing.T) {
+func Test_run_step_shows_the_runs_state(t *testing.T) {
 	l := local(t, "all")
 	_, entries := followAll(t, l, `
 		flow: two
@@ -50,10 +50,10 @@ func Test_inst_step_shows_the_runs_state(t *testing.T) {
 		  second: { follows: [first], job: { script: ./one.js } }
 	`, map[string]string{"one.js": "return 1"}, nil)
 	flow := shownAfter(entries)
-	if got := flow[0]; got.Stages["first"] != "running" || got.Stages["second"] != instance.Waiting || got.States != nil || got.Turn != 0 {
+	if got := flow[0]; got.Stages["first"] != "running" || got.Stages["second"] != run.Waiting || got.States != nil || got.Turn != 0 {
 		t.Fatalf("the flow's first step is shown as %+v", got)
 	}
-	if got := flow[len(flow)-1]; got.Stages["first"] != instance.Done || got.Stages["second"] != instance.Done {
+	if got := flow[len(flow)-1]; got.Stages["first"] != run.Done || got.Stages["second"] != run.Done {
 		t.Fatalf("the flow's last step is shown as %+v", got)
 	}
 
@@ -86,7 +86,9 @@ func Test_inst_step_shows_the_runs_state(t *testing.T) {
 		var fields struct {
 			State map[string]any `json:"state"`
 		}
-		json.Unmarshal(data, &fields)
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
 		for name := range fields.State {
 			if name != "turn" {
 				t.Fatalf("an agent's step shows %s: %s", name, data)
@@ -98,7 +100,7 @@ func Test_inst_step_shows_the_runs_state(t *testing.T) {
 // A step read by its number is shown with the outputs so far of the run's
 // stages or states, each under its name, and a blob in one is fetched by the
 // path it is shown with. A step given among the others of a record has none.
-func Test_inst_step_read_by_number_shows_outputs(t *testing.T) {
+func Test_run_step_read_by_number_shows_outputs(t *testing.T) {
 	l := local(t, "all")
 	outputs := func(id string, step int) map[string]any {
 		t.Helper()
@@ -152,12 +154,12 @@ func Test_inst_step_read_by_number_shows_outputs(t *testing.T) {
 	latest := func(what string, wanted func(*client.Entry) bool) *client.Entry {
 		t.Helper()
 		for range 500 {
-			run, err := l.Show(ctx, id)
+			shown, err := l.Show(ctx, id)
 			if err != nil {
 				t.Fatal(err)
 			}
 			// The run is waiting to start until its first step is written.
-			if e, _ := l.Step(ctx, id, run.Step); e != nil && wanted(e) {
+			if e, _ := l.Step(ctx, id, shown.Step); e != nil && wanted(e) {
 				return e
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -207,7 +209,7 @@ func Test_agent_record_names_its_entries(t *testing.T) {
 			texts = append(texts, e.Job)
 		}
 		for _, ask := range e.Asks {
-			if ask.Kind != instance.AskScript {
+			if ask.Kind != run.AskScript {
 				continue
 			}
 			jobs = append(jobs, ask.Name)

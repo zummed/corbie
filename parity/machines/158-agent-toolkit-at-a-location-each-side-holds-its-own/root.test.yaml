@@ -1,4 +1,4 @@
-# R-agent-93, R-agent-29, R-kit-06: an agent opens and calls a toolkit at a
+# R-agent-93, R-agent-29, R-toolkit-06: an agent opens and calls a toolkit at a
 # location; the agent's hook holds its call and reads what the model said, and
 # the toolkit's hook holds its tool's job in the toolkit's run.
 test: root.yaml

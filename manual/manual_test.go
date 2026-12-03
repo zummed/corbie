@@ -148,7 +148,7 @@ func TestExtensionsPagesStandBesideCorbiesOwn(t *testing.T) {
 // Every example of every page is run: a paragraph a page sets in by four
 // spaces is one, and there is nothing a page can write to have one left
 // out. A page whose example no longer works fails here.
-func Test_man_no_example_is_skipped(t *testing.T) {
+func Test_manual_no_example_is_skipped(t *testing.T) {
 	outcomes, err := ran()
 	if err != nil {
 		t.Fatal(err)
@@ -183,7 +183,7 @@ func Test_man_no_example_is_skipped(t *testing.T) {
 // An example that reaches outside the machine reaches a stand-in: a job
 // has the examples' world in place of the network, and nothing it asks
 // for goes further.
-func Test_man_examples_run_without_network(t *testing.T) {
+func TestExamplesRunWithoutNetwork(t *testing.T) {
 	if _, err := ran(); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func Test_man_examples_run_without_network(t *testing.T) {
 
 // Where a page states what an example gives, in a script or under a
 // command, that is what it gave.
-func Test_man_example_output_matches_the_page(t *testing.T) {
+func Test_manual_example_output_matches_the_page(t *testing.T) {
 	outcomes, err := ran()
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +245,7 @@ func TestExampleIsDeniedWithoutAnyOneOfItsPermissions(t *testing.T) {
 
 // The kinds of permission a plugin's page says it needs are the kinds its
 // calls asked Corbie for when the examples ran, no more and no fewer.
-func Test_man_plugin_kinds_match_what_calls_ask_for(t *testing.T) {
+func TestPluginKindsMatchWhatCallsAskFor(t *testing.T) {
 	if _, err := ran(); err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func Test_man_plugin_kinds_match_what_calls_ask_for(t *testing.T) {
 		t.Errorf("no example makes these calls, so what they ask for is not known: %s", strings.Join(never, ", "))
 	}
 	var list bytes.Buffer
-	if status := cli.Run(context.Background(), []string{"manual"}, strings.NewReader(""), &list, &list); status != 0 {
+	if status := cli.Run(context.Background(), cli.Commands, []string{"manual"}, strings.NewReader(""), false, &list, &list); status != 0 {
 		t.Fatalf("corbie manual ended %d: %s", status, list.String())
 	}
 	for _, page := range manual.Pages() {
@@ -447,8 +447,8 @@ func notingCalls() {
 		if err != nil {
 			return
 		}
-		fmt.Fprintln(f, line)
-		f.Close()
+		_, _ = fmt.Fprintln(f, line)
+		_ = f.Close()
 	}
 	for _, page := range manual.Pages() {
 		m, isPlugin := plugin.Find(page.Name)
@@ -636,7 +636,7 @@ func TestPageGivesEveryCallItsOptionsAndWhatItGives(t *testing.T) {
 // Everything the binary holds has a page, in the part of the list where
 // such things are: each machine type, each plugin, each library and each
 // command. And a page that is not of an idea is of something it holds.
-func Test_man_everything_held_has_a_page(t *testing.T) {
+func TestEverythingHeldHasAPage(t *testing.T) {
 	held := map[string]string{}
 	for _, kind := range machine.Types() {
 		held[kind] = "Machine types"
@@ -669,7 +669,7 @@ func Test_man_everything_held_has_a_page(t *testing.T) {
 // type's page, and what every type takes, its limits, a job and what a job sends or calls, on the
 // page of definitions. What a definition is read by is the one account of its
 // fields, so a field added there and written on no page is found here.
-func Test_man_every_field_is_on_its_page(t *testing.T) {
+func TestEveryFieldIsOnItsPage(t *testing.T) {
 	shared, _ := manual.Find("definitions")
 	seen := 0
 	for _, kind := range machine.Types() {
@@ -767,7 +767,7 @@ func TestPagesShowOnlyRealCommandLines(t *testing.T) {
 			if len(words) == 0 || words[0] == "help" || words[0] == "--help" || words[0] == "ui" || group(words) {
 				continue
 			}
-			cmd, rest := cli.Find(words)
+			cmd, rest := cli.Find(cli.Commands, words)
 			if cmd == nil {
 				t.Errorf("the page %q shows corbie %s, which is no command:\n  %s", page.Name, strings.Join(words, " "), strings.TrimSpace(line))
 				continue
@@ -804,7 +804,7 @@ func TestPagesArePlainText(t *testing.T) {
 // said along the way.
 func corbie(in string, args ...string) (status int, out, said string) {
 	var result, along bytes.Buffer
-	status = cli.Run(context.Background(), args, strings.NewReader(in), &result, &along)
+	status = cli.Run(context.Background(), cli.Commands, args, strings.NewReader(in), false, &result, &along)
 	return status, result.String(), along.String()
 }
 
@@ -829,7 +829,7 @@ func nothingSetUp(t *testing.T) {
 // With nothing set up and nothing running, corbie manual lists every page
 // once, and prints each whole under the name it is listed by. A name that
 // is no page is a mistake, and no page is printed for it.
-func Test_man_every_listed_page_prints(t *testing.T) {
+func TestEveryListedPagePrints(t *testing.T) {
 	nothingSetUp(t)
 	status, list, said := corbie("", "manual")
 	if status != 0 || said != "" {
@@ -928,8 +928,8 @@ func TestBrowserIsGivenThePagesAsPrinted(t *testing.T) {
 	said, saying := io.Pipe()
 	ended := make(chan int, 1)
 	go func() {
-		ended <- cli.Run(ctx, []string{"manual", "web", "--listen", "127.0.0.1:0"}, strings.NewReader(""), io.Discard, saying)
-		saying.Close()
+		ended <- cli.Run(ctx, cli.Commands, []string{"manual", "web", "--listen", "127.0.0.1:0"}, strings.NewReader(""), false, io.Discard, saying)
+		_ = saying.Close()
 	}()
 	line, _ := bufio.NewReader(said).ReadString('\n')
 	at := regexp.MustCompile(`http://\S+`).FindString(line)
@@ -942,7 +942,7 @@ func TestBrowserIsGivenThePagesAsPrinted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer answer.Body.Close()
+		defer func() { _ = answer.Body.Close() }()
 		body, err := io.ReadAll(answer.Body)
 		if err != nil {
 			t.Fatal(err)
@@ -1066,7 +1066,7 @@ func TestModelServersManualToolTakesNoFlag(t *testing.T) {
 // pages in a group named for the pack, before Corbie's, and prints each;
 // a pack's page named as one of the manual's is left out. The model
 // server's manual tool gives the same, and its briefing says to read them.
-func Test_man_a_packs_pages_join_the_manual(t *testing.T) {
+func Test_manual_a_packs_pages_join_the_manual(t *testing.T) {
 	project := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	t.Chdir(project)

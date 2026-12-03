@@ -45,11 +45,12 @@ Submit a tree
   force       true: with `directory`, replaces a tree a job or a caller with no `directory` last changed
   life        "10m": how long the submit is valid if no controller reads it, default 5m
 
-- Send every file a machine names: its scripts, the files it includes, and `.corbieignore`.
+- Send every file a machine names: its scripts and the files it includes.
 - The gateway reads the files as `corbie run submit` reads a directory (`corbie manual a-directory`).
-- The answer is `{ "taken", "refused", "tree", "problems" }`, which `corbie run submit --json` prints too.
+- The answer is `{ "taken", "refused", "tree", "problems", "no_type" }`, which `corbie run submit --json` prints too.
   `tree` holds `locations`, `cancelled`, `before`, `missing` and `untrusted`.
-- `problems` gives what is wrong with each file that is no machine, by its location. Its location keeps what was recorded before.
+- `problems` gives what is wrong with each file that has a problem, by its location. Its location keeps what was recorded before.
+- `no_type` gives the path of each `*.yaml` that names no type.
 
 `POST /trees/remove` removes the tree at `at`, with its runs and the secrets and values set at `at` or under it.
 The answer's `tree` holds `locations`, `cancelled` and `removed`, as `corbie run remove --json` prints them.
@@ -86,7 +87,7 @@ file is `multipart/form-data` with these parts.
   life       "10m": how long the start is valid if no controller reads it, default 5m
 
 - The machine is the file recorded at `at`. The gateway's client submits its tree, as `corbie manual a-directory` shows.
-- The answer is `{ "taken": true, "id": "<id>" }`. A refused start, with `?wait` or without, is `{ "taken": false, "refused": "<reason>", "id": "<id>" }`.
+- The answer is `{ "taken": true, "id": "<id>" }`, which `corbie run start --json` prints too. A refused start, with `?wait` or without, is `{ "taken": false, "refused": "<reason>", "id": "<id>" }`.
 - In a tree another client owns, the start is a call: `GET /runs/<id>` gives the status, the output or error and `called`, the run it started there, and the record has no entries. Its definition and a cancel are refused. It takes no `labels`, `allow` or `deny`.
 - A part can be sent as a form field or as a file.
 - With an `input:<place>` part, `input` is an object or absent. A map or a list on the way to the place is made where `input` has none, and an item of a list goes at its end or where it holds null. A place that holds another value is refused.

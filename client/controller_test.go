@@ -14,10 +14,10 @@ import (
 // The controller makes the restarts a job asks for and gives the machine
 // only the final outcome; each attempt after the first is made a little
 // later.
-func TestRestartAfterAFailure(t *testing.T) {
+func Test_controller_restart_after_a_failure(t *testing.T) {
 	l := local(t)
 	started := time.Now()
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: retry
 		stages:
 		  flaky:
@@ -51,9 +51,9 @@ func TestRestartAfterAFailure(t *testing.T) {
 
 // Values an attempt emitted stand, and every value of the next attempt is
 // delivered, so a job that hears something new after a restart loses nothing.
-func Test_ctl_a_restart_delivers_all_it_emits(t *testing.T) {
+func Test_controller_a_restart_delivers_all_it_emits(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: emits-twice
 		stages:
 		  source:
@@ -76,8 +76,8 @@ func Test_ctl_a_restart_delivers_all_it_emits(t *testing.T) {
 
 func TestLimits(t *testing.T) {
 	l := local(t)
-	// A definition may limit how many jobs its instance starts.
-	r := run(t, l, `
+	// A definition may limit how many jobs its run starts.
+	r := runToEnd(t, l, `
 		flow: limited
 		limits: { jobs: 3 }
 		stages:
@@ -89,10 +89,10 @@ func TestLimits(t *testing.T) {
 	if r.Status != "failed" || !strings.Contains(r.Error, "d: job limit reached") {
 		t.Fatalf("the run ended %s: %s", r.Status, r.Error)
 	}
-	// A hook's job is a job the instance starts, and is counted: two stages
+	// A hook's job is a job the run starts, and is counted: two stages
 	// and a hook before each are four jobs, so the limit of three is
 	// reached at the second stage's hook, which refuses its job.
-	hooked := run(t, l, `
+	hooked := runToEnd(t, l, `
 		flow: hooked
 		limits: { jobs: 3 }
 		hooks: { ok: { before: ./yes.js } }
@@ -120,11 +120,11 @@ func TestLimits(t *testing.T) {
 		                stages:
 		                  three: { job: { script: ./add.js, input: { n: 1 } } }
 	`
-	r = run(t, l, nested, scripts, nil)
+	r = runToEnd(t, l, nested, scripts, nil)
 	if r.Status != "failed" || !strings.Contains(r.Error, "depth limit reached") {
 		t.Fatalf("two levels under a root that allows one: %s: %s", r.Status, r.Error)
 	}
-	if r = run(t, l, strings.Replace(nested, "depth: 1", "depth: 2", 1), scripts, nil); r.Status != "done" {
+	if r = runToEnd(t, l, strings.Replace(nested, "depth: 1", "depth: 2", 1), scripts, nil); r.Status != "done" {
 		t.Fatalf("two levels under a root that allows two: %s: %s", r.Status, r.Error)
 	}
 }
@@ -132,7 +132,7 @@ func TestLimits(t *testing.T) {
 // A job whose tags no runner has fails before anything is sent.
 func TestTagsNoRunnerHas(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: tagged
 		stages:
 		  it: { job: { script: ./add.js, input: { n: 1 }, tags: [gpu, eu] } }
@@ -145,7 +145,7 @@ func TestTagsNoRunnerHas(t *testing.T) {
 // A child started by machine: and a machine made while running are at the
 // location of the run that starts them: their jobs go to a runner whose
 // prefix holds it, and fail where none does.
-func Test_ctl_child_and_made_machine_count_at_their_parents_location(t *testing.T) {
+func TestChildAndMadeMachineCountAtTheirParentsLocation(t *testing.T) {
 	l := local(t)
 	ctl := l.Controller
 	if err := identity.WriteTrust(ctx, ctl.Store, ctl.ID, identity.Trust{Card: l.Runner.ID.Card, Prefixes: []string{"/team"}}); err != nil {
@@ -232,7 +232,7 @@ func TestCancelReachesEverythingBelow(t *testing.T) {
 	}
 	// The job is stopped long before its thirty seconds.
 	waitFor(t, l, func([]*client.Run) string {
-		names, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, "runner/inbox"))
+		names, _ := store.Names(l.Memory.As(ownerOf()).List(ctx, "runner/inbox", 0))
 		if len(names) == 0 {
 			return "empty"
 		}
@@ -292,9 +292,9 @@ func waitFor(t *testing.T, l *client.Local, found func([]*client.Run) string) st
 // Events between a parent and a child arrive once each and in the order
 // they were sent, and one sent in the step that starts the child waits for
 // the child.
-func Test_mach_event_sent_before_child_starts_is_kept(t *testing.T) {
+func Test_machine_event_sent_before_child_starts_is_kept(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		statechart: talker
 		initial: talking
 		states:
@@ -321,7 +321,7 @@ func Test_mach_event_sent_before_child_starts_is_kept(t *testing.T) {
 // not answer the ticket: only an answer given with the ticket does.
 func TestJobCannotAnswerItsStatesTicket(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		statechart: own_job
 		initial: waiting
 		states:
@@ -337,9 +337,9 @@ return 1`}, nil)
 }
 
 // The record names an attempt's end as that attempt, and not the one after it.
-func Test_ctl_the_record_names_each_attempt(t *testing.T) {
+func TestTheRecordNamesEachAttempt(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: named
 		stages:
 		  flaky:
@@ -367,9 +367,9 @@ func Test_ctl_the_record_names_each_attempt(t *testing.T) {
 }
 
 // A job with no restart: runs once, whatever happens to it.
-func Test_ctl_a_job_with_no_restart_runs_once(t *testing.T) {
+func Test_controller_a_job_with_no_restart_runs_once(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: once
 		stages:
 		  never:
@@ -386,9 +386,9 @@ func Test_ctl_a_job_with_no_restart_runs_once(t *testing.T) {
 
 // A policy with no limit goes on until the job ends well, and a job that ends
 // well under after: failure is final.
-func Test_ctl_no_limit_goes_on_until_it_works(t *testing.T) {
+func Test_controller_no_limit_goes_on_until_it_works(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: until
 		stages:
 		  flaky:
@@ -403,9 +403,9 @@ func Test_ctl_no_limit_goes_on_until_it_works(t *testing.T) {
 // after: always runs a job that ended well again, as a new job with a new request
 // name. The limit's last run gives the machine its outcome, and the record shows
 // the rest.
-func Test_ctl_after_always_runs_again_after_it_ends_well(t *testing.T) {
+func Test_controller_after_always_runs_again_after_it_ends_well(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: again
 		stages:
 		  count:
@@ -422,9 +422,9 @@ func Test_ctl_after_always_runs_again_after_it_ends_well(t *testing.T) {
 
 // A limit in a length of time counts only the restarts in it, so a job that fails
 // rarely is never out of them.
-func Test_ctl_a_limit_in_a_length_of_time_forgets_old_restarts(t *testing.T) {
+func Test_controller_a_limit_in_a_length_of_time_forgets_old_restarts(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: window
 		stages:
 		  slow:
@@ -434,7 +434,7 @@ func Test_ctl_a_limit_in_a_length_of_time_forgets_old_restarts(t *testing.T) {
 	if r.Status != "done" || r.Output != 5.0 {
 		t.Fatalf("the run ended %s with %v: %s", r.Status, r.Output, r.Error)
 	}
-	r = run(t, l, `
+	r = runToEnd(t, l, `
 		flow: window
 		stages:
 		  fast:
@@ -448,9 +448,9 @@ func Test_ctl_a_limit_in_a_length_of_time_forgets_old_restarts(t *testing.T) {
 
 // A restart after a job ended well is a new job, so it counts against the limit
 // of jobs, and that limit ends it.
-func Test_ctl_a_new_job_counts_against_the_limit_of_jobs(t *testing.T) {
+func Test_controller_a_new_job_counts_against_the_limit_of_jobs(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: limited
 		limits: { jobs: 3 }
 		stages:
@@ -463,9 +463,9 @@ func Test_ctl_a_new_job_counts_against_the_limit_of_jobs(t *testing.T) {
 }
 
 // A restart after a failure is the same job, and does not count.
-func Test_ctl_a_restart_after_a_failure_is_the_same_job(t *testing.T) {
+func Test_controller_a_restart_after_a_failure_is_the_same_job(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: limited
 		limits: { jobs: 1 }
 		stages:
@@ -480,7 +480,7 @@ func Test_ctl_a_restart_after_a_failure_is_the_same_job(t *testing.T) {
 
 // A yes covers a job until it ends well: the hooks before it do not run again
 // after a failure, and do after it ended well.
-func Test_ctl_a_restart_is_held_only_after_a_job_ended_well(t *testing.T) {
+func Test_controller_a_restart_is_held_only_after_a_job_ended_well(t *testing.T) {
 	l := local(t)
 	askFile := `flow: ask
 stages:
@@ -488,7 +488,7 @@ stages:
 output: ${stages.yes.output}
 `
 	yes := `return { ok: true }`
-	failing := run(t, l, `
+	failing := runToEnd(t, l, `
 		flow: held
 		hooks: { ask: { before: { machine: ./ask.yaml } } }
 		stages:
@@ -501,7 +501,7 @@ output: ${stages.yes.output}
 	if got := countAsks(t, l, failing.ID); got != 1 {
 		t.Fatalf("the hook ran again after a failure: %d runs", got)
 	}
-	well := run(t, l, `
+	well := runToEnd(t, l, `
 		flow: held
 		hooks: { ask: { before: { machine: ./ask.yaml } } }
 		stages:
@@ -533,7 +533,7 @@ func countAsks(t *testing.T, l *client.Local, id string) int {
 }
 
 // A cancel is never restarted, so a child cancelled by hand stays stopped.
-func Test_ctl_a_cancelled_job_is_not_restarted(t *testing.T) {
+func Test_controller_a_cancelled_job_is_not_restarted(t *testing.T) {
 	l := local(t)
 	id, err := l.Run(ctx, draft(t, `
 		flow: parent
@@ -580,9 +580,9 @@ func Test_ctl_a_cancelled_job_is_not_restarted(t *testing.T) {
 
 // A hook's job that ends well is final, whatever its policy says, so a job
 // held for it is not left waiting.
-func Test_ctl_a_hooks_job_ends_when_it_ends_well(t *testing.T) {
+func Test_controller_a_hooks_job_ends_when_it_ends_well(t *testing.T) {
 	l := local(t)
-	r := run(t, l, `
+	r := runToEnd(t, l, `
 		flow: asked
 		hooks: { yes: { before: { script: ./yes.js, restart: { after: always, delay: 1ms } } } }
 		stages:

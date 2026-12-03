@@ -10,7 +10,7 @@ const laid = async name => layout(await fixture(name));
 const cards = l => new Map(l.shapes.filter(s => s.kind === "card").map(s => [s.name, s.box]));
 const mid = b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 
-test("drawing_flow_stage_follows_what_it_waits_for", async () => {
+test("Test_ui_drawing_flow_stage_follows_what_it_waits_for", async () => {
   const c = cards(await laid("fan"));
   const y = n => mid(c.get(n)).y;
   assert(y("fetch") < y("sum") && y("fetch") < y("translate"), "sum and translate are not drawn below fetch");
@@ -126,24 +126,24 @@ test("drawing_holder_makes_room_for_its_notes", async () => {
   assert(busy.y + busy.h >= c.get("two").y + 22 + 16, "the state inside is below the holder's bottom");
 });
 
-test("drawing_statechart_send_is_a_card", async () => {
+test("Test_ui_drawing_statechart_send_is_a_card", async () => {
   const c = cards(await laid("listen"));
   assert(c.get("chat#a").y > c.get("hearing").y, "the send's card is not below the state");
 });
 
-test("drawing_agent_is_a_loop_of_model_and_tools", async () => {
+test("Test_ui_drawing_agent_is_a_loop_of_model_and_tools", async () => {
   const c = cards(await laid("helper"));
   const y = n => c.get(n).y;
   assert(y("claude-sonnet-5-5") < y("tell") && y("claude-sonnet-5-5") < y("look") && y("tell") < y("approval") && y("approval") < y("reply") && y("look") < y("reply"), "the model, the tools, the hook and the reply are not drawn top to bottom");
   assert(mid(c.get("tell")).x === mid(c.get("look")).x && y("look") < y("tell"), "the tools are not one below another");
 });
 
-test("drawing_call_and_send_jobs_are_cards", async () => {
+test("Test_ui_drawing_call_and_send_jobs_are_cards", async () => {
   const c = cards(await laid("trip"));
   assert(c.get("heat").y > c.get("weather").y, "a send whose data reads a stage is not drawn below it");
 });
 
-test("drawing_machine_unfolds_in_its_card", async () => {
+test("Test_ui_drawing_machine_unfolds_in_its_card", async () => {
   const folded = await laid("nested"), one = await laid("nested-outer");
   assert(one.height > folded.height, "an unfolded card does not make room for what it holds");
   const outer = one.shapes.find(s => s.name === "outer");

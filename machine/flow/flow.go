@@ -12,8 +12,8 @@ import (
 	"strings"
 
 	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/run"
 )
 
 // Flow is the full form of a flow's own part of a definition.
@@ -840,7 +840,7 @@ func (flowType) Show(raw jsontext.Value) machine.Shown {
 	for name, stage := range st.Stages {
 		status := stage.Status
 		if status == pending {
-			status = instance.Waiting
+			status = run.Waiting
 		}
 		shown[name] = status
 		if stage.Output != nil {

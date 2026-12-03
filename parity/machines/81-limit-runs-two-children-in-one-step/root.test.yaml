@@ -1,4 +1,4 @@
-# R-mach-79: a job limit counts the jobs the instance itself starts, not the
+# R-machine-79: a job limit counts the jobs the run itself starts, not the
 # tree below it, and nothing is lent to a child. Both children run. The flow's
 # output gives each child's output, to show both ran.
 test: root.yaml

@@ -1,4 +1,4 @@
-# R-mach-167 and R-mach-168: the root's hooks change the input of one job and
+# R-machine-167 and R-machine-168: the root's hooks change the input of one job and
 # the output of another, each in a machine the root runs and did not write.
 test: root.yaml
 in: .

@@ -8,13 +8,13 @@ import (
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
 // What is past keeping is removed as part of the controller's passes, after
 // the machines have been advanced, and how far it has got is never kept in
-// memory. Each instance carries two wakes of the controller's own: one for
+// memory. Each run carries two wakes of the controller's own: one for
 // when its older history is due to be trimmed, and one, set as it ends, for
 // when it is due to be removed. So the cost of housekeeping follows what is
 // due, not how much is kept; and a wake is deleted only when what it is for
@@ -25,12 +25,12 @@ const (
 	wakeRemove = "remove"
 )
 
-// keepBatch is how many of the instances' wakes for housekeeping one pass
+// keepBatch is how many of the runs' wakes for housekeeping one pass
 // acts on.
 const keepBatch = 64
 
-// housekeep removes what is past keeping: first what the instances' own
-// wakes have brought up, one instance after another and soonest first, and
+// housekeep removes what is past keeping: first what the runs' own
+// wakes have brought up, one run after another and soonest first, and
 // then the controller's own hourly round. It is done a little at a time:
 // with more wakes due than one pass acts on, the pass says there is more
 // to do at once, and the machines come first again in the next. busy says
@@ -50,26 +50,26 @@ func (p *pass) housekeep(kept []*arrival, house []string, busy bool) error {
 	return p.hourly(house, busy || len(kept) > 0)
 }
 
-// keep acts on one of an instance's own wakes for housekeeping. It goes by
-// the head, which says whether the instance has ended and how long it is
-// kept, and which is the last thing of an instance to go.
+// keep acts on one of a run's own wakes for housekeeping. It goes by
+// the head, which says whether the run has ended and how long it is
+// kept, and which is the last thing of a run to go.
 func (p *pass) keep(a *arrival) error {
-	head, _, err := instance.ReadHead(p.ctx, p.store, p.c.ID.Card, a.inst)
+	head, _, err := run.ReadHead(p.ctx, p.store, p.c.ID.Card, a.id)
 	if err != nil && !isAltered(err) {
 		return err
 	}
 	switch {
 	case head == nil:
-		// The instance has been removed: nothing else will take its wake.
+		// The run has been removed: nothing else will take its wake.
 	case a.what == wakeRemove && !head.HasEnded():
 		// The step that ended it has not been finished: the wake waits.
 		return nil
 	case a.what == wakeRemove:
-		if err := p.remove(a.inst); err != nil {
+		if err := p.remove(a.id); err != nil {
 			return err
 		}
 	case !head.HasEnded():
-		latest, err := instance.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, a.inst, head.Step)
+		latest, err := run.Latest(p.ctx, p.store, p.c.ID.Card, p.c.ID, a.id, head.Step)
 		if err != nil {
 			return err
 		}
@@ -77,13 +77,13 @@ func (p *pass) keep(a *arrival) error {
 			return nil // the head has moved on since it was read: the wake waits
 		}
 		keep := time.Duration(head.Keep)
-		if err := p.trim(a.inst, latest, keep); err != nil {
+		if err := p.trim(a.id, latest, keep); err != nil {
 			return err
 		}
 		// The next is a keep after this one, whenever this one is acted on:
 		// acted on twice, it sets one wake.
 		next := a.at.Add(keep)
-		if _, err := p.store.Write(p.ctx, store.Wake(p.ctl, next, a.inst, wakeTrim), []byte("\n"), store.OnlyIfNew); err != nil {
+		if _, err := p.store.Write(p.ctx, store.Wake(p.ctl, next, a.id, wakeTrim), strings.NewReader("\n"), store.OnlyIfNew); err != nil {
 			return err
 		}
 		p.due(next)
@@ -92,25 +92,25 @@ func (p *pass) keep(a *arrival) error {
 	return err
 }
 
-// remove removes an instance that is past keeping: everything below it
+// remove removes a run that is past keeping: everything below it
 // first, then its record, then its head, and the run is gone. What is below
 // is read from the record, where each step that started a machine or
 // cancelled one names it. A machine whose step has been trimmed away ended
 // before this one did, and its own wake came due before this one's.
-func (p *pass) remove(inst string) error {
-	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, inst)))
+func (p *pass) remove(id string) error {
+	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, id), 0))
 	if err != nil {
 		return err
 	}
 	var steps []string
 	for _, name := range names {
-		if strings.HasPrefix(name, store.Steps(p.ctl, inst)+"/") {
+		if strings.HasPrefix(name, store.Steps(p.ctl, id)+"/") {
 			steps = append(steps, name)
 		}
 	}
 	started := make([][]string, len(steps))
 	err = p.each(len(steps), func(i int) error {
-		step, err := instance.ReadStep(p.ctx, p.store, p.c.ID.Card, p.c.ID, inst, store.Number(steps[i]))
+		step, err := run.ReadStep(p.ctx, p.store, p.c.ID.Card, p.c.ID, id, store.Number(steps[i]))
 		if err != nil && !isAltered(err) {
 			return err
 		}
@@ -138,7 +138,7 @@ func (p *pass) remove(inst string) error {
 	if err != nil {
 		return err
 	}
-	for _, head := range []string{store.RunningHead(p.ctl, inst), store.FinishedHead(p.ctl, inst)} {
+	for _, head := range []string{store.RunningHead(p.ctl, id), store.FinishedHead(p.ctl, id)} {
 		if _, err := p.store.Delete(p.ctx, head, store.Overwrite); err != nil {
 			return err
 		}
@@ -165,27 +165,30 @@ func (p *pass) frame(name string) (sent, until time.Time, err error) {
 		Sent  time.Time `json:"sent"`
 		Until time.Time `json:"until"`
 	}
-	json.Unmarshal([]byte(line), &frame)
+	if json.Unmarshal([]byte(line), &frame) != nil {
+		// A value with no frame has no times.
+		return time.Time{}, time.Time{}, nil
+	}
 	return frame.Sent, frame.Until, nil
 }
 
-// trim removes the older history of an instance that is still running: its
+// trim removes the older history of a run that is still running: its
 // step and emit entries older than its keep, its latest step excepted, and
 // the blobs that are older than the keep and that the current state of the
-// instance, and of every instance running below it, no longer refers to.
+// run, and of every run running below it, no longer refers to.
 // The definition and its scripts always stay.
-func (p *pass) trim(inst string, latest *instance.Step, keep time.Duration) error {
+func (p *pass) trim(id string, latest *run.Step, keep time.Duration) error {
 	before := p.now.Add(-keep)
-	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, inst)))
+	names, err := store.Names(p.store.List(p.ctx, store.Record(p.ctl, id), 0))
 	if err != nil {
 		return err
 	}
-	refs, err := p.referred(inst, latest)
+	refs, err := p.referred(id, latest)
 	if err != nil {
 		return err
 	}
 	var gone []string
-	steps, emits := store.Steps(p.ctl, inst)+"/", store.Emits(p.ctl, inst)+"/"
+	steps, emits := store.Steps(p.ctl, id)+"/", store.Emits(p.ctl, id)+"/"
 	// The steps, and the emit entries of each job, are each written in
 	// order under a directory of their own.
 	entries := map[string][]string{}
@@ -196,7 +199,7 @@ func (p *pass) trim(inst string, latest *instance.Step, keep time.Duration) erro
 		case strings.HasPrefix(name, steps), strings.HasPrefix(name, emits):
 			directory := name[:strings.LastIndexByte(name, '/')]
 			entries[directory] = append(entries[directory], name)
-		case strings.HasPrefix(name, store.Blobs(p.ctl, inst)+"/"):
+		case strings.HasPrefix(name, store.Blobs(p.ctl, id)+"/"):
 			made := blob.Made(name)
 			if !refs[name] && !made.IsZero() && made.Before(before) {
 				gone = append(gone, name)
@@ -237,9 +240,9 @@ func (p *pass) older(names []string, before time.Time) (int, error) {
 }
 
 // referred gives the names of the blobs that the current state of an
-// instance, and of every instance running below it to any depth, refers
+// run, and of every run running below it to any depth, refers
 // to, with what the stored definitions among them name.
-func (p *pass) referred(inst string, latest *instance.Step) (map[string]bool, error) {
+func (p *pass) referred(id string, latest *run.Step) (map[string]bool, error) {
 	refs := map[string]bool{}
 	data, err := identity.Encode(latest.State)
 	if err != nil {
@@ -266,7 +269,7 @@ func (p *pass) referred(inst string, latest *instance.Step) (map[string]bool, er
 		if job.Child == "" {
 			continue
 		}
-		below, err := instance.Current(p.ctx, p.store, p.c.ID.Card, p.c.ID, job.Child)
+		below, err := run.Current(p.ctx, p.store, p.c.ID.Card, p.c.ID, job.Child)
 		if err != nil || below == nil {
 			if err != nil && !isAltered(err) {
 				return nil, err
@@ -284,7 +287,7 @@ func (p *pass) referred(inst string, latest *instance.Step) (map[string]bool, er
 	return refs, nil
 }
 
-// hourly removes what no instance's wake brings to the controller's
+// hourly removes what no run's wake brings to the controller's
 // attention: receipts kept longer than a day, with the results of calls
 // beside them, and uploads for runs that never started and messages never
 // taken within a day. It has a wake of its own, once an hour. It is
@@ -304,7 +307,7 @@ func (p *pass) hourly(wakes []string, busy bool) error {
 		if len(wakes) > 0 || !busy {
 			return nil
 		}
-		_, err := p.store.Write(p.ctx, next, []byte("\n"), store.OnlyIfNew)
+		_, err := p.store.Write(p.ctx, next, strings.NewReader("\n"), store.OnlyIfNew)
 		p.due(p.now.Truncate(time.Hour).Add(time.Hour))
 		return err
 	}
@@ -319,23 +322,23 @@ func (p *pass) hourly(wakes []string, busy bool) error {
 	gone = append(gone, beside...)
 	// An upload for a run that has not started within a day: a record that
 	// holds blobs and no step, under a name older than a day.
-	records, err := store.Names(p.store.List(p.ctx, store.Records(p.ctl)))
+	records, err := store.Names(p.store.List(p.ctx, store.Records(p.ctl), 0))
 	if err != nil {
 		return err
 	}
 	started := map[string]bool{}
 	uploads := map[string][]string{}
 	for _, name := range records {
-		inst := store.InstanceOf(p.ctl, name)
-		if strings.Contains(name, "/steps/") {
-			started[inst] = true
+		id := store.RunOf(p.ctl, name)
+		if strings.HasPrefix(name, store.Steps(p.ctl, id)+"/") {
+			started[id] = true
 		} else {
-			uploads[inst] = append(uploads[inst], name)
+			uploads[id] = append(uploads[id], name)
 		}
 	}
-	for inst, names := range uploads {
-		named, err := store.InstanceTime(inst)
-		if started[inst] || err != nil || p.now.Sub(named) < 24*time.Hour+identity.ClockAllowance {
+	for id, names := range uploads {
+		named, err := store.RunTime(id)
+		if started[id] || err != nil || p.now.Sub(named) < 24*time.Hour+identity.ClockAllowance {
 			continue
 		}
 		gone = append(gone, names...)
@@ -355,7 +358,7 @@ func (p *pass) hourly(wakes []string, busy bool) error {
 	}
 	// The next wake is set before the one that was due is removed, so a
 	// controller stopped between the two still has one.
-	if _, err := p.store.Write(p.ctx, next, []byte("\n"), store.OnlyIfNew); err != nil {
+	if _, err := p.store.Write(p.ctx, next, strings.NewReader("\n"), store.OnlyIfNew); err != nil {
 		return err
 	}
 	p.due(p.now.Truncate(time.Hour).Add(time.Hour))
@@ -385,7 +388,7 @@ func (p *pass) pastReceipts() (beside, receipts []string, more bool, err error) 
 			continue
 		}
 		client := party.Card.Name
-		names, err := store.Names(p.store.List(p.ctx, store.Receipts(p.ctl, client)))
+		names, err := store.Names(p.store.List(p.ctx, store.Receipts(p.ctl, client), 0))
 		if err != nil {
 			return nil, nil, false, err
 		}
@@ -431,7 +434,7 @@ func (p *pass) pastReceipts() (beside, receipts []string, more bool, err error) 
 // sent, and the receipt of one sent within the day is not read: it is
 // removed at most a day late.
 func (p *pass) pastReceipt(client, message string, names []string) (bool, error) {
-	if sent, err := time.Parse("20060102T150405", message[:min(15, len(message))]); err == nil && !p.past(sent) && !sent.After(p.now) {
+	if sent, ok := store.MessageTime(message); ok && !p.past(sent) && !sent.After(p.now) {
 		return false, nil
 	}
 	receipt, result := store.Receipt(p.ctl, client, message), store.Result(p.ctl, client, message)
@@ -449,7 +452,7 @@ func (p *pass) pastReceipt(client, message string, names []string) (bool, error)
 
 // past says whether something written at a time is past a day's keeping.
 func (p *pass) past(at time.Time) bool {
-	return p.now.Sub(at) > instance.ReceiptLife+identity.ClockAllowance
+	return p.now.Sub(at) > run.ReceiptLife+identity.ClockAllowance
 }
 
 // pastUploads gives the uploads of messages the controller never took that
@@ -457,19 +460,18 @@ func (p *pass) past(at time.Time) bool {
 // name carries the time it was sent; where it does not, an upload's name
 // says when it was made.
 func (p *pass) pastUploads() ([]string, error) {
-	names, err := store.Names(p.store.List(p.ctx, p.ctl+"/uploads"))
+	names, err := store.Names(p.store.List(p.ctx, store.Uploads(p.ctl), 0))
 	if err != nil {
 		return nil, err
 	}
 	var gone []string
 	for _, name := range names {
-		parts := strings.Split(strings.TrimPrefix(name, p.ctl+"/uploads/"), "/")
-		if len(parts) < 3 {
+		message, ok := store.UploadOf(p.ctl, name)
+		if !ok {
 			continue
 		}
-		message := parts[1]
-		at, err := time.Parse("20060102T150405", message[:min(15, len(message))])
-		if err != nil {
+		at, sent := store.MessageTime(message)
+		if !sent {
 			at = blob.Made(name)
 		}
 		if !at.IsZero() && p.past(at) {

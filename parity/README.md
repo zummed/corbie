@@ -15,7 +15,7 @@ There are 174 cases. Cases 36 and 92 are written a second way, in a directory in
 | `root.yaml` | the machine whose run is checked; other `.yaml` files are the machines it runs |
 | `*.js` | the scripts |
 | `root.test.yaml` | the test file, with one case: the run's input, what a client does while it runs, and how it should end; its comment names the rule the case checks |
-| `.corbieignore` | lists each directory inside the case that is a second way, or that a step submits |
+| `.<name>/` | a directory inside the case that is a second way, or that a step submits; its name starts with `.`, so its files have no location in the case's tree |
 
 Each test file writes `in: .` and `at: /case`, so the case's directory is the tree at `/case` and `root.yaml` is at `/case/root`. `corbie manual tests` gives every field of a test file.
 

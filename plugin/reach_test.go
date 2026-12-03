@@ -234,7 +234,7 @@ func callsJob(n ast.Node, names []string) bool {
 	return calls
 }
 
-func Test_plug_bundled_reach_only_through_ways_out(t *testing.T) {
+func Test_plugin_bundled_reach_only_through_ways_out(t *testing.T) {
 	// Every plugin that comes with Corbie is one the bundle brings in.
 	set := token.NewFileSet()
 	bundle, err := parser.ParseFile(set, filepath.Join("bundled", "bundled.go"), nil, parser.ImportsOnly)
@@ -342,7 +342,9 @@ func core(job *plugin.Job, opt plugin.ProgramOptions) {
 	x509.ParsePKIXPublicKey(nil)
 }
 `
-	os.Remove(filepath.Join(bad, "bad.go"))
+	if err := os.Remove(filepath.Join(bad, "bad.go")); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(bad, "core.go"), []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +360,9 @@ func core(job *plugin.Job, opt plugin.ProgramOptions) {
 			t.Errorf("what a plugin may use of the public package was found: %s", finding)
 		}
 	}
-	os.Remove(filepath.Join(bad, "core.go"))
+	if err := os.Remove(filepath.Join(bad, "core.go")); err != nil {
+		t.Fatal(err)
+	}
 	// In the plugin for files, the disk is touched only where the Job was
 	// asked for the path.
 	source = `package fs
@@ -413,7 +417,7 @@ var ownReach = map[string][]string{
 }
 
 // The public package reaches outside the process only by the uses listed.
-func Test_plug_package_reach_is_listed(t *testing.T) {
+func Test_plugin_package_reach_is_listed(t *testing.T) {
 	reaching := []string{"os", "os/exec", "os/user", "net", "net/http", "syscall"}
 	entries, err := os.ReadDir(".")
 	if err != nil {

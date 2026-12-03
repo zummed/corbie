@@ -4,8 +4,8 @@
 package cli
 
 import (
+	"bufio"
 	"context"
-	"crypto/tls"
 	"encoding/json/v2"
 	"errors"
 	"flag"
@@ -29,6 +29,7 @@ import (
 	"github.com/zummed/corbie/manual"
 	"github.com/zummed/corbie/role"
 	"github.com/zummed/corbie/store"
+	"golang.org/x/term"
 )
 
 // A Command is one command of the binary, or of a program that corbie
@@ -103,19 +104,13 @@ type Env struct {
 	via string
 	// asked holds every store's address the command went to.
 	asked []string
+	// terminal says that standard input is a terminal a person types at,
+	// and lines reads it a line at a time.
+	terminal bool
+	lines    *bufio.Reader
 
-	// For the gateway, and for the manual in a browser.
-	listen    string
-	tokenFile string
-	// clients are the configs whose clients the gateway acts as, and oidc
-	// the OIDC issuer whose tokens it takes, if its address is given.
-	clients []string
-	oidc    oidc
-	// site is the location a gateway started with --serve answers every
-	// request as a page of.
-	site string
-	// serves says that --serve was written, if empty.
-	serves bool
+	// listen is where the manual in a browser listens.
+	listen string
 
 	// gatewayAt and gatewayToken are the address and the first token of
 	// the gateway this process runs, for the programs started beside it.
@@ -145,11 +140,18 @@ func (e *Env) Context() context.Context { return e.ctx }
 var errRunFailed = errors.New("the run did not end well")
 
 // Main runs the command line and gives its exit status: 0 for success, 2
-// for a mistake in how the command was written, 1 for failure.
-func Main(args []string, in io.Reader, out, errOut io.Writer) int {
+// for a mistake in how the command was written, 1 for failure. more are
+// the binary's commands beside Corbie's own, such as corbie ui.
+func Main(args []string, in io.Reader, out, errOut io.Writer, more ...Command) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return Run(ctx, args, in, out, errOut)
+	return Run(ctx, slices.Concat(Commands, more), args, in, isTerminal(in), out, errOut)
+}
+
+// isTerminal says whether standard input is a terminal a person types at.
+func isTerminal(in io.Reader) bool {
+	f, ok := in.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
 }
 
 // Program runs the command line of a program that corbie <name> runs,
@@ -165,24 +167,25 @@ func Program(name string, commands []Command, args []string, in io.Reader, out, 
 	t := table{name: "corbie " + name, commands: append(slices.Clip(commands), forPrograms(name)...)}
 	args = t.hoist(args)
 	if cmd, rest := t.find(args); cmd != nil {
-		return t.do(ctx, cmd, rest, in, out, errOut)
+		return t.do(ctx, cmd, rest, in, isTerminal(in), out, errOut)
 	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprint(out, t.groupHelp(""))
+		_, _ = fmt.Fprint(out, t.groupHelp(""))
 		return 0
 	}
-	fmt.Fprintf(errOut, "%s: %q is not a command.\n\n%s", t.name, strings.Join(args, " "), t.groupHelp(""))
+	_, _ = fmt.Fprintf(errOut, "%s: %q is not a command.\n\n%s", t.name, strings.Join(args, " "), t.groupHelp(""))
 	return 2
 }
 
-// Run is Main under a context.
-func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) int {
-	t := own()
+// Run is Main under a context, with the binary's table of commands.
+// terminal says that standard input is a terminal a person types at.
+func Run(ctx context.Context, commands []Command, args []string, in io.Reader, terminal bool, out, errOut io.Writer) int {
+	t := own(commands)
 	args = t.hoist(args)
 	cmd, rest := t.find(args)
 	if cmd == nil {
 		if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
-			fmt.Fprint(out, overview())
+			_, _ = fmt.Fprint(out, t.overview())
 			return 0
 		}
 		// The first word of several commands, with nothing after it or with
@@ -192,18 +195,18 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 			group = args[:len(args)-1]
 		}
 		if text := t.groupHelp(strings.Join(group, " ")); text != "" {
-			fmt.Fprint(out, text)
+			_, _ = fmt.Fprint(out, text)
 			return 0
 		}
 		// A word that begins commands runs no program: what follows it is
 		// a mistake, answered with those commands.
-		if taken(args[0]) {
-			fmt.Fprintf(errOut, "corbie: %q is not a command.\n\n%s", strings.Join(group, " "), t.groupHelp(args[0]))
+		if t.taken(args[0]) {
+			_, _ = fmt.Fprintf(errOut, "corbie: %q is not a command.\n\n%s", strings.Join(group, " "), t.groupHelp(args[0]))
 			return 2
 		}
 		// A flag is no program's name.
 		if strings.HasPrefix(args[0], "-") {
-			fmt.Fprintf(errOut, "corbie: %s is a flag, and no command follows it.\n\ncorbie --help lists the commands.\n", args[0])
+			_, _ = fmt.Fprintf(errOut, "corbie: %s is a flag, and no command follows it.\n\ncorbie --help lists the commands.\n", args[0])
 			return 2
 		}
 		// A word that begins no command runs the program of that name on
@@ -211,10 +214,10 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		if path, err := exec.LookPath("corbie-" + args[0]); err == nil {
 			return runProgram(ctx, path, args[1:], nil, in, out, errOut)
 		}
-		fmt.Fprintf(errOut, "corbie: %q is not a command, and no program corbie-%s is on PATH.\n\ncorbie --help lists the commands.\n", strings.Join(group, " "), args[0])
+		_, _ = fmt.Fprintf(errOut, "corbie: %q is not a command, and no program corbie-%s is on PATH.\n\ncorbie --help lists the commands.\n", strings.Join(group, " "), args[0])
 		return 2
 	}
-	return t.do(ctx, cmd, rest, in, out, errOut)
+	return t.do(ctx, cmd, rest, in, terminal, out, errOut)
 }
 
 // runProgram runs a program on PATH with the arguments after its name,
@@ -233,7 +236,7 @@ func runProgram(ctx context.Context, path string, args, env []string, in io.Read
 	case cmd.ProcessState != nil:
 		return 1
 	}
-	fmt.Fprintf(errOut, "corbie: %v\n", err)
+	_, _ = fmt.Fprintf(errOut, "corbie: %v\n", err)
 	return 1
 }
 
@@ -256,7 +259,7 @@ type program struct {
 // exec.LookPath finds, as corbie <name> does. A directory that cannot be
 // read is skipped, and so is a name that is a command's or begins
 // commands.
-func programs() []string {
+func (t table) programs() []string {
 	var found []string
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		entries, err := os.ReadDir(dir)
@@ -268,7 +271,7 @@ func programs() []string {
 			if runtime.GOOS == "windows" {
 				name = strings.TrimSuffix(name, ".exe")
 			}
-			if !ok || name == "" || slices.Contains(found, name) || taken(name) {
+			if !ok || name == "" || slices.Contains(found, name) || t.taken(name) {
 				continue
 			}
 			if _, err := exec.LookPath("corbie-" + name); err == nil {
@@ -281,12 +284,12 @@ func programs() []string {
 
 // taken says whether a word is help, a command's name or begins the names
 // of commands: corbie <word> runs no program under it.
-func taken(word string) bool {
+func (t table) taken(word string) bool {
 	if word == "help" {
 		return true
 	}
-	cmd, _ := own().find([]string{word})
-	return cmd != nil || len(own().rows(word+" ")) > 0
+	cmd, _ := t.find([]string{word})
+	return cmd != nil || len(t.rows(word+" ")) > 0
 }
 
 // A table is the commands a command line is read against: corbie's own, or
@@ -298,11 +301,13 @@ type table struct {
 	guests   []guest // the programs corbie mcp allows commands of
 }
 
-// own is corbie's own table.
-func own() table { return table{name: "corbie", commands: Commands, ends: everywhere} }
+// own is corbie's own table, of the binary's commands.
+func own(commands []Command) table {
+	return table{name: "corbie", commands: commands, ends: everywhere}
+}
 
 // own says whether the table is corbie's own.
-func (t table) own() bool { return t.name == own().name }
+func (t table) own() bool { return t.name == "corbie" }
 
 // pages are the manual's pages, with a program's commands among them:
 // corbie's own are in the manual already. A guest's pages go after the
@@ -336,8 +341,9 @@ func (t table) named(c *Command) string { return strings.TrimSpace(t.name + " " 
 // do runs a command that has been found, with what followed its name, and
 // gives its exit status. A command's result goes to out, and everything
 // said along the way to errOut.
-func (t table) do(ctx context.Context, cmd *Command, rest []string, in io.Reader, out, errOut io.Writer) int {
+func (t table) do(ctx context.Context, cmd *Command, rest []string, in io.Reader, terminal bool, out, errOut io.Writer) int {
 	e := cmd.env(ctx, in, out, errOut)
+	e.terminal = terminal
 	e.table = t
 	named := t.named(cmd)
 	err := cmd.Run(e, rest)
@@ -346,15 +352,15 @@ func (t table) do(ctx context.Context, cmd *Command, rest []string, in io.Reader
 	case err == nil:
 		return 0
 	case errors.Is(err, flag.ErrHelp):
-		fmt.Fprint(out, t.helpOf(cmd))
+		_, _ = fmt.Fprint(out, t.helpOf(cmd))
 		return 0
 	case errors.Is(err, errRunFailed), errors.Is(err, context.Canceled):
 		return 1
 	case errors.As(err, &u):
-		fmt.Fprintf(errOut, "%s: %s\n\nusage: %s\n", named, u.text, strings.TrimSpace(named+" "+cmd.Usage))
+		_, _ = fmt.Fprintf(errOut, "%s: %s\n\nusage: %s\n", named, u.text, strings.TrimSpace(named+" "+cmd.Usage))
 		return 2
 	}
-	fmt.Fprintf(errOut, "%s: %s\n", named, e.clean(err.Error()))
+	_, _ = fmt.Fprintf(errOut, "%s: %s\n", named, e.clean(err.Error()))
 	return 1
 }
 
@@ -369,6 +375,54 @@ func (cmd *Command) env(ctx context.Context, in io.Reader, out, errOut io.Writer
 	e.Flags.StringVar(&e.via, "gateway", "", "")
 	e.Flags.BoolVar(&e.json, "json", false, "")
 	return e
+}
+
+// typedLine reads a line a person types at the terminal, without its end,
+// and gives io.EOF once nothing more can be typed. A hidden line is not
+// shown as it is typed. An interrupt ends the read at once, with the
+// terminal as it was.
+func (e *Env) typedLine(hidden bool) (string, error) {
+	type line struct {
+		text string
+		err  error
+	}
+	read := make(chan line, 1)
+	restore := func() {}
+	if f, ok := e.In.(*os.File); ok && hidden {
+		fd := int(f.Fd())
+		state, err := term.GetState(fd)
+		if err != nil {
+			return "", err
+		}
+		restore = func() { _ = term.Restore(fd, state) }
+		go func() {
+			typed, err := term.ReadPassword(fd)
+			read <- line{string(typed), err}
+		}()
+	} else {
+		if e.lines == nil {
+			e.lines = bufio.NewReader(e.In)
+		}
+		go func() {
+			text, err := e.lines.ReadString('\n')
+			if errors.Is(err, io.EOF) && text != "" {
+				err = nil
+			}
+			read <- line{strings.TrimRight(text, "\r\n"), err}
+		}()
+	}
+	var got line
+	select {
+	case got = <-read:
+	case <-e.ctx.Done():
+		got.err = e.ctx.Err()
+		restore()
+	}
+	// The terminal shows the end of a line typed and shown, and of no other.
+	if hidden || got.err != nil {
+		_, _ = fmt.Fprintln(e.Err)
+	}
+	return got.text, got.err
 }
 
 // clean takes a store's address out of an error, wherever the address came
@@ -426,7 +480,7 @@ func (t table) hoist(args []string) []string {
 }
 
 // Find gives the command a command line names, as the one reading of it.
-func Find(args []string) (*Command, []string) { return own().find(args) }
+func Find(commands []Command, args []string) (*Command, []string) { return own(commands).find(args) }
 
 // Parse reads a command's flags, which may be written anywhere among its
 // arguments, and gives the arguments that are not flags.
@@ -454,7 +508,7 @@ func (e *Env) Parse(args []string) ([]string, error) {
 }
 
 // Say writes a line of what the command says along the way.
-func (e *Env) Say(format string, args ...any) { fmt.Fprintf(e.Err, format+"\n", args...) }
+func (e *Env) Say(format string, args ...any) { _, _ = fmt.Fprintf(e.Err, format+"\n", args...) }
 
 // Given says whether a flag was written on the command line. A flag that
 // would have no effect on what was asked for is refused as a mistake, so
@@ -515,29 +569,6 @@ func (e *Env) address(recorded string) (string, error) {
 	return "", fmt.Errorf("no store is known: name one with --store, or set this computer up with corbie init")
 }
 
-// moved saves the address a store's members now have in the trust a runner
-// or a client holds for the controller, where the trust still has the
-// address the store was opened at, and says so.
-func (e *Env) moved(kind identity.Kind, controller, was, now string) {
-	err := func() error {
-		cfg, err := e.Config()
-		if err != nil {
-			return err
-		}
-		held, err := cfg.Trust(kind, controller)
-		if err != nil || held == nil || held.Store != was {
-			return err
-		}
-		held.Store = now
-		return cfg.SetTrust(kind, *held)
-	}()
-	if err != nil {
-		e.Say("the store's members are now at %s, and this could not be saved: %s", now, e.clean(err.Error()))
-		return
-	}
-	e.Say("the store's members are now at %s", now)
-}
-
 // Address is the address of the store the command opened last, or "" when
 // it has opened none.
 func (e *Env) Address() string {
@@ -547,13 +578,13 @@ func (e *Env) Address() string {
 	return e.asked[len(e.asked)-1]
 }
 
-// Open opens the store the command uses: the one --store names, or else
-// the one CORBIE_STORE names, or else recorded. It refuses a store whose
-// layout this Corbie does not know. A directory another computer serves is
-// opened as a party: as is the party's identity, and ctl the card of the
-// controller whose computer serves it.
-func (e *Env) Open(recorded string, as *identity.Identity, ctl identity.Card) (store.Store, error) {
-	address, err := e.address(recorded)
+// Open opens the store a party uses: the one --store names, or else the one
+// CORBIE_STORE names, or else the party's. It refuses a store whose layout
+// this Corbie does not know. A party with an identity opens a directory,
+// on this computer or served by another, with that identity and its
+// controller's card.
+func (e *Env) Open(p identity.Party) (store.Store, error) {
+	address, err := e.address(p.Store)
 	if err != nil {
 		return nil, err
 	}
@@ -562,37 +593,21 @@ func (e *Env) Open(recorded string, as *identity.Identity, ctl identity.Card) (s
 			return nil, err
 		}
 	}
-	var s store.Store
-	switch {
-	case store.IsDirectory(address) && as != nil && ctl.SignKey() != nil:
-		// A party on the computer that holds a directory uses it as it is
-		// while it has one member, and through the members' servers once
-		// it has more.
-		var dir string
-		var proof tls.Certificate
-		if dir, err = store.DirectoryAt(address); err == nil {
-			if proof, err = as.Proof(); err == nil {
-				s, err = store.OpenLocal(dir, e.member(), as.Name, proof, ctl.SignKey())
-			}
+	var proof store.Proof
+	if store.KindOf(address) == store.ServedAddress {
+		switch {
+		case p.ID == nil:
+			return nil, fmt.Errorf("a directory another computer serves is read only by a runner or a client with an identity: corbie client card makes one, to be enrolled")
+		case p.ID.Kind == identity.Controller:
+			return nil, fmt.Errorf("a controller uses its directory directly, on the computer that serves it: its store is the directory, not %q", address)
 		}
-	case !store.IsServed(address):
-		s, err = store.Open(address)
-	case as == nil:
-		return nil, fmt.Errorf("a directory another computer serves is read only by a runner or a client with an identity: corbie client card makes one, to be enrolled")
-	case as.Kind == identity.Controller:
-		return nil, fmt.Errorf("a controller uses its directory directly, on the computer that serves it: its store is the directory, not %q", address)
-	default:
-		// The members' addresses, as a member names them, are saved where
-		// the address came from this party's trust.
-		var moved func(string)
-		if address == recorded {
-			moved = func(now string) { e.moved(as.Kind, ctl.Name, recorded, now) }
+		cert, err := p.ID.Certificate()
+		if err != nil {
+			return nil, err
 		}
-		var proof tls.Certificate
-		if proof, err = as.Proof(); err == nil {
-			s, err = store.OpenServed(address, as.Name, proof, ctl.SignKey(), moved)
-		}
+		proof = store.Proof{Party: p.ID.Name, Cert: cert, Controller: p.Controller.SignKey()}
 	}
+	s, err := store.Open(address, proof)
 	if err != nil {
 		return nil, err
 	}
@@ -619,30 +634,15 @@ func (e *Env) Client() (*client.Client, error) {
 
 // clientOf gives the client of a config.
 func (e *Env) clientOf(cfg identity.Config) (*client.Client, error) {
-	trusted, err := cfg.TrustList(identity.Client)
+	p, err := cfg.Party(e.ctx, identity.Client)
 	if err != nil {
 		return nil, err
 	}
-	var held *identity.Trust
-	for i := range trusted {
-		if trusted[i].Trusted() {
-			held = &trusted[i]
-		}
-	}
-	if held == nil {
-		return nil, fmt.Errorf("this computer's client trusts no controller yet: corbie init sets one computer up, and corbie client trust takes a controller's card")
-	}
-	var id *identity.Identity
-	if cfg.Has(identity.Client) {
-		if id, err = cfg.Load(e.ctx, identity.Client); err != nil {
-			return nil, err
-		}
-	}
-	s, err := e.Open(held.Store, id, held.Card)
+	s, err := e.Open(p)
 	if err != nil {
 		return nil, err
 	}
-	return client.New(id, held.Card, s), nil
+	return client.New(p.ID, p.Controller, s), nil
 }
 
 // Controller gives the controller of this config and its store.
@@ -651,16 +651,12 @@ func (e *Env) Controller() (*identity.Identity, store.Store, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	id, err := cfg.Load(e.ctx, identity.Controller)
+	p, err := cfg.Party(e.ctx, identity.Controller)
 	if err != nil {
 		return nil, nil, err
 	}
-	recorded, err := cfg.ControllerStore()
-	if err != nil {
-		return nil, nil, err
-	}
-	s, err := e.Open(recorded, id, id.Card)
-	return id, s, err
+	s, err := e.Open(p)
+	return p.ID, s, err
 }
 
 // columns is how wide the help of corbie and of a group of commands is.
@@ -768,12 +764,12 @@ func (t table) groupHelp(group string) string {
 
 // overview is what corbie prints when asked for help with no command: the
 // commands, then the names of the programs on PATH.
-func overview() string {
-	commands := own().rows("")
+func (t table) overview() string {
+	commands := t.rows("")
 	var b strings.Builder
 	b.WriteString("Corbie runs machines. A machine is a YAML definition of type flow, statechart,\nagent, decision or toolkit, and each of its jobs is a script, a machine, or a\nsend.\n\n")
 	b.WriteString(lines(commands, width(commands)))
-	if found := programs(); len(found) > 0 {
+	if found := t.programs(); len(found) > 0 {
 		b.WriteString("\n" + wrap("Programs on PATH, which corbie <name> runs: "+strings.Join(found, ", ")+".", 0) + "\n")
 	}
 	b.WriteString(`

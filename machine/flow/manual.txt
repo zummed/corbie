@@ -217,8 +217,6 @@ an item for each value as it arrives.
     // list.js
     for (const page of ["a", "b", "c"]) {
       emit("page", page)
-      const until = Date.now() + 500
-      while (Date.now() < until) {}
     }
     return "listed 3"
 
@@ -228,17 +226,9 @@ an item for each value as it arrives.
     corbie test pages.yaml --watch
       step 2  <- page from list_pages "a"
       step 2  -> job fetch.0: a script, on runner
-      step 3  <- done from fetch.0 "fetched a"
-      step 4  <- page from list_pages "b"
-      step 4  -> job fetch.1: a script, on runner
-      step 5  <- done from fetch.1 "fetched b"
-      step 6  <- page from list_pages "c"
-      step 6  -> job fetch.2: a script, on runner
-      step 7  <- done from fetch.2 "fetched c"
-      step 8  <- done from list_pages "listed 3"
       output: [{"item":"a","output":"fetched a"},{"item":"b","output":"fetched b"},{"item":"c","output":"fetched c"}]
 
-`fetch` starts on `a` while `list_pages` is still running. With
+`fetch.0` starts at step 2, while `list_pages` is still running. With
 `each: ${stages.list_pages.output}` it would wait for a whole list.
 
 A flow has no tickets and no timers, and ignores events sent to it.

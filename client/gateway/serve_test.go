@@ -63,7 +63,7 @@ func site(t *testing.T, most int64) (ask func(method, path, body string, headers
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		data, _ := io.ReadAll(resp.Body)
 		return resp, string(data)
 	}, c
@@ -163,7 +163,9 @@ func Test_client_gateway_serve_refuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if resp.StatusCode != 503 {
 		t.Fatalf("a location with no file was answered %d", resp.StatusCode)
 	}

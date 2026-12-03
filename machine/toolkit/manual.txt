@@ -1,7 +1,7 @@
-Toolkit: a toolkit holds tools that any machine opens and calls with a job.
+Toolkit: a toolkit holds tools and their instructions; any machine opens it and calls its tools with a job.
 
 1. A job starts a run of the toolkit with `request:` in its input.
-2. `{ do: open }` gives the toolkit's instructions and one entry for each tool.
+2. `{ do: open }` gives the toolkit's instructions and its tools.
 3. `{ do: call, tool, args }` runs that tool's job and gives `{ result }`.
 
     # notes.yaml
@@ -19,7 +19,7 @@ Toolkit: a toolkit holds tools that any machine opens and calls with a job.
     return "added to " + input.shelf + ": " + input.text
 
     corbie test notes.yaml --input '{"shelf": "a", "request": {"do": "open"}}'
-      output: {"entries":[{"args":{"additionalProperties":false,"properties":{"text":{"type":"string"}},"required":["text"],"type":"object"},"description":"Add a note.","kind":"tool","name":"add_note"}],"instructions":"Notes are on the shelf a."}
+      output: {"instructions":"Notes are on the shelf a.","tools":[{"args":{"additionalProperties":false,"properties":{"text":{"type":"string"}},"required":["text"],"type":"object"},"description":"Add a note.","kind":"tool","name":"add_note"}]}
 
     corbie test notes.yaml --input '{"shelf": "a", "request": {"do": "call", "tool": "add_note", "args": {"text": "milk"}}}'
       output: {"result":"added to a: milk"}
@@ -60,7 +60,7 @@ from the machine it names, and has no `description:`, `args:` or `job:`.
     output: ${stages.add.output}
 
     corbie test shelf.yaml --input '{"request": {"do": "open"}}'
-      output: {"entries":[{"args":{"additionalProperties":false,"properties":{"text":{"type":"string"}},"required":["text"],"type":"object"},"description":"Add a note to a shelf.","kind":"tool","name":"add_note"}],"instructions":""}
+      output: {"instructions":"","tools":[{"args":{"additionalProperties":false,"properties":{"text":{"type":"string"}},"required":["text"],"type":"object"},"description":"Add a note to a shelf.","kind":"tool","name":"add_note"}]}
 
     corbie test shelf.yaml --input '{"request": {"do": "call", "tool": "add_note", "args": {"text": "tea"}}}'
       output: {"result":"added to b: tea"}
@@ -122,13 +122,14 @@ A tool has these fields, or names a machine, as above.
 Requests
 --------
 
-  { do: open }                        { instructions, entries }
+  { do: open }                        { instructions, tools }
   { do: call, tool, args }            { result }, { working, state } or { requests, state }
   { do: resume, tool, args, state }   the same three; with `responses` to requests
   { do: cancel, tool, args, state }   { result }
 
-- An entry holds `kind`, `name`, `description` and, for a tool, `args`.
-  Anything else a job's answer gives in an entry is dropped.
+- An item of `tools` holds `kind`, `name`, `description` and, for
+  `kind: tool`, `args`. Anything else a job's answer gives in an item is
+  dropped.
 - A call whose arguments do not fit the tool's `args:` fails, and the error
   names each place.
 - A tool's job gives `{ working, state }` in place of its result for work
@@ -146,8 +147,8 @@ Requests
   `{ toolkit, name, args }`, and `said`, a text, where the request gives
   `said:`, what the caller says of the call.
 - A toolkit is transient: each request is a run.
-- An agent names a toolkit as an entry of its `tools:`, and opens it and
-  calls its tools for its model, as `corbie manual agent` says.
+- An agent names a toolkit in its `tools:`, and opens it and calls its
+  tools for its model, as `corbie manual agent` says.
 
 A skill
 -------
@@ -174,7 +175,7 @@ A skill is a toolkit whose instructions are its `SKILL.md`, with one tool,
 Reference
 ---------
 
-  corbie manual agent         an agent's entry that names a toolkit
+  corbie manual agent         a toolkit in an agent's `tools:`
   corbie manual mcp           `server.toolkit`, and a server's tasks
   corbie manual definitions   the fields every definition has
   corbie manual hooks         a job that runs before another

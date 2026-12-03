@@ -1,4 +1,4 @@
-# R-ctl-116: a file gone from the tree has its singleton cancelled, and a send
+# R-controller-116: a file gone from the tree has its singleton cancelled, and a send
 # to its location is then undelivered.
 test: root.yaml
 in: .

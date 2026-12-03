@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"slices"
 	"sort"
@@ -17,9 +18,9 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
@@ -46,7 +47,7 @@ func (w *world) tree(prefix, dir string, files map[string]string, scripts map[st
 				return []byte(dedent(contents)), nil
 			}
 			return nil, fmt.Errorf("no such file")
-		}, nil)
+		}, false)
 		if err != nil {
 			w.t.Fatalf("%s does not pass:\n%v", location, err)
 		}
@@ -66,14 +67,14 @@ func sortedNames(m map[string]string) []string {
 
 // submitTree sends a tree from a client and runs the controller until it
 // comes to rest. It gives the receipt.
-func (w *world) submitTree(c *client.Client, tree *client.Tree) *instance.Receipt {
+func (w *world) submitTree(c *client.Client, tree *client.Tree) *run.Receipt {
 	w.t.Helper()
 	message, err := c.Submit(ctx, tree, 0)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	w.settle()
-	r, err := c.Receipt(ctx, message)
+	r, err := message.Receipt(ctx)
 	if err != nil || r == nil {
 		w.t.Fatalf("the submit has no receipt: %v", err)
 	}
@@ -84,7 +85,7 @@ func (w *world) submitTree(c *client.Client, tree *client.Tree) *instance.Receip
 func (w *world) at(location string) map[string]string {
 	runs := map[string]string{}
 	for _, name := range append(w.list(store.Running("ctl")), w.list(store.Finished("ctl"))...) {
-		head := w.head(store.InstanceOf("ctl", name))
+		head := w.head(store.RunOf("ctl", name))
 		if head != nil && head.Location == location && head.Parent == "" {
 			runs[head.Name] = head.Status
 		}
@@ -94,7 +95,7 @@ func (w *world) at(location string) map[string]string {
 
 // A client submits a tree only at a prefix an at: entry of its ceiling
 // matches, and the refusal gives the line that allows it.
-func Test_ctl_submit_needs_an_at_entry(t *testing.T) {
+func Test_controller_submit_needs_an_at_entry(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"network"}}, nil)
@@ -115,7 +116,7 @@ func Test_ctl_submit_needs_an_at_entry(t *testing.T) {
 
 // Trees do not nest, a tree belongs to the client that first submitted it,
 // / is never a tree, and a location has nothing below it.
-func Test_ctl_submit_is_refused_naming_the_tree(t *testing.T) {
+func Test_controller_submit_is_refused_naming_the_tree(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"all"}}, nil)
@@ -135,14 +136,14 @@ func Test_ctl_submit_is_refused_naming_the_tree(t *testing.T) {
 			t.Fatalf("%s: %s", prefix, r.Refused)
 		}
 	}
-	for refused, try := range map[string]func() *instance.Receipt{
-		"/home/x is inside the tree /home":                 func() *instance.Receipt { return w.submitTree(w.client, at("/home/x")) },
-		"the tree /a/b is inside /a":                       func() *instance.Receipt { return w.submitTree(w.client, at("/a", "/a/c")) },
-		"the tree /home belongs to the client c1":          func() *instance.Receipt { return w.submitTree(w.clientOf(c2), at("/home")) },
-		"/ is never a tree":                                func() *instance.Receipt { return w.submitTree(w.client, at("/", "/m")) },
-		"the location /h/a/b is below /h/a":                func() *instance.Receipt { return w.submitTree(w.client, at("/h", "/h/a", "/h/a/b")) },
-		"the location /elsewhere/m is not in the tree /in": func() *instance.Receipt { return w.submitTree(w.client, at("/in", "/elsewhere/m")) },
-		"the location /r/m is below /r":                    func() *instance.Receipt { return w.submitTree(w.client, at("/r", "/r", "/r/m")) },
+	for refused, try := range map[string]func() *run.Receipt{
+		"/home/x is inside the tree /home":                 func() *run.Receipt { return w.submitTree(w.client, at("/home/x")) },
+		"the tree /a/b is inside /a":                       func() *run.Receipt { return w.submitTree(w.client, at("/a", "/a/c")) },
+		"the tree /home belongs to the client c1":          func() *run.Receipt { return w.submitTree(w.clientOf(c2), at("/home")) },
+		"/ is never a tree":                                func() *run.Receipt { return w.submitTree(w.client, at("/", "/m")) },
+		"the location /h/a/b is below /h/a":                func() *run.Receipt { return w.submitTree(w.client, at("/h", "/h/a", "/h/a/b")) },
+		"the location /elsewhere/m is not in the tree /in": func() *run.Receipt { return w.submitTree(w.client, at("/in", "/elsewhere/m")) },
+		"the location /r/m is below /r":                    func() *run.Receipt { return w.submitTree(w.client, at("/r", "/r", "/r/m")) },
 	} {
 		if r := try(); r.Taken || !strings.Contains(r.Refused, refused) {
 			t.Errorf("want %q, the submit gave %+v", refused, r)
@@ -153,7 +154,7 @@ func Test_ctl_submit_is_refused_naming_the_tree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.owner.Write(ctx, store.Tree("ctl", "/Home"), data, store.Overwrite); err != nil {
+	if _, err := w.owner.Write(ctx, store.Tree("ctl", "/Home"), bytes.NewReader(data), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
 	if r := w.submitTree(w.client, at("/Home")); r.Taken || !strings.Contains(r.Refused, "the tree /home is kept in the same file as /Home") {
@@ -162,11 +163,11 @@ func Test_ctl_submit_is_refused_naming_the_tree(t *testing.T) {
 	// A submit taken after a later one of the same tree is refused.
 	var messages []string
 	for range 2 {
-		message, err := w.client.Submit(ctx, at("/home"), 0)
+		_, err := w.client.Submit(ctx, at("/home"), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		messages = append(messages, store.Message("ctl", "c1", message))
+		messages = append(messages, store.Message("ctl", "c1", w.inboxed(w.c1)))
 	}
 	earlier, _, err := w.owner.Read(ctx, messages[0])
 	if err != nil {
@@ -176,7 +177,7 @@ func Test_ctl_submit_is_refused_naming_the_tree(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle()
-	if _, err := w.owner.Write(ctx, messages[0], earlier, store.OnlyIfNew); err != nil {
+	if _, err := w.owner.Write(ctx, messages[0], bytes.NewReader(earlier), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -189,7 +190,7 @@ func Test_ctl_submit_is_refused_naming_the_tree(t *testing.T) {
 // submitted there before when it was another, the secrets and values the
 // files use that are not set at their locations or above, and the clients
 // a read: lists that the controller does not trust.
-func Test_ctl_submit_receipt_names_what_it_did(t *testing.T) {
+func Test_controller_submit_receipt_names_what_it_did(t *testing.T) {
 	w := newWorld(t)
 	uses := `
 		flow: uses
@@ -201,7 +202,7 @@ func Test_ctl_submit_receipt_names_what_it_did(t *testing.T) {
 	r := w.submitTree(w.client, w.tree("/h", "/srv/a", files, map[string]string{"work.js": "return 1"}))
 	done := r.Tree
 	if !r.Taken || done.Before != "" || len(done.Locations) != 2 || done.Locations[1].What != "started" ||
-		done.Locations[0] != (instance.Recorded{Location: "/h/uses", Lifetime: "transient", What: "recorded"}) {
+		done.Locations[0] != (run.Recorded{Location: "/h/uses", Lifetime: "transient", What: "recorded"}) {
 		t.Fatalf("the first submit gave %+v %+v", r, done)
 	}
 	if want := []string{"secret TOKEN for /h/uses", "value HOST for /h/uses", "value HOST for /h/waiting"}; !slices.Equal(done.Missing, want) {
@@ -224,7 +225,7 @@ func Test_ctl_submit_receipt_names_what_it_did(t *testing.T) {
 
 // A singleton is started by the submit once, and not again while it runs.
 // Once it has ended, the next submit starts it again.
-func Test_ctl_singleton_is_started_once(t *testing.T) {
+func Test_controller_singleton_is_started_once(t *testing.T) {
 	w := newWorld(t)
 	tree := w.tree("/s", "", map[string]string{"/s": waiting}, nil)
 	first := w.submitTree(w.client, tree).Tree.Locations[0].Run
@@ -245,7 +246,7 @@ func Test_ctl_singleton_is_started_once(t *testing.T) {
 // A singleton started again on a changed file starts only once the run it
 // replaces has ended: the old run's finished head is written before the
 // new run's first step.
-func Test_ctl_singleton_restart_has_no_overlap(t *testing.T) {
+func Test_controller_singleton_restart_has_no_overlap(t *testing.T) {
 	w := newWorld(t)
 	first := w.submitTree(w.client, w.tree("/s", "", map[string]string{"/s": waiting}, nil)).Tree.Locations[0].Run
 	w.noted()
@@ -258,7 +259,7 @@ func Test_ctl_singleton_restart_has_no_overlap(t *testing.T) {
 		w.settle()
 		w.tick(time.Second)
 	}
-	done := w.receipt(message).Tree
+	done := w.sentReceipt(message).Tree
 	second := done.Locations[0].Run
 	if done.Locations[0].What != "restarted" || !slices.Equal(done.Cancelled, []string{first}) {
 		t.Fatalf("the submit did %+v", done)
@@ -280,7 +281,7 @@ func Test_ctl_singleton_restart_has_no_overlap(t *testing.T) {
 	}
 	// Started again twice before the running run has ended, the second
 	// start waits for that run too, and the first is left.
-	var messages []string
+	var messages []client.Sent
 	for _, title := range []string{"twice", "thrice"} {
 		message, err := w.client.Submit(ctx, w.tree("/s", "", map[string]string{"/s": strings.Replace(changed, "changed", title, 1)}, nil), 0)
 		if err != nil {
@@ -292,7 +293,7 @@ func Test_ctl_singleton_restart_has_no_overlap(t *testing.T) {
 		w.settle()
 		w.tick(time.Second)
 	}
-	left, third := w.receipt(messages[0]).Tree.Locations[0].Run, w.receipt(messages[1]).Tree.Locations[0].Run
+	left, third := w.sentReceipt(messages[0]).Tree.Locations[0].Run, w.sentReceipt(messages[1]).Tree.Locations[0].Run
 	ended, began = -1, -1
 	for i, op := range w.noted() {
 		switch {
@@ -312,20 +313,20 @@ func Test_ctl_singleton_restart_has_no_overlap(t *testing.T) {
 
 // A file whose machine is the same, written on other lines, is recorded
 // with its new lines and leaves its runs as they were.
-func Test_ctl_a_moved_line_is_recorded(t *testing.T) {
+func TestAMovedLineIsRecorded(t *testing.T) {
 	w := newWorld(t)
 	transient := strings.Replace(waiting, "lifetime: singleton", "update: restart", 1)
 	w.submitTree(w.client, w.tree("/m", "", map[string]string{"/m": transient}, nil))
 	start := func() string {
-		run, err := w.client.Start(ctx, client.Start{At: "/m"})
+		id, err := w.client.Start(ctx, client.Start{At: "/m"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		return run
+		return id.Run
 	}
-	line := func(run string) string {
-		def, err := machine.Load(ctx, w.owner, w.latest(run).State.Definition)
+	line := func(id string) string {
+		def, err := machine.Load(ctx, w.owner, w.latest(id).State.Definition)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -343,14 +344,14 @@ func Test_ctl_a_moved_line_is_recorded(t *testing.T) {
 	// A changed transient file with update: restart is changed, and its
 	// runs are cancelled and not started again.
 	done = w.submitTree(w.client, w.tree("/m", "", map[string]string{"/m": transient + "\ttitle: changed\n"}, nil)).Tree
-	if done.Locations[0] != (instance.Recorded{Location: "/m", Lifetime: "transient", What: "changed"}) || len(done.Cancelled) != 2 {
+	if done.Locations[0] != (run.Recorded{Location: "/m", Lifetime: "transient", What: "changed"}) || len(done.Cancelled) != 2 {
 		t.Fatalf("the changed file's submit did %+v", done)
 	}
 }
 
 // A file gone from the tree cancels the root runs at its location, and a
 // child running at it ends with its parent.
-func Test_ctl_removal_cancels_only_root_runs(t *testing.T) {
+func Test_controller_removal_cancels_only_root_runs(t *testing.T) {
 	w := newWorld(t)
 	parent := `
 		statechart: parent
@@ -363,7 +364,7 @@ func Test_ctl_removal_cancels_only_root_runs(t *testing.T) {
 	root := w.submitTree(w.client, w.tree("/r", "", map[string]string{"/r/p": parent, "/r/q": waiting}, nil)).Tree.Locations[0].Run
 	child := ""
 	for _, name := range w.list(store.Running("ctl")) {
-		if head := w.head(store.InstanceOf("ctl", name)); head.Parent == root {
+		if head := w.head(store.RunOf("ctl", name)); head.Parent == root {
 			child = head.Name
 			if head.Location != "/r/p" {
 				t.Fatalf("the child runs at %q", head.Location)
@@ -384,7 +385,7 @@ func Test_ctl_removal_cancels_only_root_runs(t *testing.T) {
 
 // A client starts a transient location in a tree it owns, and no other
 // location: a singleton starts at a submit and a keyed run at a send.
-func Test_ctl_client_starts_its_own_transient_locations(t *testing.T) {
+func Test_controller_client_starts_its_own_transient_locations(t *testing.T) {
 	w := newWorld(t)
 	c2 := w.party("c2", identity.Client)
 	w.enrol(c2, permission.Layer{Allow: []string{"all"}}, nil)
@@ -393,18 +394,19 @@ func Test_ctl_client_starts_its_own_transient_locations(t *testing.T) {
 	held := "flow: held\nstages:\n  s: { job: { script: ./work.js, approve: true } }\n"
 	done := w.submitTree(w.client, w.tree("/t", "", map[string]string{"/t/a": transient, "/t/s": waiting, "/t/k": keyed, "/t/held": held},
 		map[string]string{"work.js": "return 1"})).Tree
-	if done.Locations[1] != (instance.Recorded{Location: "/t/held", Lifetime: "transient", What: "recorded"}) {
+	if done.Locations[1] != (run.Recorded{Location: "/t/held", Lifetime: "transient", What: "recorded"}) {
 		t.Fatalf("a file whose marked job has no hook before it: %+v", done.Locations)
 	}
 	start := func(c *client.Client, at string) string {
-		run, err := c.Start(ctx, client.Start{At: at})
+		started, err := c.Start(ctx, client.Start{At: at})
 		if err != nil {
 			t.Fatal(err)
 		}
+		id := started.Run
 		w.settle()
-		r, err := c.Receipt(ctx, strings.SplitN(run, "/", 2)[1])
+		r, err := started.Receipt(ctx)
 		if err != nil || r == nil {
-			t.Fatalf("no receipt for %s: %v", run, err)
+			t.Fatalf("no receipt for %s: %v", id, err)
 		}
 		return r.Refused
 	}
@@ -430,7 +432,7 @@ func Test_ctl_client_starts_its_own_transient_locations(t *testing.T) {
 // A run reads the values set at its location or above once, at its first
 // step, and keeps them; a value set nearer wins. A value not set fails what
 // reads it, naming the value and the location.
-func Test_ctl_values_are_read_at_the_first_step(t *testing.T) {
+func Test_controller_values_are_read_at_the_first_step(t *testing.T) {
 	w := newWorld(t)
 	set := func(at, value string) {
 		if err := secret.SetValue(ctx, w.ctrl.Store, w.ctl, at, "HOST", value); err != nil {
@@ -440,19 +442,19 @@ func Test_ctl_values_are_read_at_the_first_step(t *testing.T) {
 	transient := strings.Replace(waiting, "lifetime: singleton", "", 1)
 	w.submitTree(w.client, w.tree("/v", "", map[string]string{"/v/m": transient}, nil))
 	start := func() string {
-		run, err := w.client.Start(ctx, client.Start{At: "/v/m"})
+		name, err := w.client.Start(ctx, client.Start{At: "/v/m"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		return run
+		return name.Run
 	}
-	end := func(run string) *instance.State {
-		if _, err := w.client.Send(ctx, w.to(run), "end", nil, 0); err != nil {
+	end := func(name string) *run.State {
+		if _, err := w.client.Send(ctx, w.to(name), "end", nil, 0); err != nil {
 			t.Fatal(err)
 		}
 		w.settle()
-		return &w.latest(run).State
+		return &w.latest(name).State
 	}
 	unset := start()
 	if st := end(unset); st.Status != "failed" || !strings.Contains(st.Error.Error, "the value HOST is not set at /v/m or above") {
@@ -460,9 +462,9 @@ func Test_ctl_values_are_read_at_the_first_step(t *testing.T) {
 	}
 	set("/", "far")
 	set("/v", "near")
-	run := start()
+	name := start()
 	set("/v", "later")
-	if st := end(run); st.Status != "done" || st.Output != "near" {
+	if st := end(name); st.Status != "done" || st.Output != "near" {
 		t.Fatalf("the run ended %s with %v: %v", st.Status, st.Output, st.Error)
 	}
 	// A child takes its parent's values.
@@ -474,10 +476,11 @@ func Test_ctl_values_are_read_at_the_first_step(t *testing.T) {
 	`
 	w.submitTree(w.client, w.tree("/p", "", map[string]string{"/p/m": parent}, nil))
 	set("/p", "parent's")
-	id, err := w.client.Start(ctx, client.Start{At: "/p/m"})
+	started, err := w.client.Start(ctx, client.Start{At: "/p/m"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := started.Run
 	w.settle()
 	if st := w.latest(id).State; st.Status != "done" || st.Output != "parent's" {
 		t.Fatalf("the parent ended %s with %v: %v", st.Status, st.Output, st.Error)
@@ -486,7 +489,7 @@ func Test_ctl_values_are_read_at_the_first_step(t *testing.T) {
 
 // A value fills an allow scope, and a secret set nearest the run's location
 // is the one its job is sent.
-func Test_ctl_values_and_secrets_by_location(t *testing.T) {
+func Test_controller_values_and_secrets_by_location(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{Allow: []string{"all"}}, nil)
@@ -514,7 +517,7 @@ func Test_ctl_values_and_secrets_by_location(t *testing.T) {
 		t.Fatalf("the runner was sent %v", jobs)
 	}
 	data, _, _ := w.owner.Read(ctx, jobs[0])
-	var msg instance.Message
+	var msg run.Message
 	if _, err := identity.Read(data, jobs[0], w.ctl.Card, r1, &msg); err != nil {
 		t.Fatal(err)
 	}
@@ -549,7 +552,7 @@ func (w *world) trees() string {
 // stops the controller after a number of writes in the second; a controller
 // that has never run before carries on, late by as much as is given. It
 // gives what is left, the second receipt, and whether the stop happened.
-func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *instance.Receipt, bool) {
+func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *run.Receipt, bool) {
 	w := newWorld(t)
 	plain := "flow: plain\nstages:\n  s: { job: { script: ./one.js } }\n"
 	gone := strings.Replace(waiting, "statechart: waiting", "statechart: gone", 1)
@@ -564,7 +567,7 @@ func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *in
 	inner := w.ctrl.Store
 	s := &stopping{Store: inner}
 	s.left.Store(stopAfter)
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 	for range 6 {
 		if _, err := w.ctrl.Pass(ctx); err != nil {
@@ -579,7 +582,7 @@ func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *in
 		w.tick(time.Second)
 	}
 	_, files := w.export(w.client, w.c1, "/x", "")
-	return w.trees() + fmt.Sprintf("files: %v kept under %d names\n", files, len(w.list(store.Source("ctl", "/x")))), w.receipt(message), s.stopped.Load()
+	return w.trees() + fmt.Sprintf("files: %v kept under %d names\n", files, len(w.list(store.Source("ctl", "/x")))), w.sentReceipt(message), s.stopped.Load()
 }
 
 // A controller stopped after any single write of a submit leaves what a
@@ -588,14 +591,14 @@ func submitStory(t *testing.T, stopAfter int64, late time.Duration) (string, *in
 // run cancelled, and the same receipt. So does one that comes back after
 // the message would have been too late: the tree's entry, written first,
 // says the submit was taken.
-func Test_ctl_submit_stopped_after_every_write(t *testing.T) {
+func Test_controller_submit_stopped_after_every_write(t *testing.T) {
 	want, wantReceipt, _ := submitStory(t, 1<<40, 0)
 	if !strings.Contains(want, "/x/kept runs: [cancelled running]") || !strings.Contains(want, "/x/gone runs: [cancelled]") ||
 		!strings.Contains(want, "waiting: [] uploads: []") || strings.Contains(want, "/x/gone file") ||
 		!strings.Contains(want, "files: map[kept.yaml:kept new:new notes:two] kept under 3 names") {
 		t.Fatalf("the submit never stopped left:\n%s", want)
 	}
-	tooLate := instance.MessageLife + identity.ClockAllowance + time.Minute
+	tooLate := run.MessageLife + identity.ClockAllowance + time.Minute
 	for _, late := range []time.Duration{0, tooLate} {
 		for n := int64(0); ; n++ {
 			got, receipt, stopped := submitStory(t, n, late)
@@ -630,7 +633,7 @@ func Test_ctl_submit_stopped_after_every_write(t *testing.T) {
 
 // A submit's files are read only from its own uploads, and what the
 // controller keeps of a tree and its locations is sealed to it.
-func Test_ctl_submit_reads_only_its_own_uploads(t *testing.T) {
+func Test_controller_submit_reads_only_its_own_uploads(t *testing.T) {
 	w := newWorld(t)
 	w.submitTree(w.client, w.tree("/k", "", map[string]string{"/k": waiting}, nil))
 	for _, name := range []string{store.Tree("ctl", "/k"), store.LocationFile("ctl", "/k")} {
@@ -644,18 +647,18 @@ func Test_ctl_submit_reads_only_its_own_uploads(t *testing.T) {
 		}
 	}
 	// A definition in a record of the client's own, named in a submit.
-	run := w.submit(waiting, nil, nil)
+	id := w.submit(waiting, nil, nil)
 	w.settle()
-	ref := w.latest(run).State.Definition
+	ref := w.latest(id).State.Definition
 	name := "20261010T120000.000000Z-000001"
-	msg := &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: "/o",
-		Files: map[string]instance.SubmitFile{"/o": {Definition: ref, Hash: "h"}}}}
+	msg := &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/o",
+		Files: map[string]run.SubmitFile{"/o": {Definition: ref, Hash: "h"}}}}
 	at := store.Message("ctl", "c1", name)
 	data, err := w.c1.Write(at, w.clock(), w.clock().Add(time.Minute), msg, w.ctl.Card)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.client.Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.client.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -664,7 +667,7 @@ func Test_ctl_submit_reads_only_its_own_uploads(t *testing.T) {
 	}
 	// A definition among the uploads that names a script in that record.
 	name = "20261010T120000.000000Z-000002"
-	elsewhere := store.Blob("ctl", run, blob.NewName())
+	elsewhere := store.Blob("ctl", id, blob.NewName())
 	draft := w.tree("/o", "", map[string]string{"/o": "flow: plain\nstages:\n  s: { job: { script: ./one.js } }\n"},
 		map[string]string{"one.js": "return 1"}).Machines[0].Draft
 	def, err := draft.Write(ctx, func(typ string, contents []byte) (blob.Ref, error) {
@@ -677,13 +680,13 @@ func Test_ctl_submit_reads_only_its_own_uploads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg = &instance.Message{Kind: instance.KindSubmit, Submit: &instance.Submit{Prefix: "/o",
-		Files: map[string]instance.SubmitFile{"/o": {Definition: def, Hash: "h"}}}}
+	msg = &run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/o",
+		Files: map[string]run.SubmitFile{"/o": {Definition: def, Hash: "h"}}}}
 	at = store.Message("ctl", "c1", name)
 	if data, err = w.c1.Write(at, w.clock(), w.clock().Add(time.Minute), msg, w.ctl.Card); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.client.Store.Write(ctx, at, data, store.OnlyIfNew); err != nil {
+	if _, err := w.client.Store.Write(ctx, at, bytes.NewReader(data), store.OnlyIfNew); err != nil {
 		t.Fatal(err)
 	}
 	w.settle()
@@ -699,7 +702,7 @@ type stopAfter struct {
 	name string
 }
 
-func (s *stopAfter) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (s *stopAfter) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	done, err := s.stopping.Write(ctx, name, value, how)
 	if name == s.name {
 		s.stopped.Store(true)
@@ -729,11 +732,11 @@ func (r *readThen) Read(ctx context.Context, name string) ([]byte, store.Mark, e
 // that entry lost, comes to the later submit. It waits for the earlier one
 // to be carried out, and so the restart the earlier one was to make is
 // made.
-func Test_ctl_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
+func Test_controller_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
 	w := newWorld(t)
 	old := w.submitTree(w.client, w.tree("/s", "", map[string]string{"/s": waiting}, nil)).Tree.Locations[0].Run
 	changed := strings.Replace(waiting, "initial: w", "initial: w\n\ttitle: changed", 1)
-	var messages []string
+	var messages []client.Sent
 	for range 2 {
 		w.tick(time.Second)
 		message, err := w.client.Submit(ctx, w.tree("/s", "", map[string]string{"/s": changed}, nil), 0)
@@ -745,10 +748,12 @@ func Test_ctl_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
 	entry := store.Tree("ctl", "/s")
 	a := &stopAfter{stopping: stopping{Store: w.ctrl.Store}, name: entry}
 	a.left.Store(1 << 40)
-	first := controller.New(w.ctl, a)
+	first := controller.New(w.ctl, a, controller.Reads{})
 	first.Now = w.clock
-	b := &readThen{Store: w.ctrl.Store, name: entry, then: func() { first.Pass(ctx) }}
-	second := controller.New(w.ctl, b)
+	b := &readThen{Store: w.ctrl.Store, name: entry, then: func() {
+		_, _ = first.Pass(ctx)
+	}}
+	second := controller.New(w.ctl, b, controller.Reads{})
 	second.Now = w.clock
 	if _, err := second.Pass(ctx); err != nil {
 		t.Fatal(err)
@@ -761,25 +766,25 @@ func Test_ctl_submit_waits_for_an_earlier_one_carried_out(t *testing.T) {
 		w.tick(time.Second)
 	}
 	for i, message := range messages {
-		if r := w.receipt(message); !r.Taken {
+		if r := w.sentReceipt(message); !r.Taken {
 			t.Fatalf("submit %d was refused: %s", i, r.Refused)
 		}
 	}
 	runs := w.at("/s")
 	var running string
-	for run, status := range runs {
-		if status == instance.Running {
-			running = run
+	for id, status := range runs {
+		if status == run.Running {
+			running = id
 		}
 	}
-	if runs[old] != instance.Cancelled || running == "" || w.latest(running).State.Title != "changed" {
+	if runs[old] != run.Cancelled || running == "" || w.latest(running).State.Title != "changed" {
 		t.Fatalf("the runs at /s are %v", runs)
 	}
 }
 
 // A transient file changed to a singleton cancels every run at its location,
 // and the singleton starts only once all of them have ended.
-func Test_ctl_singleton_waits_for_every_run_it_replaces(t *testing.T) {
+func Test_controller_singleton_waits_for_every_run_it_replaces(t *testing.T) {
 	w := newWorld(t)
 	transient := strings.Replace(waiting, "lifetime: singleton", "", 1)
 	w.submitTree(w.client, w.tree("/s", "", map[string]string{"/s": transient}, nil))
@@ -798,7 +803,7 @@ func Test_ctl_singleton_waits_for_every_run_it_replaces(t *testing.T) {
 		w.pass()
 		w.tick(time.Second)
 	}
-	r := w.receipt(message)
+	r := w.sentReceipt(message)
 	if r == nil || !r.Taken || len(r.Tree.Cancelled) != 2 {
 		t.Fatalf("the submit gave %+v", r)
 	}
@@ -812,7 +817,7 @@ func Test_ctl_singleton_waits_for_every_run_it_replaces(t *testing.T) {
 		}
 	}
 	single := r.Tree.Locations[0].Run
-	if w.head(one).Status != instance.Cancelled || w.head(two).Status != instance.Running || w.head(single) != nil {
+	if w.head(one).Status != run.Cancelled || w.head(two).Status != run.Running || w.head(single) != nil {
 		t.Fatalf("with one run still running the runs at /s are %v", w.at("/s"))
 	}
 	w.afresh(inner)
@@ -820,14 +825,14 @@ func Test_ctl_singleton_waits_for_every_run_it_replaces(t *testing.T) {
 		w.settle()
 		w.tick(time.Second)
 	}
-	if runs := w.at("/s"); runs[two] != instance.Cancelled || runs[single] != instance.Running {
+	if runs := w.at("/s"); runs[two] != run.Cancelled || runs[single] != run.Running {
 		t.Fatalf("the runs at /s are %v", runs)
 	}
 }
 
 // A singleton started again waits for every run at its location to end,
 // the children of the run it replaces included.
-func Test_ctl_singleton_waits_for_the_children_of_the_run_it_replaces(t *testing.T) {
+func Test_controller_singleton_waits_for_the_children_of_the_run_it_replaces(t *testing.T) {
 	w := newWorld(t)
 	holder := `
 		statechart: holder
@@ -840,7 +845,7 @@ func Test_ctl_singleton_waits_for_the_children_of_the_run_it_replaces(t *testing
 	w.settle()
 	var child string
 	for _, name := range w.list(store.Running("ctl")) {
-		if head := w.head(store.InstanceOf("ctl", name)); head != nil && head.Parent == old {
+		if head := w.head(store.RunOf("ctl", name)); head != nil && head.Parent == old {
 			child = head.Name
 		}
 	}
@@ -860,12 +865,12 @@ func Test_ctl_singleton_waits_for_the_children_of_the_run_it_replaces(t *testing
 		w.pass()
 		w.tick(time.Second)
 	}
-	r := w.receipt(message)
+	r := w.sentReceipt(message)
 	if r == nil || !r.Taken {
 		t.Fatalf("the submit gave %+v", r)
 	}
 	single := r.Tree.Locations[0].Run
-	if w.head(old).Status != instance.Cancelled || w.head(child).Status != instance.Running || w.head(single) != nil {
+	if w.head(old).Status != run.Cancelled || w.head(child).Status != run.Running || w.head(single) != nil {
 		t.Fatalf("with the child still running the new singleton is %+v", w.head(single))
 	}
 	// The controller's start of the singleton is good for ever: a client
@@ -891,12 +896,95 @@ func Test_ctl_singleton_waits_for_the_children_of_the_run_it_replaces(t *testing
 		w.settle()
 		w.tick(time.Second)
 	}
-	if w.head(child).Status != instance.Cancelled || w.head(single) == nil || w.head(single).Status != instance.Running {
+	if w.head(child).Status != run.Cancelled || w.head(single) == nil || w.head(single).Status != run.Running {
 		t.Fatalf("the runs at /s are %v", w.at("/s"))
 	}
 	if err := w.client.Started(ctx, single, time.Millisecond); err != nil {
 		t.Fatalf("a wait for the singleton to be taken up gave %v", err)
 	}
+}
+
+// A singleton started again while an earlier start still waits, stopped
+// between its key's file and its start, still waits for every run the
+// earlier start waited for.
+func Test_controller_singleton_restart_stopped_between_its_key_file_and_its_start(t *testing.T) {
+	w := newWorld(t)
+	holder := `
+		statechart: holder
+		lifetime: singleton
+		initial: w
+		states:
+		  w: { job: { machine: { statechart: inner, initial: x, states: { x: { on: { go: x } } } } } }
+	`
+	old := w.submitTree(w.client, w.tree("/s", "", map[string]string{"/s": holder}, nil)).Tree.Locations[0].Run
+	w.settle()
+	var child string
+	for _, name := range w.list(store.Running("ctl")) {
+		if head := w.head(store.RunOf("ctl", name)); head != nil && head.Parent == old {
+			child = head.Name
+		}
+	}
+	// The cancel of the child is not seen for a while, so the first start
+	// waits.
+	inner := w.ctrl.Store
+	hidden := &hiding{Store: inner, hide: func(name string) bool {
+		return strings.Contains(name, "/inbox/") && strings.HasSuffix(name, ".cancel") && w.cancels(name, child)
+	}}
+	w.afresh(hidden)
+	submit := func(title string) client.Sent {
+		message, err := w.client.Submit(ctx, w.tree("/s", "", map[string]string{"/s": strings.Replace(holder, "initial: w", "initial: w\n\t\ttitle: "+title, 1)}, nil), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return message
+	}
+	submit("one")
+	for range 4 {
+		w.pass()
+		w.tick(time.Second)
+	}
+	// The second start's key's file is written, and the controller stops
+	// before its start is.
+	second := submit("two")
+	s := &stopAtStart{stopping: stopping{Store: hidden}}
+	s.left.Store(1 << 40)
+	w.afresh(s)
+	for range 4 {
+		if _, err := w.ctrl.Pass(ctx); err != nil {
+			break
+		}
+	}
+	if !s.stopped.Load() {
+		t.Fatal("the controller wrote no start")
+	}
+	w.afresh(hidden)
+	for range 4 {
+		w.pass()
+		w.tick(time.Second)
+	}
+	single := w.sentReceipt(second).Tree.Locations[0].Run
+	if w.head(child).Status != run.Running || w.head(single) != nil {
+		t.Fatalf("with the child still running the new singleton is %+v", w.head(single))
+	}
+	w.afresh(inner)
+	for range 4 {
+		w.settle()
+		w.tick(time.Second)
+	}
+	if w.head(child).Status != run.Cancelled || w.head(single) == nil || w.head(single).Status != run.Running {
+		t.Fatalf("the runs at /s are %v", w.at("/s"))
+	}
+}
+
+// stopAtStart is a store through which the controller stops as it writes
+// a singleton's start.
+type stopAtStart struct{ stopping }
+
+func (s *stopAtStart) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
+	if strings.HasPrefix(name, store.Inbox("ctl")) && strings.HasSuffix(name, ".start") {
+		s.stopped.Store(true)
+	}
+	return s.stopping.Write(ctx, name, value, how)
 }
 
 // reading calls read before each read of a store.
@@ -911,14 +999,14 @@ func (r *reading) Read(ctx context.Context, name string) ([]byte, store.Mark, er
 }
 
 // cancels says whether a message in the controller's inbox cancels a run.
-func (w *world) cancels(name, run string) bool {
+func (w *world) cancels(name, id string) bool {
 	data, _, err := w.owner.Read(ctx, name)
 	if err != nil || data == nil {
 		return false
 	}
-	var msg instance.Message
+	var msg run.Message
 	if _, err := identity.Read(data, name, w.ctl.Card, w.ctl, &msg); err != nil {
 		return false
 	}
-	return msg.Kind == instance.KindCancel && msg.Instance == run
+	return msg.Kind == run.KindCancel && msg.Run == id
 }

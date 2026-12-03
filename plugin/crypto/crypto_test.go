@@ -389,8 +389,12 @@ func TestDataThatIsNotTextBytesOrABlobIsRefused(t *testing.T) {
 func TestABlobOverTheWholeLimitIsHashed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "big")
 	file, _ := os.Create(path)
-	file.Truncate(plugin.MaxWhole + 1)
-	file.Close()
+	if err := file.Truncate(plugin.MaxWhole + 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
 	job := newJob(t, nil, "fs.read:"+path)
 	large, err := job.FileBlob(path, "")
 	if err != nil {

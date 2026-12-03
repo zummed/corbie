@@ -31,7 +31,7 @@ var layout = []*regexp.Regexp{
 
 // A whole run, with children, events, a ticket, a timer and receipts, keeps
 // to what the store's overview promises of every run.
-func TestWhatEveryRunKeepsTo(t *testing.T) {
+func Test_machine_what_every_run_keeps_to(t *testing.T) {
 	w := newWorld(t)
 	const marker = "MARKER-IN-A-VALUE"
 	for _, value := range []string{marker, marker + " again"} {
@@ -45,13 +45,17 @@ func TestWhatEveryRunKeepsTo(t *testing.T) {
 	door := w.submit(door, nil, map[string]any{"greeting": marker})
 	fam := w.submit(family, nil, map[string]any{"note": marker})
 	w.settle()
-	w.client.Send(ctx, w.to(door), "open", map[string]any{"said": marker}, 0)
+	if _, err := w.client.Send(ctx, w.to(door), "open", map[string]any{"said": marker}, 0); err != nil {
+		t.Fatal(err)
+	}
 	w.settle()
 	var ticket string
 	for _, k := range w.latest(door).State.Tickets {
 		ticket = k.Value
 	}
-	w.client.Reply(ctx, door, ticket, 42, 0)
+	if _, err := w.client.Reply(ctx, door, ticket, 42, 0); err != nil {
+		t.Fatal(err)
+	}
 	for range 6 {
 		w.settle()
 		w.tick(500 * time.Millisecond)
@@ -81,7 +85,7 @@ func TestWhatEveryRunKeepsTo(t *testing.T) {
 		if !drawn {
 			t.Errorf("a name the layout does not draw was written: %s", op.Name)
 		}
-		// Only the head of a running instance, a trust entry, a key's
+		// Only the head of a running run, a trust entry, a key's
 		// file, and a tree, a file, a secret and a value at a location are
 		// ever rewritten.
 		rewritable := strings.HasPrefix(op.Name, "ctl/running/") || strings.HasPrefix(op.Name, "ctl/trust/") || strings.HasPrefix(op.Name, "ctl/keys/") ||
@@ -96,7 +100,7 @@ func TestWhatEveryRunKeepsTo(t *testing.T) {
 		isHead := strings.HasPrefix(op.Name, "ctl/running/") || strings.HasPrefix(op.Name, "ctl/finished/")
 		if isHead && op.Act != store.ActDelete {
 			heads[op.Name] = true
-			// The head holds nothing the instance was given or produced, no
+			// The head holds nothing the run was given or produced, no
 			// title and no ticket's value.
 			if strings.Contains(string(op.Value), marker) || strings.Contains(string(op.Value), ticket) {
 				t.Errorf("a version of the head %s holds a value of the run's", op.Name)
@@ -117,7 +121,7 @@ func TestWhatEveryRunKeepsTo(t *testing.T) {
 	if len(heads) < 4 {
 		t.Fatalf("only %d heads were written", len(heads))
 	}
-	// An instance is never without a head: its finished head was written
+	// A run is never without a head: its finished head was written
 	// before its running one was removed.
 	finished := map[string]bool{}
 	for _, op := range ops {

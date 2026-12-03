@@ -90,7 +90,7 @@ func (ex example) where() string {
 	return fmt.Sprintf("the page %q, the example at line %d", ex.page, ex.line)
 }
 
-var names = regexp.MustCompile(`^(?:#|//) ([\w./-]+\.(?:yaml|js)|[\w./-]*\.corbieignore)(?::.*)?$`)
+var names = regexp.MustCompile(`^(?:#|//) ([\w./-]+\.(?:yaml|js))(?::.*)?$`)
 
 // examplesOf reads the examples of a page.
 func examplesOf(page manual.Page) []example {
@@ -155,7 +155,7 @@ func read(lines []string) (example, error) {
 		}
 		var list struct{ Allow []string }
 		if err := yaml.Unmarshal([]byte(strings.Join(allow, "\n")), &list); err != nil || len(list.Allow) == 0 {
-			return fmt.Errorf("its allow list cannot be read: %v", err)
+			return fmt.Errorf("its allow list cannot be read: %w", err)
 		}
 		ex.allow, allow = list.Allow, nil
 		return nil
@@ -382,7 +382,9 @@ func (w *world) session(n int) (*session, error) {
 			return nil, err
 		}
 	}
-	os.Setenv("HOME", s.home)
+	if err := os.Setenv("HOME", s.home); err != nil {
+		return nil, err
+	}
 	return s, os.Chdir(s.dir)
 }
 
@@ -411,7 +413,7 @@ func doWith(args []string, in string, out, said *output) (int, error) {
 	// Not a deadline: a runner takes a context's deadline for its host's
 	// limit.
 	stopped := time.AfterFunc(limit, cancel)
-	status := cli.Run(ctx, args, strings.NewReader(in), out, said)
+	status := cli.Run(ctx, cli.Commands, args, strings.NewReader(in), false, out, said)
 	if !stopped.Stop() {
 		return 0, fmt.Errorf("corbie %s was stopped after %s, and had printed:\n%s", strings.Join(args, " "), limit, inset(said.String()))
 	}
@@ -553,7 +555,9 @@ func (s *session) run(ex example) outcome {
 			ctx, cancel := context.WithCancel(context.Background())
 			var done sync.WaitGroup
 			result := &output{}
-			done.Go(func() { cli.Run(ctx, args[1:], strings.NewReader(""), io.MultiWriter(l.printed, result), l.printed) })
+			done.Go(func() {
+				cli.Run(ctx, cli.Commands, args[1:], strings.NewReader(""), false, io.MultiWriter(l.printed, result), l.printed)
+			})
 			l.stop = func() { cancel(); done.Wait() }
 			s.running = append(s.running, l)
 			took = append(took, c.text+"  (left running)")
@@ -805,7 +809,7 @@ func ran() ([]outcome, error) {
 		}
 		defer w.close()
 		was, _ := os.Getwd()
-		defer os.Chdir(was)
+		defer func() { _ = os.Chdir(was) }()
 		// The runner's own things are the world's: where programs are
 		// looked for, where scratch directories are made, and the variables
 		// that hold the secrets a command reads.
@@ -816,14 +820,20 @@ func ran() ([]outcome, error) {
 			} else {
 				before[name] = nil
 			}
-			os.Setenv(name, value)
+			if err := os.Setenv(name, value); err != nil {
+				panic(err)
+			}
 		}
 		defer func() {
 			for name, old := range before {
+				var err error
 				if old == nil {
-					os.Unsetenv(name)
+					err = os.Unsetenv(name)
 				} else {
-					os.Setenv(name, *old)
+					err = os.Setenv(name, *old)
+				}
+				if err != nil {
+					panic(err)
 				}
 			}
 		}()

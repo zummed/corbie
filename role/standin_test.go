@@ -283,18 +283,11 @@ func (l link) ReadPart(ctx context.Context, name string, from, length int64) ([]
 	return l.inner.ReadPart(context.WithoutCancel(ctx), name, from, length)
 }
 
-func (l link) Write(ctx context.Context, name string, value []byte, how store.How) (bool, error) {
+func (l link) Write(ctx context.Context, name string, value io.Reader, how store.How) (bool, error) {
 	if err := l.c.begin(name, true); err != nil {
 		return false, err
 	}
 	return l.inner.Write(context.WithoutCancel(ctx), name, value, how)
-}
-
-func (l link) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := l.c.begin(name, true); err != nil {
-		return false, err
-	}
-	return l.inner.WriteFrom(context.WithoutCancel(ctx), name, r)
 }
 
 func (l link) Copy(ctx context.Context, from, to string) (bool, error) {
@@ -311,18 +304,11 @@ func (l link) Delete(ctx context.Context, name string, how store.How) (bool, err
 	return l.inner.Delete(context.WithoutCancel(ctx), name, how)
 }
 
-func (l link) List(ctx context.Context, under string) ([]store.Listed, error) {
+func (l link) List(ctx context.Context, under string, most int) ([]store.Listed, error) {
 	if err := l.c.begin(under, false); err != nil {
 		return nil, err
 	}
-	return l.inner.List(context.WithoutCancel(ctx), under)
-}
-
-func (l link) First(ctx context.Context, under string, n int) ([]store.Listed, error) {
-	if err := l.c.begin(under, false); err != nil {
-		return nil, err
-	}
-	return l.inner.First(context.WithoutCancel(ctx), under, n)
+	return l.inner.List(context.WithoutCancel(ctx), under, most)
 }
 
 // A bucket does not tell a copy what another has written.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ func TestEveryCommandAskedForJSONPrintsOnlyJSON(t *testing.T) {
 	// it as JSON, whichever way the command ends.
 	asked := func(m machine, stdin string, result bool, args ...string) string {
 		t.Helper()
-		cmd, _ := cli.Find(args)
+		cmd, _ := cli.Find(cli.Commands, args)
 		if cmd == nil {
 			t.Fatalf("corbie %s is no command", strings.Join(args, " "))
 		}
@@ -110,7 +111,7 @@ states:
 		if err := os.Chdir(filepath.Dir(dir)); err != nil {
 			t.Fatal(err)
 		}
-		defer os.Chdir(from)
+		defer func() { _ = os.Chdir(from) }()
 		asked(m, "", true, "test", filepath.Base(dir))
 	}()
 	asked(m, "", true, "run", "ls")
@@ -201,6 +202,57 @@ states:
 	for _, c := range cli.Commands {
 		if !tried[c.Name] {
 			t.Errorf("corbie %s was not tried with --json", c.Name)
+		}
+	}
+}
+
+// run start --json prints the start's receipt with the run's ID, taken or
+// refused, and run cancel /location --json a list of them, one for each run
+// it cancelled.
+func Test_client_start_and_cancel_print_receipts_in_json(t *testing.T) {
+	m, _ := working(t, "all")
+	// A file with a problem leaves nothing recorded at its location, where a
+	// start is refused.
+	m.run("", "run", "submit", files(t, map[string]string{
+		"door.yaml":   "statechart: door\ninitial: closed\nstates:\n  closed: { on: { open: opened } }\n  opened: { end: done }\n",
+		"broken.yaml": "flow: broken\nstages: 3\n",
+	}), "--at", "/d")
+	id := regexp.MustCompile(`"box-client/[^"]+"`)
+	started := func(out string) string {
+		t.Helper()
+		if !regexp.MustCompile(`^\{"taken":true,"id":"box-client/[^"]+"\}\n$`).MatchString(out) {
+			t.Fatalf("a start taken printed %q", out)
+		}
+		return id.FindString(out)
+	}
+	a := started(m.ok("", "run", "start", "/d/door", "--json"))
+	b := started(m.ok("", "run", "start", "/d/door", "--json"))
+	for _, wait := range [][]string{nil, {"--wait"}} {
+		status, out, _ := m.run("", append([]string{"run", "start", "/d/broken", "--json"}, wait...)...)
+		if status != 1 || !regexp.MustCompile(`^\{"taken":false,"refused":"nothing is recorded at /d/broken[^"]*","id":"box-client/[^"]+"\}\n$`).MatchString(out) {
+			t.Errorf("a start refused, with %v, ended %d and printed %q", wait, status, out)
+		}
+	}
+	until(t, "both runs running", func() bool {
+		return strings.Count(m.ok("", "run", "ls"), "running") == 2
+	})
+	out := m.ok("", "run", "cancel", "/d/door", "--json")
+	if out != `[{"taken":true,"id":`+a+`},{"taken":true,"id":`+b+`}]`+"\n" &&
+		out != `[{"taken":true,"id":`+b+`},{"taken":true,"id":`+a+`}]`+"\n" {
+		t.Fatalf("run cancel /d/door --json printed %q", out)
+	}
+	// With no run running there, the command says so on standard error.
+	until(t, "no run running at /d/door", func() bool {
+		return !strings.Contains(m.ok("", "run", "ls"), "running")
+	})
+	for _, flags := range [][]string{{"--json"}, nil} {
+		status, out, said := m.run("", append([]string{"run", "cancel", "/d/door"}, flags...)...)
+		want := "[]\n"
+		if flags == nil {
+			want = ""
+		}
+		if status != 0 || out != want || said != "no run of this client's is running at /d/door\n" {
+			t.Errorf("run cancel /d/door %v with no run running ended %d, printed %q and said %q", flags, status, out, said)
 		}
 	}
 }

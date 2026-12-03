@@ -8,16 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/textproto"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -26,51 +23,27 @@ import (
 // corbie://host:port.
 const ServedScheme = "corbie://"
 
-// IsServed says whether an address names a directory another computer serves.
-func IsServed(address string) bool { return strings.HasPrefix(address, ServedScheme) }
-
 // served is a directory another computer serves, as one party sees it. Every
-// connection to it is made with the party's own key, and only to the machine
-// that proves it holds the keeper's.
+// connection to it is made with the party's own key, and only to the computer
+// that proves it holds the controller's.
 type served struct {
 	party  string
+	origin string
 	client *http.Client
-
-	// origins are the members the address names, or those a member has
-	// named since, and origin the one last found to answer: the leader,
-	// once a member has said who that is.
-	mu      sync.Mutex
-	origins []string
-	origin  string
-	// moved, if set, is told the store's address when a member names
-	// other members than origins holds.
-	moved func(address string)
 }
 
-// errElsewhere is the answer of a member that does not lead the store and
-// names the member that does, and errLeaderless that of one that knows of
-// no leader. Neither did anything of what was asked.
-var (
-	errElsewhere  = errors.New("this member does not lead the store")
-	errLeaderless = errors.New("this member knows of no leader")
-)
-
-// errLeft is the answer of a member that put a change in the log and then
-// stopped leading: the leader after it has the change, or does not.
-var errLeft = errors.New("this member stopped leading before the change was answered")
-
-// errSilent is a member that was sent a request and then sent nothing for
+// errSilent is a server that was sent a request and then sent nothing for
 // servedSilence.
-var errSilent = errors.New("this member sent nothing after the request")
+var errSilent = errors.New("the server sent nothing after the request")
 
-// errKeeper is a machine that answers at a served directory's address and does
-// not hold the key of the store's keeper.
-var errKeeper = errors.New("store: the computer at this address does not hold the key of this store's controller")
+// errNotController is a computer that answers at a served directory's address
+// and does not hold the key of the store's controller.
+var errNotController = errors.New("store: the computer at this address does not hold the key of this store's controller")
 
 // A request that got no answer is sent again, a little later each time,
 // where sending it twice is the same as sending it once, and whatever it is
 // where it was never sent at all. The tries go on for about as long as the
-// serving machine's process takes to be stopped and started again, so that
+// serving computer's process takes to be stopped and started again, so that
 // a restart there loses nothing that was in flight elsewhere.
 var (
 	servedPatience = 10 * time.Second
@@ -79,37 +52,42 @@ var (
 	servedIdle     = 3 * time.Second
 )
 
-// servedSilence is how long a member may send nothing before a party takes
-// it to be off and asks the next: while the connection is made, while each
-// end proves its key, and after a request is sent. A member that is on sends
+// servedSilence is how long a server may send nothing before a party takes
+// it to be off and tries again: while the connection is made, while each
+// end proves its key, and after a request is sent. A server that is on sends
 // a response at each servedWord until it answers. A computer that loses
 // power sends nothing, and the operating system waits minutes for it.
 var servedSilence = 3 * time.Second
 
-// OpenServed opens the directory served at an address as a party: proof is the
-// party's own, and keeper is the key of the controller whose machine serves
-// the directory. moved, where given, is told the store's address each time a
-// member names other members than the party has.
-func OpenServed(address, party string, proof tls.Certificate, keeper ed25519.PublicKey, moved func(address string)) (Store, error) {
-	hosts, err := ServedHosts(address)
+// Proof is what a party proves to a served directory: its name and
+// certificate, and the key of the controller whose computer serves the
+// directory, which that computer proves. Its zero value proves nothing.
+type Proof struct {
+	Party      string
+	Cert       tls.Certificate
+	Controller ed25519.PublicKey
+}
+
+// none says whether the proof lacks the certificate or the controller's key.
+func (p Proof) none() bool { return len(p.Cert.Certificate) == 0 || len(p.Controller) == 0 }
+
+// openServed opens the directory served at an address as the party p names.
+func openServed(address string, p Proof) (Store, error) {
+	host, err := servedHost(address)
 	if err != nil {
 		return nil, err
 	}
-	origins := make([]string, len(hosts))
-	for i, host := range hosts {
-		origins[i] = "https://" + host
-	}
-	return &served{origins: origins, origin: origins[0], party: party, moved: moved,
+	return &served{origin: "https://" + host, party: p.Party,
 		client: &http.Client{Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
-				Certificates: []tls.Certificate{proof},
+				Certificates: []tls.Certificate{p.Cert},
 				MinVersion:   tls.VersionTLS13,
 				// The other end is known by its key and by nothing else: no
 				// name, no date and no one's word for it.
 				InsecureSkipVerify: true,
 				VerifyConnection: func(c tls.ConnectionState) error {
-					if !keeper.Equal(proven(&c)) {
-						return errKeeper
+					if !p.Controller.Equal(proven(&c)) {
+						return errNotController
 					}
 					return nil
 				},
@@ -127,113 +105,23 @@ func OpenServed(address, party string, proof tls.Certificate, keeper ed25519.Pub
 		}}}, nil
 }
 
-// Leader asks the member at an address, host:port, who leads the store, as
-// a party. It says whether that member leads, or else the address of the
-// member it names, which is nothing where it knows of none. An error is a
-// member that did not answer.
-func Leader(ctx context.Context, member, party string, proof tls.Certificate, keeper ed25519.PublicKey) (leads bool, leader string, err error) {
-	opened, err := OpenServed(ServedScheme+member, party, proof, keeper, nil)
-	if err != nil {
-		return false, "", err
+// servedHost gives the host:port a served directory's address,
+// corbie://host:port, names.
+func servedHost(address string) (string, error) {
+	bad := errors.New("store: a served directory's address reads corbie://host:port")
+	host, ok := strings.CutPrefix(address, ServedScheme)
+	if !ok || strings.ContainsAny(host, "/?@#,") {
+		return "", bad
 	}
-	s := opened.(*served)
-	_, _, err = s.once(ctx, s.at(), call{method: http.MethodGet, route: "/read", query: named(VersionName)})
-	switch {
-	case err == nil:
-		return true, "", nil
-	case errors.Is(err, errElsewhere):
-		return false, strings.TrimPrefix(s.at(), "https://"), nil
-	case errors.Is(err, errLeaderless):
-		return false, "", nil
+	name, port, err := net.SplitHostPort(host)
+	if err != nil || name == "" || port == "" {
+		return "", bad
 	}
-	return false, "", err
-}
-
-// ServedHosts gives the members a served directory's address names, each as
-// host:port: corbie://host:port, or with several members
-// corbie://host:port,host:port,host:port.
-func ServedHosts(address string) ([]string, error) {
-	bad := errors.New("store: a served directory's address reads corbie://host:port, with a comma between members")
-	rest, ok := strings.CutPrefix(address, ServedScheme)
-	if !ok || rest == "" || strings.ContainsAny(rest, "/?@#") {
-		return nil, bad
+	// An address is a URL, where a % begins an escape.
+	if _, zone, zoned := strings.Cut(name, "%"); zoned && !strings.HasPrefix(zone, "25") {
+		return "", fmt.Errorf("store: in a served directory's address the %% before a network interface's name is written %%25: corbie://[fe80::1%%25eth0]:8372")
 	}
-	hosts := strings.Split(rest, ",")
-	for _, host := range hosts {
-		name, port, err := net.SplitHostPort(host)
-		if err != nil || name == "" || port == "" {
-			return nil, bad
-		}
-		// An address is a URL, where a % begins an escape.
-		if _, zone, zoned := strings.Cut(name, "%"); zoned && !strings.HasPrefix(zone, "25") {
-			return nil, fmt.Errorf("store: in a served directory's address the %% before a network interface's name is written %%25: corbie://[fe80::1%%25eth0]:8372")
-		}
-	}
-	return hosts, nil
-}
-
-// ServedAddress gives the address of a served directory as the store has it
-// now, with the members a member last named, or nothing for any other store.
-func ServedAddress(s Store) string {
-	served, ok := s.(*served)
-	if !ok {
-		return ""
-	}
-	served.mu.Lock()
-	defer served.mu.Unlock()
-	hosts := make([]string, len(served.origins))
-	for i, origin := range served.origins {
-		hosts[i] = strings.TrimPrefix(origin, "https://")
-	}
-	return ServedScheme + strings.Join(hosts, ",")
-}
-
-// learn takes the members a member named in its answer. Where they are
-// others than the party has, the party asks them from then on.
-func (s *served) learn(members string) {
-	if members == "" {
-		return
-	}
-	hosts, err := ServedHosts(ServedScheme + members)
-	if err != nil {
-		return
-	}
-	origins := make([]string, len(hosts))
-	for i, host := range hosts {
-		origins[i] = "https://" + host
-	}
-	s.mu.Lock()
-	same := slices.Equal(slices.Sorted(slices.Values(origins)), slices.Sorted(slices.Values(s.origins)))
-	if !same {
-		s.origins = origins
-	}
-	s.mu.Unlock()
-	if !same && s.moved != nil {
-		s.moved(ServedScheme + members)
-	}
-}
-
-// at gives the member to ask.
-func (s *served) at() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.origin
-}
-
-// turn has the next call ask another member: the one named, or else the
-// one after asked in the address.
-func (s *served) turn(asked, leader string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.origin != asked {
-		return // another call has turned already
-	}
-	if leader != "" {
-		s.origin = "https://" + leader
-		return
-	}
-	at := slices.Index(s.origins, asked)
-	s.origin = s.origins[(at+1)%len(s.origins)]
+	return host, nil
 }
 
 // A call is one thing asked of the served directory.
@@ -256,67 +144,45 @@ func (s *served) send(ctx context.Context, c call) (servedAnswer, error) {
 		return servedAnswer{}, err
 	}
 	wait := servedPause
-	said := map[string]error{} // what each member asked said last
 	for began := time.Now(); ; wait = min(wait*2, servedPauseMax) {
-		origin := s.at()
-		a, mayHaveActed, err := s.once(ctx, origin, c)
+		a, mayHaveActed, err := s.once(ctx, c)
+		// A value sent as it was read cannot be sent again.
+		read := c.read != nil && c.read()
+		twice := c.twice && !read
 		if err == nil && a.status >= http.StatusInternalServerError {
 			// The server's own word that it failed: asking again gets the
 			// same, and it may have got part of the way.
 			err, mayHaveActed = a.problem(), true
-			if c.twice {
+			if twice {
 				return servedAnswer{}, err
 			}
 		}
 		if err == nil {
 			return a, a.problem()
 		}
-		if errors.Is(err, errElsewhere) {
-			// Told who leads: that member is asked at once.
-			wait = servedPause / 10
-		}
-		if mayHaveActed && !c.twice {
+		if mayHaveActed && !twice {
 			return servedAnswer{}, fmt.Errorf("%w: %w", ErrUnknown, err)
 		}
-		said[origin] = err
-		if c.read != nil && c.read() {
-			return servedAnswer{}, unreached(said)
+		unreached := fmt.Errorf("%w: %w", ErrUnreachable, err)
+		if read {
+			return servedAnswer{}, unreached
 		}
 		if time.Since(began)+wait > servedPatience {
-			return servedAnswer{}, unreached(said)
+			return servedAnswer{}, unreached
 		}
 		select {
 		case <-ctx.Done():
-			return servedAnswer{}, unreached(said)
+			return servedAnswer{}, unreached
 		case <-time.After(wait):
 		}
 	}
 }
 
-// unreached is the error of a call that no member answered: what the member
-// asked said, or what each of several said.
-func unreached(said map[string]error) error {
-	format, args := "%w: %w", []any{ErrUnreachable}
-	for i, origin := range slices.Sorted(maps.Keys(said)) {
-		err := said[origin]
-		// A connection that was not made names the member already.
-		var op *net.OpError
-		if len(said) > 1 && !(errors.As(err, &op) && op.Op == "dial") {
-			err = fmt.Errorf("%s: %w", strings.TrimPrefix(origin, "https://"), err)
-		}
-		if i > 0 {
-			format += "; %w"
-		}
-		args = append(args, err)
-	}
-	return fmt.Errorf(format, args...)
-}
-
 // once sends a call one time, and gives the server's answer. Of a try that
 // got none it says whether the server may have acted on the call all the
 // same.
-func (s *served) once(ctx context.Context, origin string, c call) (a servedAnswer, mayHaveActed bool, err error) {
-	target := origin + c.route
+func (s *served) once(ctx context.Context, c call) (a servedAnswer, mayHaveActed bool, err error) {
+	target := s.origin + c.route
 	if len(c.query) > 0 {
 		target += "?" + c.query.Encode()
 	}
@@ -325,7 +191,7 @@ func (s *served) once(ctx context.Context, origin string, c call) (a servedAnswe
 		// Not the value's own reader, which the client would close.
 		body = io.NopCloser(c.body())
 	}
-	// The try ends when the member sends nothing for servedSilence after
+	// The try ends when the server sends nothing for servedSilence after
 	// the request: no interim response, and none of the answer.
 	ctx, end := context.WithCancelCause(ctx)
 	defer end(nil)
@@ -333,9 +199,12 @@ func (s *served) once(ctx context.Context, origin string, c call) (a servedAnswe
 	silence.Stop() // it begins when the request is sent
 	defer silence.Stop()
 	heard := func() { silence.Reset(servedSilence) }
+	// A request is sent once all of it is written: no server acts on part
+	// of one.
 	var sent atomic.Bool
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteHeaders:   func() { sent.Store(true); heard() },
+		WroteHeaders:   heard,
+		WroteRequest:   func(w httptrace.WroteRequestInfo) { sent.Store(w.Err == nil) },
 		Got1xxResponse: func(int, textproto.MIMEHeader) error { heard(); return nil },
 	})
 	req, err := http.NewRequestWithContext(ctx, c.method, target, body)
@@ -344,46 +213,31 @@ func (s *served) once(ctx context.Context, origin string, c call) (a servedAnswe
 	}
 	req.Header.Set(headParty, s.party)
 	if c.read != nil {
-		// The server asks for the value once it has found that it leads
-		// the store and who the party is: a member that does not lead is
-		// sent none of it, and the value is whole for the one that does.
+		// The server asks for the value once it has found who the party
+		// is: until then none of it is read, and the request can be sent
+		// again.
 		req.Header.Set("Expect", "100-continue")
 	}
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		if context.Cause(ctx) == errSilent {
+		if errors.Is(context.Cause(ctx), errSilent) {
 			err = errSilent
 		}
 		// The other connections kept to the server are as likely gone as
 		// this one: the next try starts on a new one.
 		s.client.CloseIdleConnections()
-		// A request that never found the server, or found another computer
-		// in its place, was never sent. A value the server did not ask for
-		// was not sent either, and the server has nothing to act on.
-		s.turn(origin, "")
+		// A request that never found the server, found another computer in
+		// its place, or broke before all of it was written, was never sent.
+		// A value the server did not ask for was not sent either, and the
+		// server has nothing to act on.
 		return a, sent.Load() && (c.read == nil || c.read()), withoutAddress(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	heard()
-	s.learn(resp.Header.Get(headMembers))
-	if resp.StatusCode == http.StatusMisdirectedRequest {
-		io.Copy(io.Discard, resp.Body)
-		leader := resp.Header.Get(headLeader)
-		s.turn(origin, leader)
-		if leader == "" {
-			return a, false, errLeaderless
-		}
-		return a, false, errElsewhere
-	}
-	if resp.StatusCode == http.StatusServiceUnavailable {
-		io.Copy(io.Discard, resp.Body)
-		s.turn(origin, "")
-		return a, true, errLeft
-	}
 	said, err := io.ReadAll(hearing{resp.Body, heard})
 	if err != nil {
-		if context.Cause(ctx) == errSilent {
+		if errors.Is(context.Cause(ctx), errSilent) {
 			err = errSilent
 		}
 		return a, true, err
@@ -457,23 +311,24 @@ func in(q url.Values, how How) url.Values {
 	return q
 }
 
-func (s *served) Write(ctx context.Context, name string, value []byte, how How) (bool, error) {
+// Write sends a value that ends within its first piece as it is held, and
+// sends it again where it may. A longer value is sent as it is read, and is
+// sent again only where none of it was read.
+func (s *served) Write(ctx context.Context, name string, value io.Reader, how How) (bool, error) {
 	if err := checkName(name); err != nil {
 		return false, err
 	}
-	return s.change(ctx, call{method: http.MethodPost, route: "/write", query: in(named(name), how),
-		body: func() io.Reader { return bytes.NewReader(value) }, twice: how.kind == overwrite})
-}
-
-// WriteFrom sends the value as it is read. It is written only-if-new, and
-// is sent again only where none of it was read.
-func (s *served) WriteFrom(ctx context.Context, name string, r io.Reader) (bool, error) {
-	if err := checkName(name); err != nil {
+	head, more, err := begin(value, piece)
+	if err != nil {
 		return false, err
 	}
-	value := &readOnce{from: r}
-	return s.change(ctx, call{method: http.MethodPost, route: "/write", query: in(named(name), OnlyIfNew),
-		body: func() io.Reader { return value }, read: value.begun.Load})
+	c := call{method: http.MethodPost, route: "/write", query: in(named(name), how), twice: how.kind == overwrite,
+		body: func() io.Reader { return bytes.NewReader(head) }}
+	if more {
+		sent := &readOnce{from: io.MultiReader(bytes.NewReader(head), value)}
+		c.body, c.read = func() io.Reader { return sent }, sent.begun.Load
+	}
+	return s.change(ctx, c)
 }
 
 // readOnce is a value that is read as it is sent, and notes that it was.
@@ -508,18 +363,11 @@ func (s *served) change(ctx context.Context, c call) (bool, error) {
 	return err == nil && a.done == "true", err
 }
 
-func (s *served) List(ctx context.Context, under string) ([]Listed, error) {
-	return s.list(ctx, under, url.Values{"under": {under}})
-}
-
-func (s *served) First(ctx context.Context, under string, n int) ([]Listed, error) {
-	return s.list(ctx, under, url.Values{"under": {under}, "first": {strconv.Itoa(max(min(n, firstMost), 0))}})
-}
-
-func (s *served) list(ctx context.Context, under string, q url.Values) ([]Listed, error) {
+func (s *served) List(ctx context.Context, under string, most int) ([]Listed, error) {
 	if err := checkUnder(under); err != nil {
 		return nil, err
 	}
+	q := url.Values{"under": {under}, "most": {strconv.Itoa(wanted(most))}}
 	a, err := s.send(ctx, call{method: http.MethodGet, route: "/list", query: q, twice: true})
 	if err != nil || len(a.body) == 0 {
 		return nil, err
@@ -537,13 +385,13 @@ func (s *served) list(ctx context.Context, under string, q url.Values) ([]Listed
 
 // Notice asks the server, again and again, to say when a name under the
 // path is written: a party on another computer is told as one on the
-// serving machine is, without looking at intervals.
+// serving computer is, without looking at intervals.
 func (s *served) Notice(under string) (<-chan struct{}, func()) {
 	ch := make(chan struct{}, 1)
 	ctx, stop := context.WithCancel(context.Background())
 	go func() {
 		for ctx.Err() == nil {
-			a, _, err := s.once(ctx, s.at(), call{method: http.MethodGet, route: "/wait", query: url.Values{"under": {under}}})
+			a, _, err := s.once(ctx, call{method: http.MethodGet, route: "/wait", query: url.Values{"under": {under}}})
 			switch {
 			case err != nil || a.status != http.StatusOK:
 				// Out of reach or turned away: whoever waits still looks

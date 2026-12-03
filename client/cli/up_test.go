@@ -22,7 +22,7 @@ func up(t *testing.T, dir string, args ...string) (out, errOut *said, stop func(
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	go func() {
-		done <- cli.Run(ctx, append([]string{"up", "--in", dir, "controller", "--interval", "20ms", "runner", "--interval", "20ms"}, args...), strings.NewReader(""), out, errOut)
+		done <- cli.Run(ctx, cli.Commands, append([]string{"up", "--in", dir, "controller", "--interval", "20ms", "runner", "--interval", "20ms"}, args...), strings.NewReader(""), false, out, errOut)
 	}()
 	status := -1
 	stop = func() int {

@@ -134,7 +134,7 @@ func entries(src io.ReaderAt, size int64, visit func(name string, size int64, op
 	t := tar.NewReader(from)
 	for {
 		header, err := t.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {

@@ -13,9 +13,9 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/identity"
-	"github.com/zummed/corbie/instance"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
@@ -64,7 +64,7 @@ func newWorld(t *testing.T) *world {
 	if err := store.SetUp(ctx, ctlStore); err != nil {
 		t.Fatal(err)
 	}
-	w.ctrl = controller.New(w.ctl, ctlStore)
+	w.ctrl = controller.New(w.ctl, ctlStore, client.Reads())
 	w.ctrl.Now = w.clock
 	w.enrol(w.c1, permission.Layer{Allow: []string{"all"}}, nil)
 	w.client = w.clientOf(w.c1)
@@ -124,9 +124,9 @@ func (w *world) draft(src string, files map[string]string) *machine.Draft {
 // and otherwise one started at the location with the input.
 func (w *world) submit(src string, files map[string]string, input any) string {
 	w.t.Helper()
-	at, run := w.place(w.client, src, files)
-	if run != "" {
-		return run
+	at, id := w.place(w.client, src, files)
+	if id != "" {
+		return id
 	}
 	return w.startAt(w.client, at, client.Start{Input: input})
 }
@@ -136,7 +136,7 @@ func (w *world) submit(src string, files map[string]string, input any) string {
 // is taken. The file is <name>.yaml, so its location is the prefix and the
 // name, as a client gives it. It gives that location and the run the submit
 // started there, if it started one.
-func (w *world) place(c *client.Client, src string, files map[string]string) (at, run string) {
+func (w *world) place(c *client.Client, src string, files map[string]string) (at, id string) {
 	w.t.Helper()
 	draft := w.draft(src, files)
 	name := draft.Definition.Name
@@ -145,13 +145,13 @@ func (w *world) place(c *client.Client, src string, files map[string]string) (at
 	prefix := fmt.Sprintf("/%s-%d", name, w.placed)
 	w.mu.Unlock()
 	at = prefix + "/" + name
-	message, err := c.Submit(ctx, &client.Tree{Prefix: prefix, Machines: []*client.Machine{{Path: name + ".yaml", Location: at, Draft: draft}}}, 0)
+	sent, err := c.Submit(ctx, &client.Tree{Prefix: prefix, Machines: []*client.Machine{{Path: name + ".yaml", Location: at, Draft: draft}}}, 0)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	for range 10 {
 		w.pass()
-		r, err := c.Receipt(ctx, message)
+		r, err := sent.Receipt(ctx)
 		switch {
 		case err != nil:
 			w.t.Fatal(err)
@@ -161,10 +161,10 @@ func (w *world) place(c *client.Client, src string, files map[string]string) (at
 			w.t.Fatalf("the submit of %s was refused: %s", at, r.Refused)
 		}
 		for _, done := range r.Tree.Locations {
-			run = done.Run
+			id = done.Run
 		}
-		w.locate(run, at)
-		return at, run
+		w.locate(id, at)
+		return at, id
 	}
 	w.t.Fatalf("the submit of %s has no receipt", at)
 	return "", ""
@@ -174,46 +174,46 @@ func (w *world) place(c *client.Client, src string, files map[string]string) (at
 func (w *world) startAt(c *client.Client, at string, start client.Start) string {
 	w.t.Helper()
 	start.At = at
-	run, err := c.Start(ctx, start)
+	sent, err := c.Start(ctx, start)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.locate(run, at)
-	return run
+	w.locate(sent.Run, at)
+	return sent.Run
 }
 
 // locate notes the location of a run a test started.
-func (w *world) locate(run, at string) {
+func (w *world) locate(id, at string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.located == nil {
 		w.located = map[string]string{}
 	}
-	if run != "" {
-		w.located[run] = at
+	if id != "" {
+		w.located[id] = at
 	}
 }
 
 // to gives the address of one run: at the location a test started it at, or
 // the one its head names.
-func (w *world) to(run string) machine.Address {
+func (w *world) to(id string) machine.Address {
 	w.t.Helper()
 	w.mu.Lock()
-	at, ok := w.located[run]
+	at, ok := w.located[id]
 	w.mu.Unlock()
 	if !ok {
-		if head := w.head(run); head != nil {
+		if head := w.head(id); head != nil {
 			at = head.Location
 		}
 	}
-	return machine.Address{At: at, Run: run}
+	return machine.Address{At: at, Run: id}
 }
 
 // input writes a start's input into a run's record, as a client does
 // before it sends the start, and gives the blob the start names.
-func (w *world) input(run, input string) blob.Ref {
+func (w *world) input(id, input string) blob.Ref {
 	w.t.Helper()
-	ref, err := blob.Write(ctx, w.owner, store.Blob("ctl", run, blob.NewName()), blob.TypeOf("input.json"), blob.NewKey(), strings.NewReader(input))
+	ref, err := blob.Write(ctx, w.owner, store.Blob("ctl", id, blob.NewName()), blob.TypeOf("input.json"), blob.NewKey(), strings.NewReader(input))
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -268,9 +268,9 @@ func (w *world) settle() {
 	w.t.Fatal("the controller does not come to rest")
 }
 
-func (w *world) head(run string) *instance.Head {
+func (w *world) head(id string) *run.Head {
 	w.t.Helper()
-	head, _, err := instance.ReadHead(ctx, w.owner, w.ctl.Card, run)
+	head, _, err := run.ReadHead(ctx, w.owner, w.ctl.Card, id)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -278,9 +278,9 @@ func (w *world) head(run string) *instance.Head {
 }
 
 // latest reads a run's latest step, as the controller.
-func (w *world) latest(run string) *instance.Step {
+func (w *world) latest(id string) *run.Step {
 	w.t.Helper()
-	step, err := instance.Latest(ctx, w.owner, w.ctl.Card, w.ctl, run, 1)
+	step, err := run.Latest(ctx, w.owner, w.ctl.Card, w.ctl, id, 1)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -288,11 +288,11 @@ func (w *world) latest(run string) *instance.Step {
 }
 
 // steps reads every step of a run.
-func (w *world) steps(run string) []*instance.Step {
+func (w *world) steps(id string) []*run.Step {
 	w.t.Helper()
-	var all []*instance.Step
+	var all []*run.Step
 	for n := 1; ; n++ {
-		step, err := instance.ReadStep(ctx, w.owner, w.ctl.Card, w.ctl, run, n)
+		step, err := run.ReadStep(ctx, w.owner, w.ctl.Card, w.ctl, id, n)
 		if err != nil {
 			w.t.Fatal(err)
 		}
@@ -304,20 +304,66 @@ func (w *world) steps(run string) []*instance.Step {
 }
 
 func (w *world) list(under string) []string {
-	names, err := store.Names(w.owner.List(ctx, under))
+	names, err := store.Names(w.owner.List(ctx, under, 0))
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	return names
 }
 
-func (w *world) receipt(message string) *instance.Receipt {
+// receipt reads the receipt c1 was given for a message by its name, as
+// the store holds it: nil while there is none.
+func (w *world) receipt(message string) *run.Receipt {
 	w.t.Helper()
-	r, err := w.client.Receipt(ctx, message)
+	return w.receiptOf(w.c1, message)
+}
+
+// receiptOf reads the receipt a client was given for a message by its
+// name: nil while there is none. A start's name is its run's ID after the
+// client's name.
+func (w *world) receiptOf(as *identity.Identity, message string) *run.Receipt {
+	w.t.Helper()
+	at := store.Receipt("ctl", as.Name, message)
+	data, mark, err := w.owner.Read(ctx, at)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if mark == store.None {
+		return nil
+	}
+	var r run.Receipt
+	if _, err := identity.Read(data, at, w.ctl.Card, as, &r); err != nil {
+		w.t.Fatal(err)
+	}
+	return &r
+}
+
+// sentReceipt reads the receipt of a message a client sent: nil while there is
+// none.
+func (w *world) sentReceipt(sent client.Sent) *run.Receipt {
+	w.t.Helper()
+	r, err := sent.Receipt(ctx)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	return r
+}
+
+// inboxed gives the name of the last message a client has written into the
+// controller's inbox that the controller has yet to take: a client's
+// names sort in the order it sent them.
+func (w *world) inboxed(as *identity.Identity) string {
+	w.t.Helper()
+	last := ""
+	for _, name := range w.list(store.Inbox("ctl")) {
+		if sent, ok := strings.CutPrefix(name, store.Message("ctl", as.Name, "")); ok {
+			last = max(last, sent)
+		}
+	}
+	if last == "" {
+		w.t.Fatalf("%s has no message in the controller's inbox", as.Name)
+	}
+	return last
 }
 
 // dedent takes the common leading tabs off a text written inside a test.
@@ -356,7 +402,7 @@ func (w *world) wakes() []string {
 // afresh puts a controller that has never run before, with only its key
 // and a store, in the place of the one there is.
 func (w *world) afresh(s store.Store) {
-	w.ctrl = controller.New(w.ctl, s)
+	w.ctrl = controller.New(w.ctl, s, controller.Reads{})
 	w.ctrl.Now = w.clock
 }
 
@@ -370,12 +416,12 @@ func (w *world) noted() []store.Op {
 	return ops
 }
 
-// of gives the names in the store that belong to an instance: its heads,
+// of gives the names in the store that belong to a run: its heads,
 // its record, and its wakes.
-func (w *world) of(inst string) []string {
+func (w *world) of(id string) []string {
 	var names []string
 	for _, name := range w.list("ctl") {
-		if strings.Contains(name, "/"+inst+"/") || strings.HasSuffix(name, "/"+inst) {
+		if strings.Contains(name, "/"+id+"/") || strings.HasSuffix(name, "/"+id) {
 			names = append(names, name)
 		}
 	}
@@ -391,6 +437,10 @@ func TestMain(m *testing.M) {
 	}
 	if len(os.Args) > 2 && os.Args[1] == stepThatHangs {
 		hangs(os.Args[2])
+		return
+	}
+	if len(os.Args) > 2 && os.Args[1] == stepThatCounts {
+		counts(os.Args[2])
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == stepThatSaysTooMuch {

@@ -1,4 +1,4 @@
-# R-ctl-127, R-flow-46: a call job's output is the called run's result; the
+# R-controller-127, R-flow-46: a call job's output is the called run's result; the
 # run is a root at its own location.
 test: root.yaml
 in: .

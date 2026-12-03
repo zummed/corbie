@@ -413,7 +413,7 @@ func doWith(args []string, in string, out, said *output) (int, error) {
 	// Not a deadline: a runner takes a context's deadline for its host's
 	// limit.
 	stopped := time.AfterFunc(limit, cancel)
-	status := cli.Run(ctx, cli.Commands, args, strings.NewReader(in), out, said)
+	status := cli.Run(ctx, cli.Commands, args, strings.NewReader(in), false, out, said)
 	if !stopped.Stop() {
 		return 0, fmt.Errorf("corbie %s was stopped after %s, and had printed:\n%s", strings.Join(args, " "), limit, inset(said.String()))
 	}
@@ -556,7 +556,7 @@ func (s *session) run(ex example) outcome {
 			var done sync.WaitGroup
 			result := &output{}
 			done.Go(func() {
-				cli.Run(ctx, cli.Commands, args[1:], strings.NewReader(""), io.MultiWriter(l.printed, result), l.printed)
+				cli.Run(ctx, cli.Commands, args[1:], strings.NewReader(""), false, io.MultiWriter(l.printed, result), l.printed)
 			})
 			l.stop = func() { cancel(); done.Wait() }
 			s.running = append(s.running, l)

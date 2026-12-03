@@ -59,7 +59,7 @@ func (m machine) staying(args ...string) (out, errOut *said) {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	go func() {
-		done <- cli.Run(ctx, cli.Commands, append(args, "--config", m.config), strings.NewReader(""), out, errOut)
+		done <- cli.Run(ctx, cli.Commands, append(args, "--config", m.config), strings.NewReader(""), false, out, errOut)
 	}()
 	m.t.Cleanup(func() {
 		stop()
@@ -1181,7 +1181,7 @@ func Test_client_model_server_finishes_calls_when_input_ends(t *testing.T) {
 	var out, errOut said
 	done := make(chan int, 1)
 	go func() {
-		done <- cli.Run(context.Background(), cli.Commands, []string{"mcp", "--allow", "test", "--config", m.config}, in, &out, &errOut)
+		done <- cli.Run(context.Background(), cli.Commands, []string{"mcp", "--allow", "test", "--config", m.config}, in, false, &out, &errOut)
 	}()
 	call := func(id int, args ...string) {
 		line, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": "tools/call",
@@ -1244,7 +1244,7 @@ func Test_client_model_server_answers_beside_a_call_that_stays(t *testing.T) {
 	var out, errOut said
 	done := make(chan int, 1)
 	go func() {
-		done <- cli.Run(context.Background(), cli.Commands, []string{"mcp", "--allow", "run show", "--config", m.config}, in, &out, &errOut)
+		done <- cli.Run(context.Background(), cli.Commands, []string{"mcp", "--allow", "run show", "--config", m.config}, in, false, &out, &errOut)
 	}()
 	send := func(v map[string]any) {
 		line, _ := json.Marshal(v)

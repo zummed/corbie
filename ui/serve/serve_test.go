@@ -29,7 +29,7 @@ import (
 func corbie(t *testing.T, stdin string, args ...string) string {
 	t.Helper()
 	var out, said bytes.Buffer
-	if status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(stdin), &out, &said); status != 0 {
+	if status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(stdin), false, &out, &said); status != 0 {
 		t.Fatalf("corbie %s: %s%s", strings.Join(args, " "), said.String(), out.String())
 	}
 	return out.String()

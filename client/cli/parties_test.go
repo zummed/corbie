@@ -24,7 +24,7 @@ func TestAGroupOfCommandsPrintsItsCommands(t *testing.T) {
 		for _, asked := range [][]string{nil, {"--help"}} {
 			args := append(strings.Fields(group), asked...)
 			var out, said bytes.Buffer
-			status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(""), &out, &said)
+			status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(""), false, &out, &said)
 			if status != 0 || said.Len() != 0 {
 				t.Errorf("corbie %s ended %d and said %q", strings.Join(args, " "), status, said.String())
 			}
@@ -59,7 +59,7 @@ func TestAGroupOfCommandsPrintsItsCommands(t *testing.T) {
 	}
 	// A word that begins no command is a mistake all the same.
 	var out, said bytes.Buffer
-	if status := cli.Run(context.Background(), cli.Commands, []string{"frobnicate", "--help"}, strings.NewReader(""), &out, &said); status != 2 || !strings.Contains(said.String(), "is not a command") {
+	if status := cli.Run(context.Background(), cli.Commands, []string{"frobnicate", "--help"}, strings.NewReader(""), false, &out, &said); status != 2 || !strings.Contains(said.String(), "is not a command") {
 		t.Errorf("corbie frobnicate --help ended %d and said %q", status, said.String())
 	}
 }

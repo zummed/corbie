@@ -378,25 +378,40 @@ func cmdTest(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	// At a terminal, a person answers each ticket the runs wait on.
-	var answer func(context.Context, []client.Ticket) error
-	if e.typed != nil && !e.json {
-		answer = e.answerTyped(local.Client)
+	var tell func(client.Entry)
+	if s.watch {
+		tell = e.entryOnce()
 	}
-	moving, stop := local.WhileMoving(e.ctx, answer)
-	defer stop()
-	r, err := e.wait(moving, local.Client, id, s.watch)
-	if err != nil {
-		return err
-	}
-	// A run that has not ended, and was not cut short by the person, waits
-	// on what nothing can move, or the look at the store failed.
-	still := false
-	if cause := context.Cause(moving); cause != nil && !r.HasEnded() && e.ctx.Err() == nil {
-		if !errors.Is(cause, client.ErrStill) {
-			return cause
+	// At a terminal, a person answers a ticket each time nothing else can
+	// move the runs, and the runs go on.
+	var r *client.Run
+	var still bool
+	for {
+		if r, still, err = e.untilStill(local, id, tell); err != nil {
+			return err
 		}
-		still = true
+		if !still || !e.terminal || e.json {
+			break
+		}
+		tickets, err := local.Unanswered(e.ctx)
+		if err != nil {
+			return err
+		}
+		if len(tickets) == 0 {
+			break
+		}
+		typed, err := e.answerTicket(local.Client, tickets[0])
+		if e.ctx.Err() != nil {
+			// Cut short by the person: the run is printed as it stands.
+			still = false
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if !typed {
+			break
+		}
 	}
 	stopped, err := local.Stopped(context.WithoutCancel(e.ctx), tree, id, still)
 	if err != nil {
@@ -418,33 +433,53 @@ func cmdTest(e *Env, args []string) error {
 	return nil
 }
 
-// answerTyped asks the person at the terminal for the answer of each ticket,
-// read as corbie run reply reads it, and replies with it as the run's
-// client. A refused reply is printed, and fails the command.
-func (e *Env) answerTyped(c *client.Client) func(context.Context, []client.Ticket) error {
-	return func(ctx context.Context, tickets []client.Ticket) error {
-		for _, t := range tickets {
-			_, _ = fmt.Fprintf(e.Err, "the run %s waits on the ticket %s; its answer, as JSON or text: ", t.Run, t.Name)
-			line, err := e.typed(ctx)
-			if err != nil {
-				_, _ = fmt.Fprintln(e.Err)
-				return fmt.Errorf("read the answer to the ticket %s: %w", t.Name, err)
-			}
-			// An empty line answers with no value.
-			var answer any
-			if line != "" {
-				answer = value([]string{line}, 0)
-			}
-			sent, err := c.Reply(ctx, t.Run, t.Value, answer, 0)
-			if err != nil {
-				return err
-			}
-			if _, err := e.taken(sent, 0, receiptOf); err != nil {
-				return err
-			}
-		}
-		return nil
+// untilStill waits for a run while anything can move the runs, following
+// its record with tell where given, and says whether nothing can move them.
+func (e *Env) untilStill(local *client.Local, id string, tell func(client.Entry)) (*client.Run, bool, error) {
+	moving, stop := local.WhileMoving(e.ctx)
+	defer stop()
+	r, err := e.wait(moving, local.Client, id, tell)
+	if err != nil {
+		return nil, false, err
 	}
+	// A run that has not ended, and was not cut short by the person, waits
+	// on what nothing can move, or the look at the store failed.
+	cause := context.Cause(moving)
+	if cause == nil || r.HasEnded() || e.ctx.Err() != nil {
+		return r, false, nil
+	}
+	if !errors.Is(cause, client.ErrStill) {
+		return nil, false, cause
+	}
+	return r, true, nil
+}
+
+// answerTicket asks the person at the terminal for a ticket's answer, read
+// as corbie run reply reads it, and replies with it. It gives false once
+// nothing more can be typed. A refused reply is printed, and fails the
+// command.
+func (e *Env) answerTicket(c *client.Client, t client.Ticket) (bool, error) {
+	_, _ = fmt.Fprintf(e.Err, "The run %s waits on the ticket %s. Type its answer, as JSON or text: ", t.Run, t.Name)
+	line, err := e.typedLine(false)
+	switch {
+	case errors.Is(err, io.EOF):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	// An empty line answers with no value.
+	var answer any
+	if line != "" {
+		answer = value([]string{line}, 0)
+	}
+	sent, err := c.Reply(e.ctx, t.Run, t.Value, answer, 0)
+	if err != nil {
+		return false, err
+	}
+	if _, err := e.taken(sent, 0, receiptOf); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // recordIn reads a directory as a tree, as a submit with no --at reads it,
@@ -1068,7 +1103,11 @@ func (e *Env) checkMachines(names []string) error {
 // way if asked to. A command that waits for a run fails on a run that
 // ended badly.
 func (e *Env) await(c *client.Client, id string, watch, script bool) error {
-	r, err := e.wait(e.ctx, c, id, watch)
+	var tell func(client.Entry)
+	if watch {
+		tell = e.entry
+	}
+	r, err := e.wait(e.ctx, c, id, tell)
 	if err != nil {
 		return err
 	}
@@ -1084,12 +1123,25 @@ func (e *Env) await(c *client.Client, id string, watch, script bool) error {
 }
 
 // wait stays until a run ends, or the context does, and gives the run as it
-// stands, following its record on the way if asked to.
-func (e *Env) wait(ctx context.Context, c *client.Client, id string, watch bool) (*client.Run, error) {
-	if watch {
-		return c.Follow(ctx, id, interval, func(entry client.Entry) { e.entry(entry) })
+// stands, giving each entry of its record to tell on the way where given.
+func (e *Env) wait(ctx context.Context, c *client.Client, id string, tell func(client.Entry)) (*client.Run, error) {
+	if tell != nil {
+		return c.Follow(ctx, id, interval, tell)
 	}
 	return c.Wait(ctx, id, interval)
+}
+
+// entryOnce gives what prints each entry of a record once, however often
+// the record is followed.
+func (e *Env) entryOnce() func(client.Entry) {
+	printed := map[string]bool{}
+	return func(entry client.Entry) {
+		key := fmt.Sprint(entry.ID, entry.Step, entry.Job, entry.Name, entry.Time.UnixNano())
+		if !printed[key] {
+			printed[key] = true
+			e.entry(entry)
+		}
+	}
 }
 
 // printTested prints the run corbie test ran and, after it, the others it

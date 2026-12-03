@@ -29,7 +29,7 @@ import (
 func corbie(t *testing.T, stdin string, args ...string) string {
 	t.Helper()
 	var out, said bytes.Buffer
-	if status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(stdin), &out, &said); status != 0 {
+	if status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(stdin), false, &out, &said); status != 0 {
 		t.Fatalf("corbie %s: %s%s", strings.Join(args, " "), said.String(), out.String())
 	}
 	return out.String()
@@ -345,7 +345,7 @@ func Test_ui_controller_check_runs_corbie_check(t *testing.T) {
 	command := func(ctx context.Context, c page.Call) page.Answer {
 		args := append(append(append(append([]string{}, c.Words...), c.Args...), c.Flags...), "--json", "--config", config, "--wait", "1s")
 		var out, said bytes.Buffer
-		status := cli.Run(ctx, cli.Commands, args, strings.NewReader(c.Stdin), &out, &said)
+		status := cli.Run(ctx, cli.Commands, args, strings.NewReader(c.Stdin), false, &out, &said)
 		return page.Answer{Status: status, Out: out.String(), Said: said.String()}
 	}
 	h := New(Config{Controller: ctl, Store: s, Command: command, Interval: time.Second, Changed: (&signal{}).next})

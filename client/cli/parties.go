@@ -23,7 +23,6 @@ import (
 	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
-	"golang.org/x/term"
 )
 
 // ceiling reads a ceiling as it is given on a command line. --ceiling sets
@@ -1269,41 +1268,18 @@ func secretFromEnv(name string) (string, error) {
 // what is typed. Without a terminal it is a mistake, which says what reads
 // the value otherwise.
 func secretTyped(e *Env, name, otherwise string) (string, error) {
-	in, ok := e.In.(*os.File)
-	if !ok || !term.IsTerminal(int(in.Fd())) {
+	if !e.terminal {
 		return "", Mistake("the secret %q is typed at a terminal, and there is none: %s", name, otherwise)
 	}
-	fd := int(in.Fd())
-	state, err := term.GetState(fd)
-	if err != nil {
-		return "", err
-	}
-	type line struct {
-		typed []byte
-		err   error
-	}
-	read := make(chan line, 1)
 	_, _ = fmt.Fprintf(e.Err, "%s: ", name)
-	go func() {
-		typed, err := term.ReadPassword(fd)
-		read <- line{typed, err}
-	}()
-	// An interrupt ends the command at once, with the terminal as it was.
-	var got line
-	select {
-	case got = <-read:
-	case <-e.ctx.Done():
-		got.err = e.ctx.Err()
-		_ = term.Restore(fd, state)
-	}
-	_, _ = fmt.Fprintln(e.Err)
+	typed, err := e.typedLine(true)
 	switch {
-	case got.err != nil:
-		return "", got.err
-	case len(got.typed) == 0:
+	case err != nil:
+		return "", err
+	case typed == "":
 		return "", Mistake("nothing was typed for the secret %q", name)
 	}
-	return string(got.typed), nil
+	return typed, nil
 }
 
 func cmdSecretRemove(e *Env, args []string) error {

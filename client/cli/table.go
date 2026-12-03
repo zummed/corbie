@@ -267,9 +267,11 @@ each send not delivered and each ticket a run waits on. It waits on a
 recurring timer until it is stopped, and a test file checks such a run with
 expect: { status: running }.
 
-At a terminal, and without --json, it asks instead for the answer of each
-ticket a run waits on, read as corbie run reply reads it: JSON or text, and
-an empty line for no value. It replies, and goes on.
+At a terminal, and without --json, it asks for a ticket's answer when nothing
+else can move the runs, replies with it, and goes on. It reads the answer as
+JSON where it parses and as text otherwise, as corbie run reply does, and an
+empty line answers with no value. Once standard input ends, it stops as it
+does without a terminal.
 
 Beside the run, it prints each other run that failed, and each run the
 submit or a send started at a singleton or keyed location. With --json it

@@ -72,7 +72,7 @@ func (m machine) runFor(limit time.Duration, stdin string, args ...string) (int,
 	ctx, cancel := context.WithCancel(context.Background())
 	defer time.AfterFunc(limit, cancel).Stop()
 	defer cancel()
-	status := cli.Run(ctx, cli.Commands, full, strings.NewReader(stdin), &out, &said)
+	status := cli.Run(ctx, cli.Commands, full, strings.NewReader(stdin), false, &out, &said)
 	return status, out.String(), said.String()
 }
 
@@ -230,7 +230,7 @@ func TestInitRunSubmitStart(t *testing.T) {
 		ctx, stop = context.WithCancel(context.Background())
 		go func() {
 			var out, said bytes.Buffer
-			roles <- cli.Run(ctx, cli.Commands, []string{"start", "controller", "--interval", "200ms", "runner", "--interval", "200ms", "--config", m.config}, strings.NewReader(""), &out, &said)
+			roles <- cli.Run(ctx, cli.Commands, []string{"start", "controller", "--interval", "200ms", "runner", "--interval", "200ms", "--config", m.config}, strings.NewReader(""), false, &out, &said)
 		}()
 	}
 	start()
@@ -681,7 +681,7 @@ func TestViewerNeedsNoIdentity(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		var out, said bytes.Buffer
-		done <- cli.Run(ctx, cli.Commands, []string{"start", "controller", "--interval", "100ms", "runner", "--interval", "100ms", "--config", m.config}, strings.NewReader(""), &out, &said)
+		done <- cli.Run(ctx, cli.Commands, []string{"start", "controller", "--interval", "100ms", "runner", "--interval", "100ms", "--config", m.config}, strings.NewReader(""), false, &out, &said)
 	}()
 	id := strings.TrimSpace(m.ok("", "run", "start", m.recorded(filepath.Join(dir, "hello.yaml")), "--input", `{"name": "x"}`))
 	m.ok("", "run", "show", id, "--wait")
@@ -936,7 +936,7 @@ func Test_client_test_ends_when_nothing_can_send(t *testing.T) {
 	})
 	began := time.Now()
 	status, out, said := m.run("", "test", filepath.Join(ask, "ask.yaml"))
-	ticket := regexp.MustCompile(`\n  the run \S+ waits on the ticket verdict: corbie test asks for its answer at a terminal, and a test file gives it with reply: verdict\n`)
+	ticket := regexp.MustCompile(`\n  the run \S+ waits on the ticket verdict: without --json, corbie test asks for its answer at a terminal, and a test file gives it with reply: verdict\n`)
 	if status != 1 || !strings.Contains(out, "  running  statechart ask") || !strings.Contains(said, waits) || !ticket.MatchString(said) || time.Since(began) > 10*time.Second {
 		t.Fatalf("a chart waiting on a ticket ended %d after %s: %s%s", status, time.Since(began), out, said)
 	}
@@ -975,20 +975,24 @@ func (m machine) typed(lines string, args ...string) (int, string, string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer time.AfterFunc(30*time.Second, cancel).Stop()
 	defer cancel()
-	status := cli.Run(ctx, cli.Commands, append(args, "--config", m.config), cli.Terminal{Reader: strings.NewReader(lines)}, &out, &said)
+	status := cli.Run(ctx, cli.Commands, append(args, "--config", m.config), strings.NewReader(lines), true, &out, &said)
 	return status, out.String(), said.String()
 }
 
-// At a terminal, corbie test asks for the answer of each ticket a run waits
-// on once nothing else can move its runs, replies with it, and goes on.
+// At a terminal, corbie test asks for the answer of a ticket a run waits on
+// once nothing else can move its runs, replies with it, and goes on. It asks
+// for one ticket at a time.
 func Test_client_test_asks_at_a_terminal(t *testing.T) {
 	m := machine{t, t.TempDir()}
+	const waits = "each run still running waits on an event that nothing in this process sends"
 	dir := files(t, map[string]string{
-		"ask.yaml":   "statechart: ask\ninitial: waiting\nstates:\n  waiting:\n    ticket: verdict\n    on: { verdict: finished }\n  finished: { end: done, output: \"${event.data}\" }\n",
-		"twice.yaml": "statechart: twice\ninitial: first\nstates:\n  first:\n    ticket: one\n    on: { one: second }\n  second:\n    ticket: two\n    on: { two: finished }\n  finished: { end: done, output: \"${event.data ?? 'none'}\" }\n",
+		"ask.yaml":    "statechart: ask\ninitial: waiting\nstates:\n  waiting:\n    ticket: verdict\n    on: { verdict: finished }\n  finished: { end: done, output: \"${event.data}\" }\n",
+		"twice.yaml":  "statechart: twice\ninitial: first\nstates:\n  first:\n    ticket: one\n    on: { one: second }\n  second:\n    ticket: two\n    on: { two: finished }\n  finished: { end: done, output: \"${event.data ?? 'none'}\" }\n",
+		"parent.yaml": "statechart: parent\ninitial: waiting\nstates:\n  waiting:\n    ticket: a\n    job: { machine: ./child.yaml }\n    on: { a: finished }\n  finished: { end: done }\n",
+		"child.yaml":  "statechart: child\ninitial: waiting\nstates:\n  waiting:\n    ticket: b\n    on: { b: finished }\n  finished: { end: done }\n",
 	})
 	asked := func(ticket string) *regexp.Regexp {
-		return regexp.MustCompile(`the run \S+ waits on the ticket ` + ticket + `; its answer, as JSON or text: `)
+		return regexp.MustCompile(`The run \S+ waits on the ticket ` + ticket + `\. Type its answer, as JSON or text: `)
 	}
 	status, out, said := m.typed("{\"ok\": true}\n", "test", filepath.Join(dir, "ask.yaml"))
 	if status != 0 || !strings.Contains(out, "  done  statechart ask") || !strings.Contains(out, `output: {"ok":true}`) || len(asked("verdict").FindAllString(said, -1)) != 1 {
@@ -1000,6 +1004,29 @@ func Test_client_test_asks_at_a_terminal(t *testing.T) {
 	if status != 0 || !strings.Contains(out, "  done  statechart twice") || !strings.Contains(out, "  output: \"none\"\n") ||
 		!asked("one").MatchString(said) || !asked("two").MatchString(said) || strings.Index(said, "ticket one") > strings.Index(said, "ticket two") {
 		t.Fatalf("a chart waiting on two tickets ended %d: %s%s", status, out, said)
+	}
+	// Once nothing more can be typed, it stops as without a terminal.
+	status, out, said = m.typed("yes\n", "test", filepath.Join(dir, "twice.yaml"))
+	stops := regexp.MustCompile(waits + `\n  the run \S+ waits on the ticket two: without --json, corbie test asks for its answer at a terminal, and a test file gives it with reply: two\n`)
+	if status != 1 || !strings.Contains(out, "  running  statechart twice") || !asked("two").MatchString(said) || !stops.MatchString(said) {
+		t.Fatalf("a chart whose second ticket had no answer ended %d: %s%s", status, out, said)
+	}
+	// An answer that ends the parent cancels the child, whose ticket is not
+	// asked for.
+	status, out, said = m.typed("yes\n", "test", filepath.Join(dir, "parent.yaml"))
+	if status != 0 || !strings.Contains(out, "  done  statechart parent") || !asked("a").MatchString(said) || strings.Contains(said, "ticket b") {
+		t.Fatalf("a parent whose answer ended it ended %d: %s%s", status, out, said)
+	}
+	// With --watch, each entry of the record is printed once.
+	status, out, said = m.typed("{}\n", "test", filepath.Join(dir, "ask.yaml"), "--watch")
+	lines := strings.Split(out, "\n")
+	if status != 0 || !strings.Contains(out, "step 1") || !strings.Contains(out, "step 2") {
+		t.Fatalf("a chart followed at a terminal ended %d: %s%s", status, out, said)
+	}
+	for i, line := range lines {
+		if line != "" && slices.Contains(lines[i+1:], line) {
+			t.Fatalf("a chart followed at a terminal printed %q twice: %s", line, out)
+		}
 	}
 }
 

@@ -17,7 +17,7 @@ func (m machine) stays(args ...string) (*said, func()) {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	go func() {
-		done <- cli.Run(ctx, cli.Commands, append(args, "--config", m.config), strings.NewReader(""), out, errOut)
+		done <- cli.Run(ctx, cli.Commands, append(args, "--config", m.config), strings.NewReader(""), false, out, errOut)
 	}()
 	stopped := false
 	end := func() {

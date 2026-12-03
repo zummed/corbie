@@ -43,7 +43,7 @@ func kept(t *testing.T, dir, name string) string {
 
 func corbie(stdin string, args ...string) (int, string, string) {
 	var out, said bytes.Buffer
-	status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(stdin), &out, &said)
+	status := cli.Run(context.Background(), cli.Commands, args, strings.NewReader(stdin), false, &out, &said)
 	return status, out.String(), said.String()
 }
 
@@ -152,7 +152,7 @@ sleep 30 >/dev/null 2>&1 & wait`)
 	out, errOut := &said{}, &said{}
 	done := make(chan int, 1)
 	go func() {
-		done <- cli.Run(ctx, cli.Commands, []string{"start", "controller", "--interval", "20ms", "runner", "--interval", "20ms", "frob", "--config", m.config}, strings.NewReader(""), out, errOut)
+		done <- cli.Run(ctx, cli.Commands, []string{"start", "controller", "--interval", "20ms", "runner", "--interval", "20ms", "frob", "--config", m.config}, strings.NewReader(""), false, out, errOut)
 	}()
 	until(t, "the program's line", func() bool { return strings.Contains(out.String(), "frob: up\n") })
 	stop()
@@ -174,7 +174,9 @@ sleep 30 >/dev/null 2>&1 & wait`)
 	defer stop()
 	out, errOut := &said{}, &said{}
 	done := make(chan int, 1)
-	go func() { done <- cli.Run(ctx, cli.Commands, []string{"frob"}, strings.NewReader(""), out, errOut) }()
+	go func() {
+		done <- cli.Run(ctx, cli.Commands, []string{"frob"}, strings.NewReader(""), false, out, errOut)
+	}()
 	until(t, "the program's line", func() bool { return strings.Contains(out.String(), "frob: up\n") })
 	stop()
 	if status := <-done; status != 0 {

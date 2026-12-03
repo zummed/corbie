@@ -385,7 +385,7 @@ corbie test: each run still running waits on an event that nothing in this proce
   asker.yaml ran alone: give --in, the directory of the tree it is in
 ```
 
-At a terminal, once nothing but a ticket's answer can move its runs, `corbie test` asks for the answer of each ticket a run waits on. It reads a line as `corbie run reply` reads its value, JSON or text, and an empty line answers with no value. It replies, waits for the receipt, and goes on:
+At a terminal, and without `--json`, `corbie test` asks for a ticket's answer when nothing else can move its runs, replies with it, waits for the receipt, and goes on. It reads the answer as JSON where it parses and as text otherwise, as `corbie run reply` does, and an empty line answers with no value. It asks for one ticket at a time, since an earlier answer can end a run or move it out of the state that issued a ticket:
 
 ```yaml
 statechart: ask
@@ -400,19 +400,19 @@ states:
 
 ```
 $ corbie test ask.yaml
-the run client/… waits on the ticket verdict; its answer, as JSON or text: {"ok": true}
+The run client/… waits on the ticket verdict. Type its answer, as JSON or text: {"ok": true}
 client/…  done  statechart ask  step 2
   at: /ask
   output: {"ok":true}
 ```
 
-Without a terminal, or with `--json`, it asks nothing, and a chart that waits on a ticket stops the same way:
+Without a terminal, with `--json`, or once standard input ends, a chart that waits on a ticket stops the same way:
 
 ```
 $ corbie test ask.yaml < /dev/null
 …
 corbie test: each run still running waits on an event that nothing in this process sends
-  the run client/… waits on the ticket verdict: corbie test asks for its answer at a terminal, and a test file gives it with reply: verdict
+  the run client/… waits on the ticket verdict: without --json, corbie test asks for its answer at a terminal, and a test file gives it with reply: verdict
 ```
 
 Beside the run it started, `corbie test` prints each other run of its store that failed, and each run the submit or a send started at a singleton or keyed location, as the store holds them when it stops. With `--json` it prints one value, its run, with those runs as `others`.

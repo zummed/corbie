@@ -87,15 +87,18 @@ prints the run, as before. A Go program reads each as a `client.RunReceipt`.
   `no run of this client's is running at <location>` on standard error, and
   with `--json` prints `[]`.
 
-At a terminal, `corbie test` asks for the answer of each ticket a run waits
-on, replies with it and goes on. Without a terminal, or with `--json`, it
-stops and fails when a run waits on a ticket. It waited until it was stopped.
+At a terminal, and without `--json`, `corbie test` asks for a ticket's answer
+when nothing else can move its runs, replies with it, and goes on. Without a
+terminal, with `--json`, or once standard input ends, it stops and fails
+when a run waits on a ticket. It waited until it was stopped.
 
 - Below the line that each run still running waits on an event, `corbie
-  test` prints `the run <id> waits on the ticket <name>: corbie test asks for
-  its answer at a terminal, and a test file gives it with reply: <name>`.
-- `client.Local.WhileMoving` takes a function that answers the tickets the
-  runs wait on, or nil.
+  test` prints `the run <id> waits on the ticket <name>: without --json,
+  corbie test asks for its answer at a terminal, and a test file gives it
+  with reply: <name>`.
+- `cli.Run` takes, after standard input, whether it is a terminal a person
+  types at.
+- `client.Local.Unanswered` gives each ticket a running run waits on.
 - `client.Local.Still` is gone. `Local.Idle` is the one rule for when nothing
   but a message can move any run, and a run that waits on a ticket is idle.
 - `client.NewTest` gives the `Local` that `corbie test` and a test file run

@@ -168,10 +168,7 @@ var ErrStill = errors.New("each run still running waits on an event that nothing
 
 // WhileMoving gives a context that ends once nothing can move any run, with
 // ErrStill as its cause, or once a look at the store fails, with its error.
-// Where answer is given and nothing but a ticket's answer can move the runs,
-// it is given each ticket a running run waits on, and the runs go on; an
-// error it gives ends the context with that error.
-func (l *Local) WhileMoving(ctx context.Context, answer func(context.Context, []Ticket) error) (context.Context, context.CancelFunc) {
+func (l *Local) WhileMoving(ctx context.Context) (context.Context, context.CancelFunc) {
 	moving, cancel := context.WithCancelCause(ctx)
 	go func() {
 		for {
@@ -180,21 +177,13 @@ func (l *Local) WhileMoving(ctx context.Context, answer func(context.Context, []
 				return
 			case <-time.After(LocalInterval):
 			}
-			idle, err := l.Idle(moving)
-			var tickets []Ticket
-			if err == nil && idle && answer != nil {
-				tickets, err = l.waitedOn(moving)
-			}
-			if err == nil && len(tickets) > 0 {
-				err = answer(moving, tickets)
-			}
-			switch {
+			switch idle, err := l.Idle(moving); {
 			case moving.Err() != nil:
 				return
 			case err != nil:
 				cancel(err)
 				return
-			case idle && len(tickets) == 0:
+			case idle:
 				cancel(ErrStill)
 				return
 			}
@@ -209,8 +198,8 @@ type Ticket struct {
 	Run, Name, Value string
 }
 
-// waitedOn gives each ticket a running run waits on.
-func (l *Local) waitedOn(ctx context.Context) ([]Ticket, error) {
+// Unanswered gives each ticket a running run waits on.
+func (l *Local) Unanswered(ctx context.Context) ([]Ticket, error) {
 	runs, err := l.List(ctx, Filter{Status: run.Running})
 	if err != nil {
 		return nil, err
@@ -278,13 +267,12 @@ func (l *Local) Stopped(ctx context.Context, tree *Tree, id string, still bool) 
 	if s.Why, s.SentInTree, err = l.notDeliveredLines(ctx, tree.Prefix); err != nil {
 		return Stopped{}, err
 	}
-	for _, r := range runs {
-		if r.Status != run.Running {
-			continue
-		}
-		for _, ticket := range r.Tickets {
-			s.Why = append(s.Why, fmt.Sprintf("the run %s waits on the ticket %s: corbie test asks for its answer at a terminal, and a test file gives it with reply: %s", r.ID, ticket, ticket))
-		}
+	tickets, err := l.Unanswered(ctx)
+	if err != nil {
+		return Stopped{}, err
+	}
+	for _, t := range tickets {
+		s.Why = append(s.Why, fmt.Sprintf("the run %s waits on the ticket %s: without --json, corbie test asks for its answer at a terminal, and a test file gives it with reply: %s", t.Run, t.Name, t.Name))
 	}
 	return s, nil
 }

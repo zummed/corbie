@@ -205,7 +205,7 @@ func (e *Env) call(ctx context.Context, t table, name string, arguments map[stri
 		}
 		cmd, _ := t.find([]string{"manual"})
 		var out, errOut bytes.Buffer
-		status := t.do(ctx, cmd, strings.Fields(page), strings.NewReader(""), &out, &errOut)
+		status := t.do(ctx, cmd, strings.Fields(page), strings.NewReader(""), false, &out, &errOut)
 		return out.String() + errOut.String(), status != 0
 	case "corbie":
 		given, _ := arguments["args"].([]any)
@@ -307,7 +307,7 @@ func (t table) call(ctx context.Context, words []string, config, store string, m
 	if store != "" {
 		line = append(line, "--store", store)
 	}
-	return t.do(ctx, cmd, append(line, rest...), in, out, errOut), nil
+	return t.do(ctx, cmd, append(line, rest...), in, false, out, errOut), nil
 }
 
 // namesConfigOrStore says whether a command line names a config, a store

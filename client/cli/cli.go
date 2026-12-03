@@ -105,9 +105,10 @@ type Env struct {
 	via string
 	// asked holds every store's address the command went to.
 	asked []string
-	// typed reads a line a person types at standard input, without its
-	// end: nil where standard input is no terminal.
-	typed func(context.Context) (string, error)
+	// terminal says that standard input is a terminal a person types at,
+	// and lines reads it a line at a time.
+	terminal bool
+	lines    *bufio.Reader
 
 	// For the gateway, and for the manual in a browser.
 	listen    string
@@ -155,7 +156,13 @@ var errRunFailed = errors.New("the run did not end well")
 func Main(args []string, in io.Reader, out, errOut io.Writer, more ...Command) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return Run(ctx, slices.Concat(Commands, more), args, in, out, errOut)
+	return Run(ctx, slices.Concat(Commands, more), args, in, isTerminal(in), out, errOut)
+}
+
+// isTerminal says whether standard input is a terminal a person types at.
+func isTerminal(in io.Reader) bool {
+	f, ok := in.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
 }
 
 // Program runs the command line of a program that corbie <name> runs,
@@ -171,7 +178,7 @@ func Program(name string, commands []Command, args []string, in io.Reader, out, 
 	t := table{name: "corbie " + name, commands: append(slices.Clip(commands), forPrograms(name)...)}
 	args = t.hoist(args)
 	if cmd, rest := t.find(args); cmd != nil {
-		return t.do(ctx, cmd, rest, in, out, errOut)
+		return t.do(ctx, cmd, rest, in, isTerminal(in), out, errOut)
 	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 		_, _ = fmt.Fprint(out, t.groupHelp(""))
@@ -182,7 +189,8 @@ func Program(name string, commands []Command, args []string, in io.Reader, out, 
 }
 
 // Run is Main under a context, with the binary's table of commands.
-func Run(ctx context.Context, commands []Command, args []string, in io.Reader, out, errOut io.Writer) int {
+// terminal says that standard input is a terminal a person types at.
+func Run(ctx context.Context, commands []Command, args []string, in io.Reader, terminal bool, out, errOut io.Writer) int {
 	t := own(commands)
 	args = t.hoist(args)
 	cmd, rest := t.find(args)
@@ -220,7 +228,7 @@ func Run(ctx context.Context, commands []Command, args []string, in io.Reader, o
 		_, _ = fmt.Fprintf(errOut, "corbie: %q is not a command, and no program corbie-%s is on PATH.\n\ncorbie --help lists the commands.\n", strings.Join(group, " "), args[0])
 		return 2
 	}
-	return t.do(ctx, cmd, rest, in, out, errOut)
+	return t.do(ctx, cmd, rest, in, terminal, out, errOut)
 }
 
 // runProgram runs a program on PATH with the arguments after its name,
@@ -344,8 +352,9 @@ func (t table) named(c *Command) string { return strings.TrimSpace(t.name + " " 
 // do runs a command that has been found, with what followed its name, and
 // gives its exit status. A command's result goes to out, and everything
 // said along the way to errOut.
-func (t table) do(ctx context.Context, cmd *Command, rest []string, in io.Reader, out, errOut io.Writer) int {
+func (t table) do(ctx context.Context, cmd *Command, rest []string, in io.Reader, terminal bool, out, errOut io.Writer) int {
 	e := cmd.env(ctx, in, out, errOut)
+	e.terminal = terminal
 	e.table = t
 	named := t.named(cmd)
 	err := cmd.Run(e, rest)
@@ -369,7 +378,7 @@ func (t table) do(ctx context.Context, cmd *Command, rest []string, in io.Reader
 // env gives what a command is run with: where it reads and writes, and the
 // flags every command takes. The command adds its own.
 func (cmd *Command) env(ctx context.Context, in io.Reader, out, errOut io.Writer) *Env {
-	e := &Env{In: in, Out: out, Err: errOut, ctx: ctx, cmd: cmd, typed: typedLines(in)}
+	e := &Env{In: in, Out: out, Err: errOut, ctx: ctx, cmd: cmd}
 	e.Flags = flag.NewFlagSet(cmd.Name, flag.ContinueOnError)
 	e.Flags.SetOutput(io.Discard)
 	e.Flags.StringVar(&e.config, "config", os.Getenv("CORBIE_CONFIG"), "")
@@ -379,45 +388,52 @@ func (cmd *Command) env(ctx context.Context, in io.Reader, out, errOut io.Writer
 	return e
 }
 
-// Terminal is standard input that a person types at. Standard input that is
-// a terminal is read as one; a program that types for a person gives its
-// lines as one.
-type Terminal struct{ io.Reader }
-
-// typedLines gives what reads a line a person types at standard input: nil
-// where standard input is no terminal. A read ends when the context does.
-func typedLines(in io.Reader) func(context.Context) (string, error) {
-	switch t := in.(type) {
-	case Terminal:
-		in = t.Reader
-	case *os.File:
-		if !term.IsTerminal(int(t.Fd())) {
-			return nil
-		}
-	default:
-		return nil
-	}
-	lines := bufio.NewReader(in)
+// typedLine reads a line a person types at the terminal, without its end,
+// and gives io.EOF once nothing more can be typed. A hidden line is not
+// shown as it is typed. An interrupt ends the read at once, with the
+// terminal as it was.
+func (e *Env) typedLine(hidden bool) (string, error) {
 	type line struct {
 		text string
 		err  error
 	}
-	return func(ctx context.Context) (string, error) {
-		read := make(chan line, 1)
-		go func() {
-			text, err := lines.ReadString('\n')
-			read <- line{text, err}
-		}()
-		select {
-		case got := <-read:
-			if got.err != nil && (!errors.Is(got.err, io.EOF) || got.text == "") {
-				return "", got.err
-			}
-			return strings.TrimRight(got.text, "\r\n"), nil
-		case <-ctx.Done():
-			return "", ctx.Err()
+	read := make(chan line, 1)
+	restore := func() {}
+	if f, ok := e.In.(*os.File); ok && hidden {
+		fd := int(f.Fd())
+		state, err := term.GetState(fd)
+		if err != nil {
+			return "", err
 		}
+		restore = func() { _ = term.Restore(fd, state) }
+		go func() {
+			typed, err := term.ReadPassword(fd)
+			read <- line{string(typed), err}
+		}()
+	} else {
+		if e.lines == nil {
+			e.lines = bufio.NewReader(e.In)
+		}
+		go func() {
+			text, err := e.lines.ReadString('\n')
+			if errors.Is(err, io.EOF) && text != "" {
+				err = nil
+			}
+			read <- line{strings.TrimRight(text, "\r\n"), err}
+		}()
 	}
+	var got line
+	select {
+	case got = <-read:
+	case <-e.ctx.Done():
+		got.err = e.ctx.Err()
+		restore()
+	}
+	// The terminal shows the end of a line typed and shown, and of no other.
+	if hidden || got.err != nil {
+		_, _ = fmt.Fprintln(e.Err)
+	}
+	return got.text, got.err
 }
 
 // clean takes a store's address out of an error, wherever the address came

@@ -23,7 +23,7 @@ func Test_ui_controller_in_the_browser(t *testing.T) {
 	command := func(ctx context.Context, c page.Call) page.Answer {
 		args := append(append(append(append([]string{}, c.Words...), c.Args...), c.Flags...), "--json", "--config", config)
 		var out, said bytes.Buffer
-		status := cli.Run(ctx, cli.Commands, args, strings.NewReader(c.Stdin), &out, &said)
+		status := cli.Run(ctx, cli.Commands, args, strings.NewReader(c.Stdin), false, &out, &said)
 		changed.poke()
 		return page.Answer{Status: status, Out: out.String(), Said: said.String()}
 	}

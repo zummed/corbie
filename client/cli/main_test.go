@@ -24,7 +24,7 @@ func Test_client_watch_ends_when_it_cannot_print(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var said strings.Builder
-	status := cli.Run(ctx, cli.Commands, []string{"run", "ls", "--watch", "--config", m.config}, strings.NewReader(""), broken{}, &said)
+	status := cli.Run(ctx, cli.Commands, []string{"run", "ls", "--watch", "--config", m.config}, strings.NewReader(""), false, broken{}, &said)
 	if ctx.Err() != nil || status != 1 || !strings.Contains(said.String(), "the pipe is closed") {
 		t.Errorf("a watch whose output is closed ended %d after %v: %s", status, ctx.Err(), said.String())
 	}

@@ -28,7 +28,7 @@ import (
 // and everything it said.
 func corbie(ctx context.Context, args ...string) (int, string) {
 	var out, said bytes.Buffer
-	status := cli.Run(ctx, cli.Commands, args, strings.NewReader(""), &out, &said)
+	status := cli.Run(ctx, cli.Commands, args, strings.NewReader(""), false, &out, &said)
 	return status, out.String() + said.String()
 }
 
@@ -270,11 +270,11 @@ func TestHostReadsIdentityFromBucket(t *testing.T) {
 	}
 	// The policy printed for the controller lets it read its identity.
 	var out, said bytes.Buffer
-	if status := cli.Run(ctx, cli.Commands, []string{"controller", "policy", "host-controller", "--config", config}, strings.NewReader(""), &out, &said); status != 0 || !strings.Contains(out.String(), `"arn:aws:s3:::bkt/keys/controller/identity"`) || strings.Contains(out.String(), "keys/runner") {
+	if status := cli.Run(ctx, cli.Commands, []string{"controller", "policy", "host-controller", "--config", config}, strings.NewReader(""), false, &out, &said); status != 0 || !strings.Contains(out.String(), `"arn:aws:s3:::bkt/keys/controller/identity"`) || strings.Contains(out.String(), "keys/runner") {
 		t.Fatalf("corbie controller policy ended %d: %s%s", status, out.String(), said.String())
 	}
 	out.Reset()
-	if status := cli.Run(ctx, cli.Commands, []string{"controller", "policy", "host-runner", "--config", config}, strings.NewReader(""), &out, &said); status != 0 || !strings.Contains(out.String(), `"arn:aws:s3:::bkt/keys/runner/identity"`) || strings.Contains(out.String(), "keys/controller") {
+	if status := cli.Run(ctx, cli.Commands, []string{"controller", "policy", "host-runner", "--config", config}, strings.NewReader(""), false, &out, &said); status != 0 || !strings.Contains(out.String(), `"arn:aws:s3:::bkt/keys/runner/identity"`) || strings.Contains(out.String(), "keys/controller") {
 		t.Fatalf("corbie controller policy for the runner ended %d: %s%s", status, out.String(), said.String())
 	}
 }

@@ -285,7 +285,7 @@ func Test_manual_plugin_kinds_match_what_calls_ask_for(t *testing.T) {
 		t.Errorf("no example makes these calls, so what they ask for is not known: %s", strings.Join(never, ", "))
 	}
 	var list bytes.Buffer
-	if status := cli.Run(context.Background(), cli.Commands, []string{"manual"}, strings.NewReader(""), &list, &list); status != 0 {
+	if status := cli.Run(context.Background(), cli.Commands, []string{"manual"}, strings.NewReader(""), false, &list, &list); status != 0 {
 		t.Fatalf("corbie manual ended %d: %s", status, list.String())
 	}
 	for _, page := range manual.Pages() {
@@ -804,7 +804,7 @@ func TestPagesArePlainText(t *testing.T) {
 // said along the way.
 func corbie(in string, args ...string) (status int, out, said string) {
 	var result, along bytes.Buffer
-	status = cli.Run(context.Background(), cli.Commands, args, strings.NewReader(in), &result, &along)
+	status = cli.Run(context.Background(), cli.Commands, args, strings.NewReader(in), false, &result, &along)
 	return status, result.String(), along.String()
 }
 
@@ -928,7 +928,7 @@ func TestBrowserIsGivenThePagesAsPrinted(t *testing.T) {
 	said, saying := io.Pipe()
 	ended := make(chan int, 1)
 	go func() {
-		ended <- cli.Run(ctx, cli.Commands, []string{"manual", "web", "--listen", "127.0.0.1:0"}, strings.NewReader(""), io.Discard, saying)
+		ended <- cli.Run(ctx, cli.Commands, []string{"manual", "web", "--listen", "127.0.0.1:0"}, strings.NewReader(""), false, io.Discard, saying)
 		_ = saying.Close()
 	}()
 	line, _ := bufio.NewReader(said).ReadString('\n')

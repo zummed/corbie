@@ -31,39 +31,40 @@ type Party struct {
 	Controller string
 }
 
-// Act is one thing a party does to a name.
-type Act int
+// Access is one thing a party may do to a name: read, list, add, rewrite or
+// delete.
+type Access int
 
 const (
-	ActRead Act = 1 << iota
-	ActList
-	ActAdd     // write only-if-new
-	ActRewrite // overwrite or write only-if-unchanged
-	ActDelete
+	AccessRead Access = 1 << iota
+	AccessList
+	AccessAdd     // write only-if-new
+	AccessRewrite // overwrite or write only-if-unchanged
+	AccessDelete
 
-	actsAll = ActRead | ActList | ActAdd | ActRewrite | ActDelete
+	accessAll = AccessRead | AccessList | AccessAdd | AccessRewrite | AccessDelete
 )
 
-func (a Act) String() string {
+func (a Access) String() string {
 	switch a {
-	case ActRead:
+	case AccessRead:
 		return "read"
-	case ActList:
+	case AccessList:
 		return "list"
-	case ActAdd:
+	case AccessAdd:
 		return "add"
-	case ActRewrite:
+	case AccessRewrite:
 		return "rewrite"
-	case ActDelete:
+	case AccessDelete:
 		return "delete"
 	}
-	return "act"
+	return "access"
 }
 
-// A grant allows some acts on the names a pattern matches. In a pattern "*"
-// is any one part and a final "**" is any parts at all.
+// A grant allows some kinds of access to the names a pattern matches. In a
+// pattern "*" is any one part and a final "**" is any parts at all.
 type grant struct {
-	acts    Act
+	access  Access
 	pattern string
 }
 
@@ -76,56 +77,56 @@ const anyRun = "*/*"
 // says.
 func (p Party) grants() []grant {
 	c, n := p.Controller, p.Name
-	version := grant{ActRead, VersionName}
+	version := grant{AccessRead, VersionName}
 	switch p.Kind {
 	case Owner:
-		return []grant{{actsAll, "**"}}
+		return []grant{{accessAll, "**"}}
 	case Controller:
 		return []grant{
-			{ActRead | ActAdd, VersionName},
-			{actsAll, n + "/**"},
-			{ActAdd, Message("*", n, "*")},
+			{AccessRead | AccessAdd, VersionName},
+			{accessAll, n + "/**"},
+			{AccessAdd, Message("*", n, "*")},
 		}
 	case Runner:
 		return []grant{
 			version,
-			{ActAdd, Message(c, n, "*")},
-			{ActAdd, Emits(c, anyRun) + "/**"},
-			{ActAdd | ActRead, Blob(c, anyRun, "*")},
-			{actsAll, Inbox(n) + "/**"},
-			{actsAll, TakenList(n) + "/**"},
+			{AccessAdd, Message(c, n, "*")},
+			{AccessAdd, Emits(c, anyRun) + "/**"},
+			{AccessAdd | AccessRead, Blob(c, anyRun, "*")},
+			{accessAll, Inbox(n) + "/**"},
+			{accessAll, TakenList(n) + "/**"},
 		}
 	case Client:
 		return []grant{
 			version,
-			{ActAdd, Message(c, n, "*")},
-			{ActAdd, Upload(c, n, "*", "*")},
-			{ActAdd, Blob(c, n+"/*", "*")},
-			{ActRead | ActList, Receipts(c, n) + "/**"},
-			{ActRead | ActList, Running(c) + "/**"},
-			{ActRead | ActList, Finished(c) + "/**"},
-			{ActRead | ActList, Records(c) + "/**"},
+			{AccessAdd, Message(c, n, "*")},
+			{AccessAdd, Upload(c, n, "*", "*")},
+			{AccessAdd, Blob(c, n+"/*", "*")},
+			{AccessRead | AccessList, Receipts(c, n) + "/**"},
+			{AccessRead | AccessList, Running(c) + "/**"},
+			{AccessRead | AccessList, Finished(c) + "/**"},
+			{AccessRead | AccessList, Records(c) + "/**"},
 		}
 	case Viewer:
 		return []grant{
 			version,
-			{ActRead | ActList, Running(c) + "/**"},
-			{ActRead | ActList, Finished(c) + "/**"},
+			{AccessRead | AccessList, Running(c) + "/**"},
+			{AccessRead | AccessList, Finished(c) + "/**"},
 		}
 	}
 	return []grant{version}
 }
 
-// Allows says whether the party may do act to name. For ActList, name is
+// Allows says whether the party has the access to name. For AccessList, name is
 // the path listed.
-func (p Party) Allows(act Act, name string) bool {
+func (p Party) Allows(access Access, name string) bool {
 	parts := strings.Split(name, "/")
 	for _, g := range p.grants() {
-		if g.acts&act == 0 {
+		if g.access&access == 0 {
 			continue
 		}
 		pattern := strings.Split(g.pattern, "/")
-		if act == ActList {
+		if access == AccessList {
 			if coversPath(pattern, parts) {
 				return true
 			}
@@ -162,23 +163,23 @@ func coversPath(pattern, path []string) bool {
 	return false
 }
 
-// check gives ErrRefused unless the party may do act to name.
-func (p Party) check(act Act, name string) error {
-	if p.Allows(act, name) {
+// check gives ErrRefused unless the party has the access to name.
+func (p Party) check(access Access, name string) error {
+	if p.Allows(access, name) {
 		return nil
 	}
-	return fmt.Errorf("%w to %s %s", ErrRefused, act, name)
+	return fmt.Errorf("%w to %s %s", ErrRefused, access, name)
 }
 
-// actOf is the act a write or delete in the way how is.
-func actOf(how How, deleting bool) Act {
+// accessOf is the access a write or delete in the way how needs.
+func accessOf(how How, deleting bool) Access {
 	switch {
 	case deleting:
-		return ActDelete
+		return AccessDelete
 	case how.kind == onlyIfNew:
-		return ActAdd
+		return AccessAdd
 	}
-	return ActRewrite
+	return AccessRewrite
 }
 
 // held is a store opened as a party: every call is held to that party's row
@@ -195,7 +196,7 @@ func (h held) Read(ctx context.Context, name string) ([]byte, Mark, error) {
 		return nil, None, err
 	}
 	// A name the party may not read holds nothing, as far as it can tell.
-	if !h.p.Allows(ActRead, name) {
+	if !h.p.Allows(AccessRead, name) {
 		return nil, None, nil
 	}
 	return h.s.Read(ctx, name)
@@ -205,14 +206,14 @@ func (h held) ReadPart(ctx context.Context, name string, from, length int64) ([]
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
-	if !h.p.Allows(ActRead, name) {
+	if !h.p.Allows(AccessRead, name) {
 		return nil, nil
 	}
 	return h.s.ReadPart(ctx, name, from, length)
 }
 
 func (h held) Write(ctx context.Context, name string, value io.Reader, how How) (bool, error) {
-	if err := h.may(actOf(how, false), name); err != nil {
+	if err := h.may(accessOf(how, false), name); err != nil {
 		return false, err
 	}
 	return h.s.Write(ctx, name, value, how)
@@ -222,17 +223,17 @@ func (h held) Copy(ctx context.Context, from, to string) (bool, error) {
 	if err := checkName(from); err != nil {
 		return false, err
 	}
-	if err := h.may(ActAdd, to); err != nil {
+	if err := h.may(AccessAdd, to); err != nil {
 		return false, err
 	}
-	if !h.p.Allows(ActRead, from) {
+	if !h.p.Allows(AccessRead, from) {
 		return false, notThere(from)
 	}
 	return h.s.Copy(ctx, from, to)
 }
 
 func (h held) Delete(ctx context.Context, name string, how How) (bool, error) {
-	if err := h.may(ActDelete, name); err != nil {
+	if err := h.may(AccessDelete, name); err != nil {
 		return false, err
 	}
 	return h.s.Delete(ctx, name, how)
@@ -242,19 +243,19 @@ func (h held) List(ctx context.Context, under string, most int) ([]Listed, error
 	if err := checkUnder(under); err != nil {
 		return nil, err
 	}
-	if err := h.p.check(ActList, under); err != nil {
+	if err := h.p.check(AccessList, under); err != nil {
 		return nil, err
 	}
 	return h.s.List(ctx, under, most)
 }
 
-// may says whether the party may do act to name, a name no store takes
+// may says whether the party has the access to name, a name no store takes
 // being said to be that first.
-func (h held) may(act Act, name string) error {
+func (h held) may(access Access, name string) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
-	return h.p.check(act, name)
+	return h.p.check(access, name)
 }
 
 // picking is a store that says a name was written only where a caller
@@ -270,7 +271,7 @@ type picking interface {
 // name it may list and not read.
 func (h held) Notice(under string) (<-chan struct{}, func()) {
 	if s, ok := h.s.(picking); ok {
-		return s.noticeIf(under, func(name string) bool { return h.p.Allows(ActRead, name) })
+		return s.noticeIf(under, func(name string) bool { return h.p.Allows(AccessRead, name) })
 	}
 	return h.s.Notice(under)
 }

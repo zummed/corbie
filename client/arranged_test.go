@@ -39,7 +39,7 @@ type hooked struct {
 	mu sync.Mutex
 	// before is told of each read and each listing: "read" or "list", and
 	// the name. An error it gives is the look's answer.
-	before func(act, name string) error
+	before func(access, name string) error
 	// listed may change what a listing gives.
 	listed func(under string, listed []store.Listed) []store.Listed
 	// silent gives no notices, as a bucket does and as a store does for a
@@ -47,13 +47,13 @@ type hooked struct {
 	silent bool
 }
 
-func (h *hooked) look(act, name string) error {
+func (h *hooked) look(access, name string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.before == nil {
 		return nil
 	}
-	return h.before(act, name)
+	return h.before(access, name)
 }
 
 func (h *hooked) Read(ctx context.Context, name string) ([]byte, store.Mark, error) {

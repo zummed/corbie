@@ -54,7 +54,7 @@ func newWorld(t *testing.T) *world {
 	w.h.mem.Note = func(op store.Op) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		if op.Act != store.ActRead && op.Act != store.ActList && op.Done {
+		if op.Access != store.AccessRead && op.Access != store.AccessList && op.Done {
 			w.changes++
 		}
 		w.ops = append(w.ops, op)

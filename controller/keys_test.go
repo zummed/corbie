@@ -462,7 +462,7 @@ func Test_machine_key_past_its_bound_writes_nothing(t *testing.T) {
 	}
 	for _, op := range w.noted() {
 		if strings.Contains(op.Name, "/+/keys/") {
-			t.Fatalf("an undelivered key led to %s %s", op.Act, op.Name)
+			t.Fatalf("an undelivered key led to %s %s", op.Access, op.Name)
 		}
 	}
 	notes := w.keyNotes(sender)
@@ -1144,10 +1144,10 @@ func Test_controller_send_to_a_key_lists_nothing(t *testing.T) {
 	w.settle()
 	reads := 0
 	for _, op := range w.noted() {
-		if op.Act == store.ActList && op.Name != store.Inbox("ctl") && op.Name != store.Wakes("ctl") {
+		if op.Access == store.AccessList && op.Name != store.Inbox("ctl") && op.Name != store.Wakes("ctl") {
 			t.Fatalf("a pass listed %s", op.Name)
 		}
-		if strings.Contains(op.Name, "/keys/") && op.Act == store.ActRead {
+		if strings.Contains(op.Name, "/keys/") && op.Access == store.AccessRead {
 			reads++
 		}
 	}
@@ -1164,7 +1164,7 @@ func Test_controller_send_to_a_key_lists_nothing(t *testing.T) {
 	w.pass() // one step of the sender takes both
 	lists := 0
 	for _, op := range w.noted() {
-		if op.Act == store.ActList && strings.HasSuffix(op.Name, "/keys") {
+		if op.Access == store.AccessList && strings.HasSuffix(op.Name, "/keys") {
 			lists++
 		}
 	}
@@ -1365,7 +1365,7 @@ func (w *world) sentAgain(ops []store.Op) int {
 	w.t.Helper()
 	again := 0
 	for _, op := range ops {
-		if op.Act == store.ActAdd && op.Done && strings.HasPrefix(op.Name, store.Inbox("ctl")+"/ctl/") && strings.HasSuffix(op.Name, ".send") {
+		if op.Access == store.AccessAdd && op.Done && strings.HasPrefix(op.Name, store.Inbox("ctl")+"/ctl/") && strings.HasSuffix(op.Name, ".send") {
 			if _, err := w.owner.Write(ctx, op.Name, bytes.NewReader(op.Value), store.OnlyIfNew); err != nil {
 				w.t.Fatal(err)
 			}

@@ -53,7 +53,7 @@ func noting(t *testing.T) (delivery.Env, *[]string) {
 	mem.Note = func(op store.Op) {
 		mu.Lock()
 		defer mu.Unlock()
-		if op.Done && (op.Act == store.ActAdd || op.Act == store.ActRewrite) {
+		if op.Done && (op.Access == store.AccessAdd || op.Access == store.AccessRewrite) {
 			written = append(written, op.Name)
 		}
 	}

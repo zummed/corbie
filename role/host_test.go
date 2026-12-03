@@ -281,16 +281,16 @@ func Test_role_copy_frozen_at_every_write_and_thawed_harms_nothing(t *testing.T)
 		frozen.thaw()
 		frozen.wait()
 		for _, op := range w.noted() {
-			if op.Party.Kind != store.Controller || op.Act == store.ActRead || op.Act == store.ActList {
+			if op.Party.Kind != store.Controller || op.Access == store.AccessRead || op.Access == store.AccessList {
 				continue
 			}
-			if op.Act != store.ActDelete && op.How == store.Overwrite {
+			if op.Access != store.AccessDelete && op.How == store.Overwrite {
 				return true, fmt.Sprintf("thawed at write %d, the copy wrote %s whatever was there", k, op.Name)
 			}
-			if strings.Contains(op.Name, "/records/") && op.Act != store.ActDelete && op.Done {
+			if strings.Contains(op.Name, "/records/") && op.Access != store.AccessDelete && op.Done {
 				return true, fmt.Sprintf("thawed at write %d, the copy changed the record: %s", k, op.Name)
 			}
-			if op.Act == store.ActAdd && op.Done {
+			if op.Access == store.AccessAdd && op.Done {
 				anew.Add(1)
 			}
 		}

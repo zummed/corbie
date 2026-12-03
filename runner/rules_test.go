@@ -341,7 +341,7 @@ func Test_runner_result_written_after_all_emits(t *testing.T) {
 	defer w.mu.Unlock()
 	values, told, results := 0, 0, 0
 	for _, op := range w.ops {
-		if op.Act != store.ActAdd || !op.Done {
+		if op.Access != store.AccessAdd || !op.Done {
 			continue
 		}
 		switch {

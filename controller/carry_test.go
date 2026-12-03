@@ -109,7 +109,7 @@ func TestNamesOfWhatAStepAsksForFixedByEntry(t *testing.T) {
 	}
 	wrote := map[string]bool{}
 	for _, op := range w.noted() {
-		if op.Act == store.ActAdd && op.Done {
+		if op.Access == store.AccessAdd && op.Done {
 			wrote[op.Name] = true
 		}
 	}
@@ -128,7 +128,7 @@ func TestNamesOfWhatAStepAsksForFixedByEntry(t *testing.T) {
 	w.pass()
 	found := map[string]bool{}
 	for _, op := range w.noted() {
-		if op.Act == store.ActAdd && !op.Done {
+		if op.Access == store.AccessAdd && !op.Done {
 			found[op.Name] = true
 		}
 	}
@@ -298,7 +298,7 @@ func TestBlobCopiedUpBeforeParentIsTold(t *testing.T) {
 	w.pass()
 	copyAt, toldAt := -1, -1
 	for i, op := range w.noted() {
-		if op.Act != store.ActAdd || !op.Done {
+		if op.Access != store.AccessAdd || !op.Done {
 			continue
 		}
 		if op.Name == copied {
@@ -613,7 +613,7 @@ func TestTwoCopiesSendOneJobToOneRunner(t *testing.T) {
 		w.pass()
 		lost := false
 		for _, op := range w.noted() {
-			lost = lost || op.Name == store.Step("ctl", id, 1) && op.Act == store.ActAdd && !op.Done
+			lost = lost || op.Name == store.Step("ctl", id, 1) && op.Access == store.AccessAdd && !op.Done
 		}
 		if !lost {
 			t.Fatalf("round %d: the first copy's step was not answered \"already there\"", round)

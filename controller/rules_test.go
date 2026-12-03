@@ -224,12 +224,12 @@ func Test_controller_refusal_receipt_written_before_message_deleted(t *testing.T
 	receiptAt, deleteAt := -1, -1
 	w.mu.Lock()
 	for i, op := range w.ops {
-		if op.Done && op.Act == store.ActAdd && op.Name == store.Receipt("ctl", "c1", message) {
+		if op.Done && op.Access == store.AccessAdd && op.Name == store.Receipt("ctl", "c1", message) {
 			receiptAt = i
 		}
 		// The client's event is routed to the run as the controller's own
 		// message, which is refused.
-		if op.Done && op.Act == store.ActDelete && strings.HasSuffix(op.Name, "/inbox/ctl/client.c1."+message) {
+		if op.Done && op.Access == store.AccessDelete && strings.HasSuffix(op.Name, "/inbox/ctl/client.c1."+message) {
 			deleteAt = i
 		}
 	}
@@ -834,7 +834,7 @@ func TestHeadWriteThatFindsAChangeReadsAgain(t *testing.T) {
 	}
 	changed := 0
 	for _, op := range w.noted() {
-		if op.Name == store.RunningHead("ctl", id) && op.Act == store.ActRewrite && !op.Done {
+		if op.Name == store.RunningHead("ctl", id) && op.Access == store.AccessRewrite && !op.Done {
 			changed++
 		}
 	}

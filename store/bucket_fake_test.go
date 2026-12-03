@@ -317,26 +317,26 @@ func (f *fakeS3) allowed(p Party, kind string, r *http.Request, key string) bool
 	name := strings.TrimPrefix(key, f.prefix)
 	switch kind {
 	case fRead, fReadPart:
-		return p.Allows(ActRead, name)
+		return p.Allows(AccessRead, name)
 	case fList:
 		under := strings.TrimPrefix(r.URL.Query().Get("prefix"), f.prefix)
-		return p.Allows(ActList, strings.TrimSuffix(under, "/"))
+		return p.Allows(AccessList, strings.TrimSuffix(under, "/"))
 	case fNew:
-		return p.Allows(ActAdd, name)
+		return p.Allows(AccessAdd, name)
 	case fEnd:
 		if r.Header.Get("If-None-Match") == "*" {
-			return p.Allows(ActAdd, name)
+			return p.Allows(AccessAdd, name)
 		}
-		return p.Allows(ActRewrite, name)
+		return p.Allows(AccessRewrite, name)
 	case fCopy:
-		return p.Allows(ActAdd, name) && p.Allows(ActRead, strings.TrimPrefix(f.source(r), f.prefix))
+		return p.Allows(AccessAdd, name) && p.Allows(AccessRead, strings.TrimPrefix(f.source(r), f.prefix))
 	case fOverwrite, fUnchanged:
-		return p.Allows(ActRewrite, name)
+		return p.Allows(AccessRewrite, name)
 	case fDelete, fDeleteUnchanged:
-		return p.Allows(ActDelete, name)
+		return p.Allows(AccessDelete, name)
 	}
 	// The steps of an upload that put nothing under the name.
-	return p.Allows(ActAdd, name) || p.Allows(ActRewrite, name)
+	return p.Allows(AccessAdd, name) || p.Allows(AccessRewrite, name)
 }
 
 // source is the key a copy is to be made of.

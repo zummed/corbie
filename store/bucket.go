@@ -243,7 +243,7 @@ func (b *bucket) change(ctx context.Context, r request, how How) (bool, error) {
 	case a.status == http.StatusPreconditionFailed:
 		return false, nil
 	case a.status == http.StatusForbidden:
-		return false, fmt.Errorf("%w to %s %s", ErrRefused, actOf(how, deleting), r.name)
+		return false, fmt.Errorf("%w to %s %s", ErrRefused, accessOf(how, deleting), r.name)
 	case a.status == http.StatusNotFound && deleting:
 		return true, nil
 	case a.status == http.StatusNotFound && r.from != "":
@@ -318,7 +318,7 @@ func (b *bucket) step(ctx context.Context, r request) (answer, error) {
 	case err != nil:
 		return a, err
 	case a.status == http.StatusForbidden:
-		return a, fmt.Errorf("%w to %s %s", ErrRefused, ActAdd, r.name)
+		return a, fmt.Errorf("%w to %s %s", ErrRefused, AccessAdd, r.name)
 	case a.status != http.StatusOK:
 		return a, a.unexpected()
 	}
@@ -350,7 +350,7 @@ func (b *bucket) List(ctx context.Context, under string, most int) ([]Listed, er
 		case err != nil:
 			return nil, err
 		case a.status == http.StatusForbidden:
-			return nil, fmt.Errorf("%w to %s %s", ErrRefused, ActList, under)
+			return nil, fmt.Errorf("%w to %s %s", ErrRefused, AccessList, under)
 		case a.status != http.StatusOK:
 			return nil, a.unexpected()
 		}

@@ -267,9 +267,9 @@ func Test_controller_singleton_restart_has_no_overlap(t *testing.T) {
 	ended, began := -1, -1
 	for i, op := range w.noted() {
 		switch {
-		case op.Act == store.ActAdd && op.Done && op.Name == store.FinishedHead("ctl", first):
+		case op.Access == store.AccessAdd && op.Done && op.Name == store.FinishedHead("ctl", first):
 			ended = i
-		case op.Act == store.ActAdd && op.Done && op.Name == store.Step("ctl", second, 1):
+		case op.Access == store.AccessAdd && op.Done && op.Name == store.Step("ctl", second, 1):
 			began = i
 		}
 	}
@@ -297,9 +297,9 @@ func Test_controller_singleton_restart_has_no_overlap(t *testing.T) {
 	ended, began = -1, -1
 	for i, op := range w.noted() {
 		switch {
-		case op.Act == store.ActAdd && op.Done && op.Name == store.FinishedHead("ctl", second):
+		case op.Access == store.AccessAdd && op.Done && op.Name == store.FinishedHead("ctl", second):
 			ended = i
-		case op.Act == store.ActAdd && op.Done && op.Name == store.Step("ctl", third, 1):
+		case op.Access == store.AccessAdd && op.Done && op.Name == store.Step("ctl", third, 1):
 			began = i
 		}
 	}
@@ -812,7 +812,7 @@ func Test_controller_singleton_waits_for_every_run_it_replaces(t *testing.T) {
 	w.noted()
 	w.pass()
 	for _, op := range w.noted() {
-		if op.Party.Kind == store.Controller && op.Act == store.ActList && strings.HasPrefix(op.Name, store.Running("ctl")) {
+		if op.Party.Kind == store.Controller && op.Access == store.AccessList && strings.HasPrefix(op.Name, store.Running("ctl")) {
 			t.Fatalf("with a run it replaces running, the start listed %s", op.Name)
 		}
 	}

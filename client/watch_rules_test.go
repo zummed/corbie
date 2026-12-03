@@ -29,8 +29,8 @@ func Test_run_watch_finds_child_from_earlier_step(t *testing.T) {
 	a.step(kid, 1, run.Running)
 	// The run ends only once the follow has listed the child's steps: by
 	// then the child is being followed from the parent's first step.
-	a.hooked.before = func(act, name string) error {
-		if act == "list" && name == store.Steps("controller", kid) {
+	a.hooked.before = func(access, name string) error {
+		if access == "list" && name == store.Steps("controller", kid) {
 			a.step(kid, 2, run.Done)
 			a.step(root, 4, run.Done)
 		}
@@ -101,15 +101,15 @@ func Test_run_watch_ends_despite_unreadable_child(t *testing.T) {
 	// The readable child ends only at the fourth look at it, well after the
 	// parent has been seen to have ended.
 	looks, past := 0, 0
-	a.hooked.before = func(act, name string) error {
-		if act == "read" && name == store.Step("controller", slow, 2) {
+	a.hooked.before = func(access, name string) error {
+		if access == "read" && name == store.Step("controller", slow, 2) {
 			if looks++; looks == 4 {
 				a.step(slow, 2, run.Cancelled)
 			}
 		}
 		// The sealed child is asked for its first step again, never for one
 		// before it.
-		if act == "read" && name == store.Step("controller", sealed, 0) {
+		if access == "read" && name == store.Step("controller", sealed, 0) {
 			past++
 		}
 		return nil
@@ -136,11 +136,11 @@ func Test_run_watch_ends_despite_unreadable_child(t *testing.T) {
 func unreachable(a *arranged) (failed func() int) {
 	asked := map[string]bool{}
 	count := 0
-	a.hooked.before = func(act, name string) error {
-		if asked[act+" "+name] {
+	a.hooked.before = func(access, name string) error {
+		if asked[access+" "+name] {
 			return nil
 		}
-		asked[act+" "+name] = true
+		asked[access+" "+name] = true
 		count++
 		return fmt.Errorf("%w: no answer", store.ErrUnreachable)
 	}
@@ -184,7 +184,7 @@ func Test_run_watch_store_unreachable_reports_nothing(t *testing.T) {
 	var mu sync.Mutex
 	var updates []client.Update
 	out, failures := false, 0
-	a.hooked.before = func(act, name string) error {
+	a.hooked.before = func(access, name string) error {
 		if out {
 			failures++
 			return fmt.Errorf("%w: no answer", store.ErrUnreachable)
@@ -263,8 +263,8 @@ func Test_run_watch_store_unreachable_reports_nothing(t *testing.T) {
 			}
 			b.hooked.mu.Lock()
 			defer b.hooked.mu.Unlock()
-			b.hooked.before = func(act, name string) error {
-				if act == "read" && name == store.FinishedHead("controller", two) && !turned {
+			b.hooked.before = func(access, name string) error {
+				if access == "read" && name == store.FinishedHead("controller", two) && !turned {
 					turned = true
 					return fmt.Errorf("%w: no answer", store.ErrUnreachable)
 				}
@@ -308,8 +308,8 @@ func Test_store_listed_name_gone_on_read_is_skipped(t *testing.T) {
 		store.Step("controller", long, 5):                     true,
 		store.Emit("controller", long, a.number("work.6"), 1): true,
 	}
-	a.hooked.before = func(act, name string) error {
-		if act == "read" && remove[name] {
+	a.hooked.before = func(access, name string) error {
+		if access == "read" && remove[name] {
 			if _, err := a.owner.Delete(ctx, name, store.Overwrite); err != nil {
 				t.Error(err)
 			}
@@ -443,8 +443,8 @@ func Test_run_watch_reports_run_ended_between_looks(t *testing.T) {
 	before, flash, other := a.named("before"), a.named("flash"), a.named("other")
 	a.head(before, run.Done, 2, "role=out")
 	reads := map[string]int{}
-	a.hooked.before = func(act, name string) error {
-		if act == "read" {
+	a.hooked.before = func(access, name string) error {
+		if access == "read" {
 			reads[name]++
 		}
 		return nil
@@ -512,12 +512,12 @@ func TestFollowListsStepsOnceThenReadsByNumber(t *testing.T) {
 	// The run ends at the fifth look for its fourth step. What is read
 	// after that is the run being shown as it ended, and is not counted.
 	reads, lists, ended := map[string]int{}, 0, false
-	a.hooked.before = func(act, name string) error {
+	a.hooked.before = func(access, name string) error {
 		switch {
 		case ended:
-		case act == "list" && name == store.Steps("controller", id):
+		case access == "list" && name == store.Steps("controller", id):
 			lists++
-		case act == "read" && strings.HasPrefix(name, store.Steps("controller", id)):
+		case access == "read" && strings.HasPrefix(name, store.Steps("controller", id)):
 			if reads[name]++; name == store.Step("controller", id, 4) && reads[name] == 5 {
 				a.step(id, 4, run.Done)
 				a.head(id, run.Done, 4)
@@ -547,10 +547,10 @@ func TestFollowGoesOnPastStepsTrimmedWhileItWasBehind(t *testing.T) {
 	a.step(id, 1, run.Running)
 	a.head(id, run.Running, 1)
 	behind := true
-	a.hooked.before = func(act, name string) error {
+	a.hooked.before = func(access, name string) error {
 		// While the follower was held up after the first step, the run took
 		// three more, and the second and third were trimmed.
-		if act == "read" && name == store.Step("controller", id, 2) && behind {
+		if access == "read" && name == store.Step("controller", id, 2) && behind {
 			behind = false
 			a.step(id, 2, run.Running)
 			a.step(id, 3, run.Running)
@@ -584,9 +584,9 @@ func Test_run_watch_reads_only_heads_that_changed(t *testing.T) {
 	a.head(other, run.Running, 1, "role=in")
 	a.head(ended, run.Done, 2, "role=out")
 	reads, looks := map[string]int{}, 0
-	a.hooked.before = func(act, name string) error {
+	a.hooked.before = func(access, name string) error {
 		switch {
-		case act == "read":
+		case access == "read":
 			reads[name]++
 		case name == store.Running("controller"):
 			looks++
@@ -666,8 +666,8 @@ func TestRunTakenBetweenTwoLooksIsShownFromItsRecord(t *testing.T) {
 		value, err := a.ctl.Write(at, time.Now(), time.Time{}, &run.Receipt{Taken: true}, a.ID.Card)
 		a.put(at, value, err)
 	}
-	a.hooked.before = func(act, name string) error {
-		if act == "read" && name == at {
+	a.hooked.before = func(access, name string) error {
+		if access == "read" && name == at {
 			a.step(id, 1, run.Running, a.job("work"))
 			taken()
 		}
@@ -791,7 +791,7 @@ func TestWatchReturnsAFailureOfALaterLook(t *testing.T) {
 	broken := errors.New("the disk gave an error")
 	listed := make(chan struct{}, 1)
 	fail := false
-	a.hooked.before = func(act, name string) error {
+	a.hooked.before = func(access, name string) error {
 		if fail {
 			return broken
 		}

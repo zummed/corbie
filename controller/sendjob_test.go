@@ -86,7 +86,7 @@ func Test_controller_send_job_is_done_once_written(t *testing.T) {
 	event, result := -1, -1
 	for i, op := range w.noted() {
 		switch {
-		case op.Act != store.ActAdd || !op.Done:
+		case op.Access != store.AccessAdd || !op.Done:
 		case op.Name == store.Message("ctl", "ctl", sent.Message):
 			event = i
 		case op.Name == store.Message("ctl", "ctl", sent.Message+".done"):

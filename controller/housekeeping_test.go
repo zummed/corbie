@@ -245,9 +245,9 @@ func Test_controller_housekeeping_gets_through_all_across_fresh_starts(t *testin
 	for i, op := range w.noted() {
 		switch {
 		case !op.Done:
-		case op.Act == store.ActAdd && op.Name == store.Step("ctl", late, 1):
+		case op.Access == store.AccessAdd && op.Name == store.Step("ctl", late, 1):
 			stepAt = i
-		case op.Act == store.ActDelete && removedAt < 0 && (strings.HasPrefix(op.Name, store.Records("ctl")+"/") || strings.HasPrefix(op.Name, store.Finished("ctl")+"/")):
+		case op.Access == store.AccessDelete && removedAt < 0 && (strings.HasPrefix(op.Name, store.Records("ctl")+"/") || strings.HasPrefix(op.Name, store.Finished("ctl")+"/")):
 			removedAt = i
 		}
 	}
@@ -308,7 +308,7 @@ func Test_controller_housekeeping_gets_through_all_across_fresh_starts(t *testin
 func goesFirst(ops []store.Op, first, then string) error {
 	lastOfFirst, firstOfThen := -1, -1
 	for i, op := range ops {
-		if !op.Done || op.Act != store.ActDelete {
+		if !op.Done || op.Access != store.AccessDelete {
 			continue
 		}
 		switch {

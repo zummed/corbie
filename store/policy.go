@@ -45,19 +45,19 @@ func Policy(p Party, bucket, prefix string, also ...string) (string, error) {
 			return "", err
 		}
 		pattern = prefix + pattern
-		if g.acts&ActRead != 0 {
+		if g.access&AccessRead != 0 {
 			read = append(read, arn+"/"+pattern)
 		}
 		switch {
-		case g.acts&ActRewrite != 0:
+		case g.access&AccessRewrite != 0:
 			rewrite = append(rewrite, arn+"/"+pattern)
-		case g.acts&ActAdd != 0:
+		case g.access&AccessAdd != 0:
 			add = append(add, arn+"/"+pattern)
 		}
-		if g.acts&ActDelete != 0 {
+		if g.access&AccessDelete != 0 {
 			remove = append(remove, arn+"/"+pattern)
 		}
-		if g.acts&ActList != 0 {
+		if g.access&AccessList != 0 {
 			list = append(list, pattern)
 		}
 	}

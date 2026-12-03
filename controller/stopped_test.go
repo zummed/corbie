@@ -314,7 +314,7 @@ func Test_controller_carry_out_larger_than_a_pass_finishes(t *testing.T) {
 	// role writes is: never whatever is there.
 	notes := 0
 	for _, op := range w.noted() {
-		if op.Name == store.Carried("ctl", id) && op.Act != store.ActRead && op.Act != store.ActDelete {
+		if op.Name == store.Carried("ctl", id) && op.Access != store.AccessRead && op.Access != store.AccessDelete {
 			notes++
 			if op.How == store.Overwrite {
 				t.Fatalf("the note of how far the carry-out had got was overwritten")

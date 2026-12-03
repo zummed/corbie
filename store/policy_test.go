@@ -70,18 +70,18 @@ func (c carried) allows(action, resource string, keys map[string]string) bool {
 	return false
 }
 
-// may says whether the policy allows the request the bucket store makes to
-// do act to name.
-func (c carried) may(act Act, name string) bool {
+// may says whether the policy allows the request the bucket store makes for
+// the access to name.
+func (c carried) may(access Access, name string) bool {
 	object := "arn:aws:s3:::bkt/pre/fix/" + name
-	switch act {
-	case ActRead:
+	switch access {
+	case AccessRead:
 		return c.allows("s3:GetObject", object, nil)
-	case ActList:
+	case AccessList:
 		return c.allows("s3:ListBucket", "arn:aws:s3:::bkt", map[string]string{"s3:prefix": "pre/fix/" + name + "/"})
-	case ActAdd:
+	case AccessAdd:
 		return c.allows("s3:PutObject", object, map[string]string{"s3:if-none-match": "*", "s3:ObjectCreationOperation": "true"})
-	case ActRewrite:
+	case AccessRewrite:
 		return c.allows("s3:PutObject", object, map[string]string{"s3:ObjectCreationOperation": "true"}) ||
 			c.allows("s3:PutObject", object, map[string]string{"s3:if-match": `"mark"`, "s3:ObjectCreationOperation": "true"})
 	}
@@ -98,8 +98,8 @@ var policyParties = map[string]Party{
 }
 
 // The policy printed for each party allows what its row of the table
-// allows and refuses what the row refuses, for every act on every place in
-// the layout.
+// allows and refuses what the row refuses, for every access to every place
+// in the layout.
 func TestPolicyIsTheTable(t *testing.T) {
 	names := []string{
 		"version", "elsewhere",
@@ -123,14 +123,14 @@ func TestPolicyIsTheTable(t *testing.T) {
 	for who, p := range policyParties {
 		c := carry(t, p)
 		for _, name := range names {
-			for _, act := range []Act{ActRead, ActAdd, ActRewrite, ActDelete} {
-				if got, want := c.may(act, name), p.Allows(act, name); got != want {
-					t.Errorf("the %s's policy: %s %s is %v, and by the table %v", who, act, name, got, want)
+			for _, access := range []Access{AccessRead, AccessAdd, AccessRewrite, AccessDelete} {
+				if got, want := c.may(access, name), p.Allows(access, name); got != want {
+					t.Errorf("the %s's policy: %s %s is %v, and by the table %v", who, access, name, got, want)
 				}
 			}
 			// The steps of a large upload that put nothing under the name,
 			// and giving one up, go with the right to write there at all.
-			object, want := "arn:aws:s3:::bkt/pre/fix/"+name, p.Allows(ActAdd, name) || p.Allows(ActRewrite, name)
+			object, want := "arn:aws:s3:::bkt/pre/fix/"+name, p.Allows(AccessAdd, name) || p.Allows(AccessRewrite, name)
 			if got := c.allows("s3:PutObject", object, map[string]string{"s3:ObjectCreationOperation": "false"}); got != want {
 				t.Errorf("the %s's policy: a part of an upload to %s is %v, want %v", who, name, got, want)
 			}
@@ -139,7 +139,7 @@ func TestPolicyIsTheTable(t *testing.T) {
 			}
 		}
 		for _, path := range paths {
-			if got, want := c.may(ActList, path), p.Allows(ActList, path); got != want {
+			if got, want := c.may(AccessList, path), p.Allows(AccessList, path); got != want {
 				t.Errorf("the %s's policy: list %q is %v, and by the table %v", who, path, got, want)
 			}
 		}

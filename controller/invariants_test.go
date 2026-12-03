@@ -73,7 +73,7 @@ func Test_machine_what_every_run_keeps_to(t *testing.T) {
 	w.mu.Unlock()
 	heads := map[string]bool{}
 	for _, op := range ops {
-		if !op.Done || op.Act == store.ActRead || op.Act == store.ActList {
+		if !op.Done || op.Access == store.AccessRead || op.Access == store.AccessList {
 			continue
 		}
 		// The drawing is the whole layout: no name is written that it does
@@ -90,15 +90,15 @@ func Test_machine_what_every_run_keeps_to(t *testing.T) {
 		// ever rewritten.
 		rewritable := strings.HasPrefix(op.Name, "ctl/running/") || strings.HasPrefix(op.Name, "ctl/trust/") || strings.HasPrefix(op.Name, "ctl/keys/") ||
 			strings.HasPrefix(op.Name, "ctl/locations/") && !strings.Contains(op.Name, "/+/blobs/")
-		if op.Act == store.ActRewrite && !rewritable {
+		if op.Access == store.AccessRewrite && !rewritable {
 			t.Errorf("%s was rewritten (%s)", op.Name, op.How)
 		}
 		// Everything in a record is written once.
-		if strings.HasPrefix(op.Name, "ctl/records/") && op.Act == store.ActRewrite {
+		if strings.HasPrefix(op.Name, "ctl/records/") && op.Access == store.AccessRewrite {
 			t.Errorf("a record's entry was rewritten: %s", op.Name)
 		}
 		isHead := strings.HasPrefix(op.Name, "ctl/running/") || strings.HasPrefix(op.Name, "ctl/finished/")
-		if isHead && op.Act != store.ActDelete {
+		if isHead && op.Access != store.AccessDelete {
 			heads[op.Name] = true
 			// The head holds nothing the run was given or produced, no
 			// title and no ticket's value.
@@ -114,7 +114,7 @@ func Test_machine_what_every_run_keeps_to(t *testing.T) {
 		}
 	}
 	for _, name := range []string{store.Secret("ctl", "/", "K"), store.Value("ctl", "/home/.work", "V")} {
-		if !slices.ContainsFunc(ops, func(op store.Op) bool { return op.Name == name && op.Act == store.ActRewrite }) {
+		if !slices.ContainsFunc(ops, func(op store.Op) bool { return op.Name == name && op.Access == store.AccessRewrite }) {
 			t.Errorf("%s was not set again", name)
 		}
 	}
@@ -128,10 +128,10 @@ func Test_machine_what_every_run_keeps_to(t *testing.T) {
 		if !op.Done {
 			continue
 		}
-		if rest, ok := strings.CutPrefix(op.Name, "ctl/finished/"); ok && op.Act != store.ActDelete && op.Act != store.ActRead {
+		if rest, ok := strings.CutPrefix(op.Name, "ctl/finished/"); ok && op.Access != store.AccessDelete && op.Access != store.AccessRead {
 			finished[rest] = true
 		}
-		if rest, ok := strings.CutPrefix(op.Name, "ctl/running/"); ok && op.Act == store.ActDelete && !finished[rest] {
+		if rest, ok := strings.CutPrefix(op.Name, "ctl/running/"); ok && op.Access == store.AccessDelete && !finished[rest] {
 			t.Errorf("the running head of %s was removed before its finished head was written", rest)
 		}
 	}

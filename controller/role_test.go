@@ -104,8 +104,8 @@ func TestEmptyPassOnlyLists(t *testing.T) {
 			t.Fatalf("%s: the pass did not look at the store", when)
 		}
 		for _, op := range ops {
-			if op.Act != store.ActList {
-				t.Fatalf("%s: a pass that found nothing owed made a %s of %s", when, op.Act, op.Name)
+			if op.Access != store.AccessList {
+				t.Fatalf("%s: a pass that found nothing owed made a %s of %s", when, op.Access, op.Name)
 			}
 		}
 	}

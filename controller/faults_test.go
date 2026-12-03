@@ -237,7 +237,7 @@ func Test_controller_loser_of_step_carries_out_winners_entry(t *testing.T) {
 	stepAt, receiptAt := -1, -1
 	w.mu.Lock()
 	for i, op := range w.ops {
-		if op.Act != store.ActAdd || !op.Done {
+		if op.Access != store.AccessAdd || !op.Done {
 			continue
 		}
 		if strings.Contains(op.Name, "/steps/") && stepAt < 0 {

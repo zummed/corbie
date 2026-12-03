@@ -633,7 +633,7 @@ func callsStopped(t *testing.T, stopAfter int64) (string, bool) {
 	}
 	failed := 0
 	for _, op := range w.noted() {
-		if strings.HasSuffix(op.Name, ".failed") && op.Act == store.ActAdd && op.Done {
+		if strings.HasSuffix(op.Name, ".failed") && op.Access == store.AccessAdd && op.Done {
 			failed++
 		}
 	}

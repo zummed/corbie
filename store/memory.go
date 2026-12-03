@@ -24,12 +24,12 @@ type Memory struct {
 
 // An Op is one thing a party did to a memory store.
 type Op struct {
-	Party Party
-	Act   Act
-	Name  string
-	How   How
-	Value []byte // what was written, or read
-	Done  bool   // false for "not there", "already there" or "changed"
+	Party  Party
+	Access Access
+	Name   string
+	How    How
+	Value  []byte // what was written, or read
+	Done   bool   // false for "not there", "already there" or "changed"
 }
 
 // NewMemory makes an empty memory store.
@@ -60,7 +60,7 @@ func (s memoryAs) Read(ctx context.Context, name string) ([]byte, Mark, error) {
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
 	value, ok := s.m.values[name]
-	s.m.note(Op{Party: s.p, Act: ActRead, Name: name, Value: value, Done: ok})
+	s.m.note(Op{Party: s.p, Access: AccessRead, Name: name, Value: value, Done: ok})
 	if !ok {
 		return nil, None, nil
 	}
@@ -83,7 +83,7 @@ func (s memoryAs) Write(ctx context.Context, name string, r io.Reader, how How) 
 	if err != nil {
 		return false, err
 	}
-	act := actOf(how, false)
+	access := accessOf(how, false)
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
 	old, there := s.m.values[name]
@@ -98,7 +98,7 @@ func (s memoryAs) Write(ctx context.Context, name string, r io.Reader, how How) 
 		s.m.values[name] = slices.Clone(value)
 		s.m.wrote(name)
 	}
-	s.m.note(Op{Party: s.p, Act: act, Name: name, How: how, Value: value, Done: done})
+	s.m.note(Op{Party: s.p, Access: access, Name: name, How: how, Value: value, Done: done})
 	return done, nil
 }
 
@@ -128,7 +128,7 @@ func (s memoryAs) Delete(ctx context.Context, name string, how How) (bool, error
 		delete(s.m.values, name)
 		s.m.wrote(name)
 	}
-	s.m.note(Op{Party: s.p, Act: ActDelete, Name: name, How: how, Done: done})
+	s.m.note(Op{Party: s.p, Access: AccessDelete, Name: name, How: how, Done: done})
 	return done, nil
 }
 
@@ -145,7 +145,7 @@ func (s memoryAs) List(ctx context.Context, under string, most int) ([]Listed, e
 		}
 	}
 	slices.SortFunc(listed, func(a, b Listed) int { return strings.Compare(a.Name, b.Name) })
-	s.m.note(Op{Party: s.p, Act: ActList, Name: under, Done: true})
+	s.m.note(Op{Party: s.p, Access: AccessList, Name: under, Done: true})
 	if first := wanted(most); first > 0 {
 		listed = listed[:min(len(listed), first)]
 	}

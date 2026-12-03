@@ -270,7 +270,7 @@ func Test_store_policy_limited_party_cannot_replace(t *testing.T) {
 	for _, kind := range []Kind{Runner, Client, Viewer, Nobody} {
 		for _, g := range (Party{Kind: kind, Name: "p", Controller: "ctl"}).grants() {
 			own := kind == Runner && (g.pattern == "p/inbox/**" || g.pattern == "p/taken/**")
-			if !own && g.acts&(ActRewrite|ActDelete) != 0 {
+			if !own && g.access&(AccessRewrite|AccessDelete) != 0 {
 				t.Errorf("kind %d may replace or delete %s", kind, g.pattern)
 			}
 		}
@@ -296,17 +296,17 @@ func Test_store_policy_limited_party_cannot_replace(t *testing.T) {
 // The patterns are what a bucket's policy is printed from: written from
 // the layout's makers, they are these strings.
 func TestGrantsGiveEachPartysPatterns(t *testing.T) {
-	all := ActRead | ActList | ActAdd | ActRewrite | ActDelete
+	all := AccessRead | AccessList | AccessAdd | AccessRewrite | AccessDelete
 	want := map[Kind][]grant{
 		Owner:      {{all, "**"}},
-		Controller: {{ActRead | ActAdd, "version"}, {all, "ctl/**"}, {ActAdd, "*/inbox/ctl/*"}},
-		Runner: {{ActRead, "version"}, {ActAdd, "ctl/inbox/r1/*"}, {ActAdd, "ctl/records/*/*/emits/**"},
-			{ActAdd | ActRead, "ctl/records/*/*/blobs/*"}, {all, "r1/inbox/**"}, {all, "r1/taken/**"}},
-		Client: {{ActRead, "version"}, {ActAdd, "ctl/inbox/c1/*"}, {ActAdd, "ctl/uploads/c1/*/*"},
-			{ActAdd, "ctl/records/c1/*/blobs/*"}, {ActRead | ActList, "ctl/receipts/c1/**"},
-			{ActRead | ActList, "ctl/running/**"}, {ActRead | ActList, "ctl/finished/**"}, {ActRead | ActList, "ctl/records/**"}},
-		Viewer: {{ActRead, "version"}, {ActRead | ActList, "ctl/running/**"}, {ActRead | ActList, "ctl/finished/**"}},
-		Nobody: {{ActRead, "version"}},
+		Controller: {{AccessRead | AccessAdd, "version"}, {all, "ctl/**"}, {AccessAdd, "*/inbox/ctl/*"}},
+		Runner: {{AccessRead, "version"}, {AccessAdd, "ctl/inbox/r1/*"}, {AccessAdd, "ctl/records/*/*/emits/**"},
+			{AccessAdd | AccessRead, "ctl/records/*/*/blobs/*"}, {all, "r1/inbox/**"}, {all, "r1/taken/**"}},
+		Client: {{AccessRead, "version"}, {AccessAdd, "ctl/inbox/c1/*"}, {AccessAdd, "ctl/uploads/c1/*/*"},
+			{AccessAdd, "ctl/records/c1/*/blobs/*"}, {AccessRead | AccessList, "ctl/receipts/c1/**"},
+			{AccessRead | AccessList, "ctl/running/**"}, {AccessRead | AccessList, "ctl/finished/**"}, {AccessRead | AccessList, "ctl/records/**"}},
+		Viewer: {{AccessRead, "version"}, {AccessRead | AccessList, "ctl/running/**"}, {AccessRead | AccessList, "ctl/finished/**"}},
+		Nobody: {{AccessRead, "version"}},
 	}
 	names := map[Kind]string{Controller: "ctl", Runner: "r1", Client: "c1"}
 	for kind, grants := range want {

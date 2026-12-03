@@ -177,9 +177,9 @@ func TestJobIsRunAndAnswered(t *testing.T) {
 			continue
 		}
 		switch {
-		case op.Act == store.ActAdd && strings.HasPrefix(op.Name, "ctl/inbox/r1/"):
+		case op.Access == store.AccessAdd && strings.HasPrefix(op.Name, "ctl/inbox/r1/"):
 			resultAt = i
-		case op.Act == store.ActDelete && strings.HasPrefix(op.Name, "r1/inbox/"):
+		case op.Access == store.AccessDelete && strings.HasPrefix(op.Name, "r1/inbox/"):
 			deleteAt = i
 		}
 	}

@@ -100,27 +100,8 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	})
 	return &plugin.Object{Name: "ws", Close: s.close, Calls: map[string]*plugin.Call{
 		"send":    {Options: []string{"timeout"}, Do: s.send},
-		"receive": named("receive", []string{"timeout"}, s.receive),
+		"receive": plugin.NamedOnly("ws", "receive", []string{"timeout"}, s.receive),
 	}}, nil
-}
-
-// named makes a call that takes only named options. A script writes them
-// where another call's first thing goes, and they are checked as any
-// call's options are.
-func named(name string, options []string, do func(*plugin.Job, plugin.Options) (any, error)) *plugin.Call {
-	inner := &plugin.Call{Options: options, Do: func(job *plugin.Job, _ any, opt plugin.Options) (any, error) {
-		return do(job, opt)
-	}}
-	return &plugin.Call{Do: func(job *plugin.Job, first any, _ plugin.Options) (any, error) {
-		opt, ok := first.(*plugin.Ordered)
-		if first != nil && !ok {
-			return nil, plugin.Errorf(plugin.BadInput, "%s takes only named options, as %s({ timeout: 5 })", name, name)
-		}
-		if opt == nil {
-			opt = plugin.NewOrdered()
-		}
-		return inner.Invoke(job, "ws", name, nil, opt.Values)
-	}}
 }
 
 // listen takes messages as they arrive, so that the other side's pings are

@@ -9,7 +9,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"maps"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -140,7 +140,7 @@ func (toolkitType) Fill(p *machine.Parser, f *machine.Fields) any {
 		texts, _ := json.Marshal(files, jsontext.AllowInvalidUTF8(true), jsontext.EscapeForJS(true), json.Deterministic(true))
 		p.Builtin(readScript, "const files = "+string(texts)+"\nreturn files[input.path]\n")
 		paths := []any{}
-		for _, name := range sortedNames(files) {
+		for _, name := range slices.Sorted(maps.Keys(files)) {
 			paths = append(paths, name)
 		}
 		t.Tools = map[string]*Tool{readTool: {ToolSpec: machine.ToolSpec{Description: "Read one of the toolkit's files.",
@@ -217,7 +217,7 @@ func (toolkitType) Check(c *machine.Checker, def *machine.Definition) {
 	case len(t.Tools) == 0:
 		c.Problem("tools", "a toolkit has tools:, or one job: that answers every request")
 	}
-	for _, name := range sortedNames(t.Tools) {
+	for _, name := range slices.Sorted(maps.Keys(t.Tools)) {
 		tool, place := t.Tools[name], "tools."+name
 		c.Name(place, name)
 		if tool == nil {
@@ -350,14 +350,14 @@ func (t *Toolkit) start(in *machine.StepIn, r *Request, input any) (any, *machin
 		}
 		text, _ := instructions.(string)
 		o := Opened{Instructions: text}
-		for _, name := range sortedNames(t.Tools) {
+		for _, name := range slices.Sorted(maps.Keys(t.Tools)) {
 			o.Tools = append(o.Tools, Item{Kind: KindTool, Name: name, Description: t.Tools[name].Description, Args: t.Tools[name].Args})
 		}
 		return o.Value(), nil, nil
 	}
 	tool, ok := t.Tools[r.Tool]
 	if !ok {
-		return nil, nil, fmt.Errorf("the toolkit %s has no tool %q (it has: %s)", in.Definition.Name, r.Tool, strings.Join(sortedNames(t.Tools), ", "))
+		return nil, nil, fmt.Errorf("the toolkit %s has no tool %q (it has: %s)", in.Definition.Name, r.Tool, strings.Join(slices.Sorted(maps.Keys(t.Tools)), ", "))
 	}
 	schema, err := machine.CompileShape(tool.Args)
 	if err != nil {
@@ -413,15 +413,6 @@ func answered(do string, data any) (any, error) {
 		return nil, fmt.Errorf("the toolkit's job answers a cancel with { result }")
 	}
 	return nil, fmt.Errorf("the toolkit's job answers a %s with { result }, { working, state } or { requests, state }", do)
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // Show gives nothing: a toolkit has at most one job, which its record

@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -381,7 +382,7 @@ func (s *stepper) enterOne(name string) error {
 	if err := s.send(name, n.place+".entry.send", st.Entry); err != nil {
 		return err
 	}
-	for _, timerName := range sortedNames(st.Timers) {
+	for _, timerName := range slices.Sorted(maps.Keys(st.Timers)) {
 		place := n.place + ".timers." + timerName
 		filled, err := s.eval.Fill(st.Timers[timerName], s.scope(name), place)
 		if err != nil {
@@ -409,7 +410,7 @@ func (s *stepper) enterOne(name string) error {
 			return err
 		}
 	}
-	for _, job := range sortedNames(st.Jobs) {
+	for _, job := range slices.Sorted(maps.Keys(st.Jobs)) {
 		if err := s.job(name, n.place+".jobs."+job, job, st.Jobs[job]); err != nil {
 			return err
 		}
@@ -443,7 +444,7 @@ func (s *stepper) wants() []string {
 			}
 		}
 	}
-	return sortedNames(seen)
+	return slices.Sorted(maps.Keys(seen))
 }
 
 // leave leaves one state: its leaving sends are made, its jobs and timers
@@ -457,10 +458,10 @@ func (s *stepper) leave(name string) error {
 	if st.Job != nil {
 		s.request(machine.Request{Cancel: name})
 	}
-	for _, job := range sortedNames(st.Jobs) {
+	for _, job := range slices.Sorted(maps.Keys(st.Jobs)) {
 		s.request(machine.Request{Cancel: job})
 	}
-	for _, timerName := range sortedNames(st.Timers) {
+	for _, timerName := range slices.Sorted(maps.Keys(st.Timers)) {
 		timer := timerName + "." + name
 		if _, ok := s.st.Timers[timer]; ok {
 			delete(s.st.Timers, timer)

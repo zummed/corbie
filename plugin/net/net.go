@@ -75,33 +75,14 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		}
 	}
 	return &plugin.Object{Name: "c", Close: c.close, Calls: map[string]*plugin.Call{
-		"read":     named("read", []string{"max", "timeout"}, c.read),
-		"readLine": named("readLine", []string{"timeout"}, c.readLine),
+		"read":     plugin.NamedOnly("c", "read", []string{"max", "timeout"}, c.read),
+		"readLine": plugin.NamedOnly("c", "readLine", []string{"timeout"}, c.readLine),
 		"write":    {Options: []string{"timeout"}, Do: c.write},
-		"startTLS": named("startTLS", []string{"trust", "timeout"}, c.startTLS),
+		"startTLS": plugin.NamedOnly("c", "startTLS", []string{"trust", "timeout"}, c.startTLS),
 		"certificate": {Do: func(*plugin.Job, any, plugin.Options) (any, error) {
 			return plugin.Certificate(c.conn), nil
 		}},
 	}}, nil
-}
-
-// named makes a call that takes only named options. A script writes them
-// where another call's first thing goes, and they are checked as any
-// call's options are.
-func named(name string, options []string, do func(*plugin.Job, plugin.Options) (any, error)) *plugin.Call {
-	inner := &plugin.Call{Options: options, Do: func(job *plugin.Job, _ any, opt plugin.Options) (any, error) {
-		return do(job, opt)
-	}}
-	return &plugin.Call{Do: func(job *plugin.Job, first any, _ plugin.Options) (any, error) {
-		opt, ok := first.(*plugin.Ordered)
-		if first != nil && !ok {
-			return nil, plugin.Errorf(plugin.BadInput, "%s takes only named options, as %s({ timeout: 5 })", name, name)
-		}
-		if opt == nil {
-			opt = plugin.NewOrdered()
-		}
-		return inner.Invoke(job, "c", name, nil, opt.Values)
-	}}
 }
 
 // encrypt puts encryption over the connection, checking the other side's

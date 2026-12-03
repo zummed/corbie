@@ -2,6 +2,7 @@ package toolkit
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -49,7 +50,7 @@ func requestOf(input any) (*Request, error) {
 	if !ok {
 		return nil, fmt.Errorf("a toolkit is given request: in its input, as { do: open } or { do: call, tool, args }")
 	}
-	for _, name := range sortedNames(written) {
+	for _, name := range slices.Sorted(maps.Keys(written)) {
 		if !slices.Contains([]string{"do", "toolkit", "tool", "args", "state", "responses", "said"}, name) {
 			return nil, fmt.Errorf("request.%s: a request holds do, toolkit, tool, args, state, responses and said", name)
 		}

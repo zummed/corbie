@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/url"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/zummed/corbie/machine"
@@ -375,7 +374,7 @@ func (t *Tool) read(m machine.Recorded) []machine.Wrong {
 	out := m.Named(at, the, t.Call != "")
 	fixed, _ := t.Job.Input.(map[string]any)
 	given, _ := m.Input["properties"].(map[string]any)
-	for _, name := range sortedNames(fixed) {
+	for _, name := range slices.Sorted(maps.Keys(fixed)) {
 		if _, named := given[name]; !named || name == "request" {
 			out = append(out, machine.Wrong{At: ".input." + name, Text: fmt.Sprintf("%s takes no input named %q", the, name)})
 		}
@@ -506,7 +505,7 @@ func (agentType) Check(c *machine.Checker, def *machine.Definition) {
 		c.Problem("turn", "an agent needs the job that makes its turns")
 	}
 	c.Job("turn", a.Turn, "input")
-	for _, name := range sortedNames(a.Tools) {
+	for _, name := range slices.Sorted(maps.Keys(a.Tools)) {
 		tool := a.Tools[name]
 		if tool == nil {
 			c.Problem("tools."+name, "a tool needs a job")
@@ -527,15 +526,6 @@ func checkTool(c *machine.Checker, name string, tool *Tool) {
 		c.Problem(place, "%q is the name of a job the agent itself makes", name)
 	}
 	c.Tool(place, &tool.ToolSpec)
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // Show gives an agent's state as a watcher is shown it: how many turns it

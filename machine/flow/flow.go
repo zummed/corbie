@@ -6,8 +6,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -248,7 +248,7 @@ func (flowType) Check(c *machine.Checker, def *machine.Definition) {
 		c.Problem("stages", "a flow needs at least one stage")
 		return
 	}
-	names := sortedNames(flow.Stages)
+	names := slices.Sorted(maps.Keys(flow.Stages))
 	known := func(place, name string) {
 		if name == "*" {
 			c.Problem(place, "a stage is read by its name, written out; this reads one chosen by a value")
@@ -341,15 +341,6 @@ func (flowType) Check(c *machine.Checker, def *machine.Definition) {
 			break
 		}
 	}
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // Where a stage stands.
@@ -523,7 +514,7 @@ func (s *stepper) read(name string, st *stageState, event machine.Event) bool {
 // has now settled, and ends the flow when all have, or when a failure
 // turns out to be one nobody handles.
 func (s *stepper) advance() error {
-	names := sortedNames(s.flow.Stages)
+	names := slices.Sorted(maps.Keys(s.flow.Stages))
 	for changed := true; changed; {
 		changed = false
 		for _, name := range names {

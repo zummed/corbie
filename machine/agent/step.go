@@ -654,7 +654,7 @@ func (s *stepper) begin() error {
 	// The list of the agent's own toolkits that the model can open is stored
 	// where it is too large to show.
 	var own []*kitTool
-	for _, name := range sortedNames(s.a.Tools) {
+	for _, name := range slices.Sorted(maps.Keys(s.a.Tools)) {
 		if tool := s.a.Tools[name]; tool.Toolkit && !tool.Open && s.offers(name) {
 			own = append(own, &kitTool{Kind: toolkit.KindToolkit, Name: name, Description: tool.Description})
 		}
@@ -667,7 +667,7 @@ func (s *stepper) begin() error {
 	}
 	// The toolkits with open: true are opened once, now; the first turn
 	// waits for them as it waits for its previews.
-	for _, name := range sortedNames(s.a.Tools) {
+	for _, name := range slices.Sorted(maps.Keys(s.a.Tools)) {
 		tool := s.a.Tools[name]
 		if _, open := s.st.Opened[name]; open || !tool.Toolkit || !tool.Open || !s.offers(name) {
 			continue
@@ -690,7 +690,7 @@ func (s *stepper) begin() error {
 // keeps those that do not hold. A when: is checked once, so that every step
 // offers the model the same tools.
 func (s *stepper) offer(scope machine.Scope) error {
-	for _, name := range sortedNames(s.a.Tools) {
+	for _, name := range slices.Sorted(maps.Keys(s.a.Tools)) {
 		tool := s.a.Tools[name]
 		if tool.When == "" {
 			continue
@@ -726,7 +726,7 @@ func (s *stepper) recorded() map[string][]string {
 // location in full whose machine could not be read.
 func (s *stepper) readable() error {
 	var wrong []string
-	for _, name := range sortedNames(s.unread) {
+	for _, name := range slices.Sorted(maps.Keys(s.unread)) {
 		if s.offers(name) {
 			wrong = append(wrong, s.unread[name]...)
 		}
@@ -853,7 +853,7 @@ func howToOpen(list string) string {
 func (s *stepper) toolkitsIn(list string) []any {
 	can := s.told()
 	out := []any{}
-	for _, as := range sortedNames(can) {
+	for _, as := range slices.Sorted(maps.Keys(can)) {
 		if in, name, description := s.within(can[as]); in == list {
 			out = append(out, map[string]any{"name": name, "description": description})
 		}
@@ -883,7 +883,7 @@ func (s *stepper) listNamed(args any) (list, name string) {
 func (s *stepper) chosen(args any) (*opening, string) {
 	list, name := s.listNamed(args)
 	can := s.openable()
-	for _, as := range sortedNames(can) {
+	for _, as := range slices.Sorted(maps.Keys(can)) {
 		if in, named, _ := s.within(can[as]); in == list && named == name {
 			return can[as], ""
 		}
@@ -1026,7 +1026,7 @@ func (s *stepper) find(name string) *found {
 		}
 		return &found{own: name, tool: tool, description: tool.Description, args: tool.Args}
 	}
-	for _, list := range sortedNames(s.st.Opened) {
+	for _, list := range slices.Sorted(maps.Keys(s.st.Opened)) {
 		k := s.st.Opened[list]
 		for _, e := range k.Tools {
 			if e.Kind == toolkit.KindTool && shownAs(list, e.Name) == name {

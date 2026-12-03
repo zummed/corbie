@@ -1705,12 +1705,12 @@ func cmdPolicy(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	own, err := cfg.Party(e.ctx, identity.Controller)
+	p, err := cfg.Party(e.ctx, identity.Controller)
 	if err != nil {
 		return err
 	}
-	ctl := own.ID
-	address, err := e.address(own.Store)
+	ctl := p.ID
+	address, err := e.address(p.Store)
 	if err != nil {
 		return err
 	}
@@ -1726,7 +1726,7 @@ func cmdPolicy(e *Env, args []string) error {
 	case !viewer && len(rest) == 1 && rest[0] == ctl.Name:
 		party, kind = store.Party{Kind: store.Controller, Name: ctl.Name}, identity.Controller
 	case !viewer && len(rest) == 1:
-		s, err := e.Open(own)
+		s, err := e.Open(p)
 		if err != nil {
 			return err
 		}

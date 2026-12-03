@@ -552,8 +552,9 @@ func (e *Env) Address() string {
 
 // Open opens the store a party uses: the one --store names, or else the one
 // CORBIE_STORE names, or else the party's. It refuses a store whose layout
-// this Corbie does not know. A directory another computer serves is opened
-// as the party: with its identity, from the computer of its controller.
+// this Corbie does not know. A party with an identity opens a directory,
+// on this computer or served by another, with that identity and its
+// controller's card.
 func (e *Env) Open(p identity.Party) (store.Store, error) {
 	address, err := e.address(p.Store)
 	if err != nil {

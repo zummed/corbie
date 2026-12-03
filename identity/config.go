@@ -344,7 +344,10 @@ func (c Config) Party(ctx context.Context, kind Kind) (Party, error) {
 	case Client:
 		return c.client(ctx)
 	}
-	return Party{}, fmt.Errorf("a %s has a party for each controller it trusts, not one", kind)
+	if kind == Runner {
+		return Party{}, errors.New("a runner works with each controller it trusts: a config gives one controller to its controller and its client")
+	}
+	return Party{}, fmt.Errorf("a config gives no controller to a %q", kind)
 }
 
 // controller gives the config's controller at the store it records.
@@ -377,7 +380,9 @@ func (c Config) client(ctx context.Context) (Party, error) {
 		return Party{}, ErrTrustsNone
 	}
 	if c.Has(Client) {
-		p.ID, err = c.Load(ctx, Client)
+		if p.ID, err = c.Load(ctx, Client); err != nil {
+			return Party{}, err
+		}
 	}
-	return p, err
+	return p, nil
 }

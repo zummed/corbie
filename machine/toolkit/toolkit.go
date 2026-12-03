@@ -9,7 +9,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"maps"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -229,63 +228,6 @@ func (toolkitType) Check(c *machine.Checker, def *machine.Definition) {
 	}
 }
 
-// A request is what a run of a toolkit is asked, as its input's request:
-// gives it.
-type request struct {
-	Do   string
-	Tool string
-	Args any
-	Said string // what the caller says of the call, which a hook reads
-}
-
-// requestOf reads the request from a run's input, and says what is wrong
-// with it.
-func requestOf(input any) (*request, error) {
-	whole, _ := input.(map[string]any)
-	written, ok := whole["request"].(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("a toolkit is given request: in its input, as { do: open } or { do: call, tool, args }")
-	}
-	for _, name := range sortedNames(written) {
-		if !slices.Contains([]string{"do", "toolkit", "tool", "args", "state", "responses", "said"}, name) {
-			return nil, fmt.Errorf("request.%s: a request holds do, toolkit, tool, args, state, responses and said", name)
-		}
-	}
-	r := &request{Args: written["args"]}
-	r.Do, _ = written["do"].(string)
-	r.Tool, _ = written["tool"].(string)
-	switch {
-	case !slices.Contains([]string{Open, Call, Resume, Cancel}, r.Do):
-		return nil, fmt.Errorf("request.do: a request's do is %s, %s, %s or %s", Open, Call, Resume, Cancel)
-	case r.Do != Open && r.Tool == "":
-		return nil, fmt.Errorf("request.tool: a %s names its tool", r.Do)
-	case (r.Do == Resume || r.Do == Cancel) && written["state"] == nil:
-		return nil, fmt.Errorf("request.state: a %s gives the state its call ended with", r.Do)
-	}
-	if said, written := written["said"]; written {
-		text, isText := said.(string)
-		if !isText || r.Do == Open {
-			return nil, fmt.Errorf("request.said: this is a text, what the caller says of a call, a resume or a cancel")
-		}
-		r.Said = text
-	}
-	if path, written := written["toolkit"]; written {
-		names, isList := path.([]any)
-		for _, name := range names {
-			if text, _ := name.(string); text == "" {
-				isList = false
-			}
-		}
-		if !isList {
-			return nil, fmt.Errorf("request.toolkit: this is a list of the names that lead to a toolkit inside this one")
-		}
-	}
-	if r.Args == nil {
-		r.Args = map[string]any{}
-	}
-	return r, nil
-}
-
 // Step takes a toolkit's step. At its start it answers an open itself, or
 // asks for the job the request needs, and that job's end is the toolkit's.
 // A resume whose job answers working waits on a timer and asks again, until
@@ -385,7 +327,7 @@ func (toolkitType) Step(in *machine.StepIn) (*machine.StepOut, error) {
 
 // start gives the answer to a request the toolkit answers itself, or the
 // job that answers it. input is the run's input, with the request in it.
-func (t *Toolkit) start(in *machine.StepIn, r *request, input any) (any, *machine.Job, error) {
+func (t *Toolkit) start(in *machine.StepIn, r *Request, input any) (any, *machine.Job, error) {
 	eval := machine.NewEvaluator(in.Time, in.Seed, in.Run)
 	scope := machine.Scope{"input": input}
 	if t.Job != nil {
@@ -398,8 +340,7 @@ func (t *Toolkit) start(in *machine.StepIn, r *request, input any) (any, *machin
 		}
 		return nil, job, nil
 	}
-	whole, _ := input.(map[string]any)
-	if _, inside := whole["request"].(map[string]any)["toolkit"]; inside {
+	if r.Toolkit != nil {
 		return nil, nil, fmt.Errorf("request.toolkit: the toolkit %s has no toolkit inside it", in.Definition.Name)
 	}
 	if r.Do == Open {
@@ -407,12 +348,12 @@ func (t *Toolkit) start(in *machine.StepIn, r *request, input any) (any, *machin
 		if err != nil {
 			return nil, nil, err
 		}
-		tools := []any{}
+		text, _ := instructions.(string)
+		o := Opened{Instructions: text}
 		for _, name := range sortedNames(t.Tools) {
-			tools = append(tools, map[string]any{"kind": KindTool, "name": name,
-				"description": t.Tools[name].Description, "args": t.Tools[name].Args})
+			o.Tools = append(o.Tools, Item{Kind: KindTool, Name: name, Description: t.Tools[name].Description, Args: t.Tools[name].Args})
 		}
-		return map[string]any{"instructions": instructions, "tools": tools}, nil, nil
+		return o.Value(), nil, nil
 	}
 	tool, ok := t.Tools[r.Tool]
 	if !ok {
@@ -461,51 +402,17 @@ func answered(do string, data any) (any, error) {
 	}
 	switch {
 	case do == Open:
-		return opened(given)
+		o, err := OpenedOf(given)
+		if err != nil {
+			return nil, fmt.Errorf("the toolkit's job: %w", err)
+		}
+		return o.Value(), nil
 	case has("result"), do != Cancel && (has("working", "state") || has("requests", "state")):
 		return given, nil
 	case do == Cancel:
 		return nil, fmt.Errorf("the toolkit's job answers a cancel with { result }")
 	}
 	return nil, fmt.Errorf("the toolkit's job answers a %s with { result }, { working, state } or { requests, state }", do)
-}
-
-// opened gives the answer to an open: the instructions, and each tool
-// with its kind, its name, its description and, for a kind tool, the shape
-// of its arguments. Anything else a tool holds is dropped.
-func opened(given map[string]any) (any, error) {
-	instructions, isText := given["instructions"].(string)
-	list, isList := given["tools"].([]any)
-	if (!isText && given["instructions"] != nil) || !isList {
-		return nil, fmt.Errorf("the toolkit's job answers an open with { instructions, tools }: a text and a list")
-	}
-	tools := []any{}
-	seen := map[string]bool{}
-	for i, item := range list {
-		tool, _ := item.(map[string]any)
-		kind, _ := tool["kind"].(string)
-		name, _ := tool["name"].(string)
-		description, _ := tool["description"].(string)
-		switch {
-		case kind != KindTool && kind != KindToolkit:
-			return nil, fmt.Errorf("tools[%d].kind: an item's kind is %s or %s", i, KindTool, KindToolkit)
-		case name == "":
-			return nil, fmt.Errorf("tools[%d].name: an item has a name", i)
-		case seen[name]:
-			return nil, fmt.Errorf("tools[%d].name: two items are named %q", i, name)
-		}
-		seen[name] = true
-		kept := map[string]any{"kind": kind, "name": name, "description": description}
-		if kind == KindTool {
-			args, _ := tool["args"].(map[string]any)
-			if args == nil {
-				args = map[string]any{"type": "object"}
-			}
-			kept["args"] = args
-		}
-		tools = append(tools, kept)
-	}
-	return map[string]any{"instructions": instructions, "tools": tools}, nil
 }
 
 func sortedNames[V any](m map[string]V) []string {

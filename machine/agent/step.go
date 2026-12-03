@@ -107,12 +107,7 @@ type kit struct {
 }
 
 // kitTool is one tool of an open toolkit's list.
-type kitTool struct {
-	Kind        string         `json:"kind"`
-	Name        string         `json:"name"`
-	Description string         `json:"description,omitzero"`
-	Args        map[string]any `json:"args,omitzero"`
-}
+type kitTool = toolkit.Item
 
 // preview is one job that looks at something before the model is shown it:
 // a blob it has not seen, or a tool's result too large to show, which the
@@ -299,15 +294,12 @@ func (s *stepper) arrive(event machine.Event) (bool, error) {
 // input, the call is a task: the model is shown its name, and carries it on
 // with resume.
 func (s *stepper) goesOn(c *call, t *task, output any) (result any, ended bool) {
-	answer, _ := output.(map[string]any)
-	if result, ended = answer["result"]; ended {
+	answer, ok := toolkit.AnswerOf(output)
+	if ok && answer.Ended {
 		delete(s.st.Tasks, c.Task)
-		return result, true
+		return answer.Result, true
 	}
-	state, kept := answer["state"]
-	working, works := answer["working"]
-	requests, asks := answer["requests"]
-	if t == nil || !kept || !works && !asks {
+	if t == nil || !ok {
 		c.Error = "the toolkit's answer holds no result"
 		return nil, false
 	}
@@ -321,12 +313,12 @@ func (s *stepper) goesOn(c *call, t *task, output any) (result any, ended bool) 
 	if s.st.Tasks == nil {
 		s.st.Tasks = map[string]*task{}
 	}
-	t.State, t.Requests = state, requests
+	t.State, t.Requests = answer.State, answer.Requests
 	s.st.Tasks[name] = t
-	if asks {
-		c.Result = s.names(map[string]any{"task": name, "requests": requests})
+	if answer.Requests != nil {
+		c.Result = s.names(map[string]any{"task": name, "requests": answer.Requests})
 	} else {
-		c.Result = s.names(map[string]any{"task": name, "working": working})
+		c.Result = s.names(map[string]any{"task": name, "working": answer.Working})
 	}
 	return nil, false
 }
@@ -684,7 +676,7 @@ func (s *stepper) begin() error {
 		if n := len(s.st.Opening); n > 0 {
 			o.Job = fmt.Sprintf("%s.%d", openTool, n)
 		}
-		job, err := s.ask(o.Toolkit, o.Job, map[string]any{"do": toolkit.Open}, map[string]any{"toolkit": name, "open": true})
+		job, err := s.ask(o.Toolkit, o.Job, toolkit.Request{Do: toolkit.Open}, map[string]any{"toolkit": name, "open": true})
 		if err != nil {
 			return err
 		}
@@ -764,7 +756,7 @@ func shownAs(list, name string) string {
 
 // ask gives the job that puts a request to the toolkit a tool names: the
 // tool's job, whose input is the input the tool fixes and the request.
-func (s *stepper) ask(name, jobName string, request, shown map[string]any) (*machine.Job, error) {
+func (s *stepper) ask(name, jobName string, request toolkit.Request, shown map[string]any) (*machine.Job, error) {
 	job, err := s.a.Tools[name].Job.Fill(s.eval, machine.Scope{"input": s.in.Input}, place(name), jobName)
 	if err != nil {
 		return nil, err
@@ -774,10 +766,10 @@ func (s *stepper) ask(name, jobName string, request, shown map[string]any) (*mac
 	maps.Copy(input, fixed)
 	// A toolkit named by its file runs at the agent's location, so its
 	// request carries what the model said, for the hooks that run there.
-	if said, _ := shown["said"].(string); said != "" && job.IsMachine() && request["do"] != toolkit.Open {
-		request["said"] = said
+	if said, _ := shown["said"].(string); said != "" && job.IsMachine() && request.Do != toolkit.Open {
+		request.Said = said
 	}
-	input["request"] = request
+	input["request"] = request.Value()
 	job.Input, job.Tool = input, shown
 	return job, nil
 }
@@ -918,16 +910,12 @@ func (s *stepper) taken(name, shown string) string {
 // asKitTool reads one tool of a list, or gives nothing for what is not one.
 // A blob among a tool's arguments is the name the model was shown.
 func asKitTool(item any) *kitTool {
-	written, _ := item.(map[string]any)
-	e := &kitTool{}
-	e.Kind, _ = written["kind"].(string)
-	e.Name, _ = written["name"].(string)
-	e.Description, _ = written["description"].(string)
-	e.Args, _ = asArg(written["args"]).(map[string]any)
-	if e.Name == "" || e.Kind != toolkit.KindTool && e.Kind != toolkit.KindToolkit {
+	e, err := toolkit.ItemOf(item)
+	if err != nil {
 		return nil
 	}
-	return e
+	e.Args, _ = asArg(e.Args).(map[string]any)
+	return &e
 }
 
 // read takes the tool a job read from a stored list, for a call of open.
@@ -952,7 +940,7 @@ func (s *stepper) read(c *call, output any) error {
 	}
 	o := &opening{List: shown, Toolkit: k.Toolkit, Path: append(slices.Clone(k.Path), e.Name)}
 	tool := map[string]any{"toolkit": o.Toolkit, "open": true, "said": f.Said, "path": o.Path}
-	job, err := s.ask(o.Toolkit, c.Job, map[string]any{"do": toolkit.Open, "toolkit": o.Path}, tool)
+	job, err := s.ask(o.Toolkit, c.Job, toolkit.Request{Do: toolkit.Open, Toolkit: o.Path}, tool)
 	if err != nil {
 		return err
 	}
@@ -965,10 +953,9 @@ func (s *stepper) read(c *call, output any) error {
 // gives the toolkit's instructions, or says what is wrong with the answer.
 // A tool is shown to the model under the list's name and its own.
 func (s *stepper) take(o *opening, answer any) (string, error) {
-	given, _ := answer.(map[string]any)
-	items, ok := given["tools"].([]any)
-	if !ok {
-		return "", fmt.Errorf("the toolkit gave no answer to an open: it answers { instructions, tools }")
+	opened, err := toolkit.OpenedOf(answer)
+	if err != nil {
+		return "", fmt.Errorf("the toolkit gave no answer to an open: %w", err)
 	}
 	k := &kit{Toolkit: o.Toolkit, Path: o.Path}
 	// A toolkit opened again gives its list afresh: the names its tools had
@@ -986,11 +973,8 @@ func (s *stepper) take(o *opening, answer any) (string, error) {
 		return "", err
 	}
 	seen := map[string]bool{}
-	for _, item := range items {
-		e := asKitTool(item)
-		if e == nil {
-			return refused(fmt.Errorf("the toolkit gave no answer to an open: an item of tools is { kind, name, description, args }"))
-		}
+	for _, e := range opened.Tools {
+		e.Args, _ = asArg(e.Args).(map[string]any)
 		shown := shownAs(o.List, e.Name)
 		if e.Kind == toolkit.KindTool {
 			if wrong := s.taken(e.Name, shown); wrong != "" {
@@ -1001,11 +985,10 @@ func (s *stepper) take(o *opening, answer any) (string, error) {
 			}
 			seen[shown] = true
 		}
-		k.Tools = append(k.Tools, e)
+		k.Tools = append(k.Tools, &e)
 	}
 	s.st.Opened[o.List] = k
-	instructions, _ := given["instructions"].(string)
-	return instructions, nil
+	return opened.Instructions, nil
 }
 
 // has says a tool of an open toolkit has a name the model is shown,
@@ -1216,10 +1199,7 @@ func (s *stepper) replied(data any) error {
 				one.Done, one.Error = true, wrong
 				continue
 			}
-			request := map[string]any{"do": toolkit.Open}
-			if len(o.Path) > 0 {
-				request["toolkit"] = o.Path
-			}
+			request := toolkit.Request{Do: toolkit.Open, Toolkit: o.Path}
 			one.Job, one.Open = named(), o
 			job, err := s.ask(o.Toolkit, one.Job, request, through(&kit{Toolkit: o.Toolkit, Path: o.Path}, map[string]any{"open": true}))
 			if err != nil {
@@ -1248,18 +1228,15 @@ func (s *stepper) replied(data any) error {
 			if args == nil {
 				args = map[string]any{}
 			}
-			request := map[string]any{"do": toolkit.Resume, "tool": t.Tool, "args": args, "state": t.State}
+			request := toolkit.Request{Do: toolkit.Resume, Toolkit: t.Path, Tool: t.Tool, Args: args, State: t.State}
 			shown := map[string]any{"name": t.Tool, "args": t.Args, "resume": name}
 			if t.Requests != nil {
 				shown["requests"] = t.Requests
 			}
 			if cancel, _ := given["cancel"].(bool); cancel {
-				request["do"], shown["cancel"] = toolkit.Cancel, true
+				request.Do, shown["cancel"] = toolkit.Cancel, true
 			} else if responses, given := given["responses"]; given {
-				request["responses"], shown["responses"] = responses, responses
-			}
-			if len(t.Path) > 0 {
-				request["toolkit"] = t.Path
+				request.Responses, shown["responses"] = responses, responses
 			}
 			one.Job, one.Task = named(), name
 			job, err := s.ask(t.Toolkit, one.Job, request, through(&kit{Toolkit: t.Toolkit, Path: t.Path}, shown))
@@ -1289,10 +1266,7 @@ func (s *stepper) replied(data any) error {
 			if !reflect.DeepEqual(args, given) {
 				one.Sent = args
 			}
-			request := map[string]any{"do": toolkit.Call, "tool": f.name, "args": args}
-			if len(f.kit.Path) > 0 {
-				request["toolkit"] = f.kit.Path
-			}
+			request := toolkit.Request{Do: toolkit.Call, Toolkit: f.kit.Path, Tool: f.name, Args: args}
 			one.Job = named()
 			job, err := s.ask(f.own, one.Job, request, through(f.kit, map[string]any{"name": f.name, "args": given}))
 			if err != nil {

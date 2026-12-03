@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -100,7 +99,6 @@ func (w *world) controller(c *copyOf) role.Pass {
 // scratch.
 func (w *world) runner(c *copyOf) role.Pass {
 	made := runner.New(w.r1, runner.Served{Controller: w.ctl.Card, Ceiling: permission.Layer{Allow: []string{"all"}}, Store: c.store(store.Runner)})
-	made.Command = []string{os.Args[0], runner.JobArg}
 	made.Scratch = c.disk()
 	made.Now = w.h.clock
 	return made.Pass

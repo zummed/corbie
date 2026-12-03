@@ -184,7 +184,7 @@ func (w *writer) refuse(r refusal, why string) error {
 	text := notDelivered(r.event, r.call, r.to, why)
 	if r.job == "" {
 		msg := &run.Message{Kind: run.KindNote, Run: r.o.From.Run, From: r.o.From.Run, Cause: &cause, Note: text}
-		_, err := w.write(store.Message(w.ctl, w.ctl, r.message+".note"), msg)
+		_, err := w.write(store.Message(w.ctl, w.ctl, run.UndeliveredNote(r.message)), msg)
 		return err
 	}
 	msg := &run.Message{Kind: run.KindResult, Run: r.o.From.Run, From: r.o.From.Run, Cause: &cause, Result: &run.Result{

@@ -194,34 +194,14 @@ func cardPath(in, name string) string {
 	return in + "/" + name
 }
 
-// A sendNote is what the controller noted in a sender's record of an event
-// it sent to an address: why it was not delivered, or the run it went to in
-// place of the run the step named.
-type sendNote struct {
-	undelivered, movedTo string
-}
-
 // notesOf gives the controller's notes of events sent to addresses, by the
-// message that sent each. A note's message is named for the message it is
-// about: <message>.note, or <message>.moved.<the end of the run's ID>.
-func notesOf(entries []client.Entry) map[string]sendNote {
-	notes := map[string]sendNote{}
+// message that sent each.
+func notesOf(entries []client.Entry) map[string]run.SendNote {
+	notes := map[string]run.SendNote{}
 	for _, e := range entries {
 		for _, ev := range e.Events {
-			if !ev.Own || ev.Name != run.KindNote {
-				continue
-			}
-			name := ev.Source[strings.LastIndexByte(ev.Source, '/')+1:]
-			text, _ := ev.Data.(string)
-			if message, ok := strings.CutSuffix(name, ".note"); ok {
-				n := notes[message]
-				_, n.undelivered, _ = strings.Cut(text, " was not delivered: ")
-				n.undelivered = cmp.Or(n.undelivered, text)
-				notes[message] = n
-			} else if message, tail, ok := strings.Cut(name, ".moved."); ok {
-				n := notes[message]
-				n.movedTo = tail
-				notes[message] = n
+			if n, ok := ev.SendNote(); ok {
+				notes[n.Message] = notes[n.Message].With(n)
 			}
 		}
 	}
@@ -232,8 +212,7 @@ func notesOf(entries []client.Entry) map[string]sendNote {
 // sent to an address, which the row of that send says.
 func (b *rowBuilder) noted(e client.Entry, text string) bool {
 	for _, ev := range e.Events {
-		name := ev.Source[strings.LastIndexByte(ev.Source, '/')+1:]
-		if ev.Own && ev.Name == run.KindNote && ev.Data == text && (strings.HasSuffix(name, ".note") || strings.Contains(name, ".moved.")) {
+		if _, ok := ev.SendNote(); ok && ev.Data == text {
 			return true
 		}
 	}
@@ -247,7 +226,7 @@ type rowBuilder struct {
 	// top is the run whose rows these are, which has a row for its start.
 	top      string
 	now, day time.Time
-	notes    map[string]sendNote
+	notes    map[string]run.SendNote
 }
 
 // steps counts the steps of a run and of every run under it.
@@ -581,12 +560,10 @@ func (b *rowBuilder) sendOf(a *run.Ask) stepRow {
 	}
 	r := stepRow{In: data, Facts: []fact{{Name: "event", Text: event}}}
 	note := b.notes[a.Message]
-	undelivered := a.Undelivered || note.undelivered != ""
+	undelivered := a.Undelivered || note.Why != ""
 	var to *link
-	if id := a.RunSentTo(); id != "" {
-		if note.movedTo != "" {
-			id = id[:strings.LastIndexByte(id, '/')+1] + note.movedTo
-		}
+	moved := note.MovedTo(a.RunSentTo())
+	if id := cmp.Or(moved, a.RunSentTo()); id != "" {
 		l := linkOf(id, b.byID)
 		to = &l
 	}
@@ -622,7 +599,7 @@ func (b *rowBuilder) sendOf(a *run.Ask) stepRow {
 		if a.Run != "" {
 			name = "started"
 		}
-		if note.movedTo != "" {
+		if moved != "" {
 			name = "went to"
 		}
 		r.Facts = append(r.Facts, fact{Name: name, Text: to.ID + statusOf(b.byID[to.ID]), Run: to})
@@ -633,7 +610,7 @@ func (b *rowBuilder) sendOf(a *run.Ask) stepRow {
 	if undelivered {
 		r.Kind = strings.TrimSpace(r.Kind + " undelivered")
 		r.What = append(r.What, word{Text: " · undelivered"})
-		r.Facts = append(r.Facts, fact{Name: "undelivered", Text: cmp.Or(a.Text, note.undelivered, a.Why())})
+		r.Facts = append(r.Facts, fact{Name: "undelivered", Text: cmp.Or(a.Text, note.Why, a.Why())})
 	}
 	return r
 }

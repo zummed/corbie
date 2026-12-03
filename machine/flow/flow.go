@@ -6,8 +6,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -185,8 +185,9 @@ type needs struct {
 	read []string
 }
 
-// reads gathers what a stage's expressions read of the other stages.
-func (s *Stage) reads() (all []machine.Read, when []machine.Read) {
+// Reads gives what a stage's expressions read of the other stages: all of
+// them, and those of its `when:`.
+func (s *Stage) Reads() (all []machine.Read, when []machine.Read) {
 	if s.Job != nil {
 		all = append(all, machine.ReadsIn(s.Job.Input, "stages")...)
 		all = append(all, machine.Reads(s.Job.Machine, "stages")...)
@@ -202,6 +203,44 @@ func (s *Stage) reads() (all []machine.Read, when []machine.Read) {
 	return all, when
 }
 
+// A Wait is a stage another runs after, and why: each part of it the other
+// reads, `follows:`, or `each: { emitted: … }`.
+type Wait struct {
+	Stage string
+	Why   []string
+}
+
+// Waits gives the stages a stage runs after, each with why.
+func (s *Stage) Waits() []Wait {
+	var waits []Wait
+	add := func(name, why string) {
+		if name == "" {
+			return
+		}
+		i := slices.IndexFunc(waits, func(w Wait) bool { return w.Stage == name })
+		if i < 0 {
+			waits = append(waits, Wait{Stage: name})
+			i = len(waits) - 1
+		}
+		if !slices.Contains(waits[i].Why, why) {
+			waits[i].Why = append(waits[i].Why, why)
+		}
+	}
+	all, _ := s.Reads()
+	for _, r := range all {
+		if r.Part == "" {
+			add(r.Name, "reads "+r.Name)
+		} else {
+			add(r.Name, "reads "+r.Name+"."+r.Part)
+		}
+	}
+	for _, name := range s.Follows {
+		add(name, "follows: ["+name+"]")
+	}
+	add(s.Emits, "each: { emitted: "+s.Emits+" }")
+	return waits
+}
+
 func (s *Stage) needs() needs {
 	var n needs
 	add := func(list *[]string, name string) {
@@ -209,9 +248,11 @@ func (s *Stage) needs() needs {
 			*list = append(*list, name)
 		}
 	}
-	all, when := s.reads()
+	for _, w := range s.Waits() {
+		n.after = append(n.after, w.Stage)
+	}
+	all, when := s.Reads()
 	for _, r := range all {
-		add(&n.after, r.Name)
 		switch r.Part {
 		case "failed", "error", "status", "skipped":
 		default:
@@ -228,11 +269,7 @@ func (s *Stage) needs() needs {
 		}
 	}
 	for _, name := range s.Follows {
-		add(&n.after, name)
 		add(&n.output, name)
-	}
-	if s.Emits != "" {
-		add(&n.after, s.Emits)
 	}
 	return n
 }
@@ -247,7 +284,7 @@ func (flowType) Check(c *machine.Checker, def *machine.Definition) {
 		c.Problem("stages", "a flow needs at least one stage")
 		return
 	}
-	names := sortedNames(flow.Stages)
+	names := slices.Sorted(maps.Keys(flow.Stages))
 	known := func(place, name string) {
 		if name == "*" {
 			c.Problem(place, "a stage is read by its name, written out; this reads one chosen by a value")
@@ -294,7 +331,7 @@ func (flowType) Check(c *machine.Checker, def *machine.Definition) {
 		for i, other := range stage.Follows {
 			known(fmt.Sprintf("%s.follows[%d]", place, i), other)
 		}
-		all, _ := stage.reads()
+		all, _ := stage.Reads()
 		for _, r := range all {
 			read(place, r)
 		}
@@ -340,15 +377,6 @@ func (flowType) Check(c *machine.Checker, def *machine.Definition) {
 			break
 		}
 	}
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // Where a stage stands.
@@ -522,7 +550,7 @@ func (s *stepper) read(name string, st *stageState, event machine.Event) bool {
 // has now settled, and ends the flow when all have, or when a failure
 // turns out to be one nobody handles.
 func (s *stepper) advance() error {
-	names := sortedNames(s.flow.Stages)
+	names := slices.Sorted(maps.Keys(s.flow.Stages))
 	for changed := true; changed; {
 		changed = false
 		for _, name := range names {
@@ -718,7 +746,7 @@ func (s *stepper) wants(name string) []string {
 		if stage.Emits == name {
 			return []string{"*"}
 		}
-		all, _ := stage.reads()
+		all, _ := stage.Reads()
 		for _, r := range all {
 			if r.Name == name && r.Part == "emitted" {
 				return []string{"*"}

@@ -1,7 +1,6 @@
 package fs
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,14 +9,13 @@ import (
 
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 func newJob(t *testing.T, allow, deny []string) *plugin.Job {
 	t.Helper()
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(),
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: allow, Deny: deny}}}}
-	job.Perms.Scratch = job.Scratch
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, allow...)
+	job.Perms.Layers[0].Deny = deny
 	return job
 }
 

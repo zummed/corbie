@@ -246,7 +246,7 @@ func (e *Env) call(ctx context.Context, t table, name string, arguments map[stri
 			at = e.store
 		}
 		var out, errOut bytes.Buffer
-		status, err := t.call(ctx, args, config, at, func(name string) bool { return may(allow, name) }, strings.NewReader(""), &out, &errOut)
+		status, err := t.call(ctx, args, true, config, at, func(name string) bool { return may(allow, name) }, strings.NewReader(""), &out, &errOut)
 		if err != nil {
 			return err.Error(), true
 		}
@@ -266,20 +266,21 @@ func may(allow []string, name string) bool {
 var errNamesConfig = errors.New("a call may not name a config, a store or a gateway: the server's own are used")
 
 // Call runs one command of Corbie's in this process for a caller that is no
-// terminal, as corbie mcp and the UI do: with --json, and with the config
-// and the store the caller was given. may says whether the caller may run
+// terminal, as the UI does: printing words, as on a terminal, and with the
+// config and the store the caller was given. may says whether the caller may run
 // the command of a whole name; nil allows every command. An error is a
 // call that ran nothing: its words name no command, the command is not
 // allowed, it names a config, a store or a gateway itself, or it is a
 // corbie start that names a program. A program on PATH is never run.
 func Call(ctx context.Context, words []string, config, store string, may func(name string) bool, in io.Reader, out, errOut io.Writer) (int, error) {
-	return own(Commands).call(ctx, words, config, store, may, in, out, errOut)
+	return own(Commands).call(ctx, words, false, config, store, may, in, out, errOut)
 }
 
-// call is Call on a table. The name a command is allowed by and the command
-// that then runs are found by one reading of the command line, and a
-// command that is refused is refused before any part of it runs.
-func (t table) call(ctx context.Context, words []string, config, store string, may func(name string) bool, in io.Reader, out, errOut io.Writer) (int, error) {
+// call is Call on a table, which prints JSON where json is set, as corbie
+// mcp's calls do. The name a command is allowed by and the command that
+// then runs are found by one reading of the command line, and a command
+// that is refused is refused before any part of it runs.
+func (t table) call(ctx context.Context, words []string, json bool, config, store string, may func(name string) bool, in io.Reader, out, errOut io.Writer) (int, error) {
 	cmd, rest := t.find(words)
 	if cmd == nil {
 		return 0, fmt.Errorf("%q is not a command", strings.Join(words, " "))
@@ -302,7 +303,10 @@ func (t table) call(ctx context.Context, words []string, config, store string, m
 	if namesConfigOrStore(rest) {
 		return 0, errNamesConfig
 	}
-	line := []string{"--json"}
+	var line []string
+	if json {
+		line = append(line, "--json")
+	}
 	if config != "" {
 		line = append(line, "--config", config)
 	}

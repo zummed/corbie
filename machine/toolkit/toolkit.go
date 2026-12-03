@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -102,18 +101,9 @@ func (toolkitType) Limits() []machine.Field {
 
 // Shape is what a toolkit's definition holds of its own.
 func (toolkitType) Shape() *machine.Shape {
-	tool := &machine.Shape{Name: "tool", What: "a tool", Fields: []machine.Field{
-		{Name: "description", Kind: machine.KindText, Description: "what the tool is for, for the model to choose by"},
-		{Name: "args", Kind: machine.KindTypes, Description: "the shape of its arguments: each name with the type of its value, or a JSON Schema with type: object"},
-		{Name: "job", Kind: machine.KindJob, Description: "the job a call of the tool starts; its input: reads input and args"},
-		{Name: "machine", Kind: machine.KindWord, Path: true,
-			Description: "the file of a machine, in place of description, args and job: the description is that machine's, and the arguments are its input"},
-		{Name: "call", Kind: machine.KindWord, Description: "the location of a machine in the same tree, in place of machine:"},
-		{Name: "input", Kind: machine.KindValue,
-			Description: "of a tool with machine: or call:, the names of the machine's input the tool fixes; it reads the toolkit's input"},
-		{Name: "approve", Kind: machine.KindFlag, Description: "of a tool with machine: or call:, the tool's job needs approval, so it starts only after a hook before it"},
-		{Name: "meta", Kind: machine.KindValue, Description: "of a tool with machine: or call:, data of any kind, which hooks read as job.meta and nothing else reads"},
-	}}
+	tool := machine.ToolShape("toolkit",
+		"the file of a machine, in place of description, args and job: the description is that machine's, and the arguments are its input",
+		"the location of a machine in the same tree, in place of machine:")
 	return &machine.Shape{Name: "toolkit", What: "a toolkit", Fields: []machine.Field{
 		{Name: "instructions", Kind: machine.KindText, Description: "the text an open gives; it reads the toolkit's input"},
 		{Name: "tools", Kind: machine.KindNamed, Of: tool, Description: "the toolkit's tools, each a named job"},
@@ -141,7 +131,7 @@ func (toolkitType) Fill(p *machine.Parser, f *machine.Fields) any {
 		texts, _ := json.Marshal(files, jsontext.AllowInvalidUTF8(true), jsontext.EscapeForJS(true), json.Deterministic(true))
 		p.Builtin(readScript, "const files = "+string(texts)+"\nreturn files[input.path]\n")
 		paths := []any{}
-		for _, name := range sortedNames(files) {
+		for _, name := range slices.Sorted(maps.Keys(files)) {
 			paths = append(paths, name)
 		}
 		t.Tools = map[string]*Tool{readTool: {ToolSpec: machine.ToolSpec{Description: "Read one of the toolkit's files.",
@@ -175,46 +165,24 @@ func (toolkitType) Fill(p *machine.Parser, f *machine.Fields) any {
 	return t
 }
 
-// fillNamed reads a tool written with machine: or call:. Nothing else of a
-// tool is written for it: its description is the machine's, its arguments
-// are the machine's input without the names the tool fixes, and its job
-// runs the machine. The machine is read with the definition, so it is a
-// file, or a location of the same tree.
+// fillNamed reads a tool written with machine: or call:. The machine is
+// read with the definition, so it is a file, or a location of the same
+// tree, and no toolkit.
 func fillNamed(p *machine.Parser, tf *machine.Fields, place string) *Tool {
-	for _, field := range []string{"description", "args", "job"} {
-		if tf.Has(field) {
-			p.Problem(place+"."+field, "a tool with machine: or call: has no %s: the description and arguments come from the machine it names", field)
-		}
-	}
-	tf.Text("description")
-	tf.Map("args")
-	tf.Value("job")
-	tool := &Tool{}
-	var target *machine.Definition
-	tool.Job, tool.Machine, tool.Call, target = p.Named(tf, place)
-	at, the := ".machine", "the machine "+tool.Machine
-	if tool.Call != "" {
-		at, the = ".call", "the machine at "+tool.Call
-	}
+	spec, target := p.NamedTool(tf, place)
+	tool := &Tool{spec}
+	at, the := tool.Where()
 	if strings.HasPrefix(tool.Call, "/") {
 		p.Problem(place+at, "a toolkit's tool names a location of its own tree, written from the tree's prefix, and %s is written in full", tool.Call)
 	}
-	if target == nil {
-		return tool
-	}
-	tool.Description = target.Description
-	named := machine.Recorded{Description: target.Description, Lifetime: target.Lifetime, Input: target.Input}
-	var wrong []machine.Wrong
-	if target.Type == "toolkit" {
+	switch {
+	case target == nil:
+	case target.Type == "toolkit":
 		p.Problem(place+at, "%s is a toolkit: a toolkit's tool names a machine that is no toolkit", the)
-	} else {
-		wrong = named.Named(at, the, tool.Call != "")
-	}
-	fixed, _ := tool.Job.Input.(map[string]any)
-	args, more := named.Args(at, the, fixed)
-	tool.Args = args
-	for _, w := range append(wrong, more...) {
-		p.Problem(place+w.At, "%s", w.Text)
+	default:
+		for _, w := range tool.Read(machine.Recorded{Description: target.Description, Lifetime: target.Lifetime, Input: target.Input}) {
+			p.Problem(place+w.At, "%s", w.Text)
+		}
 	}
 	return tool
 }
@@ -240,7 +208,7 @@ func (toolkitType) Check(c *machine.Checker, def *machine.Definition) {
 	case len(t.Tools) == 0:
 		c.Problem("tools", "a toolkit has tools:, or one job: that answers every request")
 	}
-	for _, name := range sortedNames(t.Tools) {
+	for _, name := range slices.Sorted(maps.Keys(t.Tools)) {
 		tool, place := t.Tools[name], "tools."+name
 		c.Name(place, name)
 		if tool == nil {
@@ -249,63 +217,6 @@ func (toolkitType) Check(c *machine.Checker, def *machine.Definition) {
 		}
 		c.Tool(place, &tool.ToolSpec)
 	}
-}
-
-// A request is what a run of a toolkit is asked, as its input's request:
-// gives it.
-type request struct {
-	Do   string
-	Tool string
-	Args any
-	Said string // what the caller says of the call, which a hook reads
-}
-
-// requestOf reads the request from a run's input, and says what is wrong
-// with it.
-func requestOf(input any) (*request, error) {
-	whole, _ := input.(map[string]any)
-	written, ok := whole["request"].(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("a toolkit is given request: in its input, as { do: open } or { do: call, tool, args }")
-	}
-	for _, name := range sortedNames(written) {
-		if !slices.Contains([]string{"do", "toolkit", "tool", "args", "state", "responses", "said"}, name) {
-			return nil, fmt.Errorf("request.%s: a request holds do, toolkit, tool, args, state, responses and said", name)
-		}
-	}
-	r := &request{Args: written["args"]}
-	r.Do, _ = written["do"].(string)
-	r.Tool, _ = written["tool"].(string)
-	switch {
-	case !slices.Contains([]string{Open, Call, Resume, Cancel}, r.Do):
-		return nil, fmt.Errorf("request.do: a request's do is %s, %s, %s or %s", Open, Call, Resume, Cancel)
-	case r.Do != Open && r.Tool == "":
-		return nil, fmt.Errorf("request.tool: a %s names its tool", r.Do)
-	case (r.Do == Resume || r.Do == Cancel) && written["state"] == nil:
-		return nil, fmt.Errorf("request.state: a %s gives the state its call ended with", r.Do)
-	}
-	if said, written := written["said"]; written {
-		text, isText := said.(string)
-		if !isText || r.Do == Open {
-			return nil, fmt.Errorf("request.said: this is a text, what the caller says of a call, a resume or a cancel")
-		}
-		r.Said = text
-	}
-	if path, written := written["toolkit"]; written {
-		names, isList := path.([]any)
-		for _, name := range names {
-			if text, _ := name.(string); text == "" {
-				isList = false
-			}
-		}
-		if !isList {
-			return nil, fmt.Errorf("request.toolkit: this is a list of the names that lead to a toolkit inside this one")
-		}
-	}
-	if r.Args == nil {
-		r.Args = map[string]any{}
-	}
-	return r, nil
 }
 
 // Step takes a toolkit's step. At its start it answers an open itself, or
@@ -407,7 +318,7 @@ func (toolkitType) Step(in *machine.StepIn) (*machine.StepOut, error) {
 
 // start gives the answer to a request the toolkit answers itself, or the
 // job that answers it. input is the run's input, with the request in it.
-func (t *Toolkit) start(in *machine.StepIn, r *request, input any) (any, *machine.Job, error) {
+func (t *Toolkit) start(in *machine.StepIn, r *Request, input any) (any, *machine.Job, error) {
 	eval := machine.NewEvaluator(in.Time, in.Seed, in.Run)
 	scope := machine.Scope{"input": input}
 	if t.Job != nil {
@@ -420,8 +331,7 @@ func (t *Toolkit) start(in *machine.StepIn, r *request, input any) (any, *machin
 		}
 		return nil, job, nil
 	}
-	whole, _ := input.(map[string]any)
-	if _, inside := whole["request"].(map[string]any)["toolkit"]; inside {
+	if r.Toolkit != nil {
 		return nil, nil, fmt.Errorf("request.toolkit: the toolkit %s has no toolkit inside it", in.Definition.Name)
 	}
 	if r.Do == Open {
@@ -429,41 +339,22 @@ func (t *Toolkit) start(in *machine.StepIn, r *request, input any) (any, *machin
 		if err != nil {
 			return nil, nil, err
 		}
-		tools := []any{}
-		for _, name := range sortedNames(t.Tools) {
-			tools = append(tools, map[string]any{"kind": KindTool, "name": name,
-				"description": t.Tools[name].Description, "args": t.Tools[name].Args})
+		text, _ := instructions.(string)
+		o := Opened{Instructions: text}
+		for _, name := range slices.Sorted(maps.Keys(t.Tools)) {
+			o.Tools = append(o.Tools, Item{Kind: KindTool, Name: name, Description: t.Tools[name].Description, Args: t.Tools[name].Args})
 		}
-		return map[string]any{"instructions": instructions, "tools": tools}, nil, nil
+		return o.Value(), nil, nil
 	}
 	tool, ok := t.Tools[r.Tool]
 	if !ok {
-		return nil, nil, fmt.Errorf("the toolkit %s has no tool %q (it has: %s)", in.Definition.Name, r.Tool, strings.Join(sortedNames(t.Tools), ", "))
+		return nil, nil, fmt.Errorf("the toolkit %s has no tool %q (it has: %s)", in.Definition.Name, r.Tool, strings.Join(slices.Sorted(maps.Keys(t.Tools)), ", "))
 	}
-	schema, err := machine.CompileShape(tool.Args)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := machine.Fits(schema, r.Args); err != nil {
+	if err := machine.FitsShape(tool.Args, r.Args); err != nil {
 		return nil, nil, fmt.Errorf("the arguments do not fit the tool %q: %w", r.Tool, err)
 	}
-	if tool.Named() {
-		// A tool that names a machine gives it the arguments as they were
-		// given, with the input the tool fixes over them.
-		job, err := tool.Job.Fill(eval, scope, "tools."+r.Tool, r.Tool)
-		if err != nil {
-			return nil, nil, err
-		}
-		input := map[string]any{}
-		given, _ := r.Args.(map[string]any)
-		maps.Copy(input, given)
-		fixed, _ := job.Input.(map[string]any)
-		maps.Copy(input, fixed)
-		job.Input = input
-		return nil, job, nil
-	}
-	scope["args"] = r.Args
-	job, err := tool.Job.Fill(eval, scope, "tools."+r.Tool+".job", r.Tool)
+	given, _ := r.Args.(map[string]any)
+	job, err := tool.Start(eval, scope, "tools."+r.Tool, r.Tool, given)
 	return nil, job, err
 }
 
@@ -498,60 +389,17 @@ func answered(do string, data any) (any, error) {
 	}
 	switch {
 	case do == Open:
-		return opened(given)
+		o, err := OpenedOf(given)
+		if err != nil {
+			return nil, fmt.Errorf("the toolkit's job: %w", err)
+		}
+		return o.Value(), nil
 	case has("result"), do != Cancel && (has("working", "state") || has("requests", "state")):
 		return given, nil
 	case do == Cancel:
 		return nil, fmt.Errorf("the toolkit's job answers a cancel with { result }")
 	}
 	return nil, fmt.Errorf("the toolkit's job answers a %s with { result }, { working, state } or { requests, state }", do)
-}
-
-// opened gives the answer to an open: the instructions, and each tool
-// with its kind, its name, its description and, for a kind tool, the shape
-// of its arguments. Anything else a tool holds is dropped.
-func opened(given map[string]any) (any, error) {
-	instructions, isText := given["instructions"].(string)
-	list, isList := given["tools"].([]any)
-	if (!isText && given["instructions"] != nil) || !isList {
-		return nil, fmt.Errorf("the toolkit's job answers an open with { instructions, tools }: a text and a list")
-	}
-	tools := []any{}
-	seen := map[string]bool{}
-	for i, item := range list {
-		tool, _ := item.(map[string]any)
-		kind, _ := tool["kind"].(string)
-		name, _ := tool["name"].(string)
-		description, _ := tool["description"].(string)
-		switch {
-		case kind != KindTool && kind != KindToolkit:
-			return nil, fmt.Errorf("tools[%d].kind: an item's kind is %s or %s", i, KindTool, KindToolkit)
-		case name == "":
-			return nil, fmt.Errorf("tools[%d].name: an item has a name", i)
-		case seen[name]:
-			return nil, fmt.Errorf("tools[%d].name: two items are named %q", i, name)
-		}
-		seen[name] = true
-		kept := map[string]any{"kind": kind, "name": name, "description": description}
-		if kind == KindTool {
-			args, _ := tool["args"].(map[string]any)
-			if args == nil {
-				args = map[string]any{"type": "object"}
-			}
-			kept["args"] = args
-		}
-		tools = append(tools, kept)
-	}
-	return map[string]any{"instructions": instructions, "tools": tools}, nil
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // Show gives nothing: a toolkit has at most one job, which its record

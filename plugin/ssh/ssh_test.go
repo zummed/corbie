@@ -2,7 +2,6 @@ package ssh
 
 import (
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 // A machine is a stand-in for the other machine: what key it shows, what
@@ -155,13 +155,8 @@ func command(written string, channel ssh.Channel) uint32 {
 
 func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Job {
 	t.Helper()
-	job := &plugin.Job{
-		Context: context.Background(),
-		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: allow}}},
-		Scratch: t.TempDir(),
-		Secrets: secrets,
-	}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, allow...)
+	job.Secrets = secrets
 	return job
 }
 

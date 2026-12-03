@@ -339,7 +339,7 @@ func in() http.Handler {
 	mux.Handle("GET /assets/", http.StripPrefix("/assets", page.Assets()))
 	mux.Handle("GET /drawing/", http.StripPrefix("/drawing", Files()))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		_ = page.Write(w, page.Shell{Title: "Drawing"}, struct{}{})
+		page.Write(w, page.Shell{Title: "Drawing"}, struct{}{})
 	})
 	return mux
 }
@@ -350,34 +350,6 @@ func TestLayoutInTheBrowser(t *testing.T) {
 
 func TestDrawnInTheBrowser(t *testing.T) {
 	pagetest.Run(t, pagetest.Config{Handler: in(), Page: "/", Module: "drawing/drawing_test.js", Fixtures: fixtures(t)})
-}
-
-// A stage waits for each stage its expressions read, those it follows and
-// the one whose items it takes, by the flow package's own rule.
-func Test_ui_drawing_flow_waits_by_the_flow_rule(t *testing.T) {
-	s := scene(t, definition(t, `flow: fan
-stages:
-  fetch: { job: ./w.js }
-  sum: { each: "${stages.fetch.output}", job: ./w.js }
-  translate: { job: { script: ./w.js, input: "${stages.fetch.output}" } }
-  send: { follows: [sum], when: "${!stages.translate.failed}", job: ./w.js }
-  heat:
-    job:
-      send: { to: { at: devices/boiler }, event: set, data: { target: "${stages.fetch.output.celsius}" } }
-`, given), nil)
-	after := map[string][]string{}
-	for _, st := range s.Flow.Stages {
-		after[st.Card.Name] = st.After
-	}
-	want := map[string][]string{"fetch": {}, "sum": {"fetch"}, "translate": {"fetch"}, "send": {"translate", "sum"}, "heat": {"fetch"}}
-	for name, w := range want {
-		got := slices.Clone(after[name])
-		slices.Sort(got)
-		slices.Sort(w)
-		if !slices.Equal(got, w) {
-			t.Errorf("%s waits for %v, not %v", name, got, w)
-		}
-	}
 }
 
 // The graph a drawing is laid out from holds what each card says and how

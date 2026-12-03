@@ -44,7 +44,7 @@ func TestModelIsRefusedACommandBesideTheRoles(t *testing.T) {
 	ended, cancel := context.WithCancel(context.Background())
 	cancel()
 	for _, line := range [][]string{{"start", "ui"}, {"start", "controller", "ui", "--port", "1"}} {
-		_, err := binary.call(ended, line, t.TempDir(), "", nil, strings.NewReader(""), io.Discard, io.Discard)
+		_, err := binary.call(ended, line, true, t.TempDir(), "", nil, strings.NewReader(""), io.Discard, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "never starts a program for a model") {
 			t.Errorf("a model's corbie %s was answered: %v", strings.Join(line, " "), err)
 		}

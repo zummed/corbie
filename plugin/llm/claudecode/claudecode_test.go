@@ -1,10 +1,8 @@
 package claudecode_test
 
 import (
-	"context"
 	"encoding/json/v2"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,24 +10,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 
 	_ "github.com/zummed/corbie/plugin/llm/claudecode"
 )
 
-// channel is a job's channel that gives the runner's variables and keeps
-// nothing.
-type channel struct{}
-
-func (channel) Emit(string, any) error                               { return nil }
-func (channel) Variable(name string) (string, bool, error)           { return os.Getenv(name), true, nil }
-func (channel) ReadBlob(blob.Ref, int64, int64) ([]byte, error)      { return nil, nil }
-func (channel) WriteBlob(string, int64, io.Reader) (blob.Ref, error) { return blob.Ref{}, nil }
-func (channel) Define(string, map[string]string) (blob.Ref, error)   { return blob.Ref{}, nil }
-func (channel) BuildTree(plugin.Tree, map[string][]byte) ([]plugin.TreeProblem, *blob.Ref, error) {
-	return nil, nil, nil
+// home gives a job's channel that gives the runner's HOME.
+func home() *plugintest.Channel {
+	return &plugintest.Channel{Variables: map[string]string{"HOME": os.Getenv("HOME")}}
 }
 
 // ask calls the model through a program named claude that reads what it
@@ -57,9 +46,9 @@ func asking(t *testing.T, hangs bool, lines ...string) map[string]any {
 	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "exec:claude", "env:HOME")
+	job.SearchPath = dir + ":/usr/bin:/bin"
+	job.Channel = home()
 	module, _ := plugin.Find("llm")
 	out, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
 		plugin.Options{"service": "claude-code", "model": "sonnet",
@@ -131,10 +120,10 @@ func TestProgramIsGivenItsKeyAsTheKindItIs(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
-			Secrets: map[string]string{"K": value},
-			Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "secret:K@exec:claude"}}}}}
-		t.Cleanup(job.End)
+		job := plugintest.Job(t, "exec:claude", "secret:K@exec:claude")
+		job.SearchPath = dir + ":/usr/bin:/bin"
+		job.Channel = home()
+		job.Secrets = map[string]string{"K": value}
 		module, _ := plugin.Find("llm")
 		if _, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
 			plugin.Options{"service": "claude-code", "model": "sonnet", "key": plugin.NewSecret("K")}); err != nil {
@@ -172,9 +161,9 @@ cat "$here/reply"
 	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "exec:claude", "env:HOME")
+	job.SearchPath = dir + ":/usr/bin:/bin"
+	job.Channel = home()
 	module, _ := plugin.Find("llm")
 	if _, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
 		plugin.Options{"service": "claude-code", "model": "sonnet", "system": "You keep the house.",
@@ -212,9 +201,9 @@ cat "$here/reply"
 	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"","answer":{"who":{"name":"Sam"}}},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "exec:claude", "env:HOME")
+	job.SearchPath = dir + ":/usr/bin:/bin"
+	job.Channel = home()
 	module, _ := plugin.Find("llm")
 	shape := map[string]any{"type": "object", "$defs": map[string]any{"person": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}}},
 		"properties": map[string]any{"who": map[string]any{"$ref": "#/$defs/person"}}}
@@ -258,9 +247,9 @@ cat "$here/reply"
 	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "exec:claude", "env:HOME")
+	job.SearchPath = dir + ":/usr/bin:/bin"
+	job.Channel = home()
 	module, _ := plugin.Find("llm")
 	tools := []any{
 		map[string]any{"name": "look", "description": "Look at a thing", "args": map[string]any{"type": "object",
@@ -335,9 +324,9 @@ func TestProgramIsSentNoMoreAfterItsResult(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Hello."},"usage":{"input_tokens":10,"output_tokens":5}}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), SearchPath: dir + ":/usr/bin:/bin", Channel: channel{},
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: []string{"exec:claude", "env:HOME"}}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, "exec:claude", "env:HOME")
+	job.SearchPath = dir + ":/usr/bin:/bin"
+	job.Channel = home()
 	module, _ := plugin.Find("llm")
 	began := time.Now()
 	out, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},

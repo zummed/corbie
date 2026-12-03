@@ -514,7 +514,7 @@ func NotDelivered(msg *run.Message, why string) string {
 // notDelivered says why an event or a call to an address was not delivered.
 func notDelivered(event string, call bool, to *machine.Address, why string) string {
 	if call {
-		return fmt.Sprintf("the call to %s was not delivered: %s", AddressText(to), why)
+		return "the call to " + AddressText(to) + run.NotDelivered + why
 	}
-	return fmt.Sprintf("the event %s sent to %s was not delivered: %s", event, AddressText(to), why)
+	return "the event " + event + " sent to " + AddressText(to) + run.NotDelivered + why
 }

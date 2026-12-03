@@ -27,7 +27,7 @@ import (
 	"github.com/zummed/corbie/manual"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
-	"github.com/zummed/corbie/runner"
+	"github.com/zummed/corbie/role"
 
 	_ "github.com/zummed/corbie/machine/agent"
 	_ "github.com/zummed/corbie/machine/flow"
@@ -41,10 +41,10 @@ func TestMain(m *testing.M) {
 	if program, ok := programs[filepath.Base(os.Args[0])]; ok {
 		os.Exit(program(os.Args[1:]))
 	}
-	if len(os.Args) > 1 && os.Args[1] == runner.JobArg {
+	if len(os.Args) > 1 && os.Args[1] == role.Arg {
 		inWorld()
 		notingCalls()
-		runner.JobMain()
+		role.Main()
 		return
 	}
 	os.Exit(m.Run())
@@ -177,6 +177,26 @@ func Test_manual_no_example_is_skipped(t *testing.T) {
 		if run[name] == 0 {
 			t.Errorf("the page of %s has no example", name)
 		}
+	}
+}
+
+// An example's parts are the same for the browser and the tests: a named
+// file goes to the next command, and a command's printed lines go on past a
+// blank line between them.
+func TestExampleIsReadAsItsFilesAndCommands(t *testing.T) {
+	page := manual.Page{Name: "made up", Text: "Prose.\n\n    # hello.yaml: the first\n    flow: hello\n\n" +
+		"    corbie run submit\n      started\n\n      and done\n    return 1\n"}
+	examples := page.Examples()
+	if len(examples) != 1 || examples[0].Line != 3 {
+		t.Fatalf("the page has the examples %+v", examples)
+	}
+	parts := examples[0].Parts()
+	if len(parts) != 3 {
+		t.Fatalf("the example's parts are %+v", parts)
+	}
+	if _, name := parts[0].Name(); name != "hello.yaml" || parts[1].Command != "corbie run submit" ||
+		len(parts[1].Lines) != 3 || parts[2].Lines[0] != "return 1" {
+		t.Fatalf("the example's parts are %+v", parts)
 	}
 }
 
@@ -380,7 +400,7 @@ func namesIn(list string) []string {
 // own, those on what its calls leave open, and the options the page's
 // "Options:" paragraphs list.
 func writtenCalls(page manual.Page) (own, open map[string]*written, listed []string) {
-	_, lines := split(page)
+	lines := prose(page)
 	inOptions := false
 	for _, line := range strings.Split(page.Text, "\n") {
 		if m := anOption.FindStringSubmatch(line); inOptions && m != nil {

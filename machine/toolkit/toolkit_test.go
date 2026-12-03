@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"io/fs"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -281,7 +282,7 @@ func TestToolkitToolNamesAMachine(t *testing.T) {
 // What a tool that names a machine is refused for, each at its place.
 func Test_toolkit_tool_that_names_a_machine_is_checked(t *testing.T) {
 	for _, c := range []struct{ tool, problem string }{
-		{"{ call: files/read, description: Reads. }", "tools.t.description: a tool with machine: or call: has no description"},
+		{"{ call: files/read, description: Reads. }", "tools.t.description: a tool or toolkit with machine: or call: has no description"},
 		{"{ call: files/read, machine: ./change.yaml }", "tools.t: a tool or toolkit names its machine by its file with machine:, or by its location with call:, and not both"},
 		{"{ call: /other/files/read }", "tools.t.call: a toolkit's tool names a location of its own tree"},
 		{"{ call: files/none }", "tools.t.call: there is no machine at files/none"},
@@ -307,4 +308,39 @@ func Test_toolkit_tool_that_names_a_machine_is_checked(t *testing.T) {
 	if _, err := parse("toolkit: orders\ndescription: The orders app.\ntools:\n  t: { call: files/read }\n"); err == nil || !strings.Contains(err.Error(), "tools.t.call: the machine at files/read is read from the tree this file is in") {
 		t.Errorf("a file read alone gave %v", err)
 	}
+}
+
+// A request an agent writes is the request a toolkit reads, and an open's
+// answer a toolkit gives is the answer an agent reads.
+func TestRequestAndOpenedAreReadAsWritten(t *testing.T) {
+	sent := Request{Do: Resume, Toolkit: []string{"inner"}, Tool: "find", Args: map[string]any{"q": "x"}, State: "s1", Said: "looking"}
+	got, err := requestOf(map[string]any{"request": roundTrip(t, sent.Value())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Do != sent.Do || !slices.Equal(got.Toolkit, sent.Toolkit) || got.Tool != sent.Tool || got.State != sent.State || got.Said != sent.Said {
+		t.Errorf("a request written as %+v is read as %+v", sent, got)
+	}
+	o := Opened{Instructions: "Use it.", Tools: []Item{{Kind: KindTool, Name: "find", Args: map[string]any{"type": "object"}}, {Kind: KindToolkit, Name: "inner"}}}
+	read, err := OpenedOf(roundTrip(t, o.Value()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Instructions != o.Instructions || len(read.Tools) != 2 || read.Tools[1].Kind != KindToolkit || read.Tools[1].Args != nil {
+		t.Errorf("an open's answer written as %+v is read as %+v", o, read)
+	}
+}
+
+// roundTrip gives a value as a run's record gives it back: written as JSON
+// and read again.
+func roundTrip(t *testing.T, v any) any {
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out any
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

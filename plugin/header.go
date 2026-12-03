@@ -3,12 +3,15 @@ package plugin
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/net/http/httpguts"
 )
@@ -19,15 +22,15 @@ import (
 // way.
 var framing = []string{"Host", "Content-Length", "Transfer-Encoding", "Trailer", "Connection"}
 
-// Headers gives the headers a script wrote for a web request that goes
-// over a connection to an address, host:port. Each is sent as written,
-// name and value, with a secret or without, and a value that holds secrets
-// is revealed for the connection, as RevealOver does it. A header that is
+// Headers gives the headers a script wrote for a web request to an
+// address. Each is sent as written, name and value, with a secret or
+// without, and a value that holds secrets is revealed for the address, as
+// RevealTo does it. A header that is
 // not sent as written is refused before any value is taken: the framing
 // ones, and those the plugin says are its own to write. So is a value that
 // holds a line break or a zero byte, which would start a header of its
 // own.
-func (j *Job) Headers(given *Ordered, address string, encrypted bool, own ...string) (http.Header, error) {
+func (j *Job) Headers(given *Ordered, to *url.URL, own ...string) (http.Header, error) {
 	notAScripts := slices.Concat(framing, own)
 	for name := range given.All() {
 		if !httpguts.ValidHeaderFieldName(name) {
@@ -43,7 +46,7 @@ func (j *Job) Headers(given *Ordered, address string, encrypted bool, own ...str
 		if err != nil {
 			return nil, err
 		}
-		text, err := j.RevealOver(value, address, encrypted)
+		text, err := j.RevealTo(value, to)
 		if err != nil {
 			return nil, err
 		}
@@ -77,11 +80,11 @@ func EscapedAddress(address string) string {
 	return out.String()
 }
 
-// Connection is the connection a web address is reached over: its host and
+// connection is the connection a web address is reached over: its host and
 // port, and whether it is encrypted. Over https and wss it always is:
 // nothing falls back to a plain connection. It is what a secret sent to the
 // address is revealed for.
-func Connection(u *url.URL) (address string, encrypted bool) {
+func connection(u *url.URL) (address string, encrypted bool) {
 	encrypted = u.Scheme == "https" || u.Scheme == "wss"
 	port := u.Port()
 	if port == "" {
@@ -114,4 +117,45 @@ func (j *Job) WebClient(trusted *tls.Config, asSent bool) *http.Client {
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+// WebAddress reads a web address: one with a host, one of schemes, and no
+// user name or password, since a sign-in is sent as a header. What is said
+// of a wrong one does not hold the address, which may hold a secret.
+func WebAddress(text string, schemes ...string) (*url.URL, error) {
+	to, err := url.Parse(EscapedAddress(text))
+	if err != nil || to.Host == "" || !slices.Contains(schemes, to.Scheme) {
+		return nil, Errorf(BadInput, "the address is not a web address starting %s://", strings.Join(schemes, ":// or "))
+	}
+	if to.User != nil {
+		return nil, Errorf(BadInput, "a web address may not hold a user name or a password: send a sign-in as a header")
+	}
+	return to, nil
+}
+
+// Failure gives the error a call to another computer ended with, by its
+// cause. A permission's refusal and the plugin's own error pass as they
+// are, and so does a connection the Job's Dial could not open, which is
+// refused. A wait past the limit is timeout, and a certificate that is not
+// trusted is refused. Anything else, once the connection was open, is
+// failed. what names the other side: "api.example" or "the server x".
+func Failure(err error, what string, limit time.Duration) error {
+	if refusal := Refusal(err); refusal != nil {
+		return refusal
+	}
+	var known *Error
+	var untrusted *tls.CertificateVerificationError
+	var request *url.Error
+	if errors.As(err, &request) {
+		err = request.Err
+	}
+	switch {
+	case errors.As(err, &known):
+		return known
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded):
+		return Errorf(TimedOut, "%s did not answer within %s", what, limit)
+	case errors.As(err, &untrusted):
+		return Errorf(Refused, "the connection to %s was refused: %v", what, err)
+	}
+	return Errorf(Failed, "the connection to %s failed: %v", what, err)
 }

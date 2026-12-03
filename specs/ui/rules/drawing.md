@@ -4,7 +4,7 @@ The rules behind [the Drawing overview](../drawing.md). Area code: `ui-drawing`.
 
 ## A flow
 
-**R-ui-drawing-01** A stage is drawn below every stage it waits for, by the flow package's own rule, stages that run at the same time are drawn side by side, and no arrow is drawn from a stage it waits for through another. *Test:* `Test_ui_drawing_flow_stage_follows_what_it_waits_for`, `Test_ui_drawing_flow_waits_by_the_flow_rule`
+**R-ui-drawing-01** A stage is drawn below every stage it waits for, by the flow package's own rule, stages that run at the same time are drawn side by side, and no arrow is drawn from a stage it waits for through another. *Test:* `Test_ui_drawing_flow_stage_follows_what_it_waits_for`
 
 ## A statechart
 

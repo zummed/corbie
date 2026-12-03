@@ -61,7 +61,6 @@ func passFrom(name, config, address string) (role.Pass, error) {
 			serves = append(serves, runner.Served{Controller: t.Card, Ceiling: t.Ceiling, Store: s})
 		}
 		made := runner.New(id, serves...)
-		made.Command = []string{os.Args[0], runner.JobArg}
 		return made.Pass, nil
 	}
 	return nil, fmt.Errorf("%q is not a role", name)

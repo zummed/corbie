@@ -602,13 +602,7 @@ func (h *handler) atAct(w http.ResponseWriter, r *http.Request) {
 		page.Error(w, http.StatusNotFound, "there is no such action")
 		return
 	}
-	answer := h.Command(r.Context(), call)
-	if answer.Status != 0 {
-		page.Error(w, http.StatusConflict, refusal(answer))
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = fmt.Fprint(w, receipt(answer))
+	page.Show(w, h.Command(r.Context(), call))
 }
 
 // Steps keeps the latest step read of each run, by the step of its head it

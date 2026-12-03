@@ -17,9 +17,7 @@ import (
 
 func Test_ui_page_header_offers_the_parties_pages(t *testing.T) {
 	w := httptest.NewRecorder()
-	if err := Write(w, Shell{Title: "Runs", Current: "Runs", Offered: []string{"Runs", "Machines"}, Parties: []string{"laptop-client"}}, struct{}{}); err != nil {
-		t.Fatal(err)
-	}
+	Write(w, Shell{Title: "Runs", Current: "Runs", Offered: []string{"Runs", "Machines"}, Parties: []string{"laptop-client"}}, struct{}{})
 	body := w.Body.String()
 	for _, want := range []string{`<a href="/runs" aria-current="page">Runs</a>`, `<a href="/machines">Machines</a>`, `<code>laptop-client</code>`} {
 		if !strings.Contains(body, want) {
@@ -30,9 +28,7 @@ func Test_ui_page_header_offers_the_parties_pages(t *testing.T) {
 		t.Errorf("the header offers the Controller page to a UI that is not the controller")
 	}
 	w = httptest.NewRecorder()
-	if err := Write(w, Shell{Title: "Runs", Current: "Runs", Offered: []string{"Runs"}}, struct{}{}); err != nil {
-		t.Fatal(err)
-	}
+	Write(w, Shell{Title: "Runs", Current: "Runs", Offered: []string{"Runs"}}, struct{}{})
 	if !strings.Contains(w.Body.String(), "a viewer") {
 		t.Errorf("a UI with no party does not say it is a viewer")
 	}

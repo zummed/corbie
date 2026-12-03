@@ -329,3 +329,23 @@ func (c *Call) Invoke(job *Job, module, name string, first any, options Options)
 	}
 	return c.Do(job, first, options)
 }
+
+// NamedOnly makes a call of an object that takes only named options. A
+// script writes them where another call's first thing goes, and they are
+// checked as any call's options are. object is the name the object goes by
+// in what is said of the call.
+func NamedOnly(object, name string, options []string, do func(*Job, Options) (any, error)) *Call {
+	inner := &Call{Options: options, Do: func(job *Job, _ any, opt Options) (any, error) {
+		return do(job, opt)
+	}}
+	return &Call{Do: func(job *Job, first any, _ Options) (any, error) {
+		opt, ok := first.(*Ordered)
+		if first != nil && !ok {
+			return nil, Errorf(BadInput, "%s takes only named options, as %s({ timeout: 5 })", name, name)
+		}
+		if opt == nil {
+			opt = NewOrdered()
+		}
+		return inner.Invoke(job, object, name, nil, opt.Values)
+	}}
+}

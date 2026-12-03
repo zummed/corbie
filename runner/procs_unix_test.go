@@ -19,6 +19,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/zummed/corbie/machine"
+	"github.com/zummed/corbie/role"
 	"github.com/zummed/corbie/runner"
 )
 
@@ -35,7 +36,7 @@ func standInHere(as string, args []string) bool {
 	switch as {
 	case "job-in-tokyo":
 		// A job's process on a computer set to a zone nine hours east.
-		_ = syscall.Exec(os.Args[0], []string{os.Args[0], runner.JobArg}, []string{"TZ=Asia/Tokyo"})
+		_ = syscall.Exec(os.Args[0], role.Command("job"), []string{"TZ=Asia/Tokyo"})
 		os.Exit(1)
 	case "job-with-output-held":
 		// A job's process that has started a program which holds the

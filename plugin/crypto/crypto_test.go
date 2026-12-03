@@ -2,7 +2,6 @@ package crypto
 
 import (
 	"bytes"
-	"context"
 	gocrypto "crypto"
 	"crypto/aes"
 	"crypto/cipher"
@@ -22,15 +21,15 @@ import (
 
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 // newJob is a job that was sent the secrets given and is allowed what is
 // listed: with nothing listed, no layer allows it anything.
 func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Job {
 	t.Helper()
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), Secrets: secrets,
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: allow}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, allow...)
+	job.Secrets = secrets
 	return job
 }
 

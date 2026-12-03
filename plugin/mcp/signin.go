@@ -83,7 +83,7 @@ func (c *client) token(ctx context.Context, w *web, header string) (string, erro
 		return "", err
 	}
 	endpoint, _ := meta["token_endpoint"].(string)
-	to, err := address(endpoint)
+	to, err := plugin.WebAddress(endpoint, "http", "https")
 	if err != nil {
 		return "", plugin.Errorf(plugin.Failed, "the sign-in server %s gives no address for tokens: %v", issuer, err)
 	}
@@ -112,8 +112,7 @@ func (c *client) token(ctx context.Context, w *web, header string) (string, erro
 	}
 	req.Header = http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}}
 	if c.secret != nil {
-		over, encrypted := plugin.Connection(to)
-		secret, err := w.job.RevealOver(c.secret, over, encrypted)
+		secret, err := w.job.RevealTo(c.secret, to)
 		if err != nil {
 			return "", err
 		}
@@ -213,7 +212,7 @@ func covers(resource string, server *url.URL) bool {
 // issuer reads a sign-in server's metadata, from each place it may be
 // kept, in turn. The metadata must name the issuer it was looked for by.
 func (c *client) issuer(ctx context.Context, w *web, issuer string) (map[string]any, error) {
-	named, err := address(issuer)
+	named, err := plugin.WebAddress(issuer, "http", "https")
 	if err != nil {
 		return nil, plugin.Errorf(plugin.Failed, "the server %s names the sign-in server %q, which is not an address", w.to.Host, issuer)
 	}
@@ -242,7 +241,7 @@ func (c *client) issuer(ctx context.Context, w *web, issuer string) (map[string]
 
 // fetch reads a document of metadata, or nothing where there is none.
 func (c *client) fetch(ctx context.Context, w *web, place string) (map[string]any, error) {
-	to, err := address(place)
+	to, err := plugin.WebAddress(place, "http", "https")
 	if err != nil {
 		return nil, plugin.Errorf(plugin.Failed, "the server %s gives %q for its metadata, which is not an address", w.to.Host, place)
 	}

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/controller"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/manual"
 	"github.com/zummed/corbie/permission"
@@ -21,19 +20,11 @@ import (
 	"github.com/zummed/corbie/run"
 )
 
-// JobArg is the argument that makes the binary run one job, as the process
-// a runner starts for it.
-const JobArg = role.Arg
+func init() { role.Register("job", JobMain) }
 
 // JobMain is the whole of a job's process. It is given the job on the
-// channel from its runner, runs the script, and says how it ended. The same
-// argument starts the process of a controller's step, so that a program
-// built on Corbie needs no more than this.
+// channel from its runner, runs the script, and says how it ended.
 func JobMain() {
-	if len(os.Args) > 2 && os.Args[2] == controller.StepArg {
-		controller.StepMain()
-		return
-	}
 	// The channel is the job's own: no program the job starts is handed it.
 	// Everything the job starts is in its group, and goes when the group is
 	// ended.

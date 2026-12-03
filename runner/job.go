@@ -36,7 +36,7 @@ type supervised struct {
 	proc *role.Process
 	// masks knows every form the job's secrets leave in, for what the
 	// job's process prints to be searched.
-	masks *plugin.Job
+	masks *plugin.Masks
 
 	emits emits
 }
@@ -112,7 +112,7 @@ func (j *supervised) run() *run.Result {
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 
-	j.masks = &plugin.Job{Secrets: job.Secrets}
+	j.masks = plugin.NewMasks(job.Secrets)
 	said := &tail{limit: 8 << 10, mask: j.masks.Mask}
 	proc, err := role.Start(j.r.Command, scratch, said)
 	if err != nil {

@@ -225,7 +225,7 @@ type recorder struct{ calls []page.Call }
 
 func (r *recorder) run(_ context.Context, c page.Call) page.Answer {
 	r.calls = append(r.calls, c)
-	return page.Answer{Out: `{"card":"corbie-card:controller:lab-controller:x","store":"/srv/store"}`, Said: "enrolled the runner gpu-box\n"}
+	return page.Answer{Out: "corbie-card:controller:lab-controller:x\n/srv/store\n", Said: "enrolled the runner gpu-box\n"}
 }
 
 func Test_ui_controller_actions_run_their_commands(t *testing.T) {
@@ -310,25 +310,17 @@ func Test_ui_controller_check_gives_each_part_of_the_setup(t *testing.T) {
 	var ran []string
 	answer := page.Answer{}
 	h := lab(t, func(ctx context.Context, c page.Call) page.Answer { ran = append(ran, c.String()); return answer })
-	printed, err := json.Marshal(cli.Checked{Legs: []cli.Leg{
-		{Leg: "start", Status: "ok", Seconds: 0.42},
-		{Leg: "job", Status: "never", Seconds: 90, Why: "no runner took the job: is a runner running?"},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	answer = page.Answer{Status: 1, Out: string(printed)}
+	printed := "the controller took the start    ok     0.4s\na runner took the job            never  \n  no runner took the job: is a runner running?\n"
+	answer = page.Answer{Status: 1, Out: printed}
 	w := post(h, "check", url.Values{})
-	body := w.Body.String()
 	if len(ran) != 1 || ran[0] != "corbie check" {
 		t.Fatalf("Check ran %v", ran)
 	}
-	if w.Code != http.StatusConflict || body != "the controller took the start    ok     0.4s\na runner took the job            never  \n  no runner took the job: is a runner running?" {
-		t.Errorf("a check that failed answered %d:\n%s", w.Code, body)
+	if w.Code != http.StatusConflict || w.Body.String() != strings.TrimSpace(printed)+"\n" {
+		t.Errorf("a check that failed answered %d:\n%s", w.Code, w.Body.String())
 	}
-	printed, _ = json.Marshal(cli.Checked{OK: true, Legs: []cli.Leg{{Leg: "start", Status: "ok", Seconds: 0.1}}})
-	answer = page.Answer{Out: string(printed)}
-	if w := post(h, "check", url.Values{}); w.Code != http.StatusOK || !strings.HasPrefix(w.Body.String(), "the controller took the start") {
+	answer = page.Answer{Out: "the controller took the start    ok     0.1s\n"}
+	if w := post(h, "check", url.Values{}); w.Code != http.StatusOK || w.Body.String() != "the controller took the start    ok     0.1s" {
 		t.Errorf("a check that passed answered %d:\n%s", w.Code, w.Body.String())
 	}
 	// A check that could not start says why, as any action does.
@@ -343,14 +335,14 @@ func Test_ui_controller_check_gives_each_part_of_the_setup(t *testing.T) {
 func Test_ui_controller_check_runs_corbie_check(t *testing.T) {
 	config, ctl, s := labbed(t)
 	command := func(ctx context.Context, c page.Call) page.Answer {
-		args := append(append(append(append([]string{}, c.Words...), c.Args...), c.Flags...), "--json", "--config", config, "--wait", "1s")
+		args := append(append(append(append([]string{}, c.Words...), c.Args...), c.Flags...), "--config", config, "--wait", "1s")
 		var out, said bytes.Buffer
 		status := cli.Run(ctx, cli.Commands, args, strings.NewReader(c.Stdin), false, &out, &said)
 		return page.Answer{Status: status, Out: out.String(), Said: said.String()}
 	}
 	h := New(Config{Controller: ctl, Store: s, Command: command, Interval: time.Second, Changed: (&signal{}).next})
 	w := post(h, "check", url.Values{})
-	if w.Code != http.StatusConflict || !regexp.MustCompile(`^the controller took the start\s+never`).MatchString(w.Body.String()) {
+	if w.Code != http.StatusConflict || !regexp.MustCompile(`(?m)^the controller took the start\s+never`).MatchString(w.Body.String()) {
 		t.Errorf("Check on a lab with no controller running answered %d:\n%s", w.Code, w.Body.String())
 	}
 }

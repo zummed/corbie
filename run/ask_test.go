@@ -107,3 +107,29 @@ func TestTimerOfAWake(t *testing.T) {
 		}
 	}
 }
+
+// A note of a send is read back from the names the controller gives it:
+// why it was not delivered, or the run its event went to.
+func TestSendNoteReadsWhatTheControllerNamed(t *testing.T) {
+	undelivered := Arrived{Event: machine.Event{Name: KindNote, Data: "the event go sent to /a" + NotDelivered + "it is not running"},
+		Source: "ctl/inbox/ctl/" + UndeliveredNote("m1"), Own: true}
+	moved := Arrived{Event: machine.Event{Name: KindNote, Data: "went elsewhere"},
+		Source: "ctl/inbox/ctl/" + MovedNote("m2", "/a/r2"), Own: true}
+	other := Arrived{Event: machine.Event{Name: KindNote, Data: "a note"}, Source: "ctl/inbox/ctl/m3", Own: true}
+	if n, ok := undelivered.SendNote(); !ok || n.Message != "m1" || n.Why != "it is not running" || n.MovedTo("/a/r1") != "" {
+		t.Errorf("an undelivered note reads %+v, %v", n, ok)
+	}
+	if n, ok := moved.SendNote(); !ok || n.Message != "m2" || n.Why != "" || n.MovedTo("/a/r1") != "/a/r2" {
+		t.Errorf("a moved note reads %+v, %v", n, ok)
+	}
+	if _, ok := other.SendNote(); ok {
+		t.Error("a note of no send reads as one")
+	}
+	movedThen := Arrived{Event: machine.Event{Name: KindNote, Data: "went elsewhere"},
+		Source: "ctl/inbox/ctl/" + MovedNote("m1", "/a/r2"), Own: true}
+	first, _ := movedThen.SendNote()
+	then, _ := undelivered.SendNote()
+	if n := first.With(then); n.Message != "m1" || n.Why != "it is not running" || n.MovedTo("/a/r1") != "/a/r2" {
+		t.Errorf("two notes of one send read together as %+v", n)
+	}
+}

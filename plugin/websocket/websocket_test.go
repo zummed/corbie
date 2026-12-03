@@ -18,17 +18,13 @@ import (
 
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 func newJob(t *testing.T, allow ...string) *plugin.Job {
 	t.Helper()
-	job := &plugin.Job{
-		Context: context.Background(),
-		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: allow}}},
-		Scratch: t.TempDir(),
-		Secrets: map[string]string{"TOKEN": "s3cret-token"},
-	}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, allow...)
+	job.Secrets = map[string]string{"TOKEN": "s3cret-token"}
 	return job
 }
 
@@ -189,7 +185,7 @@ func TestOtherSideCloses(t *testing.T) {
 	}
 	broken := serve(t, nil, func(context.Context, *websocket.Conn, *http.Request) {})
 	ws = open(t, job, broken, nil)
-	if _, err := call(job, ws, "receive", nil); code(err) != plugin.Refused {
+	if _, err := call(job, ws, "receive", nil); code(err) != plugin.Failed {
 		t.Fatalf("a connection that broke gave %v", err)
 	}
 }
@@ -325,6 +321,19 @@ func Test_plugin_wrapped_library_makes_no_lookup(t *testing.T) {
 		if !errors.As(err, &refusal) || refusal.What != want {
 			t.Fatalf("connecting to %s gave %v, not a refusal naming %s", address, err, want)
 		}
+	}
+}
+
+// A server that answers the upgrade with a status such as 403 refuses the
+// connection.
+func TestTurnedAwayIsRefused(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "no", http.StatusForbidden)
+	}))
+	t.Cleanup(server.Close)
+	_, err := connectTo(newJob(t, "all"), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if code(err) != plugin.Refused || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("a server that answered 403 gave %v", err)
 	}
 }
 

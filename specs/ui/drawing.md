@@ -69,7 +69,7 @@ An arrow goes straight down. Arrows from one card run along one line, so a branc
 - Stages are placed top to bottom in the order the arrows give, and stages that run at the same time are placed side by side.
 - A stage with `each:` is drawn as a stack of cards, and a stage with `when:` has a dashed border.
 
-Which stage waits for which is the flow package's rule, which it keeps to itself. The UI applies the same rule to the same expressions, read with Corbie's `machine.Reads`, `machine.ReadsIn` and `machine.ReadsOf`.
+Which stage waits for which, and why, is the flow package's rule. The UI reads it with the flow package's `Stage.Waits`.
 
 ## A statechart
 

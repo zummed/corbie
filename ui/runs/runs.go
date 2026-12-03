@@ -161,7 +161,7 @@ func (h *handler) listPage(w http.ResponseWriter, r *http.Request) {
 	v, _ := h.listOf(r.Context(), n)
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = "Runs", "Runs", "/runs/stream"+n.query(), "/runs/script.js"
-	_ = page.Write(w, s, listParts(v))
+	page.Write(w, s, listParts(v))
 }
 
 func (h *handler) listStream(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +205,7 @@ func (h *handler) runPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = v.Name, "Runs", "/run/"+id+"/stream", "/runs/script.js"
-	_ = page.Write(w, s, runParts(v))
+	page.Write(w, s, runParts(v))
 }
 
 // newestShown gives a run in a tree of the UI's client the drawing and the
@@ -536,71 +536,7 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request) {
 		page.Error(w, http.StatusForbidden, "only the client whose tree holds a run cancels it, or the controller")
 		return
 	}
-	answer := h.Command(r.Context(), call)
-	if answer.Status != 0 {
-		page.Error(w, http.StatusConflict, refusal(answer))
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = io.WriteString(w, receipt(answer))
-}
-
-// refusal is what a command that failed answered: the refusal its receipt
-// gives, in words, for a cancel at a location each run's line, or its error
-// as it printed it.
-func refusal(a page.Answer) string {
-	each, list := receipts(a)
-	switch {
-	case list && len(each) > 0:
-		return eachRun(each)
-	case len(each) == 1 && !each[0].Taken:
-		return each[0].Text()
-	}
-	return a.Error()
-}
-
-// receipt is an action's answer in words: taken, for an event whether the
-// machine acted on it and the run that took it, for a start the run it
-// started, and for a cancel at a location each run it cancelled, or what the
-// command said when it cancelled none.
-func receipt(a page.Answer) string {
-	each, list := receipts(a)
-	switch {
-	case list && len(each) > 0:
-		return eachRun(each)
-	case list:
-		return strings.TrimSpace(a.Said)
-	case len(each) == 1 && each[0].ID != "":
-		return "started " + each[0].ID
-	case len(each) == 1:
-		return each[0].Text()
-	}
-	return strings.TrimSpace(a.Said + "\n" + a.Out)
-}
-
-// receipts reads the receipts a command printed as JSON: one, with the
-// run's ID for a start, or a list of them, one for each run a cancel at a
-// location cancelled.
-func receipts(a page.Answer) (each []client.RunReceipt, list bool) {
-	out := []byte(strings.TrimSpace(a.Out))
-	if json.Unmarshal(out, &each) == nil {
-		return each, true
-	}
-	var one client.RunReceipt
-	if json.Unmarshal(out, &one) != nil || one.Receipt == nil {
-		return nil, false
-	}
-	return []client.RunReceipt{one}, false
-}
-
-// eachRun gives each run's receipt as the command prints it, its ID beside
-// its receipt in words, on one line.
-func eachRun(each []client.RunReceipt) string {
-	said := make([]string, len(each))
-	for i, r := range each {
-		said[i] = r.ID + "  " + r.Text()
-	}
-	return strings.Join(said, "; ")
+	page.Show(w, h.Command(r.Context(), call))
 }
 
 // jsonOf reads a value typed as JSON and gives it written out again, so a

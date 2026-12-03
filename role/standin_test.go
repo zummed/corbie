@@ -10,17 +10,14 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/role"
-	"github.com/zummed/corbie/runner"
+	_ "github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 )
 
 // The test binary stands in for the process a runner starts for a job, and
 // for a process that makes one pass of a role and is then killed.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == runner.JobArg {
-		runner.JobMain()
-		return
-	}
+	role.Main()
 	if name := os.Getenv(passOf); name != "" {
 		onePass(name)
 		return

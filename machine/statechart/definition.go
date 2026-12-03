@@ -5,8 +5,8 @@ package statechart
 import (
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -306,7 +306,7 @@ func (c *Chart) index(report func(place, format string, args ...any)) map[string
 	all := map[string]*node{}
 	var walk func(states map[string]*State, parent, place string)
 	walk = func(states map[string]*State, parent, place string) {
-		for _, name := range sortedNames(states) {
+		for _, name := range slices.Sorted(maps.Keys(states)) {
 			at := place + "." + name
 			if _, dup := all[name]; dup {
 				report(at, "there are two states named %q: a state's name is used once in a chart", name)
@@ -320,15 +320,6 @@ func (c *Chart) index(report func(place, format string, args ...any)) map[string
 	}
 	walk(c.States, "", "states")
 	return all
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // Check reports what is wrong with a chart in full form.
@@ -346,7 +337,7 @@ func (chartType) Check(c *machine.Checker, def *machine.Definition) {
 	// The children a send may be addressed to: the job of a state, or a
 	// named job, that is a machine.
 	children, scripts, jobState := map[string]bool{}, map[string]bool{}, map[string]string{}
-	for _, name := range sortedNames(all) {
+	for _, name := range slices.Sorted(maps.Keys(all)) {
 		s := all[name].state
 		if s == nil {
 			continue
@@ -363,7 +354,7 @@ func (chartType) Check(c *machine.Checker, def *machine.Definition) {
 			}
 		}
 		note(name, s.Job)
-		for _, job := range sortedNames(s.Jobs) {
+		for _, job := range slices.Sorted(maps.Keys(s.Jobs)) {
 			if _, clash := all[job]; clash {
 				c.Problem(all[name].place+".jobs."+job, "the job %q has the name of a state", job)
 			}
@@ -383,7 +374,7 @@ func (chartType) Check(c *machine.Checker, def *machine.Definition) {
 		}
 	}
 	issued := map[string]string{} // each ticket's name, by the state that issues it
-	for _, name := range sortedNames(all) {
+	for _, name := range slices.Sorted(maps.Keys(all)) {
 		n := all[name]
 		s := n.state
 		if s == nil {
@@ -430,7 +421,7 @@ func (chartType) Check(c *machine.Checker, def *machine.Definition) {
 			c.Problem(n.place, "a state with a job or with states inside it takes its output from them: only a final state or a state with no job gives an output")
 		}
 		c.Job(n.place+".job", s.Job, names...)
-		for _, job := range sortedNames(s.Jobs) {
+		for _, job := range slices.Sorted(maps.Keys(s.Jobs)) {
 			c.Name(n.place+".jobs."+job, job)
 			c.Job(n.place+".jobs."+job, s.Jobs[job], names...)
 		}
@@ -444,7 +435,7 @@ func (chartType) Check(c *machine.Checker, def *machine.Definition) {
 			}
 			issued[s.Ticket] = name
 		}
-		for _, timer := range sortedNames(s.Timers) {
+		for _, timer := range slices.Sorted(maps.Keys(s.Timers)) {
 			at := n.place + ".timers." + timer
 			c.Name(at, timer)
 			switch {
@@ -513,7 +504,7 @@ func (chartType) Check(c *machine.Checker, def *machine.Definition) {
 				sends(at+".send", t.Send, false)
 			}
 		}
-		for _, event := range sortedNames(s.On) {
+		for _, event := range slices.Sorted(maps.Keys(s.On)) {
 			if machine.HasExpr(event) || event == machine.Start || event == machine.Timer {
 				c.Problem(n.place+".on."+event, "%q cannot be named under on: it is an event's own name, written out, and start is not one a state is given", event)
 			}
@@ -538,7 +529,7 @@ func (chartType) Check(c *machine.Checker, def *machine.Definition) {
 // what alone arrives under the name, and the states that issue or start it.
 func ownersOf(all map[string]*node, name string) (what, taken string, owners []string) {
 	var tickets, timers []string
-	for _, state := range sortedNames(all) {
+	for _, state := range slices.Sorted(maps.Keys(all)) {
 		n := all[state].state
 		if n == nil {
 			continue
@@ -557,7 +548,7 @@ func ownersOf(all map[string]*node, name string) (what, taken string, owners []s
 
 // ticketOf gives the state that issues a ticket of a name, or nothing.
 func ticketOf(all map[string]*node, name string) string {
-	for _, state := range sortedNames(all) {
+	for _, state := range slices.Sorted(maps.Keys(all)) {
 		if n := all[state].state; n != nil && n.Ticket == name {
 			return state
 		}
@@ -691,7 +682,7 @@ func (w when) next(entered time.Time) time.Time {
 // jobsOf gives a state's named jobs.
 func jobsOf(s *State) []*machine.JobSpec {
 	var jobs []*machine.JobSpec
-	for _, name := range sortedNames(s.Jobs) {
+	for _, name := range slices.Sorted(maps.Keys(s.Jobs)) {
 		jobs = append(jobs, s.Jobs[name])
 	}
 	return jobs
@@ -700,7 +691,7 @@ func jobsOf(s *State) []*machine.JobSpec {
 // rulesOf gives every rule a state has.
 func rulesOf(s *State) [][]Transition {
 	var rules [][]Transition
-	for _, name := range sortedNames(s.On) {
+	for _, name := range slices.Sorted(maps.Keys(s.On)) {
 		rules = append(rules, s.On[name])
 	}
 	return rules

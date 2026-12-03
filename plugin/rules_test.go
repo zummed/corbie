@@ -1,12 +1,12 @@
 package plugin_test
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,14 +16,14 @@ import (
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 	_ "github.com/zummed/corbie/plugin/bundled"
 )
 
 func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Job {
 	t.Helper()
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), Secrets: secrets, SearchPath: "/usr/bin:/bin",
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: allow}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, allow...)
+	job.Secrets = secrets
 	return job
 }
 
@@ -358,7 +358,7 @@ func Test_secret_handle_only_where_sent_as_written(t *testing.T) {
 		t.Fatalf("a value was taken for a call that was refused: %v was used", used)
 	}
 	// In a header of the script's own a handle is in its place.
-	headers, err := job.Headers(&plugin.Ordered{Keys: []string{"X-Api-Key", "authorization"}, Values: map[string]any{"X-Api-Key": handle, "authorization": joined}}, server.address, false, opening...)
+	headers, err := job.Headers(&plugin.Ordered{Keys: []string{"X-Api-Key", "authorization"}, Values: map[string]any{"X-Api-Key": handle, "authorization": joined}}, &url.URL{Scheme: "http", Host: server.address}, opening...)
 	//nolint:staticcheck // SA1008: the script's own header keeps the name the script wrote
 	if err != nil || headers["X-Api-Key"][0] != value || headers["authorization"][0] != "x-"+value {
 		t.Fatalf("a script's own headers gave %v, %v", headers, err)

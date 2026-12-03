@@ -4,7 +4,6 @@ package http
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"errors"
 	"io"
 	nethttp "net/http"
@@ -89,13 +88,13 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
 
+	// A script that says how the answer may be packed, or asks for a part
+	// of it, is sent that header alone and unpacks the answer itself. Each
+	// redirect is followed here, one at a time.
 	trusted, err := job.Trust(opt)
 	if err != nil {
 		return nil, err
 	}
-	// A script that says how the answer may be packed, or asks for a part
-	// of it, is sent that header alone and unpacks the answer itself. Each
-	// redirect is followed here, one at a time.
 	client := job.WebClient(trusted, given("Accept-Encoding") || given("Range"))
 
 	address := first
@@ -107,8 +106,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 			return nil, err
 		}
 		query = nil
-		over, encrypted := plugin.Connection(target)
-		reveal := func(v any) (string, error) { return job.RevealOver(v, over, encrypted) }
+		reveal := func(v any) (string, error) { return job.RevealTo(v, target) }
 		var body []byte
 		var large *plugin.Blob // a body that is a blob is sent as it is read
 		var parts io.Reader    // and so is an upload
@@ -185,7 +183,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		}
 		// A script's headers are sent as written, and what is added here
 		// is added only where the script wrote none.
-		if req.Header, err = job.Headers(headers, over, encrypted); err != nil {
+		if req.Header, err = job.Headers(headers, target); err != nil {
 			return nil, err
 		}
 		if _, ours := req.Header["User-Agent"]; !given("User-Agent") {
@@ -200,7 +198,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil, failure(err, target, limit)
+			return nil, plugin.Failure(err, target.Host, limit)
 		}
 		if follow && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
 			_ = resp.Body.Close()
@@ -237,7 +235,7 @@ func do(job *plugin.Job, method string, first any, opt plugin.Options) (any, err
 		}
 		out["body"], err = job.Give(held, resp.Header.Get("Content-Type"), "the body", func(w io.Writer) error {
 			if _, err := io.Copy(w, resp.Body); err != nil && !errors.Is(err, io.ErrShortWrite) {
-				return failure(err, target, limit)
+				return plugin.Failure(err, target.Host, limit)
 			}
 			return nil
 		})
@@ -283,32 +281,27 @@ func addressOf(job *plugin.Job, address any, query *plugin.Ordered) (*url.URL, e
 		if err != nil || probe.Host == "" {
 			return nil, plugin.Errorf(plugin.BadInput, "the address cannot be read, or holds a secret in its host")
 		}
-		over, encrypted := plugin.Connection(probe)
-		if text, err = job.RevealOver(handle, over, encrypted); err != nil {
+		if text, err = job.RevealTo(handle, probe); err != nil {
 			return nil, err
 		}
 		shape = probe
 	}
-	u, err := url.Parse(plugin.EscapedAddress(text))
 	// The secret was allowed for the place the address named without it.
-	if shape != nil && (err != nil || u.Scheme != shape.Scheme || u.Host != shape.Host || (u.User != nil) != (shape.User != nil)) {
+	if u, err := url.Parse(plugin.EscapedAddress(text)); shape != nil && (err != nil || u.Scheme != shape.Scheme || u.Host != shape.Host || (u.User != nil) != (shape.User != nil)) {
 		return nil, plugin.Errorf(plugin.BadInput, "a secret may not stand in the part of an address that says where the request goes: its scheme, host, port or user")
 	}
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, plugin.Errorf(plugin.BadInput, "the call takes a web address, starting http:// or https://, first")
-	}
-	if u.User != nil {
-		return nil, plugin.Errorf(plugin.BadInput, "an address may not hold a user name or a password: send a sign-in as a header")
+	u, err := plugin.WebAddress(text, "http", "https")
+	if err != nil {
+		return nil, err
 	}
 	// What the query option names is added after what the address already
 	// asks, which stays as it was written.
-	over, encrypted := plugin.Connection(u)
 	for name, written := range query.All() {
 		field, err := plugin.TextOf(written, "the option query: "+name)
 		if err != nil {
 			return nil, err
 		}
-		value, err := job.RevealOver(field, over, encrypted)
+		value, err := job.RevealTo(field, u)
 		if err != nil {
 			return nil, err
 		}
@@ -326,34 +319,6 @@ func headersOf(h nethttp.Header) map[string]any {
 		out[strings.ToLower(name)] = strings.Join(values, ", ")
 	}
 	return out
-}
-
-// failure gives a failed request the one shape of error. A refusal passes
-// through as it is, and so does a connection that could not be opened.
-func failure(err error, target *url.URL, limit time.Duration) error {
-	if refusal := plugin.Refusal(err); refusal != nil {
-		return refusal
-	}
-	var known *plugin.Error
-	if errors.As(err, &known) {
-		return known
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return plugin.Errorf(plugin.TimedOut, "%s did not answer within %s", target.Host, limit)
-	}
-	var untrusted *tls.CertificateVerificationError
-	if errors.As(err, &untrusted) {
-		return plugin.Errorf(plugin.Refused, "the request to %s failed: %v", target.Host, unwrap(err))
-	}
-	return plugin.Errorf(plugin.Failed, "the request to %s failed: %v", target.Host, unwrap(err))
-}
-
-func unwrap(err error) error {
-	var u *url.Error
-	if errors.As(err, &u) {
-		return u.Err
-	}
-	return err
 }
 
 const page = `http: this plugin sends HTTP requests.

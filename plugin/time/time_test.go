@@ -1,7 +1,6 @@
 package time_test
 
 import (
-	"context"
 	"errors"
 	"math"
 	"testing"
@@ -9,19 +8,15 @@ import (
 
 	"github.com/zummed/corbie/machine"
 	_ "github.com/zummed/corbie/machine/statechart"
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 	_ "github.com/zummed/corbie/plugin/time"
 )
 
 // A job no layer allows anything: the plugin needs no permission.
 func call(t *testing.T, name string, first any, opt plugin.Options) (any, error) {
 	t.Helper()
-	job := &plugin.Job{
-		Context: context.Background(),
-		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test"}}},
-		Scratch: t.TempDir(),
-	}
+	job := plugintest.Job(t)
 	module, _ := plugin.Find("time")
 	return module.Calls[name].Scripted(job, "time", name, first, opt)
 }

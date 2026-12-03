@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	gonet "net"
-	"os"
 	"time"
 
 	"github.com/zummed/corbie/plugin"
@@ -76,33 +75,14 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 		}
 	}
 	return &plugin.Object{Name: "c", Close: c.close, Calls: map[string]*plugin.Call{
-		"read":     named("read", []string{"max", "timeout"}, c.read),
-		"readLine": named("readLine", []string{"timeout"}, c.readLine),
+		"read":     plugin.NamedOnly("c", "read", []string{"max", "timeout"}, c.read),
+		"readLine": plugin.NamedOnly("c", "readLine", []string{"timeout"}, c.readLine),
 		"write":    {Options: []string{"timeout"}, Do: c.write},
-		"startTLS": named("startTLS", []string{"trust", "timeout"}, c.startTLS),
+		"startTLS": plugin.NamedOnly("c", "startTLS", []string{"trust", "timeout"}, c.startTLS),
 		"certificate": {Do: func(*plugin.Job, any, plugin.Options) (any, error) {
 			return plugin.Certificate(c.conn), nil
 		}},
 	}}, nil
-}
-
-// named makes a call that takes only named options. A script writes them
-// where another call's first thing goes, and they are checked as any
-// call's options are.
-func named(name string, options []string, do func(*plugin.Job, plugin.Options) (any, error)) *plugin.Call {
-	inner := &plugin.Call{Options: options, Do: func(job *plugin.Job, _ any, opt plugin.Options) (any, error) {
-		return do(job, opt)
-	}}
-	return &plugin.Call{Do: func(job *plugin.Job, first any, _ plugin.Options) (any, error) {
-		opt, ok := first.(*plugin.Ordered)
-		if first != nil && !ok {
-			return nil, plugin.Errorf(plugin.BadInput, "%s takes only named options, as %s({ timeout: 5 })", name, name)
-		}
-		if opt == nil {
-			opt = plugin.NewOrdered()
-		}
-		return inner.Invoke(job, "c", name, nil, opt.Values)
-	}}
 }
 
 // encrypt puts encryption over the connection, checking the other side's
@@ -118,17 +98,10 @@ func (c *connection) encrypt(job *plugin.Job, opt plugin.Options, limit time.Dur
 	err = secure.Handshake()
 	_ = c.conn.SetDeadline(time.Time{})
 	if err != nil {
-		return c.failure(err, limit)
+		return plugin.Failure(err, c.address, limit)
 	}
 	c.conn, c.encrypted = secure, true
 	return nil
-}
-
-func (c *connection) failure(err error, limit time.Duration) error {
-	if errors.Is(err, os.ErrDeadlineExceeded) {
-		return plugin.Errorf(plugin.TimedOut, "%s did not answer within %s", c.address, limit)
-	}
-	return plugin.Errorf(plugin.Refused, "the connection to %s failed: %v", c.address, err)
 }
 
 func (c *connection) open() error {
@@ -152,7 +125,7 @@ func (c *connection) more(until time.Time, limit time.Duration) error {
 	case errors.Is(err, io.EOF):
 		return io.EOF
 	}
-	return c.failure(err, limit)
+	return plugin.Failure(err, c.address, limit)
 }
 
 func (c *connection) read(job *plugin.Job, opt plugin.Options) (any, error) {
@@ -243,7 +216,7 @@ func (c *connection) write(job *plugin.Job, first any, opt plugin.Options) (any,
 	}
 	_ = c.conn.SetWriteDeadline(time.Now().Add(limit))
 	if _, err := c.conn.Write(data); err != nil {
-		return nil, c.failure(err, limit)
+		return nil, plugin.Failure(err, c.address, limit)
 	}
 	return nil, nil
 }
@@ -304,7 +277,8 @@ Options:
 Errors:
   timeout     the call waited past its timeout; after a read the connection
               stays open and no bytes are lost
-  refused     the connection could not be opened or failed, or the certificate was rejected
+  refused     the connection could not be opened, or the certificate was rejected
+  failed      the connection broke once it was open
   not_found   the host's name could not be resolved
   bad_input   startTLS was called while bytes a read or readLine received are unread
   failed      readLine read more than 1 MiB with no line end

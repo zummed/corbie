@@ -23,7 +23,8 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/run"
-	"github.com/zummed/corbie/runner"
+	"github.com/zummed/corbie/role"
+	_ "github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/drawing"
 	"github.com/zummed/corbie/ui/page"
@@ -36,10 +37,7 @@ import (
 // A test's runs run their jobs in processes of this test binary, as a
 // runner runs them in processes of the corbie binary.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == runner.JobArg {
-		runner.JobMain()
-		return
-	}
+	role.Main()
 	os.Exit(m.Run())
 }
 
@@ -402,27 +400,27 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 		}
 		calls = append(calls, c.String())
 		if c.Words[1] == "cancel" && c.Args[0] == "/home/rooms/stuck" {
-			return page.Answer{Status: 1, Out: `[{"taken":true,"id":"lab-client/5"},{"taken":false,"refused":"lab-client/6 has ended","id":"lab-client/6"}]`}
+			return page.Answer{Status: 1, Out: "lab-client/5  taken\nlab-client/6  refused: lab-client/6 has ended\n"}
 		}
 		if c.Words[1] == "cancel" && c.Args[0] == "/home/rooms/empty" {
-			return page.Answer{Out: `[]`, Said: "no run of this client's is running at /home/rooms/empty\n"}
+			return page.Answer{Said: "no run of this client's is running at /home/rooms/empty\n"}
 		}
 		if c.Words[1] == "cancel" {
-			return page.Answer{Out: `[{"taken":true,"id":"lab-client/1"},{"taken":true,"id":"lab-client/2"}]`}
+			return page.Answer{Out: "lab-client/1  taken\nlab-client/2  taken\n"}
 		}
 		if c.Words[1] == "start" && c.Args[0] == "/home/scenes/locked" {
-			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"send:/home/scenes/locked was refused","denied":{"status":"denied","error":"send:/home/scenes/locked was refused","refused":"send:/home/scenes/locked","layer":"the ceiling of the client \"lab-client\"","fix":"corbie controller enrol lab-client --allow send:/home/scenes/locked"},"id":"lab-client/7"}`}
+			return page.Answer{Status: 1, Out: "refused: send:/home/scenes/locked\n  by: the ceiling of the client \"lab-client\"\n  fix: corbie controller enrol lab-client --allow send:/home/scenes/locked\n"}
 		}
 		if c.Words[1] == "start" && c.Args[0] == "/home/scenes/marked" {
-			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"the definition failed its check","problems":[{"place":"stages.a","text":"a job needs approval"},{"place":"stages.b","text":"a job needs approval"}],"id":"lab-client/8"}`}
+			return page.Answer{Status: 1, Out: "refused: the definition failed its check\n  stages.a: a job needs approval\n  stages.b: a job needs approval\n"}
 		}
 		if c.Words[1] == "start" {
-			return page.Answer{Out: `{"taken":true,"id":"lab-client/4"}`}
+			return page.Answer{Out: "lab-client/4\n"}
 		}
 		if strings.HasSuffix(c.Args[0], "#full") {
-			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"/home/rooms/thermostat is at its limit of 3 runs"}`}
+			return page.Answer{Status: 1, Out: "refused: /home/rooms/thermostat is at its limit of 3 runs\n"}
 		}
-		return page.Answer{Out: `{"taken":true,"run":"lab-client/3"}`}
+		return page.Answer{Out: "taken by lab-client/3\n"}
 	}
 	mine, err := identity.New("lab-client", identity.Client)
 	if err != nil {
@@ -437,13 +435,13 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	if w := post("cancel", url.Values{"at": {"/home/rooms/thermostat"}}); w.Code != 200 || w.Body.String() != "lab-client/1  taken; lab-client/2  taken" {
+	if w := post("cancel", url.Values{"at": {"/home/rooms/thermostat"}}); w.Code != 200 || w.Body.String() != "lab-client/1  taken\nlab-client/2  taken" {
 		t.Errorf("Cancel every run here answered %d %q", w.Code, w.Body.String())
 	}
 	if w := post("send", url.Values{"at": {"/home/rooms/thermostat"}, "key": {"hall"}, "event": {"set"}, "data": {` { "target" : 20 } `}}); w.Code != 200 || w.Body.String() != "taken by lab-client/3" {
 		t.Errorf("Send answered %d %q", w.Code, w.Body.String())
 	}
-	if w := post("start", url.Values{"at": {"/home/scenes/away"}, "input": {`{"days": 2}`}}); w.Code != 200 || w.Body.String() != "started lab-client/4" {
+	if w := post("start", url.Values{"at": {"/home/scenes/away"}, "input": {`{"days": 2}`}}); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "lab-client/4" {
 		t.Errorf("Start answered %d %q", w.Code, w.Body.String())
 	}
 	// A send the controller refused fails the command, and the page gives
@@ -461,7 +459,7 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 	}
 	// A cancel at a location with a run it could not cancel gives each run's
 	// line.
-	if w := post("cancel", url.Values{"at": {"/home/rooms/stuck"}}); w.Code != http.StatusConflict || w.Body.String() != "lab-client/5  taken; lab-client/6  refused: lab-client/6 has ended\n" {
+	if w := post("cancel", url.Values{"at": {"/home/rooms/stuck"}}); w.Code != http.StatusConflict || w.Body.String() != "lab-client/5  taken\nlab-client/6  refused: lab-client/6 has ended\n" {
 		t.Errorf("a refused Cancel every run here answered %d %q", w.Code, w.Body.String())
 	}
 	// A cancel at a location where no run is running cancels none.
@@ -965,7 +963,7 @@ func Test_ui_runs_actions_run_their_commands(t *testing.T) {
 			t.Errorf("%q is not one of Corbie's commands", strings.Join(c.Words, " "))
 		}
 		calls = append(calls, c)
-		return page.Answer{Out: `{"taken":true}`}
+		return page.Answer{Out: "taken\n"}
 	}
 	mine, err := identity.New("lab-client", identity.Client)
 	if err != nil {

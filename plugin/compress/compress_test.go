@@ -5,36 +5,24 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/zummed/corbie/blob"
-	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
-
-// A job no layer allows anything: the plugin needs no permission.
-func newJob(t *testing.T) *plugin.Job {
-	return &plugin.Job{
-		Context: context.Background(),
-		Perms:   &permission.Set{Layers: []permission.Layer{{Name: "test"}}},
-		Scratch: t.TempDir(),
-	}
-}
 
 func call(t *testing.T, name string, first any, opt plugin.Options) (any, error) {
 	t.Helper()
 	module, _ := plugin.Find("compress")
-	return module.Calls[name].Scripted(newJob(t), "compress", name, first, opt)
+	return module.Calls[name].Scripted(plugintest.Job(t), "compress", name, first, opt)
 }
 
 func must(t *testing.T, name string, first any, opt plugin.Options) any {
@@ -236,26 +224,6 @@ func TestUnknownOption(t *testing.T) {
 	}
 }
 
-// kept is a job's channel that holds one blob as the store would, and
-// counts what is fetched of it.
-type kept struct {
-	contents []byte
-	fetched  int64
-}
-
-func (k *kept) ReadBlob(ref blob.Ref, from, length int64) ([]byte, error) {
-	part := k.contents[from:min(from+length, int64(len(k.contents)))]
-	k.fetched += int64(len(part))
-	return part, nil
-}
-func (*kept) Emit(string, any) error                               { return nil }
-func (*kept) Variable(string) (string, bool, error)                { return "", false, nil }
-func (*kept) WriteBlob(string, int64, io.Reader) (blob.Ref, error) { return blob.Ref{}, nil }
-func (*kept) Define(string, map[string]string) (blob.Ref, error)   { return blob.Ref{}, nil }
-func (*kept) BuildTree(plugin.Tree, map[string][]byte) ([]plugin.TreeProblem, *blob.Ref, error) {
-	return nil, nil, nil
-}
-
 func Test_blob_item_read_on_demand(t *testing.T) {
 	// An archive of ten files of four megabytes each, none of which packs
 	// smaller, lies in the store.
@@ -276,25 +244,25 @@ func Test_blob_item_read_on_demand(t *testing.T) {
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
 	}
-	store := &kept{contents: packed.Bytes()}
-	job := newJob(t)
-	job.Channel = store
+	job := plugintest.Job(t)
+	store := job.Channel.(*plugintest.Channel)
+	archive := store.Hold("application/zip", packed.Bytes())
 	module, _ := plugin.Find("compress")
-	archive := plugin.StoredBlob(blob.Ref{Type: "application/zip", Size: int64(packed.Len())})
 
 	// Listing it fetches its list of contents, and one file its own bytes:
 	// neither fetches the archive.
 	listed, err := module.Calls["list"].Scripted(job, "compress", "list", archive, nil)
-	if err != nil || len(listed.([]any)) != 10 || store.fetched > 5<<20 {
-		t.Fatalf("listing gave %v, %v, and fetched %d bytes of %d", listed, err, store.fetched, packed.Len())
+	_, listing, _ := store.Fetched()
+	if err != nil || len(listed.([]any)) != 10 || listing > 5<<20 {
+		t.Fatalf("listing gave %v, %v, and fetched %d bytes of %d", listed, err, listing, packed.Len())
 	}
-	store.fetched = 0
 	got, err := module.Calls["read"].Scripted(job, "compress", "read", archive, plugin.Options{"entry": "part3.bin"})
 	if err != nil || !bytes.Equal(got.(plugin.Bytes), want) {
 		t.Fatalf("reading one file: %v", err)
 	}
-	if store.fetched > int64(packed.Len())/2 {
-		t.Fatalf("one file of ten was read by fetching %d bytes of %d", store.fetched, packed.Len())
+	_, fetched, _ := store.Fetched()
+	if fetched-listing > int64(packed.Len())/2 {
+		t.Fatalf("one file of ten was read by fetching %d bytes of %d", fetched-listing, packed.Len())
 	}
 }
 
@@ -312,8 +280,7 @@ func TestLargeAnswerGoesIntoABlobAsItIsMade(t *testing.T) {
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
 	}
-	job := newJob(t)
-	t.Cleanup(job.End)
+	job := plugintest.Job(t)
 	module, _ := plugin.Find("compress")
 	_, err := module.Calls["gunzip"].Scripted(job, "compress", "gunzip", plugin.Bytes(packed.Bytes()), nil)
 	if err == nil || !strings.Contains(err.Error(), `ask for it as a blob, with { as: "blob" }`) {

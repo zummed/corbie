@@ -167,7 +167,7 @@ func (h *handler) show(w http.ResponseWriter, r *http.Request) {
 	}
 	s := h.Shell
 	s.Title, s.Current, s.Stream, s.Script = "Machines", "Machines", "/machines/stream", "/machines/script.js"
-	_ = page.Write(w, s, MachinesParts{List: v.index, Runs: counted, View: &v})
+	page.Write(w, s, MachinesParts{List: v.index, Runs: counted, View: &v})
 }
 
 // viewPart answers the part "view" of the Machines page at the address its
@@ -317,7 +317,7 @@ func sendsTo(to string) string {
 // location or the nearest location above it.
 func (h *handler) usesOf(ctx context.Context, m *recorded) ([]use, error) {
 	var out []use
-	for _, name := range secretsOf(m.Draft) {
+	for _, name := range slices.Sorted(slices.Values(secret.Named(m.Draft.Allows()))) {
 		out = append(out, use{Name: name, Kind: "secret"})
 	}
 	for _, name := range m.Draft.Values() {
@@ -347,38 +347,15 @@ func (h *handler) usesOf(ctx context.Context, m *recorded) ([]use, error) {
 	return out, nil
 }
 
-// secretsOf gives the names of the secrets a draft's jobs and its child
-// definitions name, in order.
-func secretsOf(d *machine.Draft) []string {
-	all := map[string]bool{}
-	var add func(d *machine.Draft)
-	add = func(d *machine.Draft) {
-		allow := slices.Clone(d.Definition.Allow)
-		for _, job := range machine.Jobs(d.Definition) {
-			allow = append(allow, job.Job.Allow...)
-		}
-		for _, name := range secret.Named(allow) {
-			all[name] = true
-		}
-		for _, child := range d.Children {
-			add(child)
-		}
-	}
-	add(d)
-	return sortedKeys(all)
-}
-
 // nearest gives the location nearest to a location, at it or above it,
 // where a name is set, or nothing.
 func nearest(set []secret.Entry, name, location string) string {
-	best := ""
-	for _, e := range set {
-		above := e.At == "/" || e.At == location || strings.HasPrefix(location, e.At+"/")
-		if e.Name == name && above && len(e.At) > len(best) {
-			best = e.At
+	for _, at := range store.Above(location) {
+		if slices.ContainsFunc(set, func(e secret.Entry) bool { return e.Name == name && e.At == at }) {
+			return at
 		}
 	}
-	return best
+	return ""
 }
 
 // hrefs gives the address of a card's link: the page with the card unfolded,

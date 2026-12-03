@@ -21,6 +21,7 @@ import (
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
 	"github.com/zummed/corbie/run"
+	"github.com/zummed/corbie/role"
 	"github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 
@@ -30,10 +31,7 @@ import (
 // The test binary stands in for the process a runner starts for a job, and
 // for the other processes the tests need.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == runner.JobArg {
-		runner.JobMain()
-		return
-	}
+	role.Main()
 	if len(os.Args) > 1 && standIn(os.Args[1], os.Args[2:]) {
 		return
 	}
@@ -98,7 +96,6 @@ func newWorld(t *testing.T) *world {
 func (w *world) runner(ceiling ...string) *runner.Runner {
 	r := runner.New(w.run, runner.Served{Controller: w.ctl.Card, Ceiling: permission.Layer{Allow: ceiling},
 		Store: w.mem.As(store.Party{Kind: store.Runner, Name: "r1", Controller: "ctl"})})
-	r.Command = []string{os.Args[0], runner.JobArg}
 	return r
 }
 
@@ -387,7 +384,6 @@ func Test_identity_runner_ceiling_chosen_by_jobs_signer(t *testing.T) {
 	r := runner.New(w.run,
 		runner.Served{Controller: w.ctl.Card, Ceiling: permission.Layer{Allow: []string{"disk"}}, Store: w.mem.As(store.Party{Kind: store.Runner, Name: "r1", Controller: "ctl"})},
 		runner.Served{Controller: other.Card, Ceiling: permission.Layer{Allow: []string{"env"}}, Store: mem2.As(store.Party{Kind: store.Runner, Name: "r1", Controller: "ctl2"})})
-	r.Command = []string{os.Args[0], runner.JobArg}
 	pass(t, r)
 	// Refused under the ceiling given to the first controller; run under
 	// the one given to the second; each result in its own store.

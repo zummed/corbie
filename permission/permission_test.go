@@ -799,3 +799,20 @@ func TestScopeExpressionEndsPastItsStrings(t *testing.T) {
 		t.Errorf("the end was %d, %v", end, err)
 	}
 }
+
+// A layer that denies a secret to a host denies it there over any
+// connection, whatever else lets it go, and Denied says so before Check.
+func TestSecretDeniedToAHostOverAnyConnection(t *testing.T) {
+	s := set(Layer{Name: "the definition", Allow: []string{"secret:K@*"}, Deny: []string{"secret:K@net:api.example"}})
+	for _, value := range []string{"K@net:api.example:443", "K@net.unencrypted:api.example:80"} {
+		if s.Denied(Secret, value) == nil {
+			t.Errorf("Denied passes %s", value)
+		}
+		if r := s.Check(Secret, value); r == nil || !strings.HasPrefix(r.Fix, "take the deny entry secret:K@net:api.example") || strings.Contains(r.Fix, "not encrypted") {
+			t.Errorf("Check of %s gave %v", value, r)
+		}
+	}
+	if r := s.Check(Secret, "K@net.unencrypted:other.example:80"); r != nil {
+		t.Errorf("a secret denied to one host was refused another: %v", r)
+	}
+}

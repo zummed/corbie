@@ -160,8 +160,9 @@ export function tabs(names, first, named = name => name) {
 
 // Act is a form whose button runs one of Corbie's commands, and shows the
 // command's answer beside the button, or its error, untouched. While the
-// command runs, it says so. The ID of a run the command started links to
-// the run's page. A form that resets is emptied when its command succeeds.
+// command runs, it says so. A form that starts a run links the ID the
+// command printed to the run's page. A form that resets is emptied when its
+// command succeeds.
 export function Act(props) {
   const [said, setSaid] = createSignal({ text: "", kind: "" });
   const [busy, setBusy] = createSignal(false);
@@ -180,8 +181,8 @@ export function Act(props) {
       setBusy(false);
     }
   }
-  const started = () => (said().kind === "" ? /^started (\S+\/\S+)$/.exec(said().text)?.[1] : undefined);
-  const answer = () => html`<Show when=${started} fallback=${() => said().text}>${id => html`started <a href=${() => encodeURI("/run/" + id())}>${id}</a>`}</Show>`;
+  const started = () => (props.starts && said().kind === "" && said().text !== "" ? said().text : undefined);
+  const answer = () => html`<Show when=${started} fallback=${() => said().text}>${id => html`<a href=${() => encodeURI("/run/" + id())}>${id}</a>`}</Show>`;
   const Said = () => (props.block ? html`<pre class=${() => ["said", said().kind]}>${answer}</pre>` : html`<span class=${() => ["said", said().kind]}>${answer}</span>`);
   return html`<form class=${() => props.class} method="post" action=${() => props.action} data-act="" onSubmit=${submit}>
     ${() => props.children}${() => props.saidFirst && Said()}<button class=${() => ["btn", props.button]} data-cmd=${() => props.cmd} disabled=${busy}>${() => props.label}</button>${() => !props.saidFirst && Said()}

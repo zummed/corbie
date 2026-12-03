@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,7 +18,7 @@ import (
 	"github.com/zummed/corbie/client/gateway"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/permission"
-	"github.com/zummed/corbie/runner"
+	_ "github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 )
 
@@ -379,7 +378,6 @@ func TestStartCarriesEverythingAStartMay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local.Runner.Command = []string{os.Args[0], runner.JobArg}
 	t.Cleanup(local.Close)
 	if err := local.SetSecret(context.Background(), "/", "TOKEN", "the token set at /"); err != nil {
 		t.Fatal(err)

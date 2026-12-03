@@ -120,6 +120,16 @@ type within struct{}
 
 func (within) Load(url string) (any, error) { return nil, fmt.Errorf("outside the shape") }
 
+// FitsShape checks a value against a shape in full form, and says what is
+// wrong with either.
+func FitsShape(shape map[string]any, v any) error {
+	schema, err := CompileShape(shape)
+	if err != nil {
+		return err
+	}
+	return Fits(schema, v)
+}
+
 // Fits checks a value against a shape, and says each place in it that
 // does not fit and what is wrong there.
 func Fits(schema *jsonschema.Schema, v any) error {

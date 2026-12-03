@@ -4,7 +4,7 @@ package websocket
 
 import (
 	"context"
-	"errors"
+	"net/http"
 	"net/url"
 	"time"
 
@@ -60,12 +60,9 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	to, err := url.Parse(plugin.EscapedAddress(address))
-	if err != nil || to.Host == "" || (to.Scheme != "ws" && to.Scheme != "wss") {
-		return nil, plugin.Errorf(plugin.BadInput, "the call takes an address, starting ws:// or wss://, first")
-	}
-	if to.User != nil {
-		return nil, plugin.Errorf(plugin.BadInput, "an address may not hold a user name or a password: send a sign-in as a header")
+	to, err := plugin.WebAddress(address, "ws", "wss")
+	if err != nil {
+		return nil, err
 	}
 	limit, err := opt.Duration("timeout", wait)
 	if err != nil {
@@ -75,8 +72,7 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	over, encrypted := plugin.Connection(to)
-	header, err := job.Headers(headers, over, encrypted, own...)
+	header, err := job.Headers(headers, to, own...)
 	if err != nil {
 		return nil, err
 	}
@@ -87,9 +83,14 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	client := job.WebClient(trusted, false)
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, to.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
+	conn, answer, err := websocket.Dial(ctx, to.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
 	if err != nil {
-		return nil, failure(err, to, limit)
+		// A server that answers the upgrade with another status turns the
+		// connection away.
+		if answer != nil && answer.StatusCode != http.StatusSwitchingProtocols {
+			return nil, plugin.Errorf(plugin.Refused, "%s refused the connection: it answered %d", to.Host, answer.StatusCode)
+		}
+		return nil, plugin.Failure(err, to.Host, limit)
 	}
 	conn.SetReadLimit(maxMessage)
 	open, stop := context.WithCancel(job.Context)
@@ -102,48 +103,8 @@ func connect(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	})
 	return &plugin.Object{Name: "ws", Close: s.close, Calls: map[string]*plugin.Call{
 		"send":    {Options: []string{"timeout"}, Do: s.send},
-		"receive": named("receive", []string{"timeout"}, s.receive),
+		"receive": plugin.NamedOnly("ws", "receive", []string{"timeout"}, s.receive),
 	}}, nil
-}
-
-// named makes a call that takes only named options. A script writes them
-// where another call's first thing goes, and they are checked as any
-// call's options are.
-func named(name string, options []string, do func(*plugin.Job, plugin.Options) (any, error)) *plugin.Call {
-	inner := &plugin.Call{Options: options, Do: func(job *plugin.Job, _ any, opt plugin.Options) (any, error) {
-		return do(job, opt)
-	}}
-	return &plugin.Call{Do: func(job *plugin.Job, first any, _ plugin.Options) (any, error) {
-		opt, ok := first.(*plugin.Ordered)
-		if first != nil && !ok {
-			return nil, plugin.Errorf(plugin.BadInput, "%s takes only named options, as %s({ timeout: 5 })", name, name)
-		}
-		if opt == nil {
-			opt = plugin.NewOrdered()
-		}
-		return inner.Invoke(job, "ws", name, nil, opt.Values)
-	}}
-}
-
-// failure gives a failed call the one shape of error. A refusal passes
-// through as it is.
-func failure(err error, to *url.URL, limit time.Duration) error {
-	if refusal := plugin.Refusal(err); refusal != nil {
-		return refusal
-	}
-	var known *plugin.Error
-	if errors.As(err, &known) {
-		return known
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return plugin.Errorf(plugin.TimedOut, "%s did not answer within %s", to.Host, limit)
-	}
-	// What is said of a failure names the host and no more of the address.
-	var with *url.Error
-	if errors.As(err, &with) {
-		err = with.Err
-	}
-	return plugin.Errorf(plugin.Refused, "the connection to %s failed: %v", to.Host, err)
 }
 
 // listen takes messages as they arrive, so that the other side's pings are
@@ -203,8 +164,7 @@ func (s *socket) send(job *plugin.Job, first any, opt plugin.Options) (any, erro
 	case string:
 		kind, data = websocket.MessageText, []byte(v)
 	case *plugin.Secret:
-		over, encrypted := plugin.Connection(s.to)
-		text, err := job.RevealOver(v, over, encrypted)
+		text, err := job.RevealTo(v, s.to)
 		if err != nil {
 			return nil, err
 		}
@@ -219,7 +179,7 @@ func (s *socket) send(job *plugin.Job, first any, opt plugin.Options) (any, erro
 	ctx, cancel := context.WithTimeout(job.Context, limit)
 	defer cancel()
 	if err := s.conn.Write(ctx, kind, data); err != nil {
-		return nil, failure(err, s.to, limit)
+		return nil, plugin.Failure(err, s.to.Host, limit)
 	}
 	return nil, nil
 }
@@ -245,7 +205,7 @@ func (s *socket) receive(job *plugin.Job, opt plugin.Options) (any, error) {
 		if status := websocket.CloseStatus(s.ended); status == websocket.StatusNormalClosure || status == websocket.StatusGoingAway {
 			return nil, nil
 		}
-		return nil, plugin.Errorf(plugin.Refused, "the connection to %s ended: %v", s.to.Host, s.ended)
+		return nil, plugin.Errorf(plugin.Failed, "the connection to %s ended: %v", s.to.Host, s.ended)
 	case <-timer.C:
 		// The wait ends and not the connection: nothing is lost.
 		return nil, plugin.Errorf(plugin.TimedOut, "nothing arrived from %s within %s", s.to.Host, limit)
@@ -284,7 +244,7 @@ Options:
   work, and pings the other side every 30 seconds.
 - receive returns messages in the order they arrived, and null once the other
   side has closed the connection with code 1000 or 1001. After another code,
-  receive fails with refused.
+  receive fails with failed.
 - The plugin keeps up to 256 unread messages, and reads no more until the
   script receives one.
 - The plugin follows no redirect.
@@ -292,7 +252,8 @@ Options:
 Errors:
   timeout     the call waited past its timeout; after a receive the connection
               stays open and no message is lost, and after a send it is closed
-  refused     the connection could not be opened, or it broke
+  refused     the connection could not be opened, the server turned it away, or the certificate was not trusted
+  failed      the connection broke once it was open
   not_found   the host's name could not be resolved
 
 Needs net:host for the host connected to. To send a handle in a header or a

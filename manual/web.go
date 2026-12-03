@@ -208,61 +208,38 @@ func Site() http.Handler {
 	})
 }
 
-// fileNamed is the line of an example that names a file.
-var fileNamed = regexp.MustCompile(`^(# |// )([\w./-]+\.[a-z]+)$`)
-
 // example gives one example as its parts, each shown as what it is: a file
 // under its name, and the commands with what each prints.
-func example(lines []string, inline func(string) string) string {
+func example(parts []Part, inline func(string) string) string {
 	var b strings.Builder
-	var part []string
-	kind := "" // "file" or "run"
-	flush := func() {
-		for len(part) > 0 && strings.TrimSpace(part[len(part)-1]) == "" {
-			part = part[:len(part)-1]
-		}
-		if len(part) == 0 {
-			return
-		}
-		if kind == "run" {
-			b.WriteString(`<div class="eg run"><pre>`)
-			for _, line := range part {
-				class := "out"
-				if strings.HasPrefix(line, "corbie ") {
-					class = "cmd"
+	for i, part := range parts {
+		if part.Command == "" {
+			text := inline(strings.Trim(strings.Join(part.Lines, "\n"), "\n"))
+			if mark, name := part.Name(); name != "" {
+				lang := "yaml"
+				if strings.HasSuffix(name, ".js") {
+					lang = "js"
 				}
-				b.WriteString(`<span class="` + class + `">` + inline(line) + `</span>`)
+				b.WriteString(`<div class="eg" data-name="` + name + `" data-lang="` + lang + `"><p class="name"><span class="mark">` +
+					mark + `</span>` + html.EscapeString(strings.TrimPrefix(part.Named, mark)) + `</p><pre>` + text + "</pre></div>\n")
+			} else {
+				b.WriteString(`<div class="eg"><pre>` + text + "</pre></div>\n")
 			}
+			continue
+		}
+		// Commands one after another are shown together, each with what
+		// it prints.
+		if i == 0 || parts[i-1].Command == "" {
+			b.WriteString(`<div class="eg run"><pre>`)
+		}
+		b.WriteString(`<span class="cmd">` + inline(part.Command) + `</span>`)
+		for _, line := range part.Lines {
+			b.WriteString(`<span class="out">` + inline(line) + `</span>`)
+		}
+		if i+1 == len(parts) || parts[i+1].Command == "" {
 			b.WriteString("</pre></div>\n")
-		} else if name := fileNamed.FindStringSubmatch(part[0]); name != nil {
-			lang := "yaml"
-			if strings.HasSuffix(name[2], ".js") {
-				lang = "js"
-			}
-			b.WriteString(`<div class="eg" data-name="` + name[2] + `" data-lang="` + lang + `"><p class="name"><span class="mark">` + name[1] + `</span>` + name[2] + `</p><pre>` +
-				inline(strings.TrimLeft(strings.Join(part[1:], "\n"), "\n")) + "</pre></div>\n")
-		} else {
-			b.WriteString(`<div class="eg"><pre>` + inline(strings.Join(part, "\n")) + "</pre></div>\n")
 		}
-		part = nil
 	}
-	for _, line := range lines {
-		switch {
-		case fileNamed.MatchString(line):
-			flush()
-			kind = "file"
-		case strings.HasPrefix(line, "corbie "):
-			if kind != "run" {
-				flush()
-			}
-			kind = "run"
-		case kind == "run" && strings.TrimSpace(line) != "" && !strings.HasPrefix(line, " "):
-			flush()
-			kind = "file"
-		}
-		part = append(part, line)
-	}
-	flush()
 	return b.String()
 }
 
@@ -318,8 +295,13 @@ func pairs(block []string) [][2]string {
 func set(page Page, known func(string) (Page, bool)) (title, lede string, body template.HTML) {
 	lines := strings.Split(strings.TrimRight(page.Text, "\n"), "\n")
 	title = page.Name
+	first := 1 // the page's line that lines starts with
 	if _, _, ok := strings.Cut(lines[0], ": "); ok && (len(lines) == 1 || lines[1] == "") {
-		title, lede, lines = strings.SplitN(lines[0], ": ", 2)[0], covers(page), lines[1:]
+		title, lede, lines, first = strings.SplitN(lines[0], ": ", 2)[0], covers(page), lines[1:], 2
+	}
+	examples := map[int]Example{} // by the index of the line each starts on
+	for _, ex := range page.Examples() {
+		examples[ex.Line-first] = ex
 	}
 	// A page another names is a way to it, in an example as in a sentence,
 	// and is shown by its title.
@@ -336,13 +318,14 @@ func set(page Page, known func(string) (Page, bool)) (title, lede string, body t
 	// In a sentence, what is written between backticks is a command, a
 	// field or a name, and is set apart from the words around it.
 	prose := func(text string) string { return marked.ReplaceAllString(inline(text), "<code>$1</code>") }
+	starts := func(i int) bool { _, ok := examples[i]; return ok }
 	var b strings.Builder
 	for i := 0; i < len(lines); {
 		line := lines[i]
 		// A block runs to the line that ends it.
 		run := func(more func(string) bool) []string {
 			from := i
-			for i++; i < len(lines) && more(lines[i]); i++ {
+			for i++; i < len(lines) && more(lines[i]) && !starts(i); i++ {
 			}
 			return lines[from:i]
 		}
@@ -397,15 +380,9 @@ func set(page Page, known func(string) (Page, bool)) (title, lede string, body t
 				}
 			}
 			b.WriteString("</" + list + ">\n")
-		case strings.HasPrefix(line, "    "):
-			block := slices.Clone(run(func(l string) bool { return blank(l) || strings.HasPrefix(l, "    ") }))
-			for blank(block[len(block)-1]) {
-				block = block[:len(block)-1]
-			}
-			for n, l := range block {
-				block[n] = strings.TrimPrefix(l, "    ")
-			}
-			b.WriteString(example(block, inline))
+		case starts(i):
+			b.WriteString(example(examples[i].Parts(), inline))
+			i += len(examples[i].Lines)
 		case strings.HasPrefix(line, " "):
 			block := run(func(l string) bool { return !blank(l) })
 			// Rows that each begin with a page are a list of pages, each

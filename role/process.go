@@ -16,9 +16,42 @@ import (
 // the starter's environment, and the two talk over a channel of their own,
 // which nothing it prints can reach.
 
-// Arg is the argument that makes the binary run one piece of work, as the
-// process that is started for it.
+// Arg, then a name given to Register, makes the binary run one piece of
+// work as a process of its own.
 const Arg = "run-one-job"
+
+// mains holds what a process of its own runs, by name.
+var mains = map[string]func(){}
+
+// Register names what a process of its own runs. A package calls it from
+// its init().
+func Register(name string, main func()) { mains[name] = main }
+
+// Command gives the command that starts this binary as a process of its
+// own that runs what is registered under a name.
+func Command(name string) []string {
+	exe, _ := os.Executable()
+	return []string{exe, Arg, name}
+}
+
+// Main runs what the arguments name and exits, when the binary was started
+// as a process of its own. Otherwise it returns.
+func Main() {
+	if len(os.Args) < 2 || os.Args[1] != Arg {
+		return
+	}
+	name := ""
+	if len(os.Args) > 2 {
+		name = os.Args[2]
+	}
+	main, ok := mains[name]
+	if !ok {
+		fmt.Fprintf(os.Stderr, "this binary runs nothing named %q in a process of its own\n", name)
+		os.Exit(2)
+	}
+	main()
+	os.Exit(0)
+}
 
 // Grace is how long a process that is told to stop is given before it is
 // killed, and how long its output is read after it has ended.

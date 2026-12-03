@@ -2,7 +2,6 @@ package http
 
 import (
 	"bufio"
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -31,6 +30,7 @@ import (
 
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
+	"github.com/zummed/corbie/plugin/plugintest"
 )
 
 // The machine these tests run on trusts one certificate of the tests' own
@@ -101,9 +101,8 @@ func encrypted(t *testing.T, cert tls.Certificate, handler nethttp.HandlerFunc) 
 
 func newJob(t *testing.T, secrets map[string]string, allow ...string) *plugin.Job {
 	t.Helper()
-	job := &plugin.Job{Context: context.Background(), Scratch: t.TempDir(), Secrets: secrets,
-		Perms: &permission.Set{Layers: []permission.Layer{{Name: "test", Allow: allow}}}}
-	t.Cleanup(job.End)
+	job := plugintest.Job(t, allow...)
+	job.Secrets = secrets
 	return job
 }
 

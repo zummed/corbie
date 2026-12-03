@@ -1,5 +1,6 @@
-// Package secret is how a secret is kept, bound to a destination, handed to
-// a script and kept out of what comes back.
+// Package secret keeps secrets and values at a location, encrypted in the
+// store, and reads those a run may use. A script's handle to a secret, and
+// what keeps its value out of what comes back, are in plugin.
 package secret
 
 import (

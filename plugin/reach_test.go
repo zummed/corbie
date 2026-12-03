@@ -46,8 +46,8 @@ var (
 		// machine trusts are in its files, and are not a plugin's to read.
 		"crypto/x509": {"ParsePKCS8PrivateKey", "ParsePKCS1PrivateKey", "ParseECPrivateKey", "ParsePKIXPublicKey"},
 		// A web client is the Job's to build, with WebClient: a plugin
-		// makes a request and reads headers.
-		"net/http": {"Request", "Header", "NewRequestWithContext"},
+		// makes a request and reads headers and a status.
+		"net/http": {"Request", "Header", "NewRequestWithContext", "StatusSwitchingProtocols"},
 		// The libraries wrapped, each handed a connection or a client.
 		"github.com/coder/websocket": {"Dial", "DialOptions", "Conn", "MessageType", "MessageText", "MessageBinary",
 			"CloseStatus", "StatusNormalClosure", "StatusGoingAway"},
@@ -163,7 +163,7 @@ func reach(t *testing.T, dir string, forFiles bool) []string {
 			}
 			if call, ok := n.(*ast.CallExpr); ok {
 				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Port" && len(call.Args) == 0 {
-					say(n.Pos(), "the connection a web address is reached over is plugin.Connection's to say: a secret is revealed for that connection and no other")
+					say(n.Pos(), "the connection a web address is reached over is the Job's to say: a secret is revealed for that connection and no other, by RevealTo")
 				}
 			}
 			path, name, ok := used(n)
@@ -406,7 +406,7 @@ func bad(job *plugin.Job, given string) {
 var ownReach = map[string][]string{
 	// A file at a path the Job gave after its check, and a file or a
 	// directory made in the job's scratch directory.
-	"os": {"CreateTemp", "File", "IsNotExist", "IsPermission", "MkdirTemp", "Open", "Stat"},
+	"os": {"CreateTemp", "ErrDeadlineExceeded", "File", "IsNotExist", "IsPermission", "MkdirTemp", "Open", "Stat"},
 	// A program, started after the check of Program.
 	"os/exec": {"Cmd", "CommandContext"},
 	// A connection, opened after the check of Dial, and the lookup of a

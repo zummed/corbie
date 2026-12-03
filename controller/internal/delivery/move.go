@@ -200,6 +200,6 @@ func (w *writer) move(m Sent, msg *run.Message, starts bool) error {
 	}
 	note := &run.Message{Kind: run.KindNote, Run: msg.From, From: msg.Run, Cause: msg.Cause,
 		Note: fmt.Sprintf("the event %s sent to %s went to the run %s, not %s", msg.Event.Name, AddressText(msg.To), msg.Run, before)}
-	_, err = w.write(store.Message(w.ctl, w.ctl, path.Base(m.Name)+".moved."+path.Base(msg.Run)), note)
+	_, err = w.write(store.Message(w.ctl, w.ctl, run.MovedNote(path.Base(m.Name), msg.Run)), note)
 	return err
 }

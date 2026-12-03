@@ -178,32 +178,34 @@ func (c Config) Keep(id *Identity) error { return id.Save(c.identityPath(id.Kind
 
 // SetUp makes a controller, a runner and a client in the config, named
 // after name, each trusting the others, on the store at an address, and
-// sets the store up. keys, where given, is the bucket that keeps the
-// identities. The runner gives the controller the ceiling limit.
-func (c Config) SetUp(ctx context.Context, s store.Store, address, name, keys string, limit permission.Layer) (ctl, runner, client *Identity, err error) {
+// sets the store up. identityAddress, where given, is the address
+// --identity gives, of the bucket that keeps the identities. The runner
+// gives the controller the ceiling.
+func (c Config) SetUp(ctx context.Context, s store.Store, address, name, identityAddress string, ceiling permission.Layer) (ctl, runner, client *Identity, err error) {
 	if err := store.SetUp(ctx, s); err != nil {
 		return nil, nil, nil, err
 	}
 	// A controller this config has yet to make has signed nothing: trust
 	// held in the store under its name is another controller's, and nothing
 	// is made here under a name that is taken there.
+	ctlName := name + "-controller"
 	if !c.Has(Controller) {
-		held, err := store.Names(s.First(ctx, store.TrustList(name+"-controller"), 1))
+		held, err := store.Names(s.First(ctx, store.TrustList(ctlName), 1))
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		if len(held) > 0 {
-			return nil, nil, nil, fmt.Errorf("the name %q is taken on that store: another controller holds trust there under it. Give this computer's controller, runner and client another name with --name", name+"-controller")
+			return nil, nil, nil, fmt.Errorf("the name %q is taken on that store: another controller holds trust there under it. Give this computer's controller, runner and client another name with --name", ctlName)
 		}
 	}
-	if keys != "" {
+	if identityAddress != "" {
 		for _, kind := range []Kind{Controller, Runner, Client} {
-			if err := c.SetIdentityAddress(kind, keys); err != nil {
+			if err := c.SetIdentityAddress(kind, identityAddress); err != nil {
 				return nil, nil, nil, err
 			}
 		}
 	}
-	if ctl, err = c.Make(ctx, Controller, name+"-controller"); err != nil {
+	if ctl, err = c.Make(ctx, Controller, ctlName); err != nil {
 		return nil, nil, nil, err
 	}
 	if runner, err = c.Make(ctx, Runner, name+"-runner"); err != nil {
@@ -212,13 +214,13 @@ func (c Config) SetUp(ctx context.Context, s store.Store, address, name, keys st
 	if client, err = c.Make(ctx, Client, name+"-client"); err != nil {
 		return nil, nil, nil, err
 	}
-	if err := TrustOwn(ctx, s, ctl, runner.Card, client.Card, limit); err != nil {
+	if err := TrustOwn(ctx, s, ctl, runner.Card, client.Card, ceiling); err != nil {
 		return nil, nil, nil, err
 	}
 	if err := c.SetControllerStore(address); err != nil {
 		return nil, nil, nil, err
 	}
-	if err := c.SetTrust(Runner, Trust{Card: ctl.Card, Store: address, Ceiling: limit}); err != nil {
+	if err := c.SetTrust(Runner, Trust{Card: ctl.Card, Store: address, Ceiling: ceiling}); err != nil {
 		return nil, nil, nil, err
 	}
 	if err := c.SetTrust(Client, Trust{Card: ctl.Card, Store: address}); err != nil {

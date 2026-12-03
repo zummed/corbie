@@ -21,8 +21,8 @@ func TestConfigSetUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := identity.Config{Dir: t.TempDir()}
-	limit := permission.Layer{Allow: []string{"net:example.com"}}
-	ctl, runner, cli, err := cfg.SetUp(ctx, s, address, "lab", "", limit)
+	ceiling := permission.Layer{Allow: []string{"net:example.com"}}
+	ctl, runner, cli, err := cfg.SetUp(ctx, s, address, "lab", "", ceiling)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestConfigSetUp(t *testing.T) {
 		if err != nil || !got.Card.Same(ctl.Card) || got.Store != address {
 			t.Fatalf("the %s holds for the controller %+v %v", kind, got, err)
 		}
-		want := limit.Allow
+		want := ceiling.Allow
 		if kind == identity.Client {
 			want = nil
 		}
@@ -94,15 +94,15 @@ func TestTrustOwnNameHeld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	made := func(kind identity.Kind, name string) *identity.Identity {
+	newIdentity := func(kind identity.Kind, name string) *identity.Identity {
 		id, err := identity.New(name, kind)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return id
 	}
-	ctl := made(identity.Controller, "lab-controller")
-	runner, cli, other := made(identity.Runner, "lab-runner"), made(identity.Client, "lab-client"), made(identity.Client, "lab-client")
+	ctl := newIdentity(identity.Controller, "lab-controller")
+	runner, cli, other := newIdentity(identity.Runner, "lab-runner"), newIdentity(identity.Client, "lab-client"), newIdentity(identity.Client, "lab-client")
 	if err := identity.WriteTrust(ctx, s, ctl, identity.Trust{Card: other.Card}); err != nil {
 		t.Fatal(err)
 	}

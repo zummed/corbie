@@ -86,11 +86,11 @@ func WriteTrust(ctx context.Context, s store.Store, ctl *Identity, t Trust) erro
 // TrustOwn writes the controller's trust of its own runner and client: the
 // runner's with no ceiling, the client's with the ceiling and at:/**, so
 // the client may submit a tree at any prefix. A name stays tied to the key
-// it was first trusted with, and both are looked at before either is
-// written.
-func TrustOwn(ctx context.Context, s store.Store, ctl *Identity, runner, client Card, limit permission.Layer) error {
-	clientCeiling := limit
-	clientCeiling.Allow = append(slices.Clone(limit.Allow), permission.At+":/**")
+// it was first trusted with, and both are read and checked before either
+// is written.
+func TrustOwn(ctx context.Context, s store.Store, ctl *Identity, runner, client Card, ceiling permission.Layer) error {
+	clientCeiling := ceiling
+	clientCeiling.Allow = append(slices.Clone(ceiling.Allow), permission.At+":/**")
 	trusted := []Trust{{Card: runner}, {Card: client, Ceiling: clientCeiling}}
 	for _, t := range trusted {
 		old, err := ReadTrust(ctx, s, ctl.Card, t.Card.Name)

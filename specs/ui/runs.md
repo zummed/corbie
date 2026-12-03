@@ -326,4 +326,4 @@ Reply, Send, Cancel        the receipt: taken, for an event whether the machine 
 corbie controller cancel   that the cancel is in the controller's inbox, since the command does not wait for a receipt
 ```
 
-A refused act shows the refusal as the command prints it: the reason, and the layer and the fix of a permission, or a definition's problems.
+A refused action shows the refusal as the command prints it: the reason, and the layer and the fix of a permission, or a definition's problems.

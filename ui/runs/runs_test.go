@@ -402,11 +402,17 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 			t.Errorf("%q is not one of Corbie's commands", strings.Join(c.Words, " "))
 		}
 		calls = append(calls, c.String())
+		if c.Words[1] == "cancel" && c.Args[0] == "/home/rooms/stuck" {
+			return page.Answer{Status: 1, Out: `["lab-client/5  taken","lab-client/6  refused: lab-client/6 has ended"]`}
+		}
 		if c.Words[1] == "cancel" {
 			return page.Answer{Out: `["lab-client/1  taken","lab-client/2  taken"]`}
 		}
 		if c.Words[1] == "start" && c.Args[0] == "/home/scenes/locked" {
 			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"send:/home/scenes/locked was refused","denied":{"status":"denied","error":"send:/home/scenes/locked was refused","refused":"send:/home/scenes/locked","layer":"the ceiling of the client \"lab-client\"","fix":"corbie controller enrol lab-client --allow send:/home/scenes/locked"}}`}
+		}
+		if c.Words[1] == "start" && c.Args[0] == "/home/scenes/marked" {
+			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"the definition failed its check","problems":[{"place":"stages.a","text":"a job needs approval"},{"place":"stages.b","text":"a job needs approval"}]}`}
 		}
 		if c.Words[1] == "start" {
 			return page.Answer{Out: `{"id":"lab-client/4"}`}
@@ -447,12 +453,23 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 	if w := post("start", url.Values{"at": {"/home/scenes/locked"}}); w.Code != http.StatusConflict || w.Body.String() != "refused: send:/home/scenes/locked\n  by: the ceiling of the client \"lab-client\"\n  fix: corbie controller enrol lab-client --allow send:/home/scenes/locked\n" {
 		t.Errorf("a refused Start answered %d %q", w.Code, w.Body.String())
 	}
+	// A start whose definition failed its check gives the problems.
+	if w := post("start", url.Values{"at": {"/home/scenes/marked"}}); w.Code != http.StatusConflict || w.Body.String() != "refused: the definition failed its check\n  stages.a: a job needs approval\n  stages.b: a job needs approval\n" {
+		t.Errorf("a Start refused for its problems answered %d %q", w.Code, w.Body.String())
+	}
+	// A cancel at a location with a run it could not cancel gives each run's
+	// line.
+	if w := post("cancel", url.Values{"at": {"/home/rooms/stuck"}}); w.Code != http.StatusConflict || w.Body.String() != "lab-client/5  taken; lab-client/6  refused: lab-client/6 has ended\n" {
+		t.Errorf("a refused Cancel every run here answered %d %q", w.Code, w.Body.String())
+	}
 	want := []string{
 		"corbie run cancel /home/rooms/thermostat",
 		`corbie run send /home/rooms/thermostat#hall set {"target":20}`,
 		`corbie run start /home/scenes/away --input={"days":2}`,
 		"corbie run send /home/rooms/thermostat#full set",
 		"corbie run start /home/scenes/locked",
+		"corbie run start /home/scenes/marked",
+		"corbie run cancel /home/rooms/stuck",
 	}
 	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the actions ran\n%s", strings.Join(calls, "\n"))

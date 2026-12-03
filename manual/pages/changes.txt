@@ -71,12 +71,10 @@ a send names.
 - `Client.Interval` is how long a wait looks again, a second by default.
   `Export` takes no interval.
 
-Every refused command prints the refusal as `corbie run start` does:
-`refused:` and the reason, then `by:` and `fix:` lines for a permission, or a
-definition's problems indented below. A script that reads what a refused
-`run send`, `run reply`, `run cancel`, `run submit`, `run remove`, `check`,
-`client secret` or `client value` prints reads those lines.
-`run.Receipt.Text` and the error of a `*client.Refused` give the same lines.
+`corbie run send` refused by the client's ceiling prints `by:` and `fix:`
+lines under `refused:`, as `corbie run start` does. A start refused in the UI
+shows the same lines, or the definition's problems. `run.Receipt.Text` and the
+error of a `*client.Refused` give these lines.
 
 After 0.47.0
 ------------

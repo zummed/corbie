@@ -547,10 +547,16 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request) {
 }
 
 // refusal is what a command that failed answered: the refusal its receipt
-// gives, in words, or its error as it printed it.
+// gives, in words, for a cancel at a location each run's line, or its error
+// as it printed it.
 func refusal(a page.Answer) string {
+	out := []byte(strings.TrimSpace(a.Out))
+	var each []string
 	var got run.Receipt
-	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &got) == nil && !got.Taken && got.Refused != "" {
+	switch {
+	case json.Unmarshal(out, &each) == nil && len(each) > 0:
+		return strings.Join(each, "; ")
+	case json.Unmarshal(out, &got) == nil && !got.Taken && got.Refused != "":
 		return got.Text()
 	}
 	return a.Error()

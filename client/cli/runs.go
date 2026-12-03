@@ -1594,10 +1594,10 @@ func (e *Env) cancelAt(location, lifeText string) error {
 			_, err := sent.Wait(e.ctx)
 			return err
 		})
-		var refusal *client.Refused
+		var refusedCancel *client.Refused
 		switch {
-		case errors.As(err, &refusal):
-			line, refused = r.ID+"  "+refusal.Error(), true
+		case errors.As(err, &refusedCancel):
+			line, refused = r.ID+"  "+refusedCancel.Error(), true
 		case err != nil:
 			return err
 		}

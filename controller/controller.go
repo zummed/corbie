@@ -122,13 +122,13 @@ func (a *arrival) good(now time.Time) bool { return a.class == wake || a.value.G
 type class int
 
 const (
-	wake      class = iota // a timer, a timeout, a job's result falling due, the next attempt at a job
-	submit                 // a client's submit or set, the owner's removal of a tree, or a job's submit or export
+	forRun    class = iota // a message for a run that no other class names
+	wake                   // a timer, a timeout, a job's result falling due, the next attempt at a job
+	forNone                // a client's submit or set, the owner's removal of a tree, or a job's submit or export
 	route                  // a client's send to an address, which the controller routes
 	sendToRun              // an event the controller carried to { at, run }
 	sendToKey              // an event the controller carried to a singleton's { at } or to { at, key }
 	sendToNew              // an event the controller carried to a transient location's { at }
-	message                // any other message for a run
 )
 
 // Pass looks at the store, does everything that is owed, and stops. It
@@ -215,7 +215,7 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 		}
 	}
 	for _, a := range messages {
-		if a != nil && a.class != submit && a.class != route && !p.behind(a, sending) {
+		if a != nil && a.class != forNone && a.class != route && !p.behind(a, sending) {
 			add(a.msg.Run, a)
 		}
 	}
@@ -382,15 +382,19 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 	case kind == identity.Client && msg.Kind == run.KindSend:
 		a.class = route
 	case kind == identity.Client && (msg.Kind == run.KindSubmit || msg.Kind == run.KindSet):
-		a.class = submit
+		a.class = forNone
 	// A submit the controller's own key sends to remove a tree is the
 	// owner's removal of it.
 	case kind == identity.Controller && msg.Kind == run.KindSubmit && msg.Submit.Remove:
-		a.class = submit
+		a.class = forNone
 	// A submit the controller's key sends with the run of a job is that
 	// job's act: a submit or an export, as the client of the run's tree.
 	case kind == identity.Controller && msg.Kind == run.KindSubmit && msg.Submit.Job != "" && store.CheckRun(msg.From) == nil:
-		a.class, a.sender, a.kind, a.job = submit, store.RunClient(msg.From), identity.Client, msg.From
+		// It is taken as a message from that client.
+		a.class = forNone
+		a.sender = store.RunClient(msg.From)
+		a.kind = identity.Client
+		a.job = msg.From
 	// No other party sends a submit or a set.
 	case msg.Kind == run.KindSubmit || msg.Kind == run.KindSet:
 		return nil, nil
@@ -403,8 +407,6 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 		a.class = sendToNew
 	case kind == identity.Controller && msg.Kind == run.KindSend:
 		a.class = sendToKey
-	default:
-		a.class = message
 	}
 	return a, nil
 }

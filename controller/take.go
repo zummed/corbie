@@ -220,7 +220,7 @@ func (b *build) next(latest *run.Step, waiting []*arrival) (*taken, error) {
 				b.move(a)
 			case a.isSend():
 				b.undeliver(a, fmt.Sprintf("the run %s has ended", id))
-			case a.class == message && a.kind == identity.Controller && a.msg.Kind == run.KindNote:
+			case a.class == forRun && a.kind == identity.Controller && a.msg.Kind == run.KindNote:
 				b.note(a)
 				if at := a.time(); at.After(b.step.Time) {
 					b.step.Time = at

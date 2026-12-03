@@ -160,15 +160,15 @@ func Test_controller_submit_and_set_refused_from_another_party_or_for_a_run(t *t
 	keptAt, _ := w.place(w.client, kept, nil)
 	submit := run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/z"}}
 	set := run.Message{Kind: run.KindSet, Set: &run.Setting{Of: "secret", Act: "set", At: keptAt, Name: "K", Value: "v"}}
-	forRun := func(m run.Message) *run.Message {
+	forARun := func(m run.Message) *run.Message {
 		m.Run = store.NewRun("c1", w.clock())
 		return &m
 	}
 	w.leave(r1, "a-submit", &submit)
 	w.leave(r1, "b-set", &set)
 	w.leave(w.ctl, "c-set", &set)
-	w.leave(w.c1, "d-submit", forRun(submit))
-	w.leave(w.c1, "e-set", forRun(set))
+	w.leave(w.c1, "d-submit", forARun(submit))
+	w.leave(w.c1, "e-set", forARun(set))
 	w.settle()
 	if left := w.list(store.Inbox("ctl")); len(left) != 0 {
 		t.Fatalf("the inbox holds %v", left)

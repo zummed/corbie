@@ -114,9 +114,9 @@ func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, er
 	// result that has arrived wins over its own due time.
 	slices.SortStableFunc(waiting, func(x, y *arrival) int {
 		switch {
-		case x.wake == y.wake:
+		case (x.class == wake) == (y.class == wake):
 			return 0
-		case y.wake:
+		case y.class == wake:
 			return -1
 		}
 		return 1
@@ -216,11 +216,11 @@ func (b *build) next(latest *run.Step, waiting []*arrival) (*taken, error) {
 			switch {
 			case a.isSend() && (heard(&st, a) || ownStart(&st, id, a)):
 				b.drop(a)
-			case a.movable():
+			case a.class == sendToKey:
 				b.move(a)
 			case a.isSend():
 				b.undeliver(a, fmt.Sprintf("the run %s has ended", id))
-			case !a.wake && a.kind == identity.Controller && a.msg.Kind == run.KindNote:
+			case a.class == message && a.kind == identity.Controller && a.msg.Kind == run.KindNote:
 				b.note(a)
 				if at := a.time(); at.After(b.step.Time) {
 					b.step.Time = at
@@ -247,7 +247,7 @@ func (b *build) next(latest *run.Step, waiting []*arrival) (*taken, error) {
 		}
 		b.use(a)
 		b.record(machine.Event{Name: a.label()}, a, true)
-		if !a.wake && a.kind == identity.Client {
+		if a.class != wake && a.kind == identity.Client {
 			b.ask(run.Ask{Kind: run.AskReceipt, Sender: a.sender, Message: a.name, Receipt: &run.Receipt{Taken: true}})
 		}
 		b.end(status, nil, &machine.Error{Status: text.status, Error: text.text})
@@ -261,7 +261,7 @@ func (b *build) next(latest *run.Step, waiting []*arrival) (*taken, error) {
 	// before it can end the run with the event given and not acted on. One
 	// sent to the run by its ID is the run's to take, acted on or not.
 	for i, a := range waiting {
-		if a.movable() && len(b.out.used) > 0 {
+		if a.class == sendToKey && len(b.out.used) > 0 {
 			b.out.rest = waiting[i:]
 			break
 		}
@@ -309,7 +309,7 @@ func (b *build) done() (*taken, error) {
 }
 
 func (a *arrival) time() time.Time {
-	if a.wake {
+	if a.class == wake {
 		return a.at
 	}
 	return a.sent
@@ -318,7 +318,7 @@ func (a *arrival) time() time.Time {
 // label is what an arrival that is the controller's own to act on is
 // called in the record.
 func (a *arrival) label() string {
-	if a.wake {
+	if a.class == wake {
 		return a.what
 	}
 	return a.msg.Kind
@@ -330,9 +330,9 @@ type endText struct{ status, text string }
 // may cancel it, or its timeout having passed.
 func (b *build) ending(a *arrival) (string, endText) {
 	switch {
-	case a.wake && a.what == wakeTimeout && sameTime(b.st.TimeoutAt, a.at):
+	case a.class == wake && a.what == wakeTimeout && sameTime(b.st.TimeoutAt, a.at):
 		return run.Failed, endText{machine.StatusTimeout, "the run ran past its timeout"}
-	case !a.wake && a.msg.Kind == run.KindCancel && a.good(b.now) && b.mayCancel(a):
+	case a.class != wake && a.msg.Kind == run.KindCancel && a.good(b.now) && b.mayCancel(a):
 		return run.Cancelled, endText{machine.StatusCancelled, "cancelled"}
 	}
 	return "", endText{}
@@ -378,7 +378,7 @@ func (b *build) record(event machine.Event, a *arrival, own bool) {
 // A wake and a runner's message have none.
 func (b *build) cause(a *arrival) run.Cause {
 	switch {
-	case a.wake:
+	case a.class == wake:
 		return run.Cause{}
 	case a.kind == identity.Client:
 		return run.Cause{Client: a.sender, Message: a.name[strings.LastIndexByte(a.name, '/')+1:], Principal: a.msg.Principal}
@@ -401,7 +401,7 @@ func (b *build) give(event machine.Event, a *arrival) {
 // arrive works out what one message or wake means for the run, by its
 // kind and by who sent it, checked against the run's state.
 func (b *build) arrive(a *arrival) error {
-	if a.wake {
+	if a.class == wake {
 		return b.wake(a)
 	}
 	if !a.good(b.now) {
@@ -1546,7 +1546,7 @@ func (b *build) initial(waiting []*arrival) (*taken, error) {
 		b.out.rest = nil
 		for _, a := range waiting {
 			switch {
-			case a.movable():
+			case a.class == sendToKey:
 				b.move(a)
 			case a.isSend():
 				b.undeliver(a, fmt.Sprintf("there is no such run as %s", id))

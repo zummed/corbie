@@ -90,7 +90,8 @@ type pass struct {
 
 // An arrival is a message in the inbox or a wake that has come due.
 type arrival struct {
-	name string // its name in the store
+	name  string // its name in the store
+	class class
 
 	// For a message.
 	mark   store.Mark
@@ -108,7 +109,6 @@ type arrival struct {
 	job string
 
 	// For a wake.
-	wake bool
 	id   string
 	at   time.Time
 	what string
@@ -116,7 +116,20 @@ type arrival struct {
 
 // good says whether a message is still good, asked only when it is about
 // to be given to a step.
-func (a *arrival) good(now time.Time) bool { return a.wake || a.value.Good(now) }
+func (a *arrival) good(now time.Time) bool { return a.class == wake || a.value.Good(now) }
+
+// class is what an arrival is, worked out once as it is read.
+type class int
+
+const (
+	wake      class = iota // a timer, a timeout, a job's result falling due, the next attempt at a job
+	submit                 // a client's submit or set, the owner's removal of a tree, or a job's submit or export
+	route                  // a client's send to an address, which the controller routes
+	sendToRun              // an event the controller carried to { at, run }
+	sendToKey              // an event the controller carried to a singleton's { at } or to { at, key }
+	sendToNew              // an event the controller carried to a transient location's { at }
+	message                // any other message for a run
+)
 
 // Pass looks at the store, does everything that is owed, and stops. It
 // says when the next thing is due, if it knows of one.
@@ -195,14 +208,14 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 	// A client's sends to addresses are routed next, each client's in the
 	// order it sent them. Each is taken by its run in the next pass.
 	for _, a := range messages {
-		if a != nil && routed(a) {
+		if a != nil && a.class == route {
 			if err := p.route(a); err != nil {
 				return next, err
 			}
 		}
 	}
 	for _, a := range messages {
-		if a != nil && a.msg.Kind != run.KindSubmit && a.msg.Kind != run.KindSet && !routed(a) && !p.behind(a, sending) {
+		if a != nil && a.class != submit && a.class != route && !p.behind(a, sending) {
 			add(a.msg.Run, a)
 		}
 	}
@@ -214,7 +227,7 @@ func (c *Controller) Pass(ctx context.Context) (next time.Time, err error) {
 			}
 			continue
 		}
-		a := &arrival{name: name, id: id, wake: true, at: at, what: what}
+		a := &arrival{name: name, class: wake, id: id, at: at, what: what}
 		switch {
 		case id == store.House(p.ctl):
 			house = append(house, name)
@@ -350,22 +363,7 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 	if v.Open(p.c.ID, &msg) != nil || !whole(&msg) {
 		return nil, nil
 	}
-	// A submit, and a set, is for no run, and only a client sends
-	// one; so is a client's send to an address, which the controller routes.
-	clientSend := kind == identity.Client && msg.Kind == run.KindSend
-	forNone := msg.Kind == run.KindSubmit || msg.Kind == run.KindSet
-	// The one submit the controller's own key sends is the owner's removal
-	// of a tree.
-	ownerRemoval := kind == identity.Controller && msg.Kind == run.KindSubmit && msg.Submit.Remove
-	// A submit the controller's key sends with the run of a job is that
-	// job's act: a submit or an export, as the client of the run's tree.
-	jobSubmit := kind == identity.Controller && msg.Kind == run.KindSubmit && !msg.Submit.Remove && msg.Submit.Job != "" && store.CheckRun(msg.From) == nil
-	if forNone && (kind != identity.Client && !ownerRemoval && !jobSubmit || msg.Run != "") ||
-		clientSend && msg.Run != "" ||
-		!forNone && !clientSend && store.CheckRun(msg.Run) != nil {
-		return nil, nil
-	}
-	// Only the controller says who sent an event.
+	// Only the controller names who sent an event.
 	switch kind {
 	case identity.Client:
 		msg.Sender = &machine.Address{Client: sender}
@@ -376,10 +374,39 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 	if sent.After(p.now) {
 		sent = p.now
 	}
-	if jobSubmit {
-		return &arrival{name: name, msg: &msg, sender: store.RunClient(msg.From), kind: identity.Client, sent: sent, until: v.Until, value: v, job: msg.From}, nil
+	a := &arrival{name: name, msg: &msg, sender: sender, kind: kind, sent: sent, until: v.Until, value: v}
+	switch {
+	// A submit, a set and a client's send to an address are for no run.
+	case (msg.Kind == run.KindSubmit || msg.Kind == run.KindSet || kind == identity.Client && msg.Kind == run.KindSend) && msg.Run != "":
+		return nil, nil
+	case kind == identity.Client && msg.Kind == run.KindSend:
+		a.class = route
+	case kind == identity.Client && (msg.Kind == run.KindSubmit || msg.Kind == run.KindSet):
+		a.class = submit
+	// A submit the controller's own key sends to remove a tree is the
+	// owner's removal of it.
+	case kind == identity.Controller && msg.Kind == run.KindSubmit && msg.Submit.Remove:
+		a.class = submit
+	// A submit the controller's key sends with the run of a job is that
+	// job's act: a submit or an export, as the client of the run's tree.
+	case kind == identity.Controller && msg.Kind == run.KindSubmit && msg.Submit.Job != "" && store.CheckRun(msg.From) == nil:
+		a.class, a.sender, a.kind, a.job = submit, store.RunClient(msg.From), identity.Client, msg.From
+	// No other party sends a submit or a set.
+	case msg.Kind == run.KindSubmit || msg.Kind == run.KindSet:
+		return nil, nil
+	// Every other message is for a run.
+	case store.CheckRun(msg.Run) != nil:
+		return nil, nil
+	case kind == identity.Controller && msg.Kind == run.KindSend && msg.To.Run != "":
+		a.class = sendToRun
+	case kind == identity.Controller && msg.Kind == run.KindSend && msg.To.Key == nil && msg.Start != nil:
+		a.class = sendToNew
+	case kind == identity.Controller && msg.Kind == run.KindSend:
+		a.class = sendToKey
+	default:
+		a.class = message
 	}
-	return &arrival{name: name, msg: &msg, sender: sender, kind: kind, sent: sent, until: v.Until, value: v}, nil
+	return a, nil
 }
 
 // whole says whether a message carries the part its kind says it does.
@@ -407,10 +434,6 @@ func whole(msg *run.Message) bool {
 	}
 	return false
 }
-
-// routed says a message is a client's send to an address, which the
-// controller routes to the run it goes to.
-func routed(a *arrival) bool { return a.kind == identity.Client && a.msg.Kind == run.KindSend }
 
 // trusted reads what the controller holds about a party, from where trust
 // is kept, once in this pass.

@@ -48,7 +48,7 @@ func isCall(s *run.Start) bool {
 
 // callJob says an arrival starts a run for a call job.
 func (a *arrival) callJob() bool {
-	return !a.wake && a.kind == identity.Controller && a.msg.Kind == run.KindStart && isCall(a.msg.Start) && a.msg.Start.Above.CallJob != ""
+	return a.class != wake && a.kind == identity.Controller && a.msg.Kind == run.KindStart && isCall(a.msg.Start) && a.msg.Start.Above.CallJob != ""
 }
 
 // jobTo checks the location a send job or a call job names as a send

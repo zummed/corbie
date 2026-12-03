@@ -44,23 +44,13 @@ import (
 // isSend says an arrival is an event the controller carried for a run or a
 // client that sent it to an address. No other party writes one.
 func (a *arrival) isSend() bool {
-	return !a.wake && a.msg.Kind == run.KindSend && a.kind == identity.Controller && a.msg.To != nil
-}
-
-// movable says an arrival is an event sent to a singleton's { at } or to
-// { at, key }, which goes on to the run that has the key now.
-func (a *arrival) movable() bool { return a.isSend() && a.msg.To.Run == "" && !a.fresh() }
-
-// fresh says an arrival is an event sent to a transient location's { at },
-// which starts a run of its own and goes nowhere else.
-func (a *arrival) fresh() bool {
-	return a.isSend() && a.msg.To.Run == "" && a.msg.To.Key == nil && a.msg.Start != nil
+	return a.class == sendToRun || a.class == sendToKey || a.class == sendToNew
 }
 
 // starts says an arrival starts a run: a start, or an event sent to a
 // key that names the run it starts.
 func (a *arrival) starts(id string) bool {
-	if a.wake || a.msg.Start == nil {
+	if a.class == wake || a.msg.Start == nil {
 		return false
 	}
 	return a.msg.Kind == run.KindStart || a.isSend() && a.msg.Start.Run == id
@@ -84,7 +74,7 @@ const clientPrefix = "client."
 // call.
 func (a *arrival) client() (sender, message string, ok bool) {
 	switch {
-	case a.wake:
+	case a.class == wake:
 		return "", "", false
 	case a.kind == identity.Client:
 		return a.sender, a.name, true
@@ -129,12 +119,12 @@ type ahead struct {
 // that run, and it is taken first. It is why an event is never heard out of
 // order. The inbox is read in order.
 func (p *pass) behind(a *arrival, seen *ahead) bool {
-	if !a.isSend() || a.fresh() {
+	if a.class != sendToRun && a.class != sendToKey {
 		return false
 	}
 	msg := a.msg
 	at := sendingAt{senderOf(msg), msg.To.At}
-	if msg.To.Run != "" {
+	if a.class == sendToRun {
 		for id := range seen.at[at] {
 			if id != msg.To.Run {
 				p.later()

@@ -14,6 +14,7 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/run"
+	"github.com/zummed/corbie/secret"
 	"github.com/zummed/corbie/store"
 )
 
@@ -146,6 +147,42 @@ func Test_identity_message_checked_before_contents_read(t *testing.T) {
 	w.settle()
 	if head := w.head(id); head.Step != 2 || len(w.list(store.Inbox("ctl"))) != 0 {
 		t.Fatalf("an event written a second time under another name moved the run to %+v", head)
+	}
+}
+
+// A submit and a set are for no run, and a client sends them; the
+// controller's own key sends a submit only to remove a tree or for a job. Any
+// other is deleted, gets no receipt and changes nothing.
+func Test_controller_submit_and_set_refused_from_another_party_or_for_a_run(t *testing.T) {
+	w := newWorld(t)
+	r1 := w.party("r1", identity.Runner)
+	w.enrol(r1, permission.Layer{}, nil)
+	keptAt, _ := w.place(w.client, kept, nil)
+	submit := run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/z"}}
+	set := run.Message{Kind: run.KindSet, Set: &run.Setting{Of: "secret", Act: "set", At: keptAt, Name: "K", Value: "v"}}
+	forRun := func(m run.Message) *run.Message {
+		m.Run = store.NewRun("c1", w.clock())
+		return &m
+	}
+	w.leave(r1, "a-submit", &submit)
+	w.leave(r1, "b-set", &set)
+	w.leave(w.ctl, "c-set", &set)
+	w.leave(w.c1, "d-submit", forRun(submit))
+	w.leave(w.c1, "e-set", forRun(set))
+	w.settle()
+	if left := w.list(store.Inbox("ctl")); len(left) != 0 {
+		t.Fatalf("the inbox holds %v", left)
+	}
+	for _, name := range []string{"d-submit", "e-set"} {
+		if _, mark, _ := w.owner.Read(ctx, store.Receipt("ctl", "c1", name)); mark != store.None {
+			t.Errorf("c1's %s naming a run was given a receipt", name)
+		}
+	}
+	if w.has(store.Tree("ctl", "/z")) {
+		t.Error("a submit that was refused made the tree /z")
+	}
+	if _, set, err := secret.Get(ctx, w.ctrl.Store, w.ctl, keptAt, "K"); err != nil || set {
+		t.Errorf("a set that was refused set K: %v", err)
 	}
 }
 

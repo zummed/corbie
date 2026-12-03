@@ -203,6 +203,44 @@ func (s *Stage) Reads() (all []machine.Read, when []machine.Read) {
 	return all, when
 }
 
+// A Wait is a stage another runs after, and why: each part of it the other
+// reads, `follows:`, or `each: { emitted: … }`.
+type Wait struct {
+	Stage string
+	Why   []string
+}
+
+// Waits gives the stages a stage runs after, each with why.
+func (s *Stage) Waits() []Wait {
+	var waits []Wait
+	add := func(name, why string) {
+		if name == "" {
+			return
+		}
+		i := slices.IndexFunc(waits, func(w Wait) bool { return w.Stage == name })
+		if i < 0 {
+			waits = append(waits, Wait{Stage: name})
+			i = len(waits) - 1
+		}
+		if !slices.Contains(waits[i].Why, why) {
+			waits[i].Why = append(waits[i].Why, why)
+		}
+	}
+	all, _ := s.Reads()
+	for _, r := range all {
+		if r.Part == "" {
+			add(r.Name, "reads "+r.Name)
+		} else {
+			add(r.Name, "reads "+r.Name+"."+r.Part)
+		}
+	}
+	for _, name := range s.Follows {
+		add(name, "follows: ["+name+"]")
+	}
+	add(s.Emits, "each: { emitted: "+s.Emits+" }")
+	return waits
+}
+
 func (s *Stage) needs() needs {
 	var n needs
 	add := func(list *[]string, name string) {
@@ -210,9 +248,11 @@ func (s *Stage) needs() needs {
 			*list = append(*list, name)
 		}
 	}
+	for _, w := range s.Waits() {
+		n.after = append(n.after, w.Stage)
+	}
 	all, when := s.Reads()
 	for _, r := range all {
-		add(&n.after, r.Name)
 		switch r.Part {
 		case "failed", "error", "status", "skipped":
 		default:
@@ -229,11 +269,7 @@ func (s *Stage) needs() needs {
 		}
 	}
 	for _, name := range s.Follows {
-		add(&n.after, name)
 		add(&n.output, name)
-	}
-	if s.Emits != "" {
-		add(&n.after, s.Emits)
 	}
 	return n
 }

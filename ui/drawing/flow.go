@@ -14,10 +14,10 @@ func flowOf(f *flow.Flow, run *Run, w *walker) *Flow {
 	for _, n := range sortedKeys(f.Stages) {
 		s := f.Stages[n]
 		st := Stage{Card: Card{Name: n, Title: titleOf("", s.When), Line: lineOf(w.lines, "stages."+n)}, After: []string{}, Why: map[string]string{}, When: s.When != "", Stack: s.Each != nil || s.Emits != "" || s.Blob != nil}
-		for _, wait := range waitsFor(s) {
-			if _, ok := f.Stages[wait.stage]; ok && wait.stage != n {
-				st.After = append(st.After, wait.stage)
-				st.Why[wait.stage] = strings.Join(wait.why, "\n")
+		for _, wait := range s.Waits() {
+			if _, ok := f.Stages[wait.Stage]; ok && wait.Stage != n {
+				st.After = append(st.After, wait.Stage)
+				st.Why[wait.Stage] = strings.Join(wait.Why, "\n")
 			}
 		}
 		w.describe(&st.Card, n, s.Job)
@@ -48,44 +48,4 @@ func stageMark(name, status string, run *Run) string {
 		return status
 	}
 	return "never"
-}
-
-// A wait is a stage another waits for, and why: each part of it the other
-// reads, `follows:`, or `each: { emitted: … }`.
-type wait struct {
-	stage string
-	why   []string
-}
-
-// waitsFor gives the stages a stage waits for: those its expressions read,
-// by the flow package's rule, those it follows, and the one whose emitted
-// items are its own, which Corbie keeps as Emits from `each: { emitted: … }`.
-func waitsFor(s *flow.Stage) []wait {
-	reads, _ := s.Reads()
-	var waits []wait
-	add := func(n, why string) {
-		if n == "" {
-			return
-		}
-		i := slices.IndexFunc(waits, func(w wait) bool { return w.stage == n })
-		if i < 0 {
-			waits = append(waits, wait{stage: n})
-			i = len(waits) - 1
-		}
-		if !slices.Contains(waits[i].why, why) {
-			waits[i].why = append(waits[i].why, why)
-		}
-	}
-	for _, r := range reads {
-		if r.Part == "" {
-			add(r.Name, "reads "+r.Name)
-		} else {
-			add(r.Name, "reads "+r.Name+"."+r.Part)
-		}
-	}
-	for _, n := range s.Follows {
-		add(n, "follows: ["+n+"]")
-	}
-	add(s.Emits, "each: { emitted: "+s.Emits+" }")
-	return waits
 }

@@ -2,6 +2,7 @@ package flow
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"testing"
 	"time"
 
@@ -40,5 +41,37 @@ func Test_client_a_flow_names_the_job_that_failed_it(t *testing.T) {
 	}
 	if e == nil || e.Error != "t item 0: zero" || e.Job != "t.0" {
 		t.Fatalf("the flow ended with %+v", e)
+	}
+}
+
+// A stage waits for each stage its expressions read, those it follows and
+// the one whose items it takes, and each wait says why.
+func TestStageWaitsSayWhy(t *testing.T) {
+	draft, err := machine.Parse([]byte(`flow: fan
+stages:
+  fetch: { job: ./w.js }
+  sum: { each: "${stages.fetch.output}", job: ./w.js }
+  send: { follows: [sum], when: "${!stages.fetch.failed}", job: ./w.js }
+  heat:
+    job:
+      send: { to: { at: devices/boiler }, event: set, data: { target: "${stages.fetch.output.celsius}" } }
+`), machine.Given(map[string]string{"w.js": "return 1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f Flow
+	if err := json.Unmarshal(draft.Definition.Body, &f); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"fetch": "[]",
+		"sum":   "[{fetch [reads fetch.output]}]",
+		"send":  "[{fetch [reads fetch.failed]} {sum [follows: [sum]]}]",
+		"heat":  "[{fetch [reads fetch.output]}]",
+	}
+	for name, w := range want {
+		if got := fmt.Sprint(f.Stages[name].Waits()); got != w {
+			t.Errorf("%s waits for %s, not %s", name, got, w)
+		}
 	}
 }

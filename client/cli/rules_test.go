@@ -1406,7 +1406,7 @@ func Test_client_model_told_which_commands_stay(t *testing.T) {
 // corbie test sets each --value, --secret and --secret-env at / of the
 // controller it runs in, so every run there reads them. The job sends the
 // secret to a server, which says whether it is the value set.
-func TestATestSetsValuesAndSecretsAtTheTop(t *testing.T) {
+func TestCorbieTestSetsValuesAndSecretsAtTheTop(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "the token" {
 			_, _ = io.WriteString(w, "matched")

@@ -153,7 +153,7 @@ func TestAddressGoesOutAsWritten(t *testing.T) {
 	}
 }
 
-func TestClose(t *testing.T) {
+func TestCloseEndsTheConnectionAndRefusesLaterCalls(t *testing.T) {
 	closed := make(chan error, 1)
 	address := serve(t, nil, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
 		_, _, err := conn.Read(ctx)

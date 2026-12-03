@@ -135,7 +135,7 @@ func TestLineAndBytesOutAndBack(t *testing.T) {
 	}
 }
 
-func TestClose(t *testing.T) {
+func TestCloseEndsTheConnectionAndRefusesLaterCalls(t *testing.T) {
 	job := newJob(t, "all")
 	closed := make(chan error, 1)
 	c := open(t, job, serve(t, func(conn gonet.Conn) {

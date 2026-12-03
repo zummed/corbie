@@ -106,7 +106,7 @@ A page of the manual:
 - A registry is allowed: a package adds itself with the registry's `Register` from its `init()`.
 - A process that runs JavaScript keeps time in UTC: goja's `Date` reads `time.Local`, which `machine` sets.
 - A package is tested through its exported names. A pure function it does not export, such as the controller's working out of a step, may be tested beside it, in the package.
-- Each constraint names its test, `Test_<area>_<words>`, or `Test_ui_<area>_<words>` for the UI. Write the test under that name. A rule names its parity case.
+- Each constraint names its test, `Test_<area>_<words>`, or `Test_ui_<area>_<words>` for the UI. Write the test under that name. Any other test has Go's usual name, `TestWords`, and `cmd/corbie/specs_test.go` checks both. A rule names its parity case.
 - No references to the specs in code comments. A constraint links to its test by name; a requirement links to its code by the commit message.
 - Match what is there: the same words the specs use for the same things.
 - Errors: check every error; return it or handle it, never both; wrap it at most once, with what failed (`fmt.Errorf("read %s: %w", name, err)`); test it with `errors.Is` or `errors.As`, never `==` or its text; panic for no error a caller can expect. Nothing retries but where a spec says so.

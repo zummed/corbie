@@ -49,7 +49,7 @@ func Test_secret_mask_knows_every_form(t *testing.T) {
 	}
 }
 
-func TestEscapedAtMostTwice(t *testing.T) {
+func TestSecretEscapedAtMostTwice(t *testing.T) {
 	value := "s3cr3t/value+with=odd&chars \"and\\more"
 	ways := []string{"base64", "url", "json"}
 	for _, first := range ways {

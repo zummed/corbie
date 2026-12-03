@@ -20,12 +20,12 @@ var (
 	mentioned = regexp.MustCompile("`(Test\\w*)`")
 )
 
-// read gives each test written in a test file under root, with the files it
-// is written in, and each rules file under root, with the tests' names it
-// names: each name in a rule's *Test:* list, and each test's name written
-// anywhere in a rule. It gives the areas that have a rules file, a UI area's
-// with ui_ before it.
-func read(t *testing.T, root string) (tests, rules map[string][]string, areas map[string]bool) {
+// readTestsAndRules gives each test written in a test file under root, with
+// the files it is written in, and each rules file under root, with the tests'
+// names it names: each name in a rule's *Test:* list, and each test's name
+// written anywhere in a rule. It gives the areas that have a rules file, a UI
+// area's with ui_ before it.
+func readTestsAndRules(t *testing.T, root string) (tests, rules map[string][]string, areas map[string]bool) {
 	t.Helper()
 	tests = map[string][]string{}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -90,7 +90,7 @@ func read(t *testing.T, root string) (tests, rules map[string][]string, areas ma
 // written in a test file.
 func unwritten(t *testing.T, root string) []string {
 	t.Helper()
-	tests, rules, areas := read(t, root)
+	tests, rules, areas := readTestsAndRules(t, root)
 	var found []string
 	for _, path := range slices.Sorted(maps.Keys(rules)) {
 		for _, name := range rules[path] {
@@ -104,11 +104,11 @@ func unwritten(t *testing.T, root string) []string {
 	return found
 }
 
-// unnamed lists each test written under root, spelled Test_<area>_<words> or
-// Test_ui_<area>_<words>, that no rule names.
+// unnamed lists each test written under root whose name starts with Test_,
+// as a test a rule names is spelled, that no rule names.
 func unnamed(t *testing.T, root string) []string {
 	t.Helper()
-	tests, rules, _ := read(t, root)
+	tests, rules, _ := readTestsAndRules(t, root)
 	names := map[string]bool{}
 	for _, list := range rules {
 		for _, name := range list {
@@ -117,7 +117,7 @@ func unnamed(t *testing.T, root string) []string {
 	}
 	var found []string
 	for _, name := range slices.Sorted(maps.Keys(tests)) {
-		if spelled.MatchString(name) && !names[name] {
+		if strings.HasPrefix(name, "Test_") && !names[name] {
 			for _, path := range tests[name] {
 				found = append(found, fmt.Sprintf("%s: %s is named by no rule", path, name))
 			}
@@ -129,19 +129,10 @@ func unnamed(t *testing.T, root string) []string {
 func TestEveryTestARuleNamesExists(t *testing.T) {
 	// Rules that name a missing test and a test spelled another way are found.
 	bad := t.TempDir()
-	write := func(path, source string) {
-		path = filepath.Join(bad, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("specs/rules/store.md", "**C-store-01** x. *Test:* `Test_store_here`, `Test_store_gone` and `store_old`\n")
-	write("specs/ui/rules/page.md", "**C-ui-page-01** x. *Test:* `Test_ui_page_in_chrome` and `Test_page_old`. *Accept:* as `TestOldSpelling` checks, and `Test_ui_page_after_prose`.\n")
-	write("store/store_test.go", "package store\n\nfunc Test_store_here(t *testing.T) {}\n")
-	write("ui/page/page_test.js", "test(\"Test_ui_page_in_chrome\", async () => {});\ntest(\"Test_page_old\", async () => {});\n")
+	write(t, bad, "specs/rules/store.md", "**C-store-01** x. *Test:* `Test_store_here`, `Test_store_gone` and `store_old`\n")
+	write(t, bad, "specs/ui/rules/page.md", "**C-ui-page-01** x. *Test:* `Test_ui_page_in_chrome` and `Test_page_old`. *Accept:* as `TestOldSpelling` checks, and `Test_ui_page_after_prose`.\n")
+	write(t, bad, "store/store_test.go", "package store\n\nfunc Test_store_here(t *testing.T) {}\n")
+	write(t, bad, "ui/page/page_test.js", "test(\"Test_ui_page_in_chrome\", async () => {});\ntest(\"Test_page_old\", async () => {});\n")
 	found := strings.Join(unwritten(t, bad), "\n")
 	for _, want := range []string{"Test_store_gone is written in no test file", "store_old is not spelled", "Test_page_old is not spelled", "TestOldSpelling is not spelled", "Test_ui_page_after_prose is written in no test file"} {
 		if !strings.Contains(found, want) {
@@ -162,30 +153,22 @@ func TestEveryTestARuleNamesExists(t *testing.T) {
 func TestEveryTestSpelledForARuleIsNamed(t *testing.T) {
 	// A test spelled for a rule that no rule names is found, with its file,
 	// in Go, as a subtest and in JavaScript, and so is one spelled for an
-	// area with no rules file.
+	// area with no rules file and one with no area.
 	bad := t.TempDir()
-	write := func(path, source string) {
-		path = filepath.Join(bad, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("specs/rules/store.md", "**C-store-01** x. *Test:* `Test_store_here`. As `Test_store_in_prose` checks.\n")
-	write("specs/ui/rules/page.md", "**C-ui-page-01** x. *Test:* `Test_ui_page_in_chrome`.\n")
-	write("store/store_test.go", "package store\n\nfunc Test_store_here(t *testing.T) {}\n\n"+
+	write(t, bad, "specs/rules/store.md", "**C-store-01** x. *Test:* `Test_store_here`. As `Test_store_in_prose` checks.\n")
+	write(t, bad, "specs/ui/rules/page.md", "**C-ui-page-01** x. *Test:* `Test_ui_page_in_chrome`.\n")
+	write(t, bad, "store/store_test.go", "package store\n\nfunc Test_store_here(t *testing.T) {}\n\n"+
 		"func Test_store_in_prose(t *testing.T) {}\n\nfunc Test_store_x(t *testing.T) {\n"+
 		"\tt.Run(\"Test_store_sub\", func(t *testing.T) {})\n}\n\n"+
-		"func TestPlain(t *testing.T) {}\n\nfunc Test_nowhere_x(t *testing.T) {}\n")
-	write("ui/page/page_test.js", "test(\"Test_ui_page_in_chrome\", async () => {});\n"+
+		"func TestPlain(t *testing.T) {}\n\nfunc Test_nowhere_x(t *testing.T) {}\n\nfunc Test_x(t *testing.T) {}\n")
+	write(t, bad, "ui/page/page_test.js", "test(\"Test_ui_page_in_chrome\", async () => {});\n"+
 		"test(\"Test_ui_page_unnamed\", async () => {});\ntest(\"plain\", async () => {});\n")
 	found := strings.Join(unnamed(t, bad), "\n")
 	for _, want := range []string{
 		filepath.Join(bad, "store", "store_test.go") + ": Test_store_x is named by no rule",
 		filepath.Join(bad, "store", "store_test.go") + ": Test_store_sub is named by no rule",
 		filepath.Join(bad, "store", "store_test.go") + ": Test_nowhere_x is named by no rule",
+		filepath.Join(bad, "store", "store_test.go") + ": Test_x is named by no rule",
 		filepath.Join(bad, "ui", "page", "page_test.js") + ": Test_ui_page_unnamed is named by no rule",
 	} {
 		if !strings.Contains(found, want) {
@@ -200,6 +183,18 @@ func TestEveryTestSpelledForARuleIsNamed(t *testing.T) {
 
 	for _, finding := range unnamed(t, filepath.Join("..", "..")) {
 		t.Error(finding)
+	}
+}
+
+// write writes source to the file at path under root, making its directories.
+func write(t *testing.T, root, path, source string) {
+	t.Helper()
+	path = filepath.Join(root, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -249,18 +244,9 @@ func TestEveryRuleReferencedIsDefined(t *testing.T) {
 	// A reference to a rule no file defines is found, in the specs and in
 	// a parity case.
 	bad := t.TempDir()
-	write := func(path, source string) {
-		path = filepath.Join(bad, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("specs/rules/store.md", "**R-store-01** x, as R-store-02 says.\n\n**R-store-02** y (R-store-09).\n")
-	write("specs/ui/rules/runs.md", "**R-ui-runs-01** x, as R-ui-runs-02 says.\n")
-	write("parity/machines/1-case/root.test.yaml", "# R-store-01, C-store-07\n")
+	write(t, bad, "specs/rules/store.md", "**R-store-01** x, as R-store-02 says.\n\n**R-store-02** y (R-store-09).\n")
+	write(t, bad, "specs/ui/rules/runs.md", "**R-ui-runs-01** x, as R-ui-runs-02 says.\n")
+	write(t, bad, "parity/machines/1-case/root.test.yaml", "# R-store-01, C-store-07\n")
 	found := strings.Join(undefined(t, bad), "\n")
 	for _, want := range []string{"R-store-09 is defined by no rule", "C-store-07 is defined by no rule", "R-ui-runs-02 is defined by no rule"} {
 		if !strings.Contains(found, want) {

@@ -259,7 +259,7 @@ func TestAWrongValueIsNamedAsAScriptWritesIt(t *testing.T) {
 
 // A port is matched as its number, however it is written: a denied port
 // written with a leading 0 or + is still denied.
-func TestPortIsMatchedAsItsNumber(t *testing.T) {
+func TestPortInAPermissionIsMatchedAsItsNumber(t *testing.T) {
 	names(t, []string{"127.0.0.1"})
 	for _, port := range []string{"443", "0443", "+443"} {
 		j := allowed(t, []string{"network"}, []string{"net:svc.test:443"})

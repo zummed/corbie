@@ -60,24 +60,15 @@ func outward(t *testing.T, root string) []string {
 	return found
 }
 
-func TestImportsNoClientCmdOrUI(t *testing.T) {
+func TestCorePackagesImportNoClientCmdOrUI(t *testing.T) {
 	// A core package written to import the client is found.
 	bad := t.TempDir()
-	write := func(path, source string) {
-		path = filepath.Join(bad, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("controller/reads.go", "package controller\n\nimport _ \"github.com/zummed/corbie/client\"\n")
-	write("machine/flow/ui.go", "package flow\n\nimport _ \"github.com/zummed/corbie/ui/page\"\n")
-	write("store/main.go", "package store\n\nimport _ \"github.com/zummed/corbie/cmd/corbie\"\n")
-	write("controller/reads_test.go", "package controller_test\n\nimport _ \"github.com/zummed/corbie/client\"\n")
-	write("client/cli/cli.go", "package cli\n\nimport _ \"github.com/zummed/corbie/ui/serve\"\n")
-	write("store/clients.go", "package store\n\nimport _ \"github.com/zummed/corbie/clients\"\n")
+	write(t, bad, "controller/reads.go", "package controller\n\nimport _ \"github.com/zummed/corbie/client\"\n")
+	write(t, bad, "machine/flow/ui.go", "package flow\n\nimport _ \"github.com/zummed/corbie/ui/page\"\n")
+	write(t, bad, "store/main.go", "package store\n\nimport _ \"github.com/zummed/corbie/cmd/corbie\"\n")
+	write(t, bad, "controller/reads_test.go", "package controller_test\n\nimport _ \"github.com/zummed/corbie/client\"\n")
+	write(t, bad, "client/cli/cli.go", "package cli\n\nimport _ \"github.com/zummed/corbie/ui/serve\"\n")
+	write(t, bad, "store/clients.go", "package store\n\nimport _ \"github.com/zummed/corbie/clients\"\n")
 	found := strings.Join(outward(t, bad), "\n")
 	for _, want := range []string{"controller/reads.go", "machine/flow/ui.go", "store/main.go"} {
 		if !strings.Contains(found, filepath.FromSlash(want)) {

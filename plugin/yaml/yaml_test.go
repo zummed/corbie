@@ -119,7 +119,7 @@ func TestNotADocument(t *testing.T) {
 
 // A tag that does not fit its value is refused, and a tag that is not one of
 // the five is ignored.
-func TestTags(t *testing.T) {
+func TestTagThatDoesNotFitItsValueIsRefused(t *testing.T) {
 	for document, why := range map[string]string{
 		"a: !!int abc":       `line 1: the tag !!int does not fit the value "abc"`,
 		"a: 1\nb: !!float x": `line 2: the tag !!float does not fit the value "x"`,
@@ -138,7 +138,7 @@ func TestTags(t *testing.T) {
 	}
 }
 
-func TestWrite(t *testing.T) {
+func TestWriteSortsKeysAndRefusesWhatIsNotData(t *testing.T) {
 	out, err := call(t, "write", map[string]any{"name": "tea", "sizes": []any{1.0, 2.5}, "hot": "true", "none": nil, "deep": map[string]any{"b": "x", "a": "w"}})
 	if err != nil {
 		t.Fatal(err)

@@ -324,7 +324,7 @@ func Test_runner_plugin_cannot_take_a_scripts_own_name(t *testing.T) {
 	}
 }
 
-func TestValueNestedTooDeepIsAnError(t *testing.T) {
+func TestScriptResultNestedTooDeepIsAnError(t *testing.T) {
 	l := local(t)
 	r := script(t, l, "let v = {}; let top = v; for (let i = 0; i < 5000; i++) { v.next = {}; v = v.next }\nreturn top", "timeout: 10s")
 	wantError(t, r, "error", "nested too deep")

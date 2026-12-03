@@ -68,7 +68,7 @@ func TestFindTitle(t *testing.T) {
 	}
 }
 
-func TestSelectors(t *testing.T) {
+func TestSelectorsFindTheirElements(t *testing.T) {
 	doc := parsed(t, news)
 	for selector, want := range map[string][]string{
 		"a":                     {"One", "Two", "About"},

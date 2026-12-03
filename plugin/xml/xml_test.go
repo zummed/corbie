@@ -103,7 +103,7 @@ func TestNotWellFormed(t *testing.T) {
 	}
 }
 
-func TestWrite(t *testing.T) {
+func TestWriteEscapesAndIndents(t *testing.T) {
 	tree := map[string]any{
 		"tag": "order", "attrs": map[string]any{"id": 7.0, "paid": true, "note": `a "b" <c>`},
 		"children": []any{

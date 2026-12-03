@@ -235,7 +235,7 @@ The detailed rules behind the [Controller overview](../controller.md). What the 
 
 **C-controller-101** A set or a remove where the client may not set is refused before the controller reads what is set there, and a list gives nothing set where the client may not set. A remove refused as not set would tell a client which names are set in another client's tree. *Test:* `Test_controller_setting_refused_learns_nothing`
 
-**C-controller-102** The controller carries out a set or a remove only where the client may set there at that moment, and only the one the receipt answered: the receipt holds the SHA-256 of the setting it answers (kind, act, location, name and value), and a message under that name with another setting is deleted, carried out not at all. A client chooses its messages' names and can send a message again under the name of one already deleted, and a receipt alone would let it carry out anything, at `/` included. *Test:* `Test_controller_setting_carried_out_only_as_answered_and_allowed`
+**C-controller-102** The controller carries out a set or a remove only where the client may set there at that moment, and only the one the receipt answered: the receipt holds the SHA-256 of the setting it answers (kind, operation, location, name and value), and a message under that name with another setting is deleted, carried out not at all. A client chooses its messages' names and can send a message again under the name of one already deleted, and a receipt alone would let it carry out anything, at `/` included. *Test:* `Test_controller_setting_carried_out_only_as_answered_and_allowed`
 
 ## Starting runs
 

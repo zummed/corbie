@@ -53,16 +53,16 @@ func (p *pass) setting(a *arrival) error {
 			}
 		}
 	}
-	if receipt.Taken && receipt.Answers == set.Hash() && (set.Act == run.ActSet || set.Act == run.ActRemove) {
+	if receipt.Taken && receipt.Answers == set.Hash() && (set.Op == run.OpSet || set.Op == run.OpRemove) {
 		// Nothing is set or removed without the check made now.
 		refused, err := p.maySet(a.sender, set.At)
 		if err != nil {
 			return err
 		}
-		if refused == "" && set.Act == run.ActSet {
+		if refused == "" && set.Op == run.OpSet {
 			err = keep(p, set.Of, set.At, set.Name, set.Value)
 		}
-		if refused == "" && set.Act == run.ActRemove {
+		if refused == "" && set.Op == run.OpRemove {
 			err = drop(p, set.Of, set.At, set.Name)
 		}
 		if err != nil {
@@ -123,10 +123,10 @@ func (p *pass) decide(a *arrival) (*run.Receipt, error) {
 	switch {
 	case set.Of != run.OfSecret && set.Of != run.OfValue:
 		return refuse("%q is neither %s nor %s", set.Of, run.OfSecret, run.OfValue)
-	case set.Act == run.ActList:
+	case set.Op == run.OpList:
 		return p.listed(a.sender, set.Of)
-	case set.Act != run.ActSet && set.Act != run.ActRemove:
-		return refuse("%q is not %s, %s or %s", set.Act, run.ActSet, run.ActRemove, run.ActList)
+	case set.Op != run.OpSet && set.Op != run.OpRemove:
+		return refuse("%q is not %s, %s or %s", set.Op, run.OpSet, run.OpRemove, run.OpList)
 	}
 	// Where the client may not set, it learns nothing of what is set there.
 	if err := store.CheckLocation(set.At); err != nil {
@@ -136,7 +136,7 @@ func (p *pass) decide(a *arrival) (*run.Receipt, error) {
 	if err != nil || refused != "" {
 		return &run.Receipt{Refused: refused}, err
 	}
-	refused, err = secret.Refusal(p.ctx, p.store, p.c.ID, set.Of, set.At, set.Name, set.Act == run.ActRemove)
+	refused, err = secret.Refusal(p.ctx, p.store, p.c.ID, set.Of, set.At, set.Name, set.Op == run.OpRemove)
 	if err != nil || refused != "" {
 		return &run.Receipt{Refused: refused}, err
 	}

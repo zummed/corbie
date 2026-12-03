@@ -218,7 +218,7 @@ The owner's removal is one written with the controller's own key, which `corbie 
 
 A client's set or remove of a secret or a value names a location. The controller takes it where the client could submit a tree at the location or above it, by the checks of steps 1 and 2, and keeps it as one the owner set (see secret.md). It refuses one where the client may not set before it reads what is set there, so the refusal says nothing of another client's tree.
 
-1. The controller writes the receipt, sealed to the client and to itself, with the SHA-256 of the setting it answers: kind, act, location, name and value.
+1. The controller writes the receipt, sealed to the client and to itself, with the SHA-256 of the setting it answers: kind, operation, location, name and value.
 2. It checks again that the client may set at the location, and only then sets the secret or the value, or removes it, as a taken receipt says.
 3. It deletes the message.
 

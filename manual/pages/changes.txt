@@ -5,6 +5,13 @@ Each section lists what changed after one release, the newest first.
 compatible before version 1: a file or a command written the old way is
 refused.
 
+After 0.50.0
+------------
+
+`POST /secrets` and `POST /values` take the field `op` in place of `act`:
+`{ "op": "set", "at": "/house", "name": "API_KEY", "value": "…" }`. A body
+with `act` is answered 400, as a field the gateway does not know.
+
 After 0.49.0
 ------------
 

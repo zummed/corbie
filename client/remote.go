@@ -324,7 +324,7 @@ func (g *gatewayAdapter) sendTo(ctx context.Context, to machine.Address, event s
 }
 
 func (g *gatewayAdapter) setting(ctx context.Context, life time.Duration, set run.Setting) (Sent, error) {
-	body := lived(map[string]any{"act": set.Act}, life)
+	body := lived(map[string]any{"op": set.Op}, life)
 	for name, value := range map[string]string{"at": set.At, "name": set.Name, "value": set.Value} {
 		if value != "" {
 			body[name] = value

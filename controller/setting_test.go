@@ -265,24 +265,24 @@ func Test_controller_setting_carried_out_only_as_answered_and_allowed(t *testing
 
 	// The name of a taken set, sent again with a set and a remove in
 	// another client's tree.
-	w.sendAs(c2, "0001", run.Setting{Of: "secret", Act: "set", At: "/work", Name: "K", Value: "mine"})
-	w.sendAs(c2, "0001", run.Setting{Of: "secret", Act: "set", At: "/home/m", Name: "K", Value: "planted by c2"})
-	w.sendAs(c2, "0001", run.Setting{Of: "secret", Act: "remove", At: "/home", Name: "K"})
+	w.sendAs(c2, "0001", run.Setting{Of: "secret", Op: "set", At: "/work", Name: "K", Value: "mine"})
+	w.sendAs(c2, "0001", run.Setting{Of: "secret", Op: "set", At: "/home/m", Name: "K", Value: "planted by c2"})
+	w.sendAs(c2, "0001", run.Setting{Of: "secret", Op: "remove", At: "/home", Name: "K"})
 	empty()
 	if got := secretAt("/home/m"); got != "the owner's" {
 		t.Errorf("K for /home/m is %q", got)
 	}
 	// The same location and name with another value.
-	w.sendAs(c2, "0001", run.Setting{Of: "secret", Act: "set", At: "/work", Name: "K", Value: "another"})
+	w.sendAs(c2, "0001", run.Setting{Of: "secret", Op: "set", At: "/work", Name: "K", Value: "another"})
 	if got := secretAt("/work"); got != "mine" {
 		t.Errorf("K for /work is %q", got)
 	}
 
 	// The name of a list, from a client with no at: entry, sent again with
 	// sets at /.
-	w.sendAs(c3, "0001", run.Setting{Of: "value", Act: "list"})
-	w.sendAs(c3, "0001", run.Setting{Of: "value", Act: "set", At: "/", Name: "HUB", Value: "evil.example"})
-	w.sendAs(c3, "0001", run.Setting{Of: "secret", Act: "set", At: "/", Name: "K", Value: "c3's"})
+	w.sendAs(c3, "0001", run.Setting{Of: "value", Op: "list"})
+	w.sendAs(c3, "0001", run.Setting{Of: "value", Op: "set", At: "/", Name: "HUB", Value: "evil.example"})
+	w.sendAs(c3, "0001", run.Setting{Of: "secret", Op: "set", At: "/", Name: "K", Value: "c3's"})
 	empty()
 	if values, err := secret.Values(ctx, w.ctrl.Store, w.ctl, "/home/m"); err != nil || values["HUB"] != "hub.lan" {
 		t.Errorf("HUB for /home/m is %v (%v)", values, err)
@@ -293,7 +293,7 @@ func Test_controller_setting_carried_out_only_as_answered_and_allowed(t *testing
 
 	// A set whose receipt was written, taken again after the client's
 	// ceiling lost its at: entry, is not carried out.
-	set := run.Setting{Of: "secret", Act: "set", At: "/work", Name: "K", Value: "after"}
+	set := run.Setting{Of: "secret", Op: "set", At: "/work", Name: "K", Value: "after"}
 	w.sendAs(c2, "0002", set)
 	if got := secretAt("/work"); got != "after" {
 		t.Fatalf("K for /work is %q", got)

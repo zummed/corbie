@@ -545,35 +545,35 @@ func (a storeAdapter) reply(ctx context.Context, id, ticket string, value any, l
 // a prefix where this client could submit a tree. The receipt never holds
 // the value.
 func (c *Client) SetSecret(ctx context.Context, at, name, value string, life time.Duration) (Sent, error) {
-	return c.setting(ctx, life, run.Setting{Of: run.OfSecret, Act: run.ActSet, At: at, Name: name, Value: value})
+	return c.setting(ctx, life, run.Setting{Of: run.OfSecret, Op: run.OpSet, At: at, Name: name, Value: value})
 }
 
 // RemoveSecret asks the controller to remove a secret set at a location.
 func (c *Client) RemoveSecret(ctx context.Context, at, name string, life time.Duration) (Sent, error) {
-	return c.setting(ctx, life, run.Setting{Of: run.OfSecret, Act: run.ActRemove, At: at, Name: name})
+	return c.setting(ctx, life, run.Setting{Of: run.OfSecret, Op: run.OpRemove, At: at, Name: name})
 }
 
 // ListSecrets asks the controller for the names of the secrets set where
 // this client may set them, and where each is set. The receipt lists them.
 func (c *Client) ListSecrets(ctx context.Context, life time.Duration) (Sent, error) {
-	return c.setting(ctx, life, run.Setting{Of: run.OfSecret, Act: run.ActList})
+	return c.setting(ctx, life, run.Setting{Of: run.OfSecret, Op: run.OpList})
 }
 
 // SetValue sends the controller a value to set at a location, as
 // SetSecret does a secret.
 func (c *Client) SetValue(ctx context.Context, at, name, value string, life time.Duration) (Sent, error) {
-	return c.setting(ctx, life, run.Setting{Of: run.OfValue, Act: run.ActSet, At: at, Name: name, Value: value})
+	return c.setting(ctx, life, run.Setting{Of: run.OfValue, Op: run.OpSet, At: at, Name: name, Value: value})
 }
 
 // RemoveValue asks the controller to remove a value set at a location.
 func (c *Client) RemoveValue(ctx context.Context, at, name string, life time.Duration) (Sent, error) {
-	return c.setting(ctx, life, run.Setting{Of: run.OfValue, Act: run.ActRemove, At: at, Name: name})
+	return c.setting(ctx, life, run.Setting{Of: run.OfValue, Op: run.OpRemove, At: at, Name: name})
 }
 
 // ListValues asks the controller for the values set where this client may
 // set them, and where each is set. The receipt lists them.
 func (c *Client) ListValues(ctx context.Context, life time.Duration) (Sent, error) {
-	return c.setting(ctx, life, run.Setting{Of: run.OfValue, Act: run.ActList})
+	return c.setting(ctx, life, run.Setting{Of: run.OfValue, Op: run.OpList})
 }
 
 func (c *Client) setting(ctx context.Context, life time.Duration, set run.Setting) (Sent, error) {

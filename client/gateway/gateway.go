@@ -587,7 +587,7 @@ func place(root *os.Root, file string, p part) error {
 // setting is a set, a remove or a list of the secrets or the values a
 // client may set.
 type setting struct {
-	Act   string           `json:"act"`
+	Op    string           `json:"op"`
 	At    string           `json:"at,omitzero"`
 	Name  string           `json:"name,omitzero"`
 	Value string           `json:"value,omitzero"`
@@ -609,9 +609,9 @@ func (g *Gateway) set(w http.ResponseWriter, r *http.Request, c *client.Client, 
 		"value set":     func(life time.Duration) (client.Sent, error) { return c.SetValue(ctx, s.At, s.Name, s.Value, life) },
 		"value remove":  func(life time.Duration) (client.Sent, error) { return c.RemoveValue(ctx, s.At, s.Name, life) },
 		"value list":    func(life time.Duration) (client.Sent, error) { return c.ListValues(ctx, life) },
-	}[of+" "+s.Act]
+	}[of+" "+s.Op]
 	if send == nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("act is set, remove or list"))
+		fail(w, http.StatusBadRequest, fmt.Errorf("op is set, remove or list"))
 		return
 	}
 	g.receipt(w, r, s.Life, send)

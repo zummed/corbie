@@ -162,11 +162,11 @@ type SubmitFile struct {
 }
 
 // A Setting is a client's set, remove or list of the secrets or the plain
-// values at the locations it may set them at. Of is secret or value, and Act
+// values at the locations it may set them at. Of is secret or value, and Op
 // set, remove or list. Value is what set sets.
 type Setting struct {
 	Of    string `json:"of"`
-	Act   string `json:"act"`
+	Op    string `json:"op"`
 	At    string `json:"at,omitzero"`
 	Name  string `json:"name,omitzero"`
 	Value string `json:"value,omitzero"`
@@ -180,13 +180,13 @@ func (s Setting) Hash() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// What a Setting is of, and what it does.
+// What a Setting is of, and its operation.
 const (
-	OfSecret  = "secret"
-	OfValue   = "value"
-	ActSet    = "set"
-	ActRemove = "remove"
-	ActList   = "list"
+	OfSecret = "secret"
+	OfValue  = "value"
+	OpSet    = "set"
+	OpRemove = "remove"
+	OpList   = "list"
 )
 
 // An Answer answers a ticket: the ticket's value and the answer.

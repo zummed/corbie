@@ -60,7 +60,7 @@ Secrets and values
 
 `POST /secrets` and `POST /values` take JSON with these fields, and answer whether a controller took the message.
 
-  act     "set", "remove" or "list"; required
+  op      "set", "remove" or "list"; required
   at      "/house": the location; for set and remove
   name    "API_KEY"; for set and remove
   value   the value to set

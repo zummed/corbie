@@ -106,7 +106,7 @@ func Test_client_gateway_says_when_a_requests_time_ended(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/values", strings.NewReader(`{"act": "set", "at": "/shop", "name": "REGION", "value": "here"}`))
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/values", strings.NewReader(`{"op": "set", "at": "/shop", "name": "REGION", "value": "here"}`))
 	req.Header.Set("Authorization", "Bearer lonelys")
 	req.Header.Set("Content-Type", "application/json")
 	answer := httptest.NewRecorder()

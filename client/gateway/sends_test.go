@@ -142,7 +142,7 @@ func Test_client_gateway_submits_a_tree(t *testing.T) {
 	}
 	// A removal sent to the gateway removes the tree as corbie run remove
 	// does, with what is set in it, and only for the tree's client.
-	if status, _, text := edits.json("POST", "/secrets", `{"act": "set", "at": "/house/greet", "name": "K", "value": "v"}`); status != 200 {
+	if status, _, text := edits.json("POST", "/secrets", `{"op": "set", "at": "/house/greet", "name": "K", "value": "v"}`); status != 200 {
 		t.Fatalf("the set was answered %d %s", status, text)
 	}
 	if status, answer, text := views.json("POST", "/trees/remove", `{"at": "/house"}`); status != 200 || answer["taken"] != false {
@@ -168,10 +168,10 @@ func Test_client_gateway_sets_secrets_and_values(t *testing.T) {
 	edits, views := as("edits"), as("views")
 
 	for _, of := range []string{"/secrets", "/values"} {
-		if status, receipt, text := edits.json("POST", of, `{"act": "set", "at": "/house", "name": "COLOUR", "value": "blue-9731"}`); status != 200 || receipt["taken"] != true || strings.Contains(text, "blue-9731") {
+		if status, receipt, text := edits.json("POST", of, `{"op": "set", "at": "/house", "name": "COLOUR", "value": "blue-9731"}`); status != 200 || receipt["taken"] != true || strings.Contains(text, "blue-9731") {
 			t.Fatalf("a set at %s was answered %d %s", of, status, text)
 		}
-		status, receipt, text := edits.json("POST", of, `{"act": "list"}`)
+		status, receipt, text := edits.json("POST", of, `{"op": "list"}`)
 		listed, _ := receipt["listed"].([]any)
 		if status != 200 || len(listed) != 1 {
 			t.Fatalf("a list at %s was answered %d %s", of, status, text)
@@ -180,24 +180,24 @@ func Test_client_gateway_sets_secrets_and_values(t *testing.T) {
 		if row["name"] != "COLOUR" || row["at"] != "/house" || (of == "/values") != (row["value"] == "blue-9731") || (of == "/secrets" && strings.Contains(text, "blue-9731")) {
 			t.Errorf("the list at %s is %s", of, text)
 		}
-		if status, receipt, text := views.json("POST", of, `{"act": "set", "at": "/house", "name": "COLOUR", "value": "red"}`); status != 200 || receipt["taken"] != false || receipt["refused"] == nil {
+		if status, receipt, text := views.json("POST", of, `{"op": "set", "at": "/house", "name": "COLOUR", "value": "red"}`); status != 200 || receipt["taken"] != false || receipt["refused"] == nil {
 			t.Errorf("the viewer's set at %s was answered %d %s", of, status, text)
 		}
-		for body, want := range map[string]string{`{"act": "keep"}`: "act is set, remove or list", `{"act": "list", "secret": "x"}`: "secret", ``: "act is set, remove or list"} {
+		for body, want := range map[string]string{`{"op": "keep"}`: "op is set, remove or list", `{"op": "list", "secret": "x"}`: "secret", ``: "op is set, remove or list", `{"act": "list"}`: `\"act\"`} {
 			if status, _, text := edits.json("POST", of, body); status != 400 || !strings.Contains(text, want) {
 				t.Errorf("%s given %s was answered %d %s", of, body, status, text)
 			}
 		}
-		if status, receipt, text := edits.json("POST", of, `{"act": "remove", "at": "/house", "name": "COLOUR"}`); status != 200 || receipt["taken"] != true {
+		if status, receipt, text := edits.json("POST", of, `{"op": "remove", "at": "/house", "name": "COLOUR"}`); status != 200 || receipt["taken"] != true {
 			t.Fatalf("a remove at %s was answered %d %s", of, status, text)
 		}
-		if _, receipt, text := edits.json("POST", of, `{"act": "list"}`); receipt["taken"] != true || receipt["listed"] != nil {
+		if _, receipt, text := edits.json("POST", of, `{"op": "list"}`); receipt["taken"] != true || receipt["listed"] != nil {
 			t.Errorf("after the remove the list at %s is %s", of, text)
 		}
 	}
 	// The value a run reads is the one set through the gateway.
 	at := edits.place("flow: reads\nstages:\n  say: { job: { script: ./say.js } }\noutput: \"${values.COLOUR}\"\n", map[string]string{"./say.js": "return 1"})
-	if _, receipt, text := edits.json("POST", "/values", `{"act": "set", "at": "`+at+`", "name": "COLOUR", "value": "green"}`); receipt["taken"] != true {
+	if _, receipt, text := edits.json("POST", "/values", `{"op": "set", "at": "`+at+`", "name": "COLOUR", "value": "green"}`); receipt["taken"] != true {
 		t.Fatalf("a set at the flow's location was answered %s", text)
 	}
 	id := edits.start(map[string]any{"at": at})

@@ -160,7 +160,7 @@ func Test_identity_submit_and_set_refused_from_another_party_or_for_a_run(t *tes
 	w.enrol(r1, permission.Layer{}, nil)
 	keptAt, _ := w.place(w.client, kept, nil)
 	submit := run.Message{Kind: run.KindSubmit, Submit: &run.Submit{Prefix: "/z"}}
-	set := run.Message{Kind: run.KindSet, Set: &run.Setting{Of: "secret", Act: "set", At: keptAt, Name: "K", Value: "v"}}
+	set := run.Message{Kind: run.KindSet, Set: &run.Setting{Of: "secret", Op: "set", At: keptAt, Name: "K", Value: "v"}}
 	forARun := func(m run.Message) *run.Message {
 		m.Run = store.NewRun("c1", w.clock())
 		return &m

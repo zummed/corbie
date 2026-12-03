@@ -2,9 +2,7 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,33 +15,60 @@ const VersionName = "version"
 // Version is the layout this Corbie knows.
 const Version = 2
 
-// Open opens the store an address names. The address alone says which kind
-// it is: "memory:" is a new memory store, "s3://…" a bucket, "corbie://…" a
-// directory another computer serves, which OpenServed opens, and anything else a
-// directory.
-func Open(address string) (Store, error) {
-	switch {
-	case address == "":
+// Open opens the store an address names, of the kind KindOf gives. A served
+// directory is opened as the party p names; no other kind uses p.
+func Open(address string, p Proof) (Store, error) {
+	if address == "" {
 		return nil, fmt.Errorf("store: no address given")
-	case address == "memory:":
-		return NewMemory().As(Party{Kind: Owner}), nil
-	case strings.HasPrefix(address, "s3://"):
-		return openBucket(address)
-	case IsServed(address):
-		return nil, fmt.Errorf("store: a served directory is opened by a controller, a runner or a client, with its identity, and there is none here")
 	}
-	dir, err := DirectoryAt(address)
+	switch KindOf(address) {
+	case MemoryAddress:
+		return NewMemory().As(Party{Kind: Owner}), nil
+	case BucketAddress:
+		return openBucket(address)
+	case ServedAddress:
+		if len(p.Cert.Certificate) == 0 {
+			return nil, fmt.Errorf("store: a served directory is opened by a controller, a runner or a client, with its identity, and there is none here")
+		}
+		return openServed(address, p)
+	}
+	dir, err := directoryAt(address)
 	if err != nil {
 		return nil, err
 	}
-	return OpenDirectory(dir)
+	return openDirectory(dir)
 }
 
-// DirectoryAt gives the directory an address names, where it names one.
-func DirectoryAt(address string) (string, error) {
-	if !IsDirectory(address) {
-		return "", fmt.Errorf("store: %q is not a directory", address)
+// AddressKind is the kind of store an address names.
+type AddressKind int
+
+const (
+	// DirectoryAddress is a directory on this computer: a path, file://…
+	// or ~/….
+	DirectoryAddress AddressKind = iota
+	// ServedAddress is a directory another computer serves: corbie://host:port.
+	ServedAddress
+	// BucketAddress is a bucket: s3://….
+	BucketAddress
+	// MemoryAddress is a new store in memory: memory:.
+	MemoryAddress
+)
+
+// KindOf gives the kind of store an address names.
+func KindOf(address string) AddressKind {
+	switch {
+	case address == "memory:":
+		return MemoryAddress
+	case strings.HasPrefix(address, "s3://"):
+		return BucketAddress
+	case strings.HasPrefix(address, ServedScheme):
+		return ServedAddress
 	}
+	return DirectoryAddress
+}
+
+// directoryAt gives the directory a directory's address names.
+func directoryAt(address string) (string, error) {
 	dir := strings.TrimPrefix(address, "file://")
 	if dir == "~" || strings.HasPrefix(dir, "~/") {
 		home, err := os.UserHomeDir()
@@ -55,18 +80,22 @@ func DirectoryAt(address string) (string, error) {
 	return filepath.Abs(dir)
 }
 
-// IsDirectory says whether an address names a directory, which keeps no party out
-// of anything.
-func IsDirectory(address string) bool {
-	return address != "memory:" && !strings.HasPrefix(address, "s3://") && !IsServed(address)
-}
-
 // SetUp writes the layout's version into a store that has none.
 func SetUp(ctx context.Context, s Store) error {
 	if _, err := s.Write(ctx, VersionName, []byte(strconv.Itoa(Version)+"\n"), OnlyIfNew); err != nil {
 		return err
 	}
 	return Check(ctx, s)
+}
+
+// An explained store says why it gives no version, where "not a Corbie
+// store" would mislead. A read the store refuses counts as "not there", so a
+// directory this user may not read and a bucket this key may not read give
+// no version either.
+type explained interface {
+	// noVersion gives why the store gives no version, or nil where it
+	// knows no more than that.
+	noVersion() error
 }
 
 // Check refuses a store whose layout this Corbie does not know.
@@ -76,24 +105,10 @@ func Check(ctx context.Context, s Store) error {
 		return err
 	}
 	if mark == None {
-		// A directory that is not there is said to be that, as a bucket that
-		// cannot be reached is.
-		// A read the store refuses counts as "not there", so a directory
-		// this user may not read is said to be that, and a bucket, which
-		// answers a refused read as it answers a name that holds nothing,
-		// is said to be one or the other.
-		switch f := s.(type) {
-		case *directory:
-			if _, err := os.Stat(f.root); gone(err) {
-				return fmt.Errorf("store: the directory %q is not there (corbie init sets a store up)", f.root)
+		if m, ok := s.(explained); ok {
+			if err := m.noVersion(); err != nil {
+				return err
 			}
-			if file, err := openFile(f.path(VersionName)); errors.Is(err, fs.ErrPermission) {
-				return fmt.Errorf("store: %w", err)
-			} else if err == nil {
-				_ = file.Close()
-			}
-		case *bucket:
-			return fmt.Errorf("store: this is not a Corbie store, or this key may not read it: the bucket gave no %s (corbie init sets a store up)", VersionName)
 		}
 		return fmt.Errorf("store: this is not a Corbie store: it has no %s (corbie init sets one up)", VersionName)
 	}

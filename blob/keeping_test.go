@@ -181,7 +181,7 @@ var waitingFiles = map[string]string{
 }
 
 func Test_blob_trim_follows_references_inside_blobs(t *testing.T) {
-	mem, _ := store.Open("memory:")
+	mem, _ := store.Open("memory:", store.Proof{})
 	k := keeping(t, mem)
 	id, _ := k.client.NewRun()
 	// A blob in the run's record that nothing refers to.
@@ -235,7 +235,7 @@ func Test_blob_trim_follows_references_inside_blobs(t *testing.T) {
 
 func Test_blob_age_not_from_file_times(t *testing.T) {
 	dir := t.TempDir()
-	directory, err := store.OpenDirectory(dir)
+	directory, err := store.Open(dir, store.Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}

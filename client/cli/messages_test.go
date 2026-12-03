@@ -21,7 +21,7 @@ func TestCancelSendAndReplyTakeALife(t *testing.T) {
 	m := machine{t, filepath.Join(t.TempDir(), "config")}
 	storeDir := filepath.Join(t.TempDir(), "store")
 	m.ok("", "init", "--store", storeDir, "--name", "box")
-	s, err := store.Open(storeDir)
+	s, err := store.Open(storeDir, store.Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ import (
 func TestConfigSetUp(t *testing.T) {
 	ctx := context.Background()
 	address := t.TempDir()
-	s, err := store.Open(address)
+	s, err := store.Open(address, store.Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestConfigSetUp(t *testing.T) {
 func TestConfigSetUpNameTaken(t *testing.T) {
 	ctx := context.Background()
 	address := t.TempDir()
-	s, err := store.Open(address)
+	s, err := store.Open(address, store.Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestConfigSetUpNameTaken(t *testing.T) {
 // of its own runner and client is refused, and neither is written.
 func TestTrustOwnNameHeld(t *testing.T) {
 	ctx := context.Background()
-	s, err := store.Open(t.TempDir())
+	s, err := store.Open(t.TempDir(), store.Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}

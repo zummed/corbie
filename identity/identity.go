@@ -164,9 +164,9 @@ func newIdentity(name string, kind Kind, signKey ed25519.PrivateKey, sealKey *ec
 	return id
 }
 
-// Proof is what the identity shows of itself to the other end of a served
-// directory's wire: that it holds its signing key.
-func (id *Identity) Proof() (tls.Certificate, error) { return store.Proof(id.signKey) }
+// Certificate is what the identity shows of itself to the other end of a
+// served directory's wire: that it holds its signing key.
+func (id *Identity) Certificate() (tls.Certificate, error) { return store.Certificate(id.signKey) }
 
 // Secret gives a secret that follows from the identity's signing key and
 // from data: the same data gives the same secret, and no other identity

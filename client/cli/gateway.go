@@ -140,7 +140,7 @@ func (e *Env) serve(listen string, timeout time.Duration) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if !store.IsDirectory(address) {
+	if store.KindOf(address) != store.DirectoryAddress {
 		return nil, fmt.Errorf("only a directory on this computer is served, and this controller's store is not one")
 	}
 	saved, err := cfg.StoreListen()
@@ -158,7 +158,7 @@ func (e *Env) serve(listen string, timeout time.Duration) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	directory, err := store.Open(address)
+	directory, err := store.Open(address, store.Proof{})
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func (e *Env) serve(listen string, timeout time.Duration) (func(), error) {
 	}
 	// By default it listens where the config says.
 	listen = cmp.Or(listen, saved)
-	proof, err := ctl.Proof()
+	proof, err := ctl.Certificate()
 	if err != nil {
 		return nil, err
 	}

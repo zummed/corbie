@@ -42,7 +42,7 @@ type servedParty struct {
 
 func proofOf(t *testing.T, key ed25519.PrivateKey) tls.Certificate {
 	t.Helper()
-	proof, err := Proof(key)
+	proof, err := Certificate(key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func keyOf(key ed25519.PrivateKey) ed25519.PublicKey { return key.Public().(ed25
 
 func newServedDirectory(t *testing.T) *servedDirectory {
 	t.Helper()
-	directory, err := OpenDirectory(t.TempDir())
+	directory, err := openDirectory(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func (f *servedDirectory) as(p Party) Store {
 // the party's and the key it takes to be the keeper's.
 func (f *servedDirectory) opened(address, name string, key ed25519.PrivateKey, keeper ed25519.PublicKey) Store {
 	f.t.Helper()
-	s, err := OpenServed(address, name, proofOf(f.t, key), keeper)
+	s, err := Open(address, Proof{Party: name, Cert: proofOf(f.t, key), Keeper: keeper})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func (f *servedDirectory) opened(address, name string, key ed25519.PrivateKey, k
 
 func TestServedAddress(t *testing.T) {
 	for _, bad := range []string{"corbie://desk", "corbie://desk:8372,laptop:8372", "corbie://desk:8372/main", "corbie://key@desk:8372", "corbie://desk:8372?region=x", "corbie://"} {
-		if _, err := OpenServed(bad, "p", tls.Certificate{}, nil); err == nil {
+		if _, err := openServed(bad, Proof{}); err == nil {
 			t.Errorf("%s was taken as a served directory's address", bad)
 		}
 	}
@@ -127,9 +127,6 @@ func TestServedAddress(t *testing.T) {
 	}
 	if host, err := servedHost("corbie://[fe80::1%25eth0]:8372"); err != nil || host != "[fe80::1%25eth0]:8372" {
 		t.Errorf("an address with a network interface's name after %%25 gave %v %v", host, err)
-	}
-	if _, err := Open("corbie://desk:8372"); err == nil || IsDirectory("corbie://desk:8372") {
-		t.Errorf("a served directory was opened with no party, or taken for a directory: %v", err)
 	}
 }
 
@@ -691,7 +688,7 @@ func Test_store_served_a_connection_that_proves_no_key_is_not_logged(t *testing.
 		t.Fatal(err)
 	}
 	listener := closing{l, make(chan struct{}, 1)}
-	directory, err := OpenDirectory(t.TempDir())
+	directory, err := openDirectory(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

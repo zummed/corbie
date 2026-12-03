@@ -109,7 +109,7 @@ func cmdUp(e *Env, args []string) error {
 		if err := ownStore(address); err != nil {
 			return err
 		}
-		if store.IsDirectory(address) {
+		if store.KindOf(address) == store.DirectoryAddress {
 			if address, err = filepath.Abs(strings.TrimPrefix(address, "file://")); err != nil {
 				return err
 			}

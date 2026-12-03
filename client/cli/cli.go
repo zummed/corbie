@@ -6,7 +6,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
 	"encoding/json/v2"
 	"errors"
 	"flag"
@@ -594,20 +593,21 @@ func (e *Env) Open(p identity.Party) (store.Store, error) {
 			return nil, err
 		}
 	}
-	var s store.Store
-	switch {
-	case !store.IsServed(address):
-		s, err = store.Open(address)
-	case p.ID == nil:
-		return nil, fmt.Errorf("a directory another computer serves is read only by a runner or a client with an identity: corbie client card makes one, to be enrolled")
-	case p.ID.Kind == identity.Controller:
-		return nil, fmt.Errorf("a controller uses its directory directly, on the computer that serves it: its store is the directory, not %q", address)
-	default:
-		var proof tls.Certificate
-		if proof, err = p.ID.Proof(); err == nil {
-			s, err = store.OpenServed(address, p.ID.Name, proof, p.Controller.SignKey())
+	var proof store.Proof
+	if store.KindOf(address) == store.ServedAddress {
+		switch {
+		case p.ID == nil:
+			return nil, fmt.Errorf("a directory another computer serves is read only by a runner or a client with an identity: corbie client card makes one, to be enrolled")
+		case p.ID.Kind == identity.Controller:
+			return nil, fmt.Errorf("a controller uses its directory directly, on the computer that serves it: its store is the directory, not %q", address)
 		}
+		cert, err := p.ID.Certificate()
+		if err != nil {
+			return nil, err
+		}
+		proof = store.Proof{Party: p.ID.Name, Cert: cert, Keeper: p.Controller.SignKey()}
 	}
+	s, err := store.Open(address, proof)
 	if err != nil {
 		return nil, err
 	}

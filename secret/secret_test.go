@@ -202,7 +202,7 @@ func TestLocationsOfOtherCaseShareAFile(t *testing.T) {
 // directory lists it.
 func TestDotLocationInADirectory(t *testing.T) {
 	ctl, _ := newController(t)
-	s, err := store.OpenDirectory(t.TempDir())
+	s, err := store.Open(t.TempDir(), store.Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}

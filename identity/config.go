@@ -66,7 +66,7 @@ func (c Config) IdentityAddress(kind Kind) (string, error) {
 // An identity stays where it was made: a config that holds the file, or
 // records another address, is refused.
 func (c Config) SetIdentityAddress(kind Kind, address string) error {
-	if !strings.HasPrefix(address, "s3://") {
+	if store.KindOf(address) != store.BucketAddress {
 		return errors.New("an identity's address is a bucket's: s3://bucket/path?region=…")
 	}
 	recorded, err := c.IdentityAddress(kind)
@@ -99,7 +99,7 @@ func (c Config) bucket(kind Kind) (store.Store, error) {
 	if Exists(c.identityPath(kind)) {
 		return nil, fmt.Errorf("this config holds the %s's identity as a file and the address of one in a bucket: remove one of the two", kind)
 	}
-	return store.Open(address)
+	return store.Open(address, store.Proof{})
 }
 
 // read reads the identity of the kind from the bucket that keeps it, and

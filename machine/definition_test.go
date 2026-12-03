@@ -285,7 +285,7 @@ func Test_machine_definition_counted_as_stored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.OpenDirectory(t.TempDir())
+	st, err := store.Open(t.TempDir(), store.Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}

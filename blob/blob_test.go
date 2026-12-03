@@ -33,7 +33,7 @@ func (c *counting) ReadPart(ctx context.Context, name string, from, length int64
 }
 
 func memory(t *testing.T) *counting {
-	s, _ := store.Open("memory:")
+	s, _ := store.Open("memory:", store.Proof{})
 	return &counting{Store: s}
 }
 
@@ -367,7 +367,7 @@ func TestBlobsAreCopiedBetweenAreas(t *testing.T) {
 
 func Test_blob_directory_linked_copy_survives_original_removed(t *testing.T) {
 	dir := t.TempDir()
-	s, _ := store.Open(dir)
+	s, _ := store.Open(dir, store.Proof{})
 	contents := bytes.Repeat([]byte("large"), 100000)
 	ref := write(t, s, store.Blob("ctl", "c1/i1", "b"), contents)
 	copied, err := Copy(ctx, s, ref, "ctl", store.Blobs("ctl", "c1/i2"))
@@ -477,7 +477,7 @@ func TestReferencesWrittenInAText(t *testing.T) {
 // A stored definition is text a job may have written. Definitions that each
 // name the one before twice take as many reads as there are definitions.
 func Test_blob_named_reads_each_definition_once(t *testing.T) {
-	s, _ := store.Open(t.TempDir())
+	s, _ := store.Open(t.TempDir(), store.Proof{})
 	write := func(text string) Ref {
 		ref, err := Write(ctx, s, store.Blob("ctl", "c-run", NewName()), Definition, NewKey(), strings.NewReader(text))
 		if err != nil {

@@ -684,7 +684,7 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 	t.Setenv("AWS_SECRET_ACCESS_KEY", held.secret)
 	t.Setenv("AWS_SESSION_TOKEN", token)
 	address := f.address()
-	s := must[Store](t)(Open(address))
+	s := must[Store](t)(Open(address, Proof{}))
 	b := s.(*bucket)
 	b.wait = time.Millisecond / 4
 	f.objects["pre/fix/ctl/running/c1/i1"] = []byte("head")
@@ -715,7 +715,7 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 
 	// A key the bucket does not know: it quotes the key in its answer.
 	t.Setenv("AWS_ACCESS_KEY_ID", "AKIDUNKNOWN")
-	unknown := must[Store](t)(Open(address))
+	unknown := must[Store](t)(Open(address, Proof{}))
 	_, err = unknown.Write(ctx, "a/x", []byte("x"), OnlyIfNew)
 	say(err)
 	_, err = Names(unknown.List(ctx, "a"))
@@ -724,7 +724,7 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 
 	// Nothing listening.
 	const nowhereAt = "http://127.0.0.1:1"
-	nowhere := must[Store](t)(Open("s3://" + fakeBucket + "?region=" + fakeRegion + "&endpoint=" + nowhereAt))
+	nowhere := must[Store](t)(Open("s3://"+fakeBucket+"?region="+fakeRegion+"&endpoint="+nowhereAt, Proof{}))
 	nowhere.(*bucket).wait = time.Millisecond / 4
 	_, err = Names(nowhere.List(ctx, "a"))
 	say(err)
@@ -737,7 +737,7 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 		"s3://bkt?region=r&endpoint=https://" + held.id + ":" + token + "@host",
 		"s3://bkt?region=r&endpoint=" + held.secret,
 	} {
-		_, err := Open(bad)
+		_, err := Open(bad, Proof{})
 		say(err)
 		secrets = append(secrets, bad, "sEcReTwithNoSlash")
 	}
@@ -750,7 +750,7 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
 	t.Setenv("AWS_SESSION_TOKEN", "")
-	_, err = Open(address)
+	_, err = Open(address, Proof{})
 	say(err)
 	other := f.newKey(owner)
 	if err := os.MkdirAll(filepath.Join(home, ".aws"), 0o700); err != nil {
@@ -762,7 +762,7 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".aws", "credentials"), []byte(profiles), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	byDefault := must[Store](t)(Open(address))
+	byDefault := must[Store](t)(Open(address, Proof{}))
 	if v, _ := read(t, byDefault, "ctl/running/c1/i1"); v != "head" {
 		t.Fatal("the default profile's key did not open the store")
 	}
@@ -770,13 +770,13 @@ func Test_store_address_and_errors_carry_no_key(t *testing.T) {
 		t.Fatalf("the default profile's key is the viewer's: %v", err)
 	}
 	t.Setenv("AWS_PROFILE", "other")
-	byName := must[Store](t)(Open(address))
+	byName := must[Store](t)(Open(address, Proof{}))
 	if done, err := byName.Write(ctx, "ctl/running/c1/x", []byte("x"), OnlyIfNew); err != nil || !done {
 		t.Fatalf("the named profile's key is the owner's: %v %v", done, err)
 	}
 	for _, profile := range []string{"empty", "missing"} {
 		t.Setenv("AWS_PROFILE", profile)
-		_, err = Open(address)
+		_, err = Open(address, Proof{})
 		say(err)
 	}
 	secrets = append(secrets, other.id, other.secret)

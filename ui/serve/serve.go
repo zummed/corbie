@@ -18,6 +18,7 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/manual"
 	"github.com/zummed/corbie/role"
+	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/controller"
 	"github.com/zummed/corbie/ui/drawing"
 	"github.com/zummed/corbie/ui/machines"
@@ -189,7 +190,7 @@ func start(ctx context.Context, e *cli.Env, o options) (*ui, error) {
 	interval := o.interval
 	if interval == 0 {
 		interval = time.Second
-		if strings.HasPrefix(p.address, "s3://") {
+		if store.KindOf(p.address) == store.BucketAddress {
 			interval = 10 * time.Second
 		}
 	}

@@ -61,10 +61,10 @@ const (
 // be off.
 var servedWord = time.Second
 
-// Proof is what an end of a served directory's wire shows of itself as a
-// connection is made: its identity key and nothing else. Whoever shows it is
-// known to hold the key's other half.
-func Proof(key ed25519.PrivateKey) (tls.Certificate, error) {
+// Certificate is what an end of a served directory's wire shows of itself as
+// a connection is made: its identity key and nothing else. Whoever shows it
+// is known to hold the key's other half.
+func Certificate(key ed25519.PrivateKey) (tls.Certificate, error) {
 	bare := &x509.Certificate{SerialNumber: big.NewInt(1)}
 	der, err := x509.CreateCertificate(rand.Reader, bare, bare, key.Public(), key)
 	if err != nil {

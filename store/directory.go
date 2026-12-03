@@ -50,9 +50,9 @@ var tempWritten = func(tmp string) {}
 // it share.
 var directoryNotices sync.Map
 
-// OpenDirectory opens the directory store at dir. Nothing is made until something
+// openDirectory opens the directory store at dir. Nothing is made until something
 // is written.
-func OpenDirectory(dir string) (Store, error) {
+func openDirectory(dir string) (Store, error) {
 	root, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -61,6 +61,22 @@ func OpenDirectory(dir string) (Store, error) {
 	made.os = &watcher{root: root, wrote: made.wrote}
 	n, _ := directoryNotices.LoadOrStore(root, made)
 	return &directory{root: root, notices: n.(*notices)}, nil
+}
+
+// noVersion says a directory that is not there is that, and a version this
+// user may not read is that.
+func (f *directory) noVersion() error {
+	if _, err := os.Stat(f.root); gone(err) {
+		return fmt.Errorf("store: the directory %q is not there (corbie init sets a store up)", f.root)
+	}
+	file, err := openFile(f.path(VersionName))
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("store: %w", err)
+	}
+	if err == nil {
+		_ = file.Close()
+	}
+	return nil
 }
 
 func (f *directory) path(name string) string {

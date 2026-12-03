@@ -23,9 +23,6 @@ import (
 // corbie://host:port.
 const ServedScheme = "corbie://"
 
-// IsServed says whether an address names a directory another computer serves.
-func IsServed(address string) bool { return strings.HasPrefix(address, ServedScheme) }
-
 // served is a directory another computer serves, as one party sees it. Every
 // connection to it is made with the party's own key, and only to the computer
 // that proves it holds the keeper's.
@@ -62,24 +59,31 @@ var (
 // power sends nothing, and the operating system waits minutes for it.
 var servedSilence = 3 * time.Second
 
-// OpenServed opens the directory served at an address as a party: proof is the
-// party's own, and keeper is the key of the controller whose computer serves
-// the directory.
-func OpenServed(address, party string, proof tls.Certificate, keeper ed25519.PublicKey) (Store, error) {
+// Proof is what a party proves to a served directory: its name and
+// certificate, and the key of the controller whose computer serves the
+// directory, which that computer proves. Its zero value proves nothing.
+type Proof struct {
+	Party  string
+	Cert   tls.Certificate
+	Keeper ed25519.PublicKey
+}
+
+// openServed opens the directory served at an address as the party p names.
+func openServed(address string, p Proof) (Store, error) {
 	host, err := servedHost(address)
 	if err != nil {
 		return nil, err
 	}
-	return &served{origin: "https://" + host, party: party,
+	return &served{origin: "https://" + host, party: p.Party,
 		client: &http.Client{Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
-				Certificates: []tls.Certificate{proof},
+				Certificates: []tls.Certificate{p.Cert},
 				MinVersion:   tls.VersionTLS13,
 				// The other end is known by its key and by nothing else: no
 				// name, no date and no one's word for it.
 				InsecureSkipVerify: true,
 				VerifyConnection: func(c tls.ConnectionState) error {
-					if !keeper.Equal(proven(&c)) {
+					if !p.Keeper.Equal(proven(&c)) {
 						return errKeeper
 					}
 					return nil

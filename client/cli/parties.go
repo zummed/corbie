@@ -102,7 +102,7 @@ func hostName() string {
 // ownStore refuses, as a controller's store, the address other computers
 // reach a served directory by: a controller uses its directory as it is.
 func ownStore(address string) error {
-	if store.IsServed(address) {
+	if store.KindOf(address) == store.ServedAddress {
 		return Mistake("a controller's store is its own directory, or a bucket: %q is how other computers reach a directory that a controller's computer serves", address)
 	}
 	return nil
@@ -201,7 +201,7 @@ func servable(listen, address string) error {
 	if ip, err := netip.ParseAddr(host); err == nil && (ip.Zone() != "" || ip.Is6() && ip.IsLinkLocalUnicast()) {
 		return Mistake("store --listen takes an address that every other computer connects to, and %s is an IPv6 link-local address: only a computer on the same link connects to it, and each writes it with the name of its own network interface", host)
 	}
-	if !store.IsDirectory(address) {
+	if store.KindOf(address) != store.DirectoryAddress {
 		return Mistake("store is for a store that is a directory on this computer: a bucket is reached by every computer already")
 	}
 	return nil
@@ -279,7 +279,7 @@ func cmdInit(e *Env, args []string) error {
 		return err
 	}
 	address := e.store
-	if store.IsDirectory(address) {
+	if store.KindOf(address) == store.DirectoryAddress {
 		if address, err = filepath.Abs(strings.TrimPrefix(address, "file://")); err != nil {
 			return err
 		}
@@ -318,7 +318,7 @@ func cmdInit(e *Env, args []string) error {
 			fmt.Fprintf(&b, "  %-10s %s  (%s)\n", p.Kind, p.Name, p.Fingerprint)
 		}
 		fmt.Fprintf(&b, "The store is %s.\n", address)
-		if store.IsDirectory(address) {
+		if store.KindOf(address) == store.DirectoryAddress {
 			b.WriteString("A directory keeps no one out: everyone on this computer who can read it can read and write all of it.\n")
 		}
 		if len(limit.Allow) == 0 {
@@ -340,7 +340,7 @@ func cmdInit(e *Env, args []string) error {
 // setUp opens the store at an address and sets the config up on it: a
 // controller, a runner and a client, each trusting the others.
 func (e *Env) setUp(cfg identity.Config, address, name, keys string, limit permission.Layer) (ctl, runner, cli *identity.Identity, err error) {
-	s, err := store.Open(address)
+	s, err := store.Open(address, store.Proof{})
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -382,7 +382,7 @@ func cmdCard(kind identity.Kind) func(e *Env, args []string) error {
 				if err := ownStore(e.store); err != nil {
 					return err
 				}
-				s, err := store.Open(e.store)
+				s, err := store.Open(e.store, store.Proof{})
 				if err != nil {
 					return err
 				}
@@ -1249,7 +1249,7 @@ func cmdPolicy(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if store.IsDirectory(address) {
+	if store.KindOf(address) == store.DirectoryAddress {
 		return fmt.Errorf("the store is a directory, which keeps no one out of anything: a policy is for a bucket")
 	}
 	party := store.Party{Kind: store.Viewer, Controller: ctl.Name}

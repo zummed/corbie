@@ -19,11 +19,11 @@ var ctx = context.Background()
 // environment as a party's would be. The served directory is served in this
 // process and opened as its owner.
 func kinds(t *testing.T) map[string]Store {
-	directory, err := Open(t.TempDir())
+	directory, err := Open(t.TempDir(), Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	memory, err := Open("memory:")
+	memory, err := Open("memory:", Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func kinds(t *testing.T) map[string]Store {
 	t.Setenv("AWS_ACCESS_KEY_ID", key.id)
 	t.Setenv("AWS_SECRET_ACCESS_KEY", key.secret)
 	t.Setenv("AWS_SESSION_TOKEN", "")
-	bucket, err := Open(fake.address())
+	bucket, err := Open(fake.address(), Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}

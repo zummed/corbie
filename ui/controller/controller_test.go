@@ -89,7 +89,7 @@ func labbed(t *testing.T) (string, *identity.Identity, store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(at)
+	s, err := store.Open(at, store.Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}

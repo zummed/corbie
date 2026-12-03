@@ -35,7 +35,7 @@ const (
 // which is all a process has when it starts.
 func passFrom(name, config, address string) (role.Pass, error) {
 	cfg := identity.Config{Dir: config}
-	s, err := store.Open(address)
+	s, err := store.Open(address, store.Proof{})
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func Test_role_fresh_process_every_pass_same_store(t *testing.T) {
 			ids[kind] = id
 		}
 		ctl, all := ids[identity.Controller], permission.Layer{Allow: []string{"all"}}
-		s, err := store.Open(directory)
+		s, err := store.Open(directory, store.Proof{})
 		if err != nil {
 			t.Fatal(err)
 		}

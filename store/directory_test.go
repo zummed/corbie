@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 }
 
 func helper(dir, what string) {
-	s, _ := OpenDirectory(dir)
+	s, _ := openDirectory(dir)
 	switch what {
 	case "count":
 		// Add one to a number, only-if-unchanged, fifty times.
@@ -75,7 +75,7 @@ func helperCmd(dir, what string) *exec.Cmd {
 
 func newDirectory(t *testing.T) (Store, string) {
 	dir := t.TempDir()
-	s, err := OpenDirectory(dir)
+	s, err := openDirectory(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +468,7 @@ func TestDirectoryIsPlainFiles(t *testing.T) {
 
 func Test_store_directory_answered_change_is_on_disk(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenDirectory(dir)
+	s, err := openDirectory(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

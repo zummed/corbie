@@ -104,14 +104,15 @@ func serveLambda(ctx context.Context, api string, report func(string, error), ro
 // memory. Copies on such a host share no disk and no memory, so each would
 // see a store of its own.
 func StoreFits(address string) error {
-	switch {
-	case !Serverless():
+	if !Serverless() {
 		return nil
-	case address == "memory:":
+	}
+	switch store.KindOf(address) {
+	case store.MemoryAddress:
 		return fmt.Errorf("a store in memory cannot be used on a serverless host: its copies share no memory, and each would have a store of its own; the store must be a bucket")
-	case store.IsServed(address):
+	case store.ServedAddress:
 		return fmt.Errorf("a directory another computer serves cannot be used on a serverless host: nothing calls a function when it is written to; the store must be a bucket")
-	case store.IsDirectory(address):
+	case store.DirectoryAddress:
 		return fmt.Errorf("a store that is a directory cannot be used on a serverless host: its copies share no disk, and each would have a store of its own; the store must be a bucket")
 	}
 	return nil

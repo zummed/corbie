@@ -66,7 +66,7 @@ func TestCheckSaysADirectoryItMayNotRead(t *testing.T) {
 		t.Skip("root reads every file")
 	}
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, Proof{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,11 +34,6 @@ The binary carries what a browser is given: the pages' scripts, the style, the f
 
 The UI repeats code that Corbie's packages do not export. Each copy goes when its package exports it.
 
-- Corbie's command line opens a config's parties to read the store.
-- `corbie run show` prints the words of a run and of its record.
-- The flow package has the rule by which a stage waits for others (see Drawing).
-- The names of the secrets a machine written out uses, which Corbie reads for a submit's reminder.
-- The controller's record of a tree and of a location: the tree's client, the directory last submitted there, each location's lifetime, and the definition recorded at a location.
 - The name of the controller's note of a send in the sender's record: the send's message, then `.note` where it was not delivered, or `.moved.` and the end of the run's ID where its event went to another run.
 
 ## Reading these specs

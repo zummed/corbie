@@ -185,8 +185,9 @@ type needs struct {
 	read []string
 }
 
-// reads gathers what a stage's expressions read of the other stages.
-func (s *Stage) reads() (all []machine.Read, when []machine.Read) {
+// Reads gives what a stage's expressions read of the other stages: all of
+// them, and those of its `when:`.
+func (s *Stage) Reads() (all []machine.Read, when []machine.Read) {
 	if s.Job != nil {
 		all = append(all, machine.ReadsIn(s.Job.Input, "stages")...)
 		all = append(all, machine.Reads(s.Job.Machine, "stages")...)
@@ -209,7 +210,7 @@ func (s *Stage) needs() needs {
 			*list = append(*list, name)
 		}
 	}
-	all, when := s.reads()
+	all, when := s.Reads()
 	for _, r := range all {
 		add(&n.after, r.Name)
 		switch r.Part {
@@ -294,7 +295,7 @@ func (flowType) Check(c *machine.Checker, def *machine.Definition) {
 		for i, other := range stage.Follows {
 			known(fmt.Sprintf("%s.follows[%d]", place, i), other)
 		}
-		all, _ := stage.reads()
+		all, _ := stage.Reads()
 		for _, r := range all {
 			read(place, r)
 		}
@@ -718,7 +719,7 @@ func (s *stepper) wants(name string) []string {
 		if stage.Emits == name {
 			return []string{"*"}
 		}
-		all, _ := stage.reads()
+		all, _ := stage.Reads()
 		for _, r := range all {
 			if r.Name == name && r.Part == "emitted" {
 				return []string{"*"}

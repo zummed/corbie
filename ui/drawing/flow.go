@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/machine/flow"
 )
 
@@ -59,22 +58,10 @@ type wait struct {
 }
 
 // waitsFor gives the stages a stage waits for: those its expressions read,
-// those it follows, and the one whose emitted items are its own, which
-// Corbie keeps as Emits from `each: { emitted: … }`. It is the
-// rule the flow package keeps to itself, applied to the same expressions.
+// by the flow package's rule, those it follows, and the one whose emitted
+// items are its own, which Corbie keeps as Emits from `each: { emitted: … }`.
 func waitsFor(s *flow.Stage) []wait {
-	var reads []machine.Read
-	if s.Job != nil {
-		reads = append(reads, machine.ReadsIn(s.Job.Input, "stages")...)
-		reads = append(reads, machine.Reads(s.Job.Machine, "stages")...)
-		reads = append(reads, machine.Reads(s.Job.Script, "stages")...)
-		reads = append(reads, machine.ReadsIn(s.Job.Addressed(), "stages")...)
-	}
-	reads = append(reads, machine.ReadsIn(s.Each, "stages")...)
-	reads = append(reads, machine.ReadsIn(s.Blob, "stages")...)
-	if s.When != "" {
-		reads = append(reads, machine.ReadsOf(s.When, "stages")...)
-	}
+	reads, _ := s.Reads()
 	var waits []wait
 	add := func(n, why string) {
 		if n == "" {

@@ -536,14 +536,20 @@ type Receipt struct {
 	Answers string `json:"answers,omitzero"`
 }
 
-// Text says a receipt in words: refused with the reason, or taken, with the
-// run that took an event and whether its machine acted on it.
+// Text says a receipt in words: refused with the reason, for a permission
+// what was refused, the layer and the fix, and for a definition its
+// problems on the lines below; or taken, with the run that took an event and
+// whether its machine acted on it.
 func (r *Receipt) Text() string {
 	by := ""
 	if r.Run != "" {
 		by = " by " + r.Run
 	}
 	switch {
+	case !r.Taken && r.Denied != nil:
+		return fmt.Sprintf("refused: %s\n  by: %s\n  fix: %s", r.Denied.Refused, r.Denied.Layer, r.Denied.Fix)
+	case !r.Taken && len(r.Problems) > 0:
+		return "refused: " + r.Refused + "\n  " + strings.ReplaceAll(r.Problems.Error(), "\n", "\n  ")
 	case !r.Taken:
 		return "refused: " + r.Refused
 	case r.Acted != nil && !*r.Acted:

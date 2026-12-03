@@ -239,10 +239,9 @@ func (l *Local) RunTree(ctx context.Context, tree *Tree, at string, start Start)
 		return "", err
 	}
 	receipt, err := sent.Wait(ctx)
-	var refused *Refused
 	switch {
-	case errors.As(err, &refused):
-		return "", fmt.Errorf("%w: the submit was refused: %s", ErrStart, refused.Receipt.Refused)
+	case errors.Is(err, ErrRefused):
+		return "", fmt.Errorf("%w: the submit was %w", ErrStart, err)
 	case err != nil:
 		return "", err
 	}

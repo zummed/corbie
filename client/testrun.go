@@ -317,7 +317,7 @@ func (t *tester) start(done *run.Submitted) error {
 			return err
 		}
 		if !receipt.Taken {
-			return t.refused(receipt.Refused + "\n" + receipt.Problems.Error())
+			return t.refused(receipt.Text())
 		}
 		t.say("refused: the machine passed its check and its start was taken")
 		return nil

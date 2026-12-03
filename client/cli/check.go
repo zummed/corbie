@@ -230,13 +230,9 @@ func cmdCheck(e *Env, args []string) error {
 		return err
 	}
 	_, err = submitted.Wait(ctx)
-	var refused *client.Refused
 	switch {
-	case errors.As(err, &refused):
-		if err := e.Print(refused.Receipt, func() string { return "refused: " + refused.Receipt.Refused + "\n" }); err != nil {
-			return err
-		}
-		return errRunFailed
+	case errors.As(err, new(*client.Refused)):
+		return e.refusal(err, receiptOf)
 	case err != nil && ctx.Err() == nil && !errors.Is(err, client.ErrNotTaken):
 		return err
 	case err != nil:

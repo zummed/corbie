@@ -167,7 +167,7 @@ For a run a script's error failed, `run show` prints `thrown at:` and the place 
 - In `--json`, a listing's row and `run show` give `cause`, and each step of a record gives the cause of each event and the run's `state` (see run.md).
 - `run show` prints one step, one job's input and output, or the definition, saves a result's files to a directory, and with `--wait` stays until the run ends and prints its result.
 
-`run start <location>` sends a start. Once the start is taken it prints the run's ID; a refused start prints the refusal, as `refused:`, `by:` and `fix:` lines for a permission, and fails. `run start --wait` then waits for the run and `run start --watch` follows it.
+`run start <location>` sends a start. Once the start is taken it prints the run's ID; a refused start prints the refusal and fails. `run start --wait` then waits for the run and `run start --watch` follows it.
 
 The tree's client starts a transient location with no `send:` entry. Another client's start is a call:
 
@@ -176,6 +176,15 @@ The tree's client starts a transient location with no `send:` entry. Another cli
 - A cancel of that ID is refused, naming the run the call started and its tree's client, which alone cancels it.
 
 A command that sends a message waits for its receipt while a controller may still take the message: for the message's life, five minutes by default or the time given with `--life`, and twice the clock allowance. When no receipt has come after two seconds the command prints one line to standard error, `waiting up to 15m for a controller to take it`, and when none comes at all it fails, saying the message was not taken up.
+
+A refused message is printed as `refused:` and the reason, and the command fails. A refusal by a permission adds the layer and the fix, and a refused definition its problems, on the lines below:
+
+```
+$ corbie run send /hello ping
+refused: send:/hello
+  by: the ceiling of the client "other"
+  fix: the controller's owner runs: corbie controller enrol other --allow send:/hello
+```
 
 A secret's value is never on the command line. It is read only from the source the command names, and a value not found there is a mistake that sends nothing:
 

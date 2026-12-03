@@ -322,6 +322,8 @@ The page shows the answer the command prints:
 
 ```
 Start                      the ID of the run it started
-Reply, Send, Cancel        the receipt: taken, or refused with the reason, for an event whether the machine acted on it, and for a send the run that took it
+Reply, Send, Cancel        the receipt: taken, for an event whether the machine acted on it, and for a send the run that took it
 corbie controller cancel   that the cancel is in the controller's inbox, since the command does not wait for a receipt
 ```
+
+A refused act shows the refusal as the command prints it: the reason, and the layer and the fix of a permission, or a definition's problems.

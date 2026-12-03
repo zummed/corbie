@@ -83,7 +83,7 @@ svg.g.m { stroke: url(#sheen); }
 form[data-act] { display: inline-flex; align-items: center; gap: 8px; }
 .said { font: 12px var(--mono); color: var(--ink2); }
 .said:empty { display: none; }
-.said.bad { color: var(--rowan); }
+.said.bad { color: var(--rowan); white-space: pre-wrap; }
 .said a { color: var(--ink); text-decoration: underline 1px color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
 .said a:hover { text-decoration-color: currentColor; }
 .said.waiting { animation: wait 1.2s ease-in-out infinite; }

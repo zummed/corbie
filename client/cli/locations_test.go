@@ -103,4 +103,8 @@ states:
 	if status, out, said := other.run("", "run", "start", "/hello"); status != 1 || !regexp.MustCompile(`^refused: send:/hello\n  by: .+\n  fix: .+\n$`).MatchString(out) || said != "" {
 		t.Errorf("a start the ceiling refuses ended %d, printed:\n%s\nand said:\n%s", status, out, said)
 	}
+	// A send the ceiling refuses prints the same.
+	if status, out, said := other.run("", "run", "send", "/hello", "ping"); status != 1 || !regexp.MustCompile(`^refused: send:/hello\n  by: .+\n  fix: .+\n$`).MatchString(out) || said != "" {
+		t.Errorf("a send the ceiling refuses ended %d, printed:\n%s\nand said:\n%s", status, out, said)
+	}
 }

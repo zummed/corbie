@@ -595,36 +595,16 @@ func cmdRunStart(e *Env, args []string) error {
 // take a start sent with the life given. It prints the refusal, or the run's
 // ID, or with --wait or --watch stays until the run ends.
 func (e *Env) started(c *client.Client, sent client.Sent, s *starting, life time.Duration) error {
-	receipt, err := e.receipt(sent, life)
-	if err != nil {
+	if _, err := e.taken(sent, life, receiptOf); err != nil {
 		return err
 	}
 	id := sent.Run
-	if !receipt.Taken {
-		if err := e.Print(receipt, func() string { return refusal(receipt) }); err != nil {
-			return err
-		}
-		return errRunFailed
-	}
 	if !s.wait && !s.watch {
 		// The ID and nothing else: other commands take it.
 		return e.Print(map[string]string{"id": id}, func() string { return id + "\n" })
 	}
 	e.Say("%s", id)
 	return e.await(c, id, s.watch, false)
-}
-
-// refusal is a refused start as text: the reason, and for a permission what
-// was refused, the layer that refused it and the fix.
-func refusal(receipt *run.Receipt) string {
-	if d := receipt.Denied; d != nil {
-		return fmt.Sprintf("refused: %s\n  by: %s\n  fix: %s\n", d.Refused, d.Layer, d.Fix)
-	}
-	text := "refused: " + receipt.Refused + "\n"
-	if len(receipt.Problems) > 0 {
-		text += "  " + strings.ReplaceAll(receipt.Problems.Error(), "\n", "\n  ") + "\n"
-	}
-	return text
 }
 
 // directories tells whether the names are all directories, and refuses
@@ -646,19 +626,34 @@ func directories(names []string) (bool, error) {
 // waits for: longer than a running controller takes.
 const quiet = 2 * time.Second
 
-// receipt waits for the receipt of a message sent with a life, taken or
-// refused.
-func (e *Env) receipt(sent client.Sent, life time.Duration) (*run.Receipt, error) {
+// taken waits for a controller to take a message sent with a life, and
+// gives its receipt. A refusal is printed, and the command fails.
+func (e *Env) taken(sent client.Sent, life time.Duration, answer func(*run.Receipt) any) (*run.Receipt, error) {
 	var receipt *run.Receipt
 	err := e.waiting(life, func() (err error) {
 		receipt, err = sent.Wait(e.ctx)
-		var refused *client.Refused
-		if errors.As(err, &refused) {
-			receipt, err = refused.Receipt, nil
-		}
 		return err
 	})
-	return receipt, err
+	return receipt, e.refusal(err, answer)
+}
+
+// refusal prints the refusal a wait gave, as text or as the JSON answer
+// makes of its receipt, and fails the command. Any other error it gives
+// back as it is.
+func (e *Env) refusal(err error, answer func(*run.Receipt) any) error {
+	var refused *client.Refused
+	if !errors.As(err, &refused) {
+		return err
+	}
+	if err := e.Print(answer(refused.Receipt), func() string { return refused.Error() + "\n" }); err != nil {
+		return err
+	}
+	return errRunFailed
+}
+
+// receiptOf is the JSON of a refusal: its receipt.
+func receiptOf(r *run.Receipt) any {
+	return r
 }
 
 // waiting runs a wait for a controller to take a message sent with a life.
@@ -707,19 +702,13 @@ func (e *Env) submit(tree *client.Tree) error {
 	if err != nil {
 		return err
 	}
-	receipt, err := e.receipt(sent, 0)
+	// The JSON is the answer a gateway gives to a submit, with the problems
+	// by location, as the text gives them under each file.
+	receipt, err := e.taken(sent, 0, func(r *run.Receipt) any { return tree.Answer(r) })
 	if err != nil {
 		return err
 	}
-	// The JSON is the answer a gateway gives to a submit, with the problems
-	// by location, as the text gives them under each file.
 	printed := tree.Answer(receipt)
-	if !receipt.Taken {
-		if err := e.Print(printed, func() string { return "refused: " + receipt.Refused + "\n" }); err != nil {
-			return err
-		}
-		return errRunFailed
-	}
 	done := receipt.Tree
 	if err := c.Submitted(e.ctx, done, interval); err != nil {
 		return err
@@ -948,15 +937,9 @@ func cmdRemoveTree(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	receipt, err := e.receipt(sent, 0)
+	receipt, err := e.taken(sent, 0, receiptOf)
 	if err != nil {
 		return err
-	}
-	if !receipt.Taken {
-		if err := e.Print(receipt, func() string { return "refused: " + receipt.Refused + "\n" }); err != nil {
-			return err
-		}
-		return errRunFailed
 	}
 	done := receipt.Tree
 	if err := c.Submitted(e.ctx, done, interval); err != nil {
@@ -1552,17 +1535,11 @@ func (e *Env) answered(args []string, usage string, takes func(n int) bool, send
 	if err != nil {
 		return err
 	}
-	receipt, err := e.receipt(sent, life)
+	receipt, err := e.taken(sent, life, receiptOf)
 	if err != nil {
 		return err
 	}
-	if err := e.Print(receipt, func() string { return receipt.Text() + "\n" }); err != nil {
-		return err
-	}
-	if !receipt.Taken {
-		return errRunFailed
-	}
-	return nil
+	return e.Print(receipt, func() string { return receipt.Text() + "\n" })
 }
 
 func cmdCancel(e *Env, args []string) error {
@@ -1612,13 +1589,17 @@ func (e *Env) cancelAt(location, lifeText string) error {
 		if err != nil {
 			return err
 		}
-		receipt, err := e.receipt(sent, life)
-		if err != nil {
-			return err
-		}
 		line := r.ID + "  taken"
-		if !receipt.Taken {
-			line, refused = r.ID+"  refused: "+receipt.Refused, true
+		err = e.waiting(life, func() error {
+			_, err := sent.Wait(e.ctx)
+			return err
+		})
+		var refusal *client.Refused
+		switch {
+		case errors.As(err, &refusal):
+			line, refused = r.ID+"  "+refusal.Error(), true
+		case err != nil:
+			return err
 		}
 		lines = append(lines, line)
 	}

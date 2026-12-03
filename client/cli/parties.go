@@ -1645,17 +1645,7 @@ func (e *Env) sendSetting(send func() (client.Sent, error)) (*run.Receipt, error
 	if err != nil {
 		return nil, err
 	}
-	receipt, err := e.receipt(sent, 0)
-	if err != nil {
-		return nil, err
-	}
-	if !receipt.Taken {
-		if err := e.Print(receipt, func() string { return "refused: " + receipt.Refused + "\n" }); err != nil {
-			return nil, err
-		}
-		return nil, errRunFailed
-	}
-	return receipt, nil
+	return e.taken(sent, 0, receiptOf)
 }
 
 // clientList prints the secrets or the values set where this client may

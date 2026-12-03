@@ -546,24 +546,23 @@ func (h *handler) act(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, receipt(answer))
 }
 
-// refusal is what a command that failed answered: the reason its receipt
+// refusal is what a command that failed answered: the refusal its receipt
 // gives, in words, or its error as it printed it.
 func refusal(a page.Answer) string {
-	if said := receipt(a); strings.HasPrefix(said, "refused: ") {
-		return said
+	var got run.Receipt
+	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &got) == nil && !got.Taken && got.Refused != "" {
+		return got.Text()
 	}
 	return a.Error()
 }
 
-// receipt is an action's answer in words: taken, refused with the reason,
-// for an event whether the machine acted on it and the run that took it,
-// for a start the run it started, and for a cancel at a location each run
-// it cancelled.
+// receipt is an action's answer in words: taken, for an event whether the
+// machine acted on it and the run that took it, for a start the run it
+// started, and for a cancel at a location each run it cancelled.
 func receipt(a page.Answer) string {
 	var got struct {
-		ID      string `json:"id"`
-		Taken   *bool  `json:"taken"`
-		Refused string `json:"refused"`
+		ID    string `json:"id"`
+		Taken *bool  `json:"taken"`
 	}
 	var each []string
 	if json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &each) == nil {
@@ -574,8 +573,6 @@ func receipt(a page.Answer) string {
 	}
 	var taken run.Receipt
 	switch {
-	case got.Taken == nil && got.Refused != "":
-		return "refused: " + got.Refused
 	case got.ID != "":
 		return "started " + got.ID
 	case got.Taken != nil && json.Unmarshal([]byte(strings.TrimSpace(a.Out)), &taken) == nil:

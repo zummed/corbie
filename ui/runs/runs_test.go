@@ -405,6 +405,9 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 		if c.Words[1] == "cancel" {
 			return page.Answer{Out: `["lab-client/1  taken","lab-client/2  taken"]`}
 		}
+		if c.Words[1] == "start" && c.Args[0] == "/home/scenes/locked" {
+			return page.Answer{Status: 1, Out: `{"taken":false,"refused":"send:/home/scenes/locked was refused","denied":{"status":"denied","error":"send:/home/scenes/locked was refused","refused":"send:/home/scenes/locked","layer":"the ceiling of the client \"lab-client\"","fix":"corbie controller enrol lab-client --allow send:/home/scenes/locked"}}`}
+		}
 		if c.Words[1] == "start" {
 			return page.Answer{Out: `{"id":"lab-client/4"}`}
 		}
@@ -440,11 +443,16 @@ func Test_ui_runs_location_actions_run_their_commands(t *testing.T) {
 	if w := post("send", url.Values{"at": {"/home/rooms/thermostat"}, "key": {"full"}, "event": {"set"}}); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "refused: /home/rooms/thermostat is at its limit of 3 runs") || strings.Contains(w.Body.String(), "{") {
 		t.Errorf("a refused Send answered %d %q", w.Code, w.Body.String())
 	}
+	// A start a permission refused gives the layer and the fix.
+	if w := post("start", url.Values{"at": {"/home/scenes/locked"}}); w.Code != http.StatusConflict || w.Body.String() != "refused: send:/home/scenes/locked\n  by: the ceiling of the client \"lab-client\"\n  fix: corbie controller enrol lab-client --allow send:/home/scenes/locked\n" {
+		t.Errorf("a refused Start answered %d %q", w.Code, w.Body.String())
+	}
 	want := []string{
 		"corbie run cancel /home/rooms/thermostat",
 		`corbie run send /home/rooms/thermostat#hall set {"target":20}`,
 		`corbie run start /home/scenes/away --input={"days":2}`,
 		"corbie run send /home/rooms/thermostat#full set",
+		"corbie run start /home/scenes/locked",
 	}
 	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the actions ran\n%s", strings.Join(calls, "\n"))

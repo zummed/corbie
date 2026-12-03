@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,13 +20,14 @@ var (
 	mentioned = regexp.MustCompile("`(Test\\w*)`")
 )
 
-// unwritten lists each test a rule under root names that is not spelled
-// Test_<area>_<words>, or Test_ui_<area>_<words> for a UI area, or is not
-// written in a test file: each name in a rule's *Test:* list, and each test's
-// name written anywhere in a rule.
-func unwritten(t *testing.T, root string) []string {
+// read gives each test written in a test file under root, with the files it
+// is written in, and each rules file under root, with the tests' names it
+// names: each name in a rule's *Test:* list, and each test's name written
+// anywhere in a rule. It gives the areas that have a rules file, a UI area's
+// with ui_ before it.
+func read(t *testing.T, root string) (tests, rules map[string][]string, areas map[string]bool) {
 	t.Helper()
-	tests := map[string]bool{}
+	tests = map[string][]string{}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -44,15 +46,18 @@ func unwritten(t *testing.T, root string) []string {
 			return err
 		}
 		for _, m := range written.FindAllStringSubmatch(string(source), -1) {
-			tests[m[1]+m[2]+m[3]] = true
+			name := m[1] + m[2] + m[3]
+			if !slices.Contains(tests[name], path) {
+				tests[name] = append(tests[name], path)
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var rules []string
-	areas := map[string]bool{}
+	rules = map[string][]string{}
+	areas = map[string]bool{}
 	for dir, prefix := range map[string]string{"specs/rules": "", "specs/ui/rules": "ui_"} {
 		found, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(dir), "*.md"))
 		if err != nil {
@@ -60,30 +65,61 @@ func unwritten(t *testing.T, root string) []string {
 		}
 		for _, path := range found {
 			areas[prefix+strings.TrimSuffix(filepath.Base(path), ".md")] = true
-		}
-		rules = append(rules, found...)
-	}
-	var found []string
-	for _, path := range rules {
-		source, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var names []string
-		for _, m := range named.FindAllStringSubmatch(string(source), -1) {
-			for _, q := range quoted.FindAllStringSubmatch(m[1], -1) {
-				names = append(names, q[1])
+			source, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
 			}
+			var names []string
+			for _, m := range named.FindAllStringSubmatch(string(source), -1) {
+				for _, q := range quoted.FindAllStringSubmatch(m[1], -1) {
+					names = append(names, q[1])
+				}
+			}
+			for _, m := range mentioned.FindAllStringSubmatch(string(source), -1) {
+				names = append(names, m[1])
+			}
+			slices.Sort(names)
+			rules[path] = slices.Compact(names)
 		}
-		for _, m := range mentioned.FindAllStringSubmatch(string(source), -1) {
-			names = append(names, m[1])
-		}
-		slices.Sort(names)
-		for _, name := range slices.Compact(names) {
+	}
+	return tests, rules, areas
+}
+
+// unwritten lists each test a rule under root names that is not spelled
+// Test_<area>_<words>, or Test_ui_<area>_<words> for a UI area, or is not
+// written in a test file.
+func unwritten(t *testing.T, root string) []string {
+	t.Helper()
+	tests, rules, areas := read(t, root)
+	var found []string
+	for _, path := range slices.Sorted(maps.Keys(rules)) {
+		for _, name := range rules[path] {
 			if s := spelled.FindStringSubmatch(name); s == nil || !areas[s[1]] {
 				found = append(found, fmt.Sprintf("%s: %s is not spelled Test_<area>_<words> or Test_ui_<area>_<words>", path, name))
-			} else if !tests[name] {
+			} else if tests[name] == nil {
 				found = append(found, fmt.Sprintf("%s: %s is written in no test file", path, name))
+			}
+		}
+	}
+	return found
+}
+
+// unnamed lists each test written under root, spelled Test_<area>_<words> or
+// Test_ui_<area>_<words>, that no rule names.
+func unnamed(t *testing.T, root string) []string {
+	t.Helper()
+	tests, rules, _ := read(t, root)
+	names := map[string]bool{}
+	for _, list := range rules {
+		for _, name := range list {
+			names[name] = true
+		}
+	}
+	var found []string
+	for _, name := range slices.Sorted(maps.Keys(tests)) {
+		if spelled.MatchString(name) && !names[name] {
+			for _, path := range tests[name] {
+				found = append(found, fmt.Sprintf("%s: %s is named by no rule", path, name))
 			}
 		}
 	}
@@ -119,6 +155,50 @@ func TestEveryTestARuleNamesExists(t *testing.T) {
 	}
 
 	for _, finding := range unwritten(t, filepath.Join("..", "..")) {
+		t.Error(finding)
+	}
+}
+
+func TestEveryTestSpelledForARuleIsNamed(t *testing.T) {
+	// A test spelled for a rule that no rule names is found, with its file,
+	// in Go, as a subtest and in JavaScript, and so is one spelled for an
+	// area with no rules file.
+	bad := t.TempDir()
+	write := func(path, source string) {
+		path = filepath.Join(bad, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("specs/rules/store.md", "**C-store-01** x. *Test:* `Test_store_here`. As `Test_store_in_prose` checks.\n")
+	write("specs/ui/rules/page.md", "**C-ui-page-01** x. *Test:* `Test_ui_page_in_chrome`.\n")
+	write("store/store_test.go", "package store\n\nfunc Test_store_here(t *testing.T) {}\n\n"+
+		"func Test_store_in_prose(t *testing.T) {}\n\nfunc Test_store_x(t *testing.T) {\n"+
+		"\tt.Run(\"Test_store_sub\", func(t *testing.T) {})\n}\n\n"+
+		"func TestPlain(t *testing.T) {}\n\nfunc Test_nowhere_x(t *testing.T) {}\n")
+	write("ui/page/page_test.js", "test(\"Test_ui_page_in_chrome\", async () => {});\n"+
+		"test(\"Test_ui_page_unnamed\", async () => {});\ntest(\"plain\", async () => {});\n")
+	found := strings.Join(unnamed(t, bad), "\n")
+	for _, want := range []string{
+		filepath.Join(bad, "store", "store_test.go") + ": Test_store_x is named by no rule",
+		filepath.Join(bad, "store", "store_test.go") + ": Test_store_sub is named by no rule",
+		filepath.Join(bad, "store", "store_test.go") + ": Test_nowhere_x is named by no rule",
+		filepath.Join(bad, "ui", "page", "page_test.js") + ": Test_ui_page_unnamed is named by no rule",
+	} {
+		if !strings.Contains(found, want) {
+			t.Errorf("the check did not find %q:\n%s", want, found)
+		}
+	}
+	for _, not := range []string{"Test_store_here", "Test_store_in_prose", "Test_ui_page_in_chrome", "TestPlain", "plain"} {
+		if strings.Contains(found, not+" ") {
+			t.Errorf("the check found %s:\n%s", not, found)
+		}
+	}
+
+	for _, finding := range unnamed(t, filepath.Join("..", "..")) {
 		t.Error(finding)
 	}
 }

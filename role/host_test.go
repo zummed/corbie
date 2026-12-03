@@ -237,7 +237,7 @@ func unbroken(t *testing.T) string {
 	return want
 }
 
-func TestKillControllerPassAtEveryWrite(t *testing.T) {
+func Test_controller_kill_pass_at_every_write(t *testing.T) {
 	want := unbroken(t)
 	// The copy that makes the k-th of all the controller's writes is killed
 	// there, and fresh copies carry on.
@@ -511,7 +511,7 @@ func ran(tally string) int {
 	return strings.Count(string(noted), "ran\n")
 }
 
-func TestKillRunnerPassAtEveryWrite(t *testing.T) {
+func Test_role_kill_runner_pass_at_every_write(t *testing.T) {
 	every(t, 3, func(k int) (bool, string) {
 		w, run, tally := oneJobSent(t, "1m")
 		// The runner's copy is killed at the k-th write of its pass.

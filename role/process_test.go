@@ -112,7 +112,7 @@ var (
 	aRandom = regexp.MustCompile(`-[0-9a-f]{6,}`)
 )
 
-func TestFreshProcessEveryPassSameStore(t *testing.T) {
+func Test_role_fresh_process_every_pass_same_store(t *testing.T) {
 	const oneJob = `
 		statechart: one-job
 		initial: working

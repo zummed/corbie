@@ -548,7 +548,7 @@ func TestDeadProcessOutputIsSearchedForFormsMadeInTheJob(t *testing.T) {
 	}
 }
 
-func TestAlteredScriptIsNotRun(t *testing.T) {
+func Test_store_altered_script_is_not_run(t *testing.T) {
 	w := newWorld(t)
 	var at string
 	w.job(w.ctl, "spoilt", `return "ran"`, func(j *run.Job) { at = j.Script.At })
@@ -639,7 +639,7 @@ func Test_runner_empty_bytes_view_at_end_of_buffer_is_safe(t *testing.T) {
 // A runner takes only the jobs of runs at or under the prefixes it gave the
 // controller, whatever the controller's record of it says: any other job
 // ends denied, and the refusal says what allows it.
-func TestJobOutsideItsPrefixesIsDenied(t *testing.T) {
+func Test_runner_job_outside_its_prefixes_is_denied(t *testing.T) {
 	w := newWorld(t)
 	ran := filepath.Join(t.TempDir(), "ran")
 	w.job(w.ctl, "home", `fs.write(input.ran, "ran"); return 1`, func(j *run.Job) {

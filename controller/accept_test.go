@@ -154,7 +154,7 @@ func Test_identity_message_checked_before_contents_read(t *testing.T) {
 // A submit and a set are for no run, and a client sends them; the
 // controller's own key sends a submit only to remove a tree or for a job. Any
 // other is deleted, gets no receipt and changes nothing.
-func TestSubmitAndSetRefusedFromAnotherPartyOrForARun(t *testing.T) {
+func Test_identity_submit_and_set_refused_from_another_party_or_for_a_run(t *testing.T) {
 	w := newWorld(t)
 	r1 := w.party("r1", identity.Runner)
 	w.enrol(r1, permission.Layer{}, nil)

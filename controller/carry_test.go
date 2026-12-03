@@ -748,7 +748,7 @@ const onprem = `
 // A runner with a prefix is sent the jobs of runs under it that name its
 // tag, and never the jobs of runs elsewhere; the job carries its run's
 // location.
-func TestARunnerIsSentOnlyTheJobsUnderItsPrefixes(t *testing.T) {
+func Test_controller_a_runner_is_sent_only_the_jobs_under_its_prefixes(t *testing.T) {
 	w := newWorld(t)
 	files := map[string]string{"work.js": "return 1"}
 	tagged := strings.Replace(onprem, "TAGS", "tags: [onprem]", 1)

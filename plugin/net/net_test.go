@@ -180,7 +180,7 @@ func TestUnknownOption(t *testing.T) {
 	}
 }
 
-func TestRefusedWithoutPermission(t *testing.T) {
+func Test_plugin_refused_without_permission(t *testing.T) {
 	seen := make(chan bool, 1)
 	address := serve(t, func(gonet.Conn) { seen <- true })
 	job := newJob(t)

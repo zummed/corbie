@@ -202,7 +202,7 @@ Each rule here is checked on the memory store opened as the party named, and on 
 *Accept:* start a run whose input, output, emits and receipts each hold a marker string of their own, and set a secret and a value that hold one, then read every value in the store raw. No marker appears in any value under `inbox/`, `receipts/`, `records/` or `locations/`.
 
 **R-store-58** A value that matters cannot be altered without it showing: it is signed by its writer, or named in something that is.
-*Accept:* change one byte of, in turn, a message in an inbox, a head, a step entry, an emit entry, a blob, a receipt, a trust entry, a key's file, a secret and a value. Each time, the party that next reads it refuses it as altered and does nothing it says.
+*Accept:* change one byte of, in turn, a message in an inbox, a head, a step entry, an emit entry, a blob, a receipt, a trust entry, a key's file, a secret and a value. Each time, the party that next reads it refuses it as altered and does nothing it says. *Test:* `Test_store_altered_script_is_not_run`
 
 **R-store-59** Anything a party does by setting its own clock against a time another party wrote allows five minutes; the allowance is for treating another party's time as passed, never for delaying a timer.
 *Accept:* a receiver whose clock is five minutes ahead of the sender's takes a message sent a moment ago with the usual life, and does not drop it as past its time. A runner whose clock is five minutes ahead does not remove a mark until five minutes after the job's due time by its own clock. A timer set for a time is delivered at that time by the controller's clock, not five minutes later.

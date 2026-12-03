@@ -145,7 +145,7 @@ func TestUnreadableChannelStopsJobAndFailsIt(t *testing.T) {
 	}
 }
 
-func TestScriptLocalTimeIsUTC(t *testing.T) {
+func Test_runner_script_local_time_is_utc(t *testing.T) {
 	w := newWorld(t)
 	w.job(w.ctl, "clock", `const d = new Date(Date.UTC(2026, 6, 1, 12, 30))
 		return [d.getHours(), d.getMinutes(), d.getTimezoneOffset(), new Date(2026, 0, 1).getTime() === Date.UTC(2026, 0, 1)]`, nil)

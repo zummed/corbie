@@ -295,7 +295,7 @@ func Test_plugin_left_open_closed_at_job_end(t *testing.T) {
 	}
 }
 
-func TestRefusedWithoutPermission(t *testing.T) {
+func Test_plugin_refused_without_permission(t *testing.T) {
 	var seen atomic.Bool
 	address := serve(t, nil, func(context.Context, *websocket.Conn, *http.Request) { seen.Store(true) })
 	_, err := connectTo(newJob(t), address, nil)

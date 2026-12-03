@@ -17,7 +17,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 *Accept:* ten copies of one runner and thirty jobs, each script adding one line to a file they share: thirty lines, one for each job, and thirty results. Copy B looks at a job that copy A has marked and is running: B starts nothing and writes no result, and the job's message is still in the inbox.
 
 **R-runner-80** A runner takes a job only of a run at or under one of the prefixes it gave the job's controller, `/` where `corbie runner trust` named none, by the location the job carries. A job outside them ends `denied`, and its refusal names the location, the runner's trust of the controller as the layer, and the `corbie runner trust` command that allows it.
-*Accept:* a runner trusts a controller with `--at /netops/tools`, and the controller's record of the runner has the prefix `/`: a job of a run at `/home` ends `denied`, no script starts, and the error names `/home`, the runner's trust of the controller and `corbie runner trust <controller> --at /netops/tools --at /home`. A job of a run at `/netops/tools/ping` runs.
+*Accept:* a runner trusts a controller with `--at /netops/tools`, and the controller's record of the runner has the prefix `/`: a job of a run at `/home` ends `denied`, no script starts, and the error names `/home`, the runner's trust of the controller and `corbie runner trust <controller> --at /netops/tools --at /home`. A job of a run at `/netops/tools/ping` runs. *Test:* `Test_runner_job_outside_its_prefixes_is_denied`
 
 **R-runner-06** A runner runs several jobs at once, up to a number its owner sets, and leaves the rest waiting.
 *Accept:* with the number set to two and five jobs waiting, never more than two scripts run at once, and all five have run in the end.
@@ -139,7 +139,7 @@ The detailed rules behind the [Runner overview](../runner.md).
 *Accept:* a job allowed nothing names `./bridge/who.js` and lists `./people.yaml` and `./bridge/groups.json`: `require("../people.yaml")` gives its data, with a date left as the text written, `require("./groups.json")` gives its list, and two requires of one file give the same value. A listed `.js` file that throws while it loads throws at every require of it. A listed `.yml` file that is not YAML fails the call with an error naming the file and the line. A listed `./prompts/system.md` holding `${input.room}` gives its text with the `${` left as written, a listed file with no extension gives its text, and a listed `.cjs` file runs.
 
 **R-runner-55** A script's local time is UTC: `Date`'s local methods give what its UTC methods give, whatever zone the runner's computer is set to.
-*Accept:* on a computer set to a zone nine hours east of UTC, a script reads 12:30 UTC on 1 July 2026: `getHours()` gives 12, `getTimezoneOffset()` gives 0, and `new Date(2026, 0, 1)` is `Date.UTC(2026, 0, 1)`.
+*Accept:* on a computer set to a zone nine hours east of UTC, a script reads 12:30 UTC on 1 July 2026: `getHours()` gives 12, `getTimezoneOffset()` gives 0, and `new Date(2026, 0, 1)` is `Date.UTC(2026, 0, 1)`. *Test:* `Test_runner_script_local_time_is_utc`
 
 **C-runner-35** `require` looks a path up only among the files the job lists, and never on the runner's disk. A path read from the disk is a file read outside every permission check. *Test:* `Test_runner_require_reads_only_listed_files`
 

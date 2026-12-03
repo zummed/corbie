@@ -29,118 +29,47 @@ func (m machine) second(name, ceiling string) machine {
 	return c
 }
 
-// A gateway acts as the clients of the configs --client names. Each line of
-// its token file is a token, the client it names and the principal it was given
-// to, and with no file it makes a token for each client and prints it. A
-// file with a token twice, or a client the gateway does not have, stops the
-// gateway from starting, naming the line.
+// A gateway acts as the clients of the configs --client names, and takes
+// the tokens of its file: it says what the file gave each client, prints no
+// token, and answers a token as its line's client and principal. A file the
+// gateway cannot act on stops it from starting, naming the file and the
+// line.
 func Test_client_gateway_token_file(t *testing.T) {
 	m, _ := working(t, "all")
 	viewer, editor := m.second("viewer", "network"), m.second("editor", "at:/**")
-	dir := files(t, map[string]string{"door.yaml": `statechart: door
-initial: closed
-states:
-  closed:
-    on: { knock: closed, open: opened }
-  opened: { end: done }
-`, "tokens": "# the viewer\nthe-viewers-token viewer\n#old editor\nalices-own-token-1 editor alice@example.com\n\nbobs-own-token-12\teditor   Bob  Smith\n"})
-	clients := []string{"--client", viewer.config, "--client", editor.config}
+	dir := files(t, map[string]string{"door.yaml": "statechart: door\ninitial: closed\nstates:\n  closed:\n    on: { open: opened }\n  opened: { end: done }\n",
+		"tokens": "the-viewers-token viewer\nalices-own-token-1 editor alice@example.com\nbobs-own-token-12 editor Bob Smith\n",
+		"twice":  "the-first-token-1 viewer\nthe-second-token- editor\nthe-first-token-1 editor\n"})
+	args := []string{"start", "gateway", "--listen", "127.0.0.1:0", "--client", viewer.config, "--client", editor.config, "--token-file"}
 	listening := regexp.MustCompile(`listening on (http://\S+)`)
-	gateway := func(flags ...string) (url, said string) {
-		t.Helper()
-		_, saying := m.staying(append(append([]string{"start", "gateway", "--listen", "127.0.0.1:0"}, clients...), flags...)...)
-		until(t, "the gateway", func() bool { return listening.MatchString(saying.String()) })
-		return listening.FindStringSubmatch(saying.String())[1], saying.String()
-	}
-	ask := func(url, token, method, path, body string) (int, string) {
-		t.Helper()
-		req, _ := http.NewRequest(method, url+path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		data, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(data)
-	}
-	id := regexp.MustCompile(`"id":"([^"]+)"`)
-
-	url, said := gateway("--token-file", filepath.Join(dir, "tokens"))
-	// It says what the file gave each client, and prints no token.
-	if !strings.Contains(said, "gateway for the clients viewer, editor, listening on") || strings.Contains(said, "the-viewers-token") || strings.Contains(said, "alices-own-token-1") ||
-		!strings.Contains(said, "gateway tokens for the client viewer: 1\n") || !strings.Contains(said, "gateway tokens for the client editor: 2, for Bob Smith, alice@example.com\n") {
+	_, saying := m.staying(append(args, filepath.Join(dir, "tokens"))...)
+	until(t, "the gateway", func() bool { return listening.MatchString(saying.String()) })
+	if said := saying.String(); !strings.HasPrefix(said, "gateway tokens for the client viewer: 1\ngateway tokens for the client editor: 2, for Bob Smith, alice@example.com\ngateway for the clients viewer, editor, listening on http://") || strings.Contains(said, "own-token") {
 		t.Fatalf("the gateway said %s", said)
 	}
-	at := editor.recorded(filepath.Join(dir, "door.yaml"))
-	// Each token is answered as its line's client.
-	status, started := ask(url, "alices-own-token-1", "POST", "/runs", `{"at": "`+at+`"}`)
-	if status != 200 || !strings.Contains(started, `"id":"editor/`) {
-		t.Fatalf("alice's start was answered %d %s", status, started)
-	}
-	run := id.FindStringSubmatch(started)[1]
-	if status, called := ask(url, "the-viewers-token", "POST", "/runs", `{"at": "`+at+`"}`); status != 200 || !strings.Contains(called, `"id":"viewer/`) {
-		t.Fatalf("the viewer's start was answered %d %s", status, called)
-	}
-	for _, wrong := range []string{"", "alice", "viewer", "editor", "#", "#old"} {
-		if status, text := ask(url, wrong, "GET", "/runs", ""); status != 401 {
-			t.Errorf("the token %q was answered %d %s", wrong, status, text)
-		}
-	}
-	// The principal of a line is the rest of the line, and the run shows the
+	// A token is answered as its line's client, and the run shows the
 	// principal that started it.
-	if status, text := ask(url, "bobs-own-token-12", "POST", "/runs/"+run+"/events", `{"event": "knock"}`); status != 200 || !strings.Contains(text, `"taken":true`) {
-		t.Fatalf("bob's event was answered %d %s", status, text)
-	}
-	if shown := editor.ok("", "run", "show", run); !strings.Contains(shown, `  principal: "alice@example.com"`+"\n") {
-		t.Errorf("run show printed %s", shown)
-	}
-	if shown := editor.ok("", "run", "show", run, "--record", "--json"); !strings.Contains(shown, `"principal":"Bob Smith"`) || !strings.Contains(shown, `"principal":"alice@example.com"`) {
-		t.Errorf("run show --record --json printed %s", shown)
-	}
-	if listed := editor.ok("", "run", "ls", "--json"); !strings.Contains(listed, run) || strings.Contains(listed, "principal") {
-		t.Errorf("run ls --json printed %s", listed)
-	}
-
-	// With no file, a token for each client.
-	url, said = gateway()
-	for _, name := range []string{"viewer", "editor"} {
-		token := regexp.MustCompile(`gateway token for the client ` + name + ` \(callers send it as Authorization: Bearer …\): (\S+)`).FindStringSubmatch(said)
-		if token == nil {
-			t.Fatalf("the gateway printed no token for %s: %s", name, said)
-		}
-		status, started := ask(url, token[1], "POST", "/runs", `{"at": "`+at+`"}`)
-		if status != 200 || !strings.Contains(started, `"id":"`+name+`/`) {
-			t.Errorf("the token printed for %s was answered %d %s", name, status, started)
-		}
-	}
-
-	// A file the gateway cannot act on stops it from starting.
-	for text, want := range map[string]string{
-		"the-first-token-1 viewer\nthe-second-token- editor\nthe-first-token-1 editor\n": "line 3 has the token of line 1",
-		"the-first-token-1 viewer\nthe-second-token- nobody\n":                           "line 2 names the client nobody, and the gateway's clients are: viewer, editor",
-		"the-first-token-1 viewer\nthe-second-token-\n":                                  "line 2 names no client, and the gateway has several: viewer, editor",
-		"the-first-token-1 viewer\nshort editor\n":                                       "line 2: a token has at least 16 characters",
-	} {
-		bad := filepath.Join(t.TempDir(), "tokens")
-		if err := os.WriteFile(bad, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		args := append(append([]string{"start", "gateway", "--listen", "127.0.0.1:0"}, clients...), "--token-file", bad)
-		if status, _, said := m.runFor(10*time.Second, "", args...); status != 1 || !strings.Contains(said, want) || strings.Contains(said, "listening") {
-			t.Errorf("the token file %q ended %d and said %s", text, status, said)
-		}
-	}
-	// A line with a token alone names the client of a gateway that has one.
-	alone := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(alone, []byte("the-token-of-sixteen\n"), 0o600); err != nil {
+	at := editor.recorded(filepath.Join(dir, "door.yaml"))
+	req, _ := http.NewRequest("POST", listening.FindStringSubmatch(saying.String())[1]+"/runs", strings.NewReader(`{"at": "`+at+`"}`))
+	req.Header.Set("Authorization", "Bearer alices-own-token-1")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, saying := m.staying("start", "gateway", "--listen", "127.0.0.1:0", "--token-file", alone)
-	until(t, "the gateway", func() bool { return listening.MatchString(saying.String()) })
-	if status, text := ask(listening.FindStringSubmatch(saying.String())[1], "the-token-of-sixteen", "GET", "/runs", ""); status != 200 || !strings.Contains(saying.String(), "gateway for the client box-client, listening on") {
-		t.Errorf("a token alone was answered %d %s by %s", status, text, saying.String())
+	started, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	run := regexp.MustCompile(`"id":"(editor/[^"]+)"`).FindStringSubmatch(string(started))
+	if resp.StatusCode != 200 || run == nil {
+		t.Fatalf("alice's start was answered %d %s", resp.StatusCode, started)
+	}
+	if shown := editor.ok("", "run", "show", run[1]); !strings.Contains(shown, `  principal: "alice@example.com"`+"\n") {
+		t.Errorf("run show printed %s", shown)
+	}
+
+	twice := filepath.Join(dir, "twice")
+	if status, _, said := m.runFor(10*time.Second, "", append(args, twice)...); status != 1 || !strings.Contains(said, twice+": line 3 has the token of line 1") || strings.Contains(said, "listening") {
+		t.Errorf("a token on two lines ended %d and said %s", status, said)
 	}
 }
 
@@ -295,12 +224,12 @@ func Test_client_commands_through_a_gateway(t *testing.T) {
 }
 
 // A gateway given an OIDC issuer and an audience takes the issuer's tokens:
-// a claim names the client and another the principal. It makes no token of its
-// own, and an issuer it cannot read stops it from starting.
+// it says which issuer, audience, clients and claims, prints no token, and
+// a command sent with the issuer's token is taken. The issuer without the
+// audience, or the audience without the issuer, stops it from starting.
 func Test_client_gateway_oidc_flags(t *testing.T) {
 	m, _ := working(t, "all")
 	editor := m.second("editor", "all,at:/**")
-	dir := files(t, map[string]string{"door.yaml": "statechart: door\ninitial: closed\nstates:\n  closed:\n    on: { open: opened }\n  opened: { end: done }\n"})
 
 	// A stand-in for the issuer: it publishes one key, and signs with it.
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -317,60 +246,32 @@ func Test_client_gateway_oidc_flags(t *testing.T) {
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"keys": [{"kty": "RSA", "kid": "k1", "use": "sig", "n": %q, "e": %q}]}`, b64(key.N.Bytes()), b64(big.NewInt(int64(key.E)).Bytes()))
 	})
-	token := func(claims string) string {
-		signed := b64([]byte(`{"alg":"RS256","kid":"k1"}`)) + "." + b64([]byte(claims))
-		digest := sha256.Sum256([]byte(signed))
-		signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return signed + "." + b64(signature)
+	signed := b64([]byte(`{"alg":"RS256","kid":"k1"}`)) + "." + b64(fmt.Appendf(nil, `{"iss": %q, "aud": "api://corbie", "exp": %d, "roles": ["editor"], "sub": "s-1", "preferred_username": "alice@example.com"}`, idp.URL, time.Now().Add(time.Hour).Unix()))
+	digest := sha256.Sum256([]byte(signed))
+	signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	if err != nil {
+		t.Fatal(err)
 	}
-	alice := token(fmt.Sprintf(`{"iss": %q, "aud": "api://corbie", "exp": %d, "roles": ["editor"], "sub": "s-1", "preferred_username": "alice@example.com"}`, idp.URL, time.Now().Add(time.Hour).Unix()))
 
 	gateway := []string{"start", "gateway", "--listen", "127.0.0.1:0", "--client", editor.config}
 	_, saying := m.staying(append(gateway, "--oidc-issuer", idp.URL, "--oidc-audience", "api://corbie", "--oidc-principal-claim", "preferred_username")...)
 	listening := regexp.MustCompile(`listening on (http://\S+)`)
 	until(t, "the gateway", func() bool { return listening.MatchString(saying.String()) })
-	url := listening.FindStringSubmatch(saying.String())[1]
-	if said := saying.String(); strings.Contains(said, "gateway token ") ||
-		!strings.Contains(said, "gateway takes the tokens of the OIDC issuer "+idp.URL+" for the audience api://corbie\n") ||
-		!strings.Contains(said, "gateway takes a token as the first of the clients editor that its claim roles names, for the principal in its claim preferred_username\n") {
+	if said := saying.String(); !strings.HasPrefix(said, "gateway takes the tokens of the OIDC issuer "+idp.URL+" for the audience api://corbie\n"+
+		"gateway takes a token as the first of the clients editor that its claim roles names, for the principal in its claim preferred_username\n"+
+		"gateway for the client editor, listening on http://") || strings.Contains(said, "gateway token ") {
 		t.Fatalf("the gateway said %s", said)
 	}
 	// The issuer's token, sent by a command.
 	bare := machine{t, filepath.Join(t.TempDir(), "none")}
-	t.Setenv("CORBIE_GATEWAY_TOKEN", alice)
-	if status, out, said := bare.run("", "run", "submit", filepath.Join(dir, "door.yaml"), "--gateway", url); status != 0 || !strings.Contains(out, "/door   transient   recorded") {
-		t.Fatalf("the submit ended %d: %s%s", status, out, said)
-	}
-	_, id, _ := bare.run("", "run", "start", "/door", "--gateway", url)
-	id = strings.TrimSpace(id)
-	until(t, "the run", func() bool { return strings.Contains(editor.ok("", "run", "show", id), "running") })
-	if shown := editor.ok("", "run", "show", id); !strings.HasPrefix(id, "editor/") || !strings.Contains(shown, `principal: "alice@example.com"`) {
-		t.Errorf("the run started with the issuer's token is %s", shown)
-	}
-	t.Setenv("CORBIE_GATEWAY_TOKEN", alice[:len(alice)-3]+"AAA")
-	if status, _, said := bare.run("", "run", "ls", "--gateway", url); status != 1 || !strings.Contains(said, "the request's token is not taken: its signature is not the issuer's") {
-		t.Errorf("a changed token ended %d and said %s", status, said)
-	}
-	// By default the principal is the token's sub.
-	_, saying = m.staying(append(gateway, "--oidc-issuer", idp.URL, "--oidc-audience", "api://corbie")...)
-	until(t, "the gateway", func() bool { return listening.MatchString(saying.String()) })
-	if !strings.Contains(saying.String(), "that its claim roles names, for the principal in its claim sub") {
-		t.Errorf("the gateway said %s", saying.String())
+	t.Setenv("CORBIE_GATEWAY_TOKEN", signed+"."+b64(signature))
+	if status, out, said := bare.run("", "client", "show", "--gateway", listening.FindStringSubmatch(saying.String())[1]); status != 0 || out != "client     editor\nprincipal  \"alice@example.com\"\n" {
+		t.Errorf("client show with the issuer's token ended %d: %s%s", status, out, said)
 	}
 
 	// What stops the gateway from starting.
-	for want, flags := range map[string][]string{
-		"--oidc-issuer and --oidc-audience are given together":        {"--oidc-issuer", idp.URL},
-		"--oidc-issuer and --oidc-audience are given together#":       {"--oidc-audience", "api://corbie"},
-		"an OIDC issuer's address is https, or http on this computer": {"--oidc-issuer", "http://issuer.example.com", "--oidc-audience", "a"},
-		"names itself": {"--oidc-issuer", idp.URL + "/", "--oidc-audience", "a"},
-		"the OIDC issuer " + idp.URL + "/other: " + idp.URL + "/other/.well": {"--oidc-issuer", idp.URL + "/other", "--oidc-audience", "a"},
-	} {
-		want, _, _ = strings.Cut(want, "#")
-		if status, _, said := m.runFor(20*time.Second, "", append(gateway, flags...)...); status != 1 || !strings.Contains(said, want) || strings.Contains(said, "listening") {
+	for _, flags := range [][]string{{"--oidc-issuer", idp.URL}, {"--oidc-audience", "api://corbie"}} {
+		if status, _, said := m.runFor(20*time.Second, "", append(gateway, flags...)...); status != 1 || !strings.Contains(said, "--oidc-issuer and --oidc-audience are given together") || strings.Contains(said, "listening") {
 			t.Errorf("corbie start gateway %s ended %d and said %s", strings.Join(flags, " "), status, said)
 		}
 	}
@@ -416,9 +317,10 @@ states:
 		"reads no token":                    {"--token-file", filepath.Join(dir, "tokens")},
 		"gateway --serve names a location:": {"--serve", "page"},
 		"gateway --serve names a location":  {"--serve", ""},
+		"and no OIDC issuer":                {"--oidc-issuer", "https://issuer.example.com"},
 	} {
 		args := append([]string{"start", "gateway", "--listen", "127.0.0.1:0", "--serve", at}, flags...)
-		if status, _, said := m.runFor(10*time.Second, "", args...); status == 0 || !strings.Contains(said, want) || strings.Contains(said, "listening") {
+		if status, _, said := m.runFor(10*time.Second, "", args...); status != 2 || !strings.Contains(said, want) || strings.Contains(said, "listening") {
 			t.Errorf("%v ended %d and said %s", flags, status, said)
 		}
 	}

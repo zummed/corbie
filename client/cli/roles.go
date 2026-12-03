@@ -410,9 +410,7 @@ func (e *Env) start(cfg identity.Config, named []item, before func() error) erro
 				return pass(ctx)
 			}, stores)})
 		case "gateway":
-			e.listen, e.tokenFile, e.clients = set.listen, set.tokenFile, set.clients
-			e.oidc, e.site, e.serves = set.oidc, set.serve, set.served
-			gateway, err := e.gateway()
+			gateway, err := e.gateway(set)
 			if err != nil {
 				return err
 			}

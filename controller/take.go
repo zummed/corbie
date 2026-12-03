@@ -72,9 +72,9 @@ const (
 )
 
 // build is one attempt at a step, worked out from the state before, what
-// arrived and the facts read so far.
+// arrived and the facts read so far. It changes nothing in the store.
 type build struct {
-	p    *pass
+	basis
 	id   string
 	def  *machine.Definition
 	st   *run.State
@@ -96,6 +96,13 @@ type build struct {
 	// fromLocation says the run starts from its location's file, which its
 	// first step copies into its record.
 	fromLocation bool
+}
+
+// basis is what every step of a pass is worked out with, beside its facts.
+type basis struct {
+	ctl       *identity.Identity // the controller
+	now       time.Time          // the time of the pass
+	anyRunner bool               // a job is carried out whatever tags it names
 }
 
 // take gives what is waiting for a run to its next step. It reads the run's
@@ -126,7 +133,7 @@ func (p *pass) take(id string, latest *run.Step, waiting []*arrival) (*taken, er
 		return nil, err
 	}
 	for n := 1; ; n++ {
-		t, lacks, err := p.attempt(id, latest, waiting, f)
+		t, lacks, err := attempt(basis{p.c.ID, p.now, p.c.AnyRunner}, id, latest, waiting, f)
 		switch {
 		case err != nil:
 			return nil, err
@@ -175,8 +182,8 @@ func startsAt(id string, waiting []*arrival) []string {
 // attempt works a run's next step out from the facts, and gives what it
 // lacked. A start is taken by itself; a cancel or a passed timeout is acted
 // on first and nothing after it is given to the machine.
-func (p *pass) attempt(id string, latest *run.Step, waiting []*arrival, f *facts) (*taken, *needs, error) {
-	b := &build{p: p, id: id, facts: f, delivery: f.delivery.Step()}
+func attempt(on basis, id string, latest *run.Step, waiting []*arrival, f *facts) (*taken, *needs, error) {
+	b := &build{basis: on, id: id, facts: f, delivery: f.delivery.Step()}
 	var t *taken
 	var err error
 	if latest == nil {
@@ -192,7 +199,7 @@ func (p *pass) attempt(id string, latest *run.Step, waiting []*arrival, f *facts
 
 // next works out the step after the latest.
 func (b *build) next(latest *run.Step, waiting []*arrival) (*taken, error) {
-	p, id := b.p, b.id
+	id := b.id
 	st := latest.State
 	if err := clone(&latest.State, &st); err != nil {
 		return nil, err
@@ -226,7 +233,7 @@ func (b *build) next(latest *run.Step, waiting []*arrival) (*taken, error) {
 		return b.done()
 	}
 	for _, a := range waiting {
-		if at := a.time(); a.good(p.now) && at.After(b.time) {
+		if at := a.time(); a.good(b.now) && at.After(b.time) {
 			b.time = at
 		}
 	}
@@ -326,7 +333,7 @@ func (b *build) ending(a *arrival) (string, endText) {
 	switch {
 	case a.wake && a.what == wakeTimeout && sameTime(b.st.TimeoutAt, a.at):
 		return run.Failed, endText{machine.StatusTimeout, "the run ran past its timeout"}
-	case !a.wake && a.msg.Kind == run.KindCancel && a.good(b.p.now) && b.mayCancel(a):
+	case !a.wake && a.msg.Kind == run.KindCancel && a.good(b.now) && b.mayCancel(a):
 		return run.Cancelled, endText{machine.StatusCancelled, "cancelled"}
 	}
 	return "", endText{}
@@ -398,7 +405,7 @@ func (b *build) arrive(a *arrival) error {
 	if a.wake {
 		return b.wake(a)
 	}
-	if !a.good(b.p.now) {
+	if !a.good(b.now) {
 		b.refuse(a, "%s", tooLate(a))
 		return nil
 	}
@@ -648,7 +655,7 @@ func (b *build) renew(job *run.Going) error {
 	case !known:
 		return nil
 	case err != nil:
-		b.breach(nil, b.p.failf("%v", err))
+		b.breach(nil, failf("%v", err))
 		return nil
 	}
 	// A job restarts with the input it was first given, and its hooks run
@@ -673,7 +680,7 @@ func (b *build) settle(job *run.Going, event machine.Event, a *arrival) error {
 		job.Outcome = &event
 		refs, err := b.hooksFor(job, true)
 		if err != nil {
-			event = machine.Event{Name: machine.Failed, From: job.Name, Data: b.p.failf("%v", err).Value()}
+			event = machine.Event{Name: machine.Failed, From: job.Name, Data: failf("%v", err).Value()}
 		} else if len(refs) > 0 {
 			b.use(a)
 			b.record(machine.Event{Name: event.Name, From: job.Full(), Data: event.Data}, a, true)
@@ -733,7 +740,7 @@ func (b *build) unwake(at time.Time, what string) {
 		b.step.Asks = slices.DeleteFunc(b.step.Asks, asked)
 		return
 	}
-	b.step.Used = append(b.step.Used, store.Wake(b.p.ctl, at, b.id, what))
+	b.step.Used = append(b.step.Used, store.Wake(b.ctl.Name, at, b.id, what))
 }
 
 // emit takes a value a job sent up. The n-th value of a name from a job is
@@ -858,7 +865,7 @@ func (b *build) consult() (ignored []int, stepped bool, err error) {
 	case !known:
 		return nil, false, nil
 	case err != nil:
-		b.breach(nil, b.p.failf("%v", err))
+		b.breach(nil, failf("%v", err))
 		return nil, false, nil
 	}
 	read, err := b.readStep(nil, nil)
@@ -985,7 +992,7 @@ func (b *build) readAllow(read *stepOut) {
 // what the machine asked for is taken as any machine's is.
 func (b *build) follow(read *stepOut) (ignored []int, stepped bool, err error) {
 	if read.Failure != "" {
-		b.end(run.Failed, nil, b.p.failf("%s", read.Failure))
+		b.end(run.Failed, nil, failf("%s", read.Failure))
 		return nil, false, nil
 	}
 	b.read, b.st.Inner = read, read.Inner
@@ -1020,7 +1027,7 @@ func (b *build) message(what string) string {
 // apply turns what a machine asked for into what the controller will do.
 func (b *build) apply(requests []machine.Request) error {
 	if b.st.Above.Made && slices.ContainsFunc(requests, addresses) {
-		b.end(run.Failed, nil, b.p.failf("a machine made while running sends only to its parent and its children, calls nothing and runs no command"))
+		b.end(run.Failed, nil, failf("a machine made while running sends only to its parent and its children, calls nothing and runs no command"))
 		return nil
 	}
 	// What each send action, send job and call job of the step needs is
@@ -1191,7 +1198,7 @@ func (b *build) admit(job *run.Going, home *jobHome) (failure *machine.Error, kn
 		// it runs. A machine it starts has its own. A scope that cannot be
 		// filled fails the job before anything is sent.
 		if home.unfilled != "" {
-			return b.p.failf("%s", home.unfilled), true
+			return failf("%s", home.unfilled), true
 		}
 		job.Allow = append(slices.Clone(home.allow), job.Allow...)
 		job.Deny = append(slices.Clone(home.def.Deny), job.Deny...)
@@ -1207,7 +1214,7 @@ func (b *build) admit(job *run.Going, home *jobHome) (failure *machine.Error, kn
 	default:
 		var err error
 		if job.Found, err = found(&job.Job, home.def, home.beside); err != nil {
-			failure = b.p.failf("%v", err)
+			failure = failf("%v", err)
 		}
 	}
 	if !known || failure != nil {
@@ -1218,11 +1225,11 @@ func (b *build) admit(job *run.Going, home *jobHome) (failure *machine.Error, kn
 	case !known:
 		return nil, false
 	case bad != nil:
-		return b.p.failf("%v", bad), true
+		return failf("%v", bad), true
 	case b.def.Jobs > 0 && b.st.JobsStarted > b.def.Jobs:
-		return b.p.failf("job limit reached: this run may start %d jobs", b.def.Jobs), true
+		return failf("job limit reached: this run may start %d jobs", b.def.Jobs), true
 	case job.IsMachine() && b.st.Above.Depth+1 > b.st.Above.MaxDepth:
-		return b.p.failf("depth limit reached: a root may have %d levels of machines below it", b.st.Above.MaxDepth), true
+		return failf("depth limit reached: a root may have %d levels of machines below it", b.st.Above.MaxDepth), true
 	}
 	return nil, true
 }
@@ -1292,7 +1299,7 @@ func (b *build) allowOf(def *machine.Definition, input any, r machine.Run, seed 
 // machine as a result does, as a message the carry-out writes, and the job
 // is not tried again.
 func (b *build) fail(job *run.Going, format string, args ...any) {
-	b.deny(job, b.p.failf(format, args...))
+	b.deny(job, failf(format, args...))
 }
 
 // launch sends a job on its way: a script to a runner, a machine as a
@@ -1339,8 +1346,8 @@ func (b *build) launch(job *run.Going) error {
 // controller's clock when that is later, so a step taken late does not use up
 // its job's time.
 func (b *build) sendTime() time.Time {
-	if b.p.now.After(b.time) {
-		return b.p.now
+	if b.now.After(b.time) {
+		return b.now
 	}
 	return b.time
 }
@@ -1358,7 +1365,7 @@ func (b *build) pick(job *run.Going, runners []identity.Trust) (string, identity
 	location := b.st.Location
 	var at, fit []identity.Card
 	for _, r := range runners {
-		if b.p.c.AnyRunner {
+		if b.anyRunner {
 			at, fit = append(at, r.Card), append(fit, r.Card)
 			continue
 		}
@@ -1524,7 +1531,7 @@ func sortedKeys[V any](m map[string]V) []string {
 // initial works out the first step of a run that has none: a start, by
 // itself. Any other message for the run waits for the step after.
 func (b *build) initial(waiting []*arrival) (*taken, error) {
-	p, id := b.p, b.id
+	id := b.id
 	b.st, b.step = &run.State{}, &run.Step{Number: 1}
 	var start *arrival
 	for _, a := range waiting {
@@ -1553,7 +1560,7 @@ func (b *build) initial(waiting []*arrival) (*taken, error) {
 	}
 	s, above := start.msg.Start, &run.Above{}
 	switch {
-	case !start.good(p.now):
+	case !start.good(b.now):
 		b.refuse(start, "the start came too late: it was good until %s, and the run was never taken up", start.until.Format(time.RFC3339))
 		return &b.out, nil
 	case start.kind == identity.Client && (start.sender != store.RunClient(id) || s.Above != nil):
@@ -1688,7 +1695,7 @@ func (b *build) first(s *run.Start, start *arrival) (refused bool, err error) {
 	switch {
 	case failure != "":
 		b.tookSend(start, nil, false)
-		b.end(run.Failed, nil, b.p.failf("%s", failure))
+		b.end(run.Failed, nil, failf("%s", failure))
 		return false, nil
 	case read.Failure != "":
 		b.tookSend(start, nil, false)
@@ -1735,7 +1742,7 @@ func (b *build) ownCopy(s *run.Start, start *arrival, call bool) (gone, refused 
 		return false, false
 	case !b.facts.fileGone:
 		b.out.copy = &s.Definition
-		st.Definition = s.Definition.In(store.Blobs(b.p.ctl, b.id))
+		st.Definition = s.Definition.In(store.Blobs(b.ctl.Name, b.id))
 		return false, false
 	case start.kind == identity.Client || call:
 		b.notStarted(start, fmt.Sprintf("the file at %s is no longer in the store", st.Location))
@@ -1772,7 +1779,7 @@ func (b *build) above(def *machine.Definition) {
 	if !st.Above.Made {
 		st.Hooks = def.Hooks
 	}
-	st.Keep = machine.Duration(b.p.keepFor(def, &st.Above))
+	st.Keep = machine.Duration(keepFor(def, &st.Above))
 	st.Above.Approve = append(slices.Clone(st.Above.Approve), def.Approve...)
 }
 
@@ -1875,7 +1882,7 @@ func toList(texts []string) []any {
 
 // keepFor is how long a run is kept after it ends: what its
 // definition says, or a week, and no longer than what started it is kept.
-func (p *pass) keepFor(def *machine.Definition, above *run.Above) time.Duration {
+func keepFor(def *machine.Definition, above *run.Above) time.Duration {
 	keep := time.Duration(machine.DefaultKeep)
 	if def != nil && def.Keep > 0 {
 		keep = time.Duration(def.Keep)

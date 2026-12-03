@@ -78,45 +78,45 @@ func (b *build) commandFor(job *run.Going, in string) (failure *machine.Error, k
 	switch job.Command {
 	case machine.CommandExport, machine.CommandSubmit:
 		if why := noPrefix(value); why != "" {
-			return b.p.failf("input.at: %s", why), true
+			return failf("input.at: %s", why), true
 		}
 		if job.Command == machine.CommandSubmit {
 			input, _ := job.Input.(map[string]any)
 			if _, ok := blob.AsRef(input["tree"]); !ok {
-				return b.p.failf("input.tree: a submit takes the tree that trees.build gave"), true
+				return failf("input.tree: a submit takes the tree that trees.build gave"), true
 			}
 		}
 	case machine.CommandLs:
 		kind = permission.Runs
 		if err := store.CheckLocation(value); err != nil && value != "/" {
-			return b.p.failf("input.at: %q is not a prefix: it is / and the names of directories, as /home", value), true
+			return failf("input.at: %q is not a prefix: it is / and the names of directories, as /home", value), true
 		}
 		input, _ := job.Input.(map[string]any)
 		if limit, has := input["limit"]; has && limit != nil {
 			if n, ok := limit.(float64); !ok || n < 1 || n > MostRuns || n != math.Trunc(n) {
-				return b.p.failf("input.limit: a whole number from 1 to %d", MostRuns), true
+				return failf("input.limit: a whole number from 1 to %d", MostRuns), true
 			}
 		}
 	case machine.CommandShow:
 		kind = permission.Runs
 		id := commandInput(&job.Job, "run")
 		if err := store.CheckRun(id); err != nil {
-			return b.p.failf("input.run: %v", err), true
+			return failf("input.run: %v", err), true
 		}
 		head, known := b.head(id)
 		switch {
 		case !known:
 			return nil, false
 		case head == nil:
-			return b.p.failf("%v", run.ErrNoRun), true
+			return failf("%v", run.ErrNoRun), true
 		case !run.Reads(id, head, client, false):
-			return b.p.failf("%v", run.Others(id)), true
+			return failf("%v", run.Others(id)), true
 		case head.Location == "":
-			return b.p.failf("the run %s is at no location", id), true
+			return failf("the run %s is at no location", id), true
 		}
 		value = head.Location
 	default:
-		return b.p.failf("%q is no command: the commands are %s", job.Command, strings.Join(machine.Commands, ", ")), true
+		return failf("%q is no command: the commands are %s", job.Command, strings.Join(machine.Commands, ", ")), true
 	}
 	// A refusal names the command, as a person who reads it wrote it.
 	refused, known := b.refused(kind, value, layersOf(b.st, &job.Job, in))
@@ -145,7 +145,7 @@ func (b *build) command(job *run.Going) {
 	job.Due = b.sendTime().Add(time.Duration(timeout(job)))
 	job.Wake = b.wakeFor(wakeAnswer, job.Full())
 	b.index++
-	b.ask(run.Ask{Kind: run.AskCommand, Name: job.Full(), Job: &job.Job, At: job.Due, Message: store.JobSubmit(b.p.now, b.id, b.step.Number, b.index)})
+	b.ask(run.Ask{Kind: run.AskCommand, Name: job.Full(), Job: &job.Job, At: job.Due, Message: store.JobSubmit(b.now, b.id, b.step.Number, b.index)})
 	b.ask(run.Ask{Kind: run.AskWake, At: job.Due, What: job.Wake})
 }
 
@@ -233,7 +233,7 @@ func (p *pass) read(id string, step *run.Step, ask *run.Ask) (any, *machine.Erro
 	job := ask.Job
 	reads := p.c.Reads
 	if reads.List == nil || reads.Show == nil {
-		return nil, p.failf("this controller was not given the client's code that shows a run"), nil
+		return nil, failf("this controller was not given the client's code that shows a run"), nil
 	}
 	as := store.RunClient(id)
 	input, _ := job.Input.(map[string]any)
@@ -254,7 +254,7 @@ func (p *pass) read(id string, step *run.Step, ask *run.Ask) (any, *machine.Erro
 		return nil, nil, err
 	}
 	if refused != nil {
-		return nil, p.failf("%v", refused), nil
+		return nil, failf("%v", refused), nil
 	}
 	shown, err := plainValue(found)
 	if err != nil {
@@ -401,7 +401,7 @@ func (p *pass) answerSubmit(a *arrival, r *run.Receipt) error {
 		var failure *machine.Error
 		switch msg := a.msg.Submit; {
 		case !r.Taken:
-			failure = p.failf("%s", r.Refused)
+			failure = failf("%s", r.Refused)
 		case msg.Export:
 			files := map[string]any{}
 			for name, ref := range r.Tree.Files {

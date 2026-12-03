@@ -268,7 +268,7 @@ func (p *pass) process(in *stepIn) (*madeAnswer, *taken, error) {
 		if p.c.StepTime+stepGrace > p.whole {
 			// No call on this host is long enough for it. It fails now and
 			// says so: left alone, it would wait and say nothing.
-			return &madeAnswer{why: p.failf("the step may take %s, and this controller's host gives a call %s less the %s kept for carrying it out: give the host's calls more time",
+			return &madeAnswer{why: failf("the step may take %s, and this controller's host gives a call %s less the %s kept for carrying it out: give the host's calls more time",
 				p.c.StepTime, p.whole.Round(time.Second), stepGrace)}, nil, nil
 		}
 		return nil, &taken{left: true, more: true}, nil
@@ -284,7 +284,7 @@ func (p *pass) process(in *stepIn) (*madeAnswer, *taken, error) {
 	case err != nil:
 		return nil, nil, err
 	case lost:
-		return &madeAnswer{why: p.failf("the step was taken %d times and no answer came: the controller, or the host's call, ended while it ran", stepTries)}, nil, nil
+		return &madeAnswer{why: failf("the step was taken %d times and no answer came: the controller, or the host's call, ended while it ran", stepTries)}, nil, nil
 	case !take:
 		return nil, &taken{left: true}, nil
 	}
@@ -303,44 +303,44 @@ func (b *build) wrong(out *stepOut, size int) *machine.Error {
 	if !stepName(b.st.Machine) {
 		b.st.Machine = ""
 		if len(out.Problems) == 0 {
-			return b.p.failf("the definition gives a name no definition holds")
+			return failf("the definition gives a name no definition holds")
 		}
 	}
 	if _, known := machine.TypeOf(b.st.Type); !known {
 		b.st.Type = ""
 		if len(out.Problems) == 0 {
-			return b.p.failf("the definition gives a type no definition holds")
+			return failf("the definition gives a type no definition holds")
 		}
 	}
 	state := *b.st
 	state.Inner = nil
 	held, err := json.Marshal(&state, json.Deterministic(true))
 	if err != nil {
-		return b.p.failf("%v", err)
+		return failf("%v", err)
 	}
 	if len(held)+size > blob.StepLimit {
-		return b.p.failf("the step would take the state past the %d MiB a step in a process of its own may hold", blob.StepLimit>>20)
+		return failf("the step would take the state past the %d MiB a step in a process of its own may hold", blob.StepLimit>>20)
 	}
 	sends := 0
 	for _, r := range out.Requests {
 		if r.Send != nil {
 			if sends++; sends > maxSends {
-				return b.p.failf("a step taken in a process of its own sends at most %d events", maxSends)
+				return failf("a step taken in a process of its own sends at most %d events", maxSends)
 			}
 		}
 		for _, name := range named(r) {
 			if !stepName(name) {
-				return b.p.failf("the step gave the name %.40q, which no definition holds", name)
+				return failf("the step gave the name %.40q, which no definition holds", name)
 			}
 		}
 		if r.Job != nil && strings.HasSuffix(r.Job.Name, cancelSuffix) {
-			return b.p.failf("the step gave the name %.40q, which no definition holds", r.Job.Name)
+			return failf("the step gave the name %.40q, which no definition holds", r.Job.Name)
 		}
 		if r.Send != nil && r.Send.At != nil && !machine.SendsToAddresses(b.def) {
-			return b.p.failf("the step sent to an address, which no definition of this type can ask for")
+			return failf("the step sent to an address, which no definition of this type can ask for")
 		}
 		if r.End != nil && r.End.Error != nil && !slices.Contains(endings, r.End.Error.Status) {
-			return b.p.failf("the step gave the status %.40q, which is no way to fail", r.End.Error.Status)
+			return failf("the step gave the status %.40q, which is no way to fail", r.End.Error.Status)
 		}
 	}
 	return nil
@@ -382,7 +382,7 @@ func (p *pass) inProcess(in *stepIn) (out *stepOut, size int, why *machine.Error
 	printed := &said{}
 	proc, err := role.Start(p.c.Command, "", printed)
 	if err != nil {
-		return nil, 0, p.failf("the step's process could not be started: %v", err), nil
+		return nil, 0, failf("the step's process could not be started: %v", err), nil
 	}
 	defer proc.Close()
 	passed := make(chan struct{})
@@ -400,11 +400,11 @@ func (p *pass) inProcess(in *stepIn) (out *stepOut, size int, why *machine.Error
 		var data []byte
 		if data, unread = proc.Wire.ReceiveUpTo(blob.StepLimit); unread == nil {
 			if nested(data) > answerDepth {
-				return nil, 0, p.failf("what the step's process said is nested too deep: more than %d", answerDepth), nil
+				return nil, 0, failf("what the step's process said is nested too deep: more than %d", answerDepth), nil
 			}
 			var answer stepOut
 			if err := json.Unmarshal(data, &answer); err != nil {
-				return nil, 0, p.failf("what the step's process said could not be read: %v", err), nil
+				return nil, 0, failf("what the step's process said could not be read: %v", err), nil
 			}
 			return &answer, len(data), nil, nil
 		}
@@ -414,13 +414,13 @@ func (p *pass) inProcess(in *stepIn) (out *stepOut, size int, why *machine.Error
 	case <-p.ctx.Done():
 		return nil, 0, nil, p.ctx.Err()
 	case <-passed:
-		return nil, 0, p.failf("the step took longer than the %s a step in a process of its own may take", p.c.StepTime), nil
+		return nil, 0, failf("the step took longer than the %s a step in a process of its own may take", p.c.StepTime), nil
 	default:
 	}
 	if unread != nil && !errors.Is(unread, io.EOF) && !errors.Is(unread, io.ErrUnexpectedEOF) {
-		return nil, 0, p.failf("what the step's process said could not be read: %v", unread), nil
+		return nil, 0, failf("what the step's process said could not be read: %v", unread), nil
 	}
-	return nil, 0, p.failf("the step's process ended without an answer: %s", printed), nil
+	return nil, 0, failf("the step's process ended without an answer: %s", printed), nil
 }
 
 // nested says how deep a JSON text nests.

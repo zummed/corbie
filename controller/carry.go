@@ -445,14 +445,14 @@ func (p *pass) job(id string, step *run.Step, ask *run.Ask) (*run.Message, ident
 		return nil, none, nil, err
 	}
 	if !runner.Trusted() {
-		return nil, none, p.failf("the runner %q is no longer trusted", ask.Runner), nil
+		return nil, none, failf("the runner %q is no longer trusted", ask.Runner), nil
 	}
 	client, err := p.trusted(store.RunClient(id))
 	if err != nil {
 		return nil, none, nil, err
 	}
 	if client == nil {
-		return nil, none, p.failf("the client %q is not known to the controller", store.RunClient(id)), nil
+		return nil, none, failf("the client %q is not known to the controller", store.RunClient(id)), nil
 	}
 	readers, err := p.readers(id, st)
 	if err != nil {
@@ -491,7 +491,7 @@ func (p *pass) job(id string, step *run.Step, ask *run.Ask) (*run.Message, ident
 		job.Secrets[name] = value
 	}
 	if len(unset) > 0 {
-		return nil, none, p.failf("%s", strings.Join(unset, "; ")), nil
+		return nil, none, failf("%s", strings.Join(unset, "; ")), nil
 	}
 	return &run.Message{Kind: run.KindJob, Run: id, Job: job}, runner.Card, nil, nil
 }

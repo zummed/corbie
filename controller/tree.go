@@ -1037,7 +1037,7 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 		}
 		if running {
 			b.out.rest = nil
-			b.out.due = b.p.now.Add(time.Second)
+			b.out.due = b.now.Add(time.Second)
 			return nil, nil
 		}
 	}
@@ -1077,7 +1077,7 @@ func (b *build) located(start *arrival) (*run.Start, error) {
 // record of the run it names, or why it cannot be read.
 func (b *build) clientInput(s *run.Start) (startInput, bool) {
 	in := s.InputBlob
-	if in.At != store.Blob(b.p.ctl, b.id, path.Base(in.At)) {
+	if in.At != store.Blob(b.ctl.Name, b.id, path.Base(in.At)) {
 		return startInput{why: "a client's start names its input, written in the run's record"}, true
 	}
 	return b.input(in)

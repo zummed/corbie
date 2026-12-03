@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"context"
 	"encoding/json/v2"
 	"reflect"
 	"strings"
@@ -20,11 +19,11 @@ import (
 )
 
 // A bench works out a step of a statechart at /t/bell from facts written by
-// hand. The pass has no store: a step that reads one panics. The run is in
-// its initial state, and its parent sends it ring.
+// hand, with no store. The run is in its initial state, and its parent sends
+// it ring.
 type bench struct {
 	t      *testing.T
-	p      *pass
+	on     basis
 	id     string
 	latest *run.Step
 	ring   *arrival
@@ -37,7 +36,7 @@ func newBench(t *testing.T, src string, files map[string]string) *bench {
 	t.Helper()
 	ctl := benchParty(t, "ctl", identity.Controller)
 	b := &bench{t: t, c1: benchParty(t, "c1", identity.Client),
-		p:  &pass{c: &Controller{ID: ctl}, ctx: context.Background(), now: benchTime, ctl: ctl.Name},
+		on: basis{ctl: ctl, now: benchTime},
 		id: store.RootRun("c1", benchTime, "bell")}
 	def := benchDefinition(t, src, files)
 	parent := store.RootRun("c1", benchTime, "parent")
@@ -97,7 +96,7 @@ func (b *bench) trust(f *facts) {
 // attempt works the step out once.
 func (b *bench) attempt(f *facts) (*run.Step, *needs) {
 	b.t.Helper()
-	t, lacks, err := b.p.attempt(b.id, b.latest, []*arrival{b.ring}, f)
+	t, lacks, err := attempt(b.on, b.id, b.latest, []*arrival{b.ring}, f)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -326,7 +325,7 @@ func Test_controller_made_step_lists_its_input(t *testing.T) {
 // firstStep works the first step of the run out once, from a start.
 func (b *bench) firstStep(start *arrival, f *facts) (*taken, *needs) {
 	b.t.Helper()
-	t, lacks, err := b.p.attempt(b.id, nil, []*arrival{start}, f)
+	t, lacks, err := attempt(b.on, b.id, nil, []*arrival{start}, f)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -335,8 +334,8 @@ func (b *bench) firstStep(start *arrival, f *facts) (*taken, *needs) {
 
 // clientStart is c1's start of the run at /t/bell, with the facts it needs.
 func (b *bench) clientStart() (*arrival, *facts) {
-	in := blob.Ref{At: store.Blob(b.p.ctl, b.id, "input"), Type: "application/json"}
-	start := &arrival{name: store.Message(b.p.ctl, "c1", "0001-start"), kind: identity.Client, sender: "c1", sent: benchTime,
+	in := blob.Ref{At: store.Blob(b.on.ctl.Name, b.id, "input"), Type: "application/json"}
+	start := &arrival{name: store.Message(b.on.ctl.Name, "c1", "0001-start"), kind: identity.Client, sender: "c1", sent: benchTime,
 		msg: &run.Message{Kind: run.KindStart, Run: b.id, Start: &run.Start{Location: "/t/bell", InputBlob: in}}}
 	f := newFacts()
 	f.locations["/t/bell"] = &delivery.Location{Tree: "/t", Client: "c1", Definition: benchRef("bell"), Lifetime: machine.LifetimeTransient}
@@ -348,8 +347,8 @@ func (b *bench) clientStart() (*arrival, *facts) {
 }
 
 // A first step from a location names the copy of the location's file in
-// the run's record, and makes none: the pass has no store. Given that the
-// file is gone, the client's start is refused.
+// the run's record, and makes none. Given that the file is gone, the
+// client's start is refused.
 func Test_controller_first_step_names_the_copy_of_its_location_file(t *testing.T) {
 	b := newBench(t, bell, nil)
 	start, f := b.clientStart()
@@ -357,7 +356,7 @@ func Test_controller_first_step_names_the_copy_of_its_location_file(t *testing.T
 	if !lacks.none() {
 		t.Fatalf("the step lacks %+v", lacks)
 	}
-	copied := blob.Ref{At: store.Blob(b.p.ctl, b.id, "bell"), Type: blob.Definition}
+	copied := blob.Ref{At: store.Blob(b.on.ctl.Name, b.id, "bell"), Type: blob.Definition}
 	if taken.copy == nil || *taken.copy != benchRef("bell") || taken.step.State.Definition != copied {
 		t.Fatalf("the step copies %+v, and runs %+v", taken.copy, taken.step.State.Definition)
 	}
@@ -375,8 +374,8 @@ func Test_controller_first_step_names_the_copy_of_its_location_file(t *testing.T
 // names. Given those, its first step starts the run from them.
 func Test_controller_first_step_lists_what_a_client_start_needs(t *testing.T) {
 	b := newBench(t, bell, nil)
-	in := blob.Ref{At: store.Blob(b.p.ctl, b.id, "input"), Type: "application/json"}
-	start := &arrival{name: store.Message(b.p.ctl, "c1", "0001-start"), kind: identity.Client, sender: "c1", sent: benchTime,
+	in := blob.Ref{At: store.Blob(b.on.ctl.Name, b.id, "input"), Type: "application/json"}
+	start := &arrival{name: store.Message(b.on.ctl.Name, "c1", "0001-start"), kind: identity.Client, sender: "c1", sent: benchTime,
 		msg: &run.Message{Kind: run.KindStart, Run: b.id, Start: &run.Start{Location: "/t/bell", InputBlob: in}}}
 	f := newFacts()
 	f.locations["/t/bell"] = &delivery.Location{Tree: "/t", Client: "c1", Definition: benchRef("bell"), Lifetime: machine.LifetimeTransient}
@@ -396,7 +395,7 @@ func Test_controller_first_step_lists_what_a_client_start_needs(t *testing.T) {
 		t.Fatalf("the step still lacks %+v", lacks)
 	}
 	step, st := taken.step, taken.step.State
-	if st.Status != run.Running || st.Definition != (blob.Ref{At: store.Blob(b.p.ctl, b.id, "bell"), Type: blob.Definition}) || st.Location != "/t/bell" || st.Above.Context != "/home/c1/t" ||
+	if st.Status != run.Running || st.Definition != (blob.Ref{At: store.Blob(b.on.ctl.Name, b.id, "bell"), Type: blob.Definition}) || st.Location != "/t/bell" || st.Above.Context != "/home/c1/t" ||
 		!reflect.DeepEqual(st.Input, map[string]any{"n": 1.0}) || !reflect.DeepEqual(st.Above.Values, map[string]string{"colour": "red"}) {
 		t.Fatalf("the run starts as %+v", st)
 	}

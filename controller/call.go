@@ -207,7 +207,7 @@ func (p *pass) giveAnswer(id string, step *run.Step, ask *run.Ask) error {
 // first step writes the receipt, and its end the result beside it. It
 // writes nothing, and a call done again writes the same start.
 func (b *build) callIn(start *arrival, file *delivery.Location, s *run.Start) error {
-	o := b.p.clientOrigin(start)
+	o := clientOrigin(b.ctl, start)
 	done, known := b.already(start, o.Name)
 	switch {
 	case !known:

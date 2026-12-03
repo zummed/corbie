@@ -189,7 +189,7 @@ func (b *build) refused(kind, value string, layers []permission.Layer) (*machine
 	case !known:
 		return nil, false
 	case client == nil:
-		return b.p.failf("the client %q is not known to the controller", name), true
+		return failf("the client %q is not known to the controller", name), true
 	}
 	if r := overCeiling(client, kind, value); r != nil {
 		return denied(r), true
@@ -227,7 +227,7 @@ func (b *build) sendTo(s *machine.Send) (denied bool, err error) {
 	to, ok := b.locationOf(s.At)
 	if ok {
 		if b.read.Unfilled != "" {
-			b.end(run.Failed, nil, b.p.failf("%s", b.read.Unfilled))
+			b.end(run.Failed, nil, failf("%s", b.read.Unfilled))
 			return true, nil
 		}
 		own := fmt.Sprintf("the definition of %q", b.def.Name)
@@ -275,7 +275,7 @@ func (b *build) deliver(a delivery.Sending) (run.Ask, bool, error) {
 	if !b.addressed([]machine.Address{a.To}) {
 		return run.Ask{}, false, nil
 	}
-	ask, err := delivery.Decide(b.p.c.ID, b.p.now, &b.delivery, a)
+	ask, err := delivery.Decide(b.ctl, b.now, &b.delivery, a)
 	return ask, err == nil, err
 }
 
@@ -359,7 +359,7 @@ func (p *pass) claim(id string, t *taken) (*taken, error) {
 	if err := p.unlink(id, t.step.State.Definition); err != nil {
 		return nil, err
 	}
-	b := &build{p: p, id: id}
+	b := &build{id: id}
 	b.out.rest = t.rest
 	switch {
 	case why != "":
@@ -420,7 +420,7 @@ func (p *pass) sent(a *arrival) delivery.Sent {
 // client's receipt. The client's message is deleted after. A route done
 // again writes nothing more.
 func (p *pass) route(a *arrival) error {
-	o := p.clientOrigin(a)
+	o := clientOrigin(p.c.ID, a)
 	done, err := p.already(a, o.Name)
 	if err == nil && !done {
 		err = p.sendFor(a, o)
@@ -473,17 +473,17 @@ func (p *pass) sendFor(a *arrival, o delivery.Origin) error {
 // it starts is named from the message's sent time and name, and seeded with
 // the controller's secret of the two, so the message delivered again starts
 // the same run with the same seed, and no client can work the seed out.
-func (p *pass) clientOrigin(a *arrival) delivery.Origin {
+func clientOrigin(ctl *identity.Identity, a *arrival) delivery.Origin {
 	base := a.name[strings.LastIndexByte(a.name, '/')+1:]
 	return delivery.Origin{From: machine.Address{Client: a.sender}, Cause: run.Cause{Client: a.sender, Message: base, Principal: a.msg.Principal},
-		Time: a.sent, Name: clientPrefix + a.sender + "." + base, Seed: p.c.ID.Secret([]byte(a.name + "\x00" + a.sent.Format(time.RFC3339Nano)))}
+		Time: a.sent, Name: clientPrefix + a.sender + "." + base, Seed: ctl.Secret([]byte(a.name + "\x00" + a.sent.Format(time.RFC3339Nano)))}
 }
 
 // already says whether a client's send or call was carried out already: a
 // file doneBy names is there. The run takes what was written, whatever has
 // changed since.
 func (p *pass) already(a *arrival, name string) (bool, error) {
-	for _, at := range p.doneBy(a, name) {
+	for _, at := range doneBy(p.ctl, a, name) {
 		_, mark, err := p.store.Read(p.ctx, at)
 		if err != nil || mark != store.None {
 			return mark != store.None, err
@@ -495,7 +495,7 @@ func (p *pass) already(a *arrival, name string) (bool, error) {
 // already says, from the facts, whether a client's call was carried out
 // already, as the pass's already reads it.
 func (b *build) already(a *arrival, name string) (done, known bool) {
-	for _, at := range b.p.doneBy(a, name) {
+	for _, at := range doneBy(b.ctl.Name, a, name) {
 		if done, known := b.isWritten(at); done || !known {
 			return done, known
 		}
@@ -506,8 +506,8 @@ func (b *build) already(a *arrival, name string) (done, known bool) {
 // doneBy names, in the order they are read, the files that say a client's
 // send or call was carried out: its receipt, and the message the controller
 // writes for it under the name given.
-func (p *pass) doneBy(a *arrival, name string) []string {
-	return []string{store.Receipt(p.ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:]), store.Message(p.ctl, p.ctl, name)}
+func doneBy(ctl string, a *arrival, name string) []string {
+	return []string{store.Receipt(ctl, a.sender, a.name[strings.LastIndexByte(a.name, '/')+1:]), store.Message(ctl, ctl, name)}
 }
 
 // overClientCeiling gives a client's send or call to a location its ceiling

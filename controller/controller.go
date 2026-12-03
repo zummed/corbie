@@ -502,6 +502,6 @@ func (p *pass) write(name string, until time.Time, body any, to ...identity.Card
 	return p.store.Write(p.ctx, name, data, store.OnlyIfNew)
 }
 
-func (p *pass) failf(format string, args ...any) *machine.Error {
+func failf(format string, args ...any) *machine.Error {
 	return &machine.Error{Status: machine.StatusError, Error: fmt.Sprintf(format, args...)}
 }

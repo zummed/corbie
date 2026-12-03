@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -562,6 +563,39 @@ func Test_store_served_directory_slow_value_holds_up_no_other_write(t *testing.T
 	}
 	if v, _, _ := f.directory.Read(ctx, "ctl/uploads/cli/a/0"); string(v) != "begun and ended" {
 		t.Errorf("a value sent slowly was written as %q", v)
+	}
+}
+
+// A value whose connection closes before its end is not written: the party
+// says how long the value is, sends less, and ends what it sends.
+func TestServedValueCutOffIsNotWritten(t *testing.T) {
+	f := newServedDirectory(t)
+	f.as(Party{Kind: Client, Name: "cli", Controller: "ctl"})
+	conn, err := tls.Dial("tcp", strings.TrimPrefix(f.address, ServedScheme), &tls.Config{
+		Certificates: []tls.Certificate{certificateOf(t, f.parties["cli"].key)}, InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	const name, sent = "ctl/uploads/cli/a/cut", 2*piece + 10
+	head := fmt.Sprintf("POST /write?how=%s&name=%s HTTP/1.1\r\nHost: served\r\n%s: cli\r\nContent-Length: %d\r\n\r\n",
+		howNew, name, headParty, 2*sent)
+	if _, err := conn.Write(append([]byte(head), make([]byte, sent)...)); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	// The server answers, or closes the connection, once its write ended.
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err == nil {
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			t.Error("a value cut off was answered as written")
+		}
+	}
+	if v, mark, err := f.directory.Read(ctx, name); err != nil || mark != None {
+		t.Fatalf("a value cut off left %d bytes under its name: %v", len(v), err)
 	}
 }
 

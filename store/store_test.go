@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -448,6 +449,28 @@ func TestLongValueIsWrittenAsItIsRead(t *testing.T) {
 				if end := must[[]byte](t)(s.ReadPart(ctx, "l/long", size-3, 10)); string(end) != strings.Repeat(string(rune('a'+i)), 3) {
 					t.Errorf("%s: the value ends %q", how, end)
 				}
+			}
+		})
+	}
+}
+
+// A value cut off before its end is not written: the write fails, and the
+// name holds what it held before.
+func TestValueCutOffIsNotWritten(t *testing.T) {
+	for kind, s := range kinds(t) {
+		t.Run(kind, func(t *testing.T) {
+			must[bool](t)(s.Write(ctx, "l/cut", strings.NewReader("before"), Overwrite))
+			cut := io.MultiReader(io.LimitReader(repeating('a'), 2*piece+10), iotest.ErrReader(io.ErrUnexpectedEOF))
+			if done, err := s.Write(ctx, "l/cut", cut, Overwrite); done || err == nil {
+				t.Fatalf("a value cut off was written: %v, %v", done, err)
+			}
+			// A served directory's server ends the write after its party
+			// has its answer: what it does is in its own test.
+			if kind == "served" {
+				return
+			}
+			if v, _, err := s.Read(ctx, "l/cut"); err != nil || string(v) != "before" {
+				t.Errorf("after a value cut off the name holds %d bytes: %v", len(v), err)
 			}
 		})
 	}

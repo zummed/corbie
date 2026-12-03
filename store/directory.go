@@ -227,8 +227,8 @@ func fill(ctx context.Context, w io.Writer, head []byte, r io.Reader, t *turn) e
 	buf := make([]byte, piece)
 	for {
 		t.give()
-		n, rerr := io.ReadFull(r, buf)
-		if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+		n, rerr := readPiece(r, buf)
+		if rerr != nil && !errors.Is(rerr, io.EOF) {
 			return rerr
 		}
 		if err := t.take(ctx); err != nil {
@@ -241,6 +241,18 @@ func fill(ctx context.Context, w io.Writer, head []byte, r io.Reader, t *turn) e
 			return nil
 		}
 	}
+}
+
+// readPiece fills buf from r, and gives how much it read and the error that
+// stopped it. Only io.EOF is the value's end: io.ReadFull would give a value
+// cut off, which a reader reports as io.ErrUnexpectedEOF, as one that ended.
+func readPiece(r io.Reader, buf []byte) (n int, err error) {
+	for n < len(buf) && err == nil {
+		var read int
+		read, err = r.Read(buf[n:])
+		n += read
+	}
+	return n, err
 }
 
 // place puts the temporary file onto path in the way how says and leaves no

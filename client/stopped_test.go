@@ -12,7 +12,7 @@ import (
 
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/run"
-	"github.com/zummed/corbie/runner"
+	_ "github.com/zummed/corbie/runner"
 )
 
 // stopped runs the first file of a tree at a prefix until nothing can move
@@ -25,7 +25,6 @@ func stopped(t *testing.T, prefix string, files map[string]string, first string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Runner.Command = []string{os.Args[0], runner.JobArg}
 	t.Cleanup(l.Close)
 	tree := &client.Tree{Prefix: prefix}
 	for path, src := range files {

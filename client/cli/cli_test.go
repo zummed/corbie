@@ -15,7 +15,8 @@ import (
 	"github.com/zummed/corbie/client/cli"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/manual"
-	"github.com/zummed/corbie/runner"
+	"github.com/zummed/corbie/role"
+	_ "github.com/zummed/corbie/runner"
 
 	_ "github.com/zummed/corbie/machine/agent"
 	_ "github.com/zummed/corbie/machine/flow"
@@ -24,10 +25,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == runner.JobArg {
-		runner.JobMain()
-		return
-	}
+	role.Main()
 	// No test reads or runs the config of the person running the tests.
 	home, err := os.MkdirTemp("", "corbie-config-home")
 	if err != nil {

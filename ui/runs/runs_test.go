@@ -23,7 +23,8 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/run"
-	"github.com/zummed/corbie/runner"
+	"github.com/zummed/corbie/role"
+	_ "github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 	"github.com/zummed/corbie/ui/drawing"
 	"github.com/zummed/corbie/ui/page"
@@ -36,10 +37,7 @@ import (
 // A test's runs run their jobs in processes of this test binary, as a
 // runner runs them in processes of the corbie binary.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == runner.JobArg {
-		runner.JobMain()
-		return
-	}
+	role.Main()
 	os.Exit(m.Run())
 }
 

@@ -85,8 +85,7 @@ type running struct {
 
 // New makes a runner.
 func New(id *identity.Identity, serves ...Served) *Runner {
-	exe, _ := os.Executable()
-	return &Runner{ID: id, Serves: serves, Jobs: 4, Command: []string{exe, JobArg}, Now: time.Now,
+	return &Runner{ID: id, Serves: serves, Jobs: 4, Command: role.Command("job"), Now: time.Now,
 		running: map[string]*running{}, freed: make(chan struct{}, 1)}
 }
 

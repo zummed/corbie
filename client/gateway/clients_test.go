@@ -12,7 +12,7 @@ import (
 	"github.com/zummed/corbie/client/gateway"
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/permission"
-	"github.com/zummed/corbie/runner"
+	_ "github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 )
 
@@ -29,7 +29,6 @@ func newSeveral(t *testing.T) several {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local.Runner.Command = []string{os.Args[0], runner.JobArg}
 	t.Cleanup(local.Close)
 	return several{t: t, local: local}
 }

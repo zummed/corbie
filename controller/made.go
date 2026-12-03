@@ -31,9 +31,7 @@ import (
 // would be: every name in the store, every runner and every flag follow from
 // it here, as they do for any other machine.
 
-// StepArg, after the argument that makes the binary run one job, makes it
-// read one step.
-const StepArg = "step"
+func init() { role.Register("step", StepMain) }
 
 // The limits of a step's process. A step of a small machine takes about 15
 // ms and 25 MiB.

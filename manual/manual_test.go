@@ -27,7 +27,7 @@ import (
 	"github.com/zummed/corbie/manual"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
-	"github.com/zummed/corbie/runner"
+	"github.com/zummed/corbie/role"
 
 	_ "github.com/zummed/corbie/machine/agent"
 	_ "github.com/zummed/corbie/machine/flow"
@@ -41,10 +41,10 @@ func TestMain(m *testing.M) {
 	if program, ok := programs[filepath.Base(os.Args[0])]; ok {
 		os.Exit(program(os.Args[1:]))
 	}
-	if len(os.Args) > 1 && os.Args[1] == runner.JobArg {
+	if len(os.Args) > 1 && os.Args[1] == role.Arg {
 		inWorld()
 		notingCalls()
-		runner.JobMain()
+		role.Main()
 		return
 	}
 	os.Exit(m.Run())

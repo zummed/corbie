@@ -210,7 +210,7 @@ func Test_runner_long_error_output_does_not_stall_job(t *testing.T) {
 	// starts still runs.
 	w.job(w.ctl, "prints", `return "ran"`, nil)
 	r := w.runner("all")
-	r.Command = []string{os.Args[0], "job-that-prints", "and runs", runner.JobArg}
+	r.Command = []string{os.Args[0], "job-that-prints", "and runs"}
 	pass(t, r)
 	if got := w.results()["prints"]; got == nil || got.Output != "ran" {
 		t.Fatalf("the job whose process printed a great deal: %+v", got)

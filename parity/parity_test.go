@@ -16,7 +16,8 @@ import (
 	"testing"
 
 	"github.com/zummed/corbie/client"
-	"github.com/zummed/corbie/runner"
+	"github.com/zummed/corbie/role"
+	_ "github.com/zummed/corbie/runner"
 
 	_ "github.com/zummed/corbie/machine/agent"
 	_ "github.com/zummed/corbie/machine/flow"
@@ -27,10 +28,7 @@ import (
 // The test binary stands in for the process a runner starts for a job. The
 // secrets of the cases are read from one environment variable.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == runner.JobArg {
-		runner.JobMain()
-		return
-	}
+	role.Main()
 	if err := os.Setenv("CORBIE_PARITY_TOKEN", "not-a-real-token"); err != nil {
 		panic(err)
 	}

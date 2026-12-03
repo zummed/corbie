@@ -12,7 +12,8 @@ import (
 	"github.com/zummed/corbie/client"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
-	"github.com/zummed/corbie/runner"
+	"github.com/zummed/corbie/role"
+	_ "github.com/zummed/corbie/runner"
 	"github.com/zummed/corbie/store"
 
 	_ "github.com/zummed/corbie/machine/agent"
@@ -23,10 +24,7 @@ import (
 
 // The test binary stands in for the process a runner starts for a job.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == runner.JobArg {
-		runner.JobMain()
-		return
-	}
+	role.Main()
 	os.Exit(m.Run())
 }
 
@@ -40,7 +38,6 @@ func local(t *testing.T, ceiling ...string) *client.Local {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Runner.Command = []string{os.Args[0], runner.JobArg}
 	t.Cleanup(l.Close)
 	return l
 }

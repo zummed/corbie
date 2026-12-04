@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func set(layers ...Layer) *Set { return &Set{Layers: layers, Scratch: "/scratch/job"} }
@@ -696,6 +697,33 @@ func TestMatchLocationRefusesWhatTheStoreRefuses(t *testing.T) {
 	}
 	if !MatchLocation("/a/*", "/a/.hidden") {
 		t.Error("a part that starts with a dot is a part")
+	}
+}
+
+// A pattern with many ** is matched against a long location in a moment,
+// and matches what it did.
+func Test_permission_pattern_matched_in_one_pass(t *testing.T) {
+	pattern := strings.Repeat("/**/a", 20) + "/zz"
+	location := strings.Repeat("/a", 40)
+	done := make(chan bool, 1)
+	go func() { done <- MatchLocation(pattern, location) || !MatchLocation(pattern, location+"/zz") }()
+	select {
+	case wrong := <-done:
+		if wrong {
+			t.Error("the pattern matched the wrong locations")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pattern was still being matched after 5 seconds")
+	}
+	for pattern, location := range map[string]string{"/**/b/**/c": "/b/x/c", "/a/**": "/a", "/**": "/", "/**/x*/**": "/q/xy"} {
+		if !MatchLocation(pattern, location) {
+			t.Errorf("%s does not match %s", pattern, location)
+		}
+	}
+	for pattern, location := range map[string]string{"/**/b/c": "/b/x/c", "/a/**/b": "/a", "/**/x": "/x/y"} {
+		if MatchLocation(pattern, location) {
+			t.Errorf("%s matches %s", pattern, location)
+		}
 	}
 }
 

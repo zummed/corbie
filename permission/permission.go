@@ -755,26 +755,30 @@ func matchPart(pattern, name string) bool {
 }
 
 // matchParts matches the parts of a path against a pattern: * stays inside
-// one part, and ** stands for any number of parts.
+// one part, and ** stands for any number of parts. It goes through the
+// parts once, and on a mismatch gives one more part to the last ** seen:
+// trying every split for each ** takes time that grows exponentially.
 func matchParts(pattern, parts []string) bool {
-	for len(pattern) > 0 {
-		if pattern[0] == "**" {
-			if len(pattern) == 1 {
-				return true
-			}
-			for skip := 0; skip <= len(parts); skip++ {
-				if matchParts(pattern[1:], parts[skip:]) {
-					return true
-				}
-			}
+	p, n := 0, 0
+	star, from := -1, 0 // the last ** and the first part it was not given
+	for n < len(parts) {
+		switch {
+		case p < len(pattern) && pattern[p] == "**":
+			star, from = p, n
+			p++
+		case p < len(pattern) && matchPart(pattern[p], parts[n]):
+			p, n = p+1, n+1
+		case star >= 0:
+			from++
+			p, n = star+1, from
+		default:
 			return false
 		}
-		if len(parts) == 0 || !matchPart(pattern[0], parts[0]) {
-			return false
-		}
-		pattern, parts = pattern[1:], parts[1:]
 	}
-	return len(parts) == 0
+	for p < len(pattern) && pattern[p] == "**" {
+		p++
+	}
+	return p == len(pattern)
 }
 
 // matchHost matches a host, with a port if the scope names one: a scope

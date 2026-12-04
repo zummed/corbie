@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -251,11 +250,8 @@ func addressOf(r *client.Run, at string) string {
 		return ""
 	}
 	loc := r.Location
-	switch {
-	case at != "" && strings.HasPrefix(loc, at+"/"):
-		loc = loc[len(at)+1:]
-	case at != "" && loc == at:
-		loc = path.Base(loc)
+	if at != "" {
+		loc = page.NameIn(at, loc)
 	}
 	if r.Key != "" {
 		loc += "#" + r.Key
@@ -378,10 +374,7 @@ func placesOf(runs []*client.Run, facts map[string]fixed, n narrowing, mine stri
 		}
 		p := place{Name: loc, Location: loc, Lifetime: f.lifetime, Href: n.with(func(m *narrowing) { m.At = loc }), Current: n.At == loc}
 		if f.tree != "" {
-			p.Name = strings.TrimPrefix(loc, f.tree+"/")
-			if loc == f.tree {
-				p.Name = path.Base(loc)
-			}
+			p.Name = page.NameIn(f.tree, loc)
 		}
 		switch {
 		case f.lifetime == machine.LifetimeSingleton && f.newest != nil:

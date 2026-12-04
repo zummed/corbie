@@ -17,6 +17,7 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/store"
+	"github.com/zummed/corbie/ui/page"
 )
 
 // A tree is a tree the controller recorded: its prefix, the client that
@@ -53,21 +54,12 @@ func trees(ctx context.Context, s store.Store, ctl *identity.Identity) ([]tree, 
 		}
 		t := tree{Prefix: prefix, Client: r.Client, Directory: r.Directory}
 		for _, at := range sortedKeys(r.Locations) {
-			t.Locations = append(t.Locations, location{At: at, Name: nameIn(prefix, at), Lifetime: r.Locations[at].Lifetime, Hash: r.Locations[at].Hash})
+			t.Locations = append(t.Locations, location{At: at, Name: page.NameIn(prefix, at), Lifetime: r.Locations[at].Lifetime, Hash: r.Locations[at].Hash})
 		}
 		out = append(out, t)
 	}
 	slices.SortFunc(out, func(a, b tree) int { return strings.Compare(a.Prefix, b.Prefix) })
 	return out, nil
-}
-
-// nameIn writes a location from its tree's prefix; a location the prefix
-// names in full keeps its last name.
-func nameIn(prefix, at string) string {
-	if at == prefix {
-		return path.Base(at)
-	}
-	return strings.TrimPrefix(at, strings.TrimSuffix(prefix, "/")+"/")
 }
 
 // A recorded is the machine recorded at a location: its tree's prefix, the

@@ -11,17 +11,18 @@ After 0.51.0
 A Go program that watches a memory store renames `store.Op` to `store.Noted`,
 the type `Memory.Note` is given.
 
-`identity.Take` gives the ceiling and the tags on record for the same key, and
-the address of a controller's store on record for any key.
+A Go program that calls `identity.Take` for a name on record clears in the
+result what it does not keep: the ceiling and the tags on record for the same
+key, and the address of a controller's store on record for any key.
 
 A Go program that writes a message into a controller's inbox itself, and not
 through the `client` package, seals it to the controller with
 `run.Message.Seal`. A message that is not sealed is not taken.
 
-The gateway's 400 answer to a request whose JSON it cannot read names no Go
-type or package, as `the field x is not known`, `the field at is given twice`
-or `it is not JSON at byte 9: unexpected EOF`. A field inside another is named
-as `labels.a`. Change a script that matches on `unknown object member name` or
+The gateway answers 400 to a request whose JSON it cannot read with a text
+such as `the field x is not known`, `the field at is given twice` or `it is
+not JSON at byte 9: unexpected EOF`, and names a field inside another as
+`labels.a`. Change a script that matches on `unknown object member name` or
 `jsontext:`.
 
 An error of the `mcp` plugin quotes up to 400 bytes, with spaces collapsed:

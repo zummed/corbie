@@ -551,6 +551,15 @@ func TestModelServer(t *testing.T) {
 	if len(answers) != 8 {
 		t.Fatalf("eight calls were answered %d times:\n%s", len(answers), out)
 	}
+	// The briefing names the server's version and the directory its
+	// commands run in.
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(answers[0], "This server is corbie ") || !strings.Contains(answers[0], "Commands run in "+here+";") {
+		t.Fatalf("the briefing was %s", answers[0])
+	}
 	if !strings.Contains(answers[1], "corbie test") || strings.Contains(answers[1], "corbie init ") || !strings.Contains(answers[1], "stays until the run ends") {
 		t.Fatalf("the tools were described as %s", answers[1])
 	}

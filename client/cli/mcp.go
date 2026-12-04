@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -36,6 +37,10 @@ func cmdMCP(e *Env, args []string) error {
 	}
 	t := e.table
 	if t.guests, err = e.guests(allow); err != nil {
+		return err
+	}
+	here, err := os.Getwd()
+	if err != nil {
 		return err
 	}
 	type request struct {
@@ -67,7 +72,7 @@ func cmdMCP(e *Env, args []string) error {
 		switch req.Method {
 		case "initialize":
 			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}},
-				"serverInfo": map[string]any{"name": "corbie", "version": version()}, "instructions": t.briefing()}
+				"serverInfo": map[string]any{"name": "corbie", "version": version()}, "instructions": t.briefing(here)}
 		case "tools/list":
 			result = map[string]any{"tools": t.tools(allow)}
 		case "tools/call":
@@ -132,10 +137,10 @@ const briefing = `Corbie runs machines. A machine is a YAML definition of type f
 9. Tell the person what the run printed.`
 
 // briefing is what a model is told when it connects: corbie's briefing,
-// then the page named after each program it may run a command of, if the
-// program has one.
-func (t table) briefing() string {
-	text := briefing
+// the server's version and the directory its commands run in, then the page
+// named after each program it may run a command of, if the program has one.
+func (t table) briefing(here string) string {
+	text := briefing + fmt.Sprintf("\n\nThis server is corbie %s; its manual and commands are that version's. Commands run in %s; give another directory as an absolute path.", version(), here)
 	for _, g := range t.guests {
 		if at := slices.IndexFunc(g.pages, func(p manual.Page) bool { return p.Name == g.name }); at >= 0 {
 			text += "\n\n" + strings.TrimRight(g.pages[at].Text, "\n")

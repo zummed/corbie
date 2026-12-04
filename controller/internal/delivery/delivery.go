@@ -46,9 +46,6 @@ import (
 	"github.com/zummed/corbie/store"
 )
 
-// maxMessage is the largest a message may be: 256 KiB.
-const maxMessage = 256 << 10
-
 // An Env is the controller's store and identity, and its clock for signing.
 type Env struct {
 	Store store.Store
@@ -433,10 +430,10 @@ func seed(o Origin, what, message string) []byte {
 
 // TooLarge says why a message of a size cannot be written, or "".
 func TooLarge(size int) string {
-	if size <= maxMessage {
+	if size <= run.MaxMessage {
 		return ""
 	}
-	return fmt.Sprintf("it is too large: it is %d bytes and a message may be %d; give large values as blobs", size, maxMessage)
+	return fmt.Sprintf("it is too large: it is %d bytes and a message may be %d; give large values as blobs", size, run.MaxMessage)
 }
 
 // A Receiver is a run an event goes to, as the event is checked against it:

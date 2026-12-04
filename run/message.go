@@ -96,6 +96,9 @@ func OpenMessage(data []byte, name string, from identity.Card, me *identity.Iden
 // nothing.
 const MessageLife = 5 * time.Minute
 
+// MaxMessage is the largest a message may be, signed and sealed.
+const MaxMessage = 256 << 10
+
 // A Start starts a run. A client's start names a location, and its input
 // is the blob InputBlob in the run's record; Definition and Input are
 // written by the controller, from the file recorded there and that blob, or

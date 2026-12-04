@@ -359,10 +359,7 @@ func read(job *plugin.Job, from io.Reader, offered []any, send func([]byte)) (*l
 			case ev.Type == "content_block_start" && ev.Block.Type == "tool_use" && l.Parent == "" && strings.HasPrefix(ev.Block.Name, prefix):
 				direct[ev.Index], names[ev.Index] = &strings.Builder{}, strings.TrimPrefix(ev.Block.Name, prefix)
 			case ev.Type == "content_block_start" && ev.Block.Type == "tool_use":
-				if job.Channel == nil {
-					break
-				}
-				if err := job.Channel.Emit("own", map[string]any{"tool": ev.Block.Name}); err != nil {
+				if err := job.Emit("own", map[string]any{"tool": ev.Block.Name}); err != nil {
 					return nil, "", nil, err
 				}
 			case ev.Type == "content_block_delta" && ev.Delta.Type == "text_delta":

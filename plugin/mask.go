@@ -183,6 +183,21 @@ func (t *Told) emit(text string) error {
 	return t.job.Channel.Emit(t.name, text)
 }
 
+// Emit sends a named value up from the job, as Leaving gives it: a text is
+// masked, and so is each text in a map[string]any or a []any, at any depth.
+// A map's keys and a value of any other type go as they are. A job with no
+// channel emits nothing.
+func (j *Job) Emit(name string, data any) error {
+	if j.Channel == nil {
+		return nil
+	}
+	data, err := j.Leaving(data)
+	if err != nil {
+		return err
+	}
+	return j.Channel.Emit(name, data)
+}
+
 // Quote gives a text for an error: masked, its spaces collapsed, and at
 // most 400 bytes of it, from its start or, with end, from its end, cut
 // between characters. It is masked first: a value cut in two is no longer

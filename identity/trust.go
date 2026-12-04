@@ -144,6 +144,15 @@ func (t Trust) HasTags(tags []string) bool {
 	return true
 }
 
+// At gives the prefixes a runner is sent jobs under: "/" where none is
+// kept, as Holds reads none.
+func (t Trust) At() []string {
+	if len(t.Prefixes) == 0 {
+		return []string{"/"}
+	}
+	return t.Prefixes
+}
+
 // Holds says whether one of the prefixes holds the location: whether it is
 // the location or above it. No prefix is "/", which holds every location.
 func Holds(prefixes []string, location string) bool {

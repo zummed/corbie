@@ -113,7 +113,7 @@ A secret may also be used as a key, to sign something or make a keyed hash. What
 
 ## Masking
 
-Corbie searches text a plugin gives back to a script for the values of the job's secrets, as they are and in the usual encodings, and replaces each with its name before the script sees it. It does this once, between plugin and script, for every plugin. A value of one or two characters is not searched for, since it turns up in ordinary text.
+Corbie searches text a plugin gives back to a script for the values of the job's secrets, as they are and in the usual encodings, and replaces each with its name before the script sees it. It does this for every plugin, between plugin and script and on what a plugin emits. A value of one or two characters is not searched for, since it turns up in ordinary text.
 
 - Masking catches accidents, such as a server that echoes a header.
 - Masking does not stop a script that sets out to learn a value from a destination it is allowed to connect to.

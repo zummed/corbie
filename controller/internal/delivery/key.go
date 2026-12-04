@@ -127,7 +127,7 @@ func (w *writer) claim(id string, at slot, start string, replaces []string, repl
 	_, err = store.WriteForward(w.ctx, w.env.Store, name, data, func(there []byte) (bool, error) {
 		file, err := openKey(w.env, there, name, at.name)
 		switch {
-		case altered(err):
+		case Unreadable(err):
 			return false, nil
 		case err != nil:
 			return false, err
@@ -161,17 +161,17 @@ func (w *writer) reserve(id string, at slot, start string, replaces []string, re
 	return err
 }
 
-// key reads a key's file: nil where there is none or it does not check.
+// key reads a key's file: nil where there is none or it cannot be opened.
 func (w *writer) key(name, key string) (*keyFile, store.Mark, error) {
 	file, mark, err := readKey(w.ctx, w.env, name, key)
-	if altered(err) {
+	if Unreadable(err) {
 		err = nil
 	}
 	return file, mark, err
 }
 
 // readKey reads the file of a key, under its name. It gives nil where there
-// is none. A file that does not check gives an error, and its mark.
+// is none. A file that cannot be opened gives an error, and its mark.
 func readKey(ctx context.Context, env Env, name, key string) (*keyFile, store.Mark, error) {
 	data, mark, err := env.Store.Read(ctx, name)
 	if err != nil || mark == store.None {
@@ -204,10 +204,11 @@ func (w *writer) live(file *keyFile) (bool, error) {
 	return waiting != nil, err
 }
 
-// current reads a run's latest step: nil where it has none.
+// current reads a run's latest step: nil where it has none or it cannot be
+// opened.
 func (w *writer) current(id string) (*run.Step, error) {
 	step, err := run.Current(w.ctx, w.env.Store, w.env.ID.Card, w.env.ID, id)
-	if altered(err) {
+	if Unreadable(err) {
 		return nil, nil
 	}
 	return step, err

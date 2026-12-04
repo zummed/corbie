@@ -345,7 +345,7 @@ func (e *emits) write(j *supervised) error {
 		if err != nil {
 			return err
 		}
-		if len(note) > maxResult {
+		if len(note) > run.MaxMessage {
 			return fmt.Errorf("the emitted value %q is %d bytes, too large to send; put large values in a blob", value.Name, len(note))
 		}
 		if err := add(j.ctx, j.s.Store, name, note); err != nil {

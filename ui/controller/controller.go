@@ -89,9 +89,7 @@ func (h *handler) read(ctx context.Context) (view, error) {
 			Tags: t.Tags, Ceiling: t.Ceiling.Allow, Deny: t.Ceiling.Deny, Removed: t.Removed}
 		p.Acts = []string{"ceiling", "remove"}
 		if t.Card.Kind == identity.Runner {
-			if p.At = t.Prefixes; len(p.At) == 0 {
-				p.At = []string{"/"}
-			}
+			p.At = t.At()
 			p.Acts = []string{"tags", "prefixes", "remove"}
 		}
 		if t.Removed {

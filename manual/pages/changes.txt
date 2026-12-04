@@ -6,6 +6,23 @@ compatible before version 1: a file or a command written the old way is
 refused. In each section the entries only a Go program must follow come last,
 under `For a Go program:`.
 
+After 0.53.0
+------------
+
+A `send:`, `at:` or `runs:` entry with a part a location cannot have is
+refused as `"send:/a#b": the part "a#b": a part is not empty, ...`, as a bad
+`receive:` entry is, without `and does not end with /`.
+
+For a Go program:
+
+A Go program that checked a location's parts one at a time with
+`store.CheckLocationPart` calls `store.CheckLocationParts` with the whole
+location or pattern.
+
+A plugin written in Go emits with `job.Emit(name, data)`, which masks each
+secret's value in a text of the data, in place of `job.Channel.Emit`, which
+masks nothing.
+
 After 0.52.0
 ------------
 

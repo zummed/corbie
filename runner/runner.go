@@ -529,7 +529,7 @@ func (r *Runner) answer(ctx context.Context, s Served, w *waiting, result *run.R
 		name := store.Message(s.Controller.Name, r.ID.Name, r.sender.Next(r.Now()))
 		msg := &run.Message{Kind: run.KindResult, Run: job.Run, Result: result}
 		data, err := msg.Seal(r.ID, name, r.Now(), noEnd, s.Controller)
-		if err != nil || len(data) > maxResult {
+		if err != nil || len(data) > run.MaxMessage {
 			return len(data), err
 		}
 		return 0, add(ctx, s.Store, name, data)
@@ -565,9 +565,6 @@ func add(ctx context.Context, s store.Store, name string, value []byte) error {
 // sent. A store that is being stopped and started can lose more than one
 // answer in a row.
 const lostTries = 5
-
-// maxResult is the largest a result's message, or an emitted value's, may be.
-const maxResult = 256 << 10
 
 // sweep removes each mark whose job's due time has passed, allowing for
 // clocks that differ. A mark's name says when that is, so none is read.

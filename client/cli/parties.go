@@ -23,15 +23,15 @@ import (
 	"github.com/zummed/corbie/store"
 )
 
-// ceiling reads a ceiling as it is given on a command line. --ceiling sets
-// its allow list, entries with commas between them; --allow and --deny each
-// add one entry, and with no --ceiling they are added to the ceiling the
-// party has. check is what each list is checked with: a client's ceiling
-// takes at entries, and no other list does.
 // none is what --ceiling and --tags are given to take away what was set.
 const none = "none"
 
-func ceiling(text string, allow, deny []string, has permission.Layer, check func([]string) error) (permission.Layer, error) {
+// ceiling reads a ceiling as it is given on a command line. --ceiling sets
+// its allow list, entries with commas between them; --allow and --deny each
+// add one entry, and with no --ceiling they are added to the ceiling the
+// party had. check is what each list is checked with: a client's ceiling
+// takes at entries, and no other list does.
+func ceiling(text string, allow, deny []string, had permission.Layer, check func([]string) error) (permission.Layer, error) {
 	var set []string
 	for _, entry := range strings.Split(text, ",") {
 		if entry = strings.TrimSpace(entry); entry != "" && text != none {
@@ -50,7 +50,7 @@ func ceiling(text string, allow, deny []string, has permission.Layer, check func
 	// takes it away.
 	layer := permission.Layer{Allow: set}
 	if text == "" {
-		layer = permission.Layer{Allow: has.Allow, Deny: has.Deny}
+		layer = permission.Layer{Allow: had.Allow, Deny: had.Deny}
 	}
 	layer.Allow, layer.Deny = append(layer.Allow, allow...), append(layer.Deny, deny...)
 	return layer, nil

@@ -243,8 +243,7 @@ func keyOf(r *client.Run) string {
 
 // addressOf gives a run's address as the command line writes it: its
 // location, with #key at a keyed location, written from the prefix at. A
-// location the prefix names in full keeps its last name. A child that
-// machine: started has no address of its own.
+// child that machine: started has no address of its own.
 func addressOf(r *client.Run, at string) string {
 	if r.Location == "" || r.Parent != "" {
 		return ""

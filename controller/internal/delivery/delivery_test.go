@@ -724,6 +724,38 @@ func TestSingletonRestartReplacesTheRunThatHasTheKey(t *testing.T) {
 	}
 }
 
+// A start that a key's file names and the controller cannot open is read as
+// none, like one that does not check: the singleton's start waits for no run.
+func TestSingletonStartReadsAStartItCannotOpenAsNone(t *testing.T) {
+	other, err := identity.New("other", identity.Controller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := "c2/20261010T100000.000Z-00000000bb"
+	at, start := store.Key("ctl", "/t/one", ""), store.Message("ctl", "ctl", "s0.one.start")
+	msg := run.Message{Kind: run.KindStart, Run: waiting, Start: &run.Start{Location: "/t/one"}}
+	for _, c := range []struct {
+		sealed string
+		to     []identity.Card
+	}{{"not sealed", nil}, {"sealed to another", []identity.Card{other.Card}}} {
+		env := newEnv(t)
+		data, err := env.ID.Write(start, at0, time.Time{}, msg, c.to...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := env.Store.Write(ctx, start, bytes.NewReader(data), store.Overwrite); err != nil {
+			t.Fatal(err)
+		}
+		put(t, env, at, keyFile{Run: waiting, Start: start})
+		if err := delivery.Start(ctx, env, submitted("submit"), delivery.Singleton{Run: "c2/s1", Location: "/t/one"}); err != nil {
+			t.Fatalf("a start %s: %v", c.sealed, err)
+		}
+		if got := opened(t, env, store.Message("ctl", "ctl", "s1.one.start")).Start.Replaces; len(got) != 0 {
+			t.Errorf("a start %s: the new start waits for %v", c.sealed, got)
+		}
+	}
+}
+
 // fromClient is the sending of the client c3's message of a name, sent at a
 // time, to send an event to an address, as the controller asks it under
 // the name it writes the message.

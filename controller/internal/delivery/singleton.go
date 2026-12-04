@@ -2,8 +2,10 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
@@ -60,7 +62,8 @@ func Start(ctx context.Context, env Env, o Origin, s Singleton) error {
 
 // waits gives the runs a singleton's start waits for where the submit
 // cancelled none: the run a key's file names, where it has the key, and,
-// while that run's own start is waiting, the runs it waits for.
+// while that run's own start is waiting, the runs it waits for. A start that
+// does not check, or that the controller cannot open, is read as none.
 func (w *writer) waits(file *keyFile) ([]string, error) {
 	step, err := w.current(file.Run)
 	if err != nil || step != nil {
@@ -75,7 +78,7 @@ func (w *writer) waits(file *keyFile) ([]string, error) {
 	}
 	msg, _, err := run.OpenMessage(data, file.Start, w.env.ID.Card, w.env.ID)
 	if err != nil {
-		if altered(err) {
+		if altered(err) || errors.Is(err, identity.ErrNotForUs) {
 			return nil, nil
 		}
 		return nil, err

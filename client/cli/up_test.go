@@ -2,6 +2,8 @@ package cli_test
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,7 +100,7 @@ func TestUpStartsNothingWithAProblem(t *testing.T) {
 	if status != 1 || out != "" || !strings.Contains(problem, "bad.yaml\n") || !strings.Contains(problem, "1 of 2 files have problems, and nothing is started") || strings.Contains(problem, "controller ") {
 		t.Fatalf("corbie up with a file that has a problem ended %d and said:\n%s%s", status, out, problem)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".corbie")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, ".corbie")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("it left a config: %v", err)
 	}
 }

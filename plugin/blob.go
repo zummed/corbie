@@ -195,9 +195,9 @@ func (b *Blob) Store(j *Job) (blob.Ref, error) {
 // fileError gives a file system's error the one shape.
 func fileError(err error, path string) error {
 	switch {
-	case os.IsNotExist(err):
+	case errors.Is(err, fs.ErrNotExist):
 		return Errorf(NotFound, "%s is not there", path)
-	case os.IsPermission(err):
+	case errors.Is(err, fs.ErrPermission):
 		return Errorf(NotPermitted, "the system does not let the runner reach %s", path)
 	}
 	var inPath *fs.PathError

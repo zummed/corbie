@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -615,7 +616,7 @@ func Test_runner_scratch_left_by_runner_that_is_gone_removed(t *testing.T) {
 	passCtx, cancel := context.WithCancel(ctx)
 	cancel()
 	_, _ = r.Pass(passCtx)
-	if _, err := os.Stat(left); !os.IsNotExist(err) {
+	if _, err := os.Stat(left); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the directory of a runner that is gone is still there: %v", err)
 	}
 	for _, directory := range []string{live, other} {

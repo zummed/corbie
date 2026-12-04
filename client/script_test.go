@@ -3,7 +3,9 @@ package client_test
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -572,7 +574,7 @@ func TestScratchDirectoryIsMadeAndRemoved(t *testing.T) {
 	if out["read"] != "kept for the job" || !filepath.IsAbs(where) {
 		t.Fatalf("the scratch directory: %v", out)
 	}
-	if _, err := os.Stat(where); !os.IsNotExist(err) {
+	if _, err := os.Stat(where); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the scratch directory %s is still there after the job", where)
 	}
 }

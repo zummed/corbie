@@ -14,6 +14,10 @@ the type `Memory.Note` is given.
 `identity.Take` gives the ceiling and the tags on record for the same key, and
 the address of a controller's store on record for any key.
 
+The gateway's 400 answer to a request it cannot read names the field, as
+`the field x is not known` or `the field at has the wrong type`, and no Go
+type. Change a script that matches on `unknown object member name`.
+
 After 0.50.0
 ------------
 

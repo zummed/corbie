@@ -188,8 +188,11 @@ func Test_client_gateway(t *testing.T) {
 	// A field the gateway does not know is refused, and the answer names
 	// it: in what a start carries, among the parts of its form, and in what
 	// an event carries.
-	if status, _, text := c.upload(part{name: "start", contents: `{"at": "/door", "labels": {"a": "b"}, "ceiling": ["all"]}`}); status != 400 || !strings.Contains(text, "ceiling") {
+	if status, _, text := c.upload(part{name: "start", contents: `{"at": "/door", "labels": {"a": "b"}, "ceiling": ["all"]}`}); status != 400 || !strings.Contains(text, "the field ceiling is not known") || strings.Contains(text, "Go ") {
 		t.Fatalf("an unknown field was answered %d %s", status, text)
+	}
+	if status, _, text := c.upload(part{name: "start", contents: `{"at": 3}`}); status != 400 || !strings.Contains(text, "the field at has the wrong type") {
+		t.Fatalf("a field of the wrong type was answered %d %s", status, text)
 	}
 	if status, _, text := c.upload(part{name: "start", contents: `{"at": "/door"}`}, part{name: "ceiling", contents: "all"}); status != 400 || !strings.Contains(text, `a part named \"ceiling\"`) {
 		t.Fatalf("an unknown part was answered %d %s", status, text)
@@ -245,7 +248,7 @@ func Test_client_gateway(t *testing.T) {
 		stream <- all.String()
 	}()
 	// An event the chart has a rule for: the answer is its receipt.
-	if status, _, text := c.do("POST", "/runs/"+id+"/events", `{"event": "open", "date": {"who": "caller"}}`); status != 400 || !strings.Contains(text, "date") {
+	if status, _, text := c.do("POST", "/runs/"+id+"/events", `{"event": "open", "date": {"who": "caller"}}`); status != 400 || !strings.Contains(text, "the field date is not known") || strings.Contains(text, "Go ") {
 		t.Fatalf("an event with an unknown field was answered %d %s", status, text)
 	}
 	if status, receipt, text := c.do("POST", "/runs/"+id+"/events", `{"event": "open", "data": {"who": "caller"}}`); status != 200 || receipt["taken"] != true || receipt["acted"] != true {

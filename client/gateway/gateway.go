@@ -294,7 +294,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 				var text string
 				if text, err = p.text(); err == nil {
 					if err := json.Unmarshal([]byte(text), &s, json.RejectUnknownMembers(true)); err != nil {
-						fail(w, http.StatusBadRequest, fmt.Errorf("the part start cannot be read: %w", err))
+						fail(w, http.StatusBadRequest, fmt.Errorf("the part start cannot be read: %w", unreadable(err)))
 						return
 					}
 				}
@@ -435,7 +435,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusInternalServerError, err)
 		return
 	} else if err := json.Unmarshal([]byte(text), &s, json.RejectUnknownMembers(true)); err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("the part submit cannot be read: %w", err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("the part submit cannot be read: %w", unreadable(err)))
 		return
 	}
 	if err := store.CheckPrefix(s.At); err != nil {
@@ -714,10 +714,29 @@ func read(w http.ResponseWriter, r *http.Request, into any) bool {
 		err = json.Unmarshal(body, into, json.RejectUnknownMembers(true))
 	}
 	if err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("the request cannot be read: %w", err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("the request cannot be read: %w", unreadable(err)))
 		return false
 	}
 	return true
+}
+
+// unreadable says what in a request's JSON is wrong, by the field's name,
+// where json names the Go type it was read into.
+func unreadable(err error) error {
+	var wrong *json.SemanticError
+	if !errors.As(err, &wrong) {
+		return err
+	}
+	field := strings.TrimPrefix(string(wrong.JSONPointer), "/")
+	switch {
+	case field == "":
+		return errors.New("it is not a JSON object")
+	case errors.Is(wrong.Err, json.ErrUnknownName):
+		return fmt.Errorf("the field %s is not known", field)
+	case wrong.Err != nil:
+		return fmt.Errorf("the field %s: %w", field, wrong.Err)
+	}
+	return fmt.Errorf("the field %s has the wrong type", field)
 }
 
 func reply(w http.ResponseWriter, v any, err error) {

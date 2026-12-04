@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/zummed/corbie/client"
+	"github.com/zummed/corbie/client/internal/wire"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
@@ -47,40 +48,9 @@ type Gateway struct {
 	MaxFiles int64
 }
 
-// start is what the part named start of a request to start a run holds,
-// as JSON: the location and what the start carries. A field the gateway
-// does not know is refused.
-type start struct {
-	At      string            `json:"at"`
-	Input   any               `json:"input,omitzero"`
-	Labels  map[string]string `json:"labels,omitzero"`
-	Allow   []string          `json:"allow,omitzero"`
-	Deny    []string          `json:"deny,omitzero"`
-	Timeout machine.Duration  `json:"timeout,omitzero"`
-	Life    machine.Duration  `json:"life,omitzero"`
-}
-
 // held is how much of an upload is held in memory. The rest waits in
 // temporary files, which go when the request ends.
 const held = 4 << 20
-
-// A cancel, an event and an answer may each say how long the message is
-// good for.
-type cancel struct {
-	Life machine.Duration `json:"life,omitzero"`
-}
-
-type event struct {
-	Event string           `json:"event"`
-	Data  any              `json:"data,omitzero"`
-	Life  machine.Duration `json:"life,omitzero"`
-}
-
-type answer struct {
-	Ticket string           `json:"ticket"`
-	Value  any              `json:"value,omitzero"`
-	Life   machine.Duration `json:"life,omitzero"`
-}
 
 func (g *Gateway) interval() time.Duration {
 	if g.Interval > 0 {
@@ -292,7 +262,7 @@ func partsOf(form *multipart.Form) (map[string]part, error) {
 // A part the gateway does not know is refused, and so is one given twice.
 func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client) {
 	const shape = "a start is JSON, or an upload form (multipart/form-data) whose parts are start and input:<place>"
-	var s start
+	var s wire.Start
 	var st client.Start
 	files := map[string]client.InputFile{}
 	if kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); kind == "application/json" {
@@ -318,7 +288,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 			return
 		}
 		for name, p := range parts {
-			kind, rest, _ := strings.Cut(name, ":")
+			rest, input := strings.CutPrefix(name, wire.InputPart)
 			var err error
 			switch {
 			case name == "start":
@@ -329,7 +299,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 						return
 					}
 				}
-			case kind == "input" && rest != "":
+			case input && rest != "":
 				var contents io.ReadCloser
 				if contents, err = p.open(); err == nil {
 					defer func() { _ = contents.Close() }()
@@ -436,18 +406,6 @@ type ofRun struct {
 
 func (e ofRun) Unwrap() error { return e.error }
 
-// submit is what the part named submit of a request to submit a tree holds,
-// as JSON: the prefix the tree is recorded at, the directory it came from,
-// which its machines read as run.context, for a tree of one file, the file,
-// and whether the submit is forced.
-type submit struct {
-	At        string           `json:"at"`
-	Directory string           `json:"directory,omitzero"`
-	File      string           `json:"file,omitzero"`
-	Force     bool             `json:"force,omitzero"`
-	Life      machine.Duration `json:"life,omitzero"`
-}
-
 // submit records a tree from an upload form. Its parts are:
 //
 //	submit          the prefix and what else a submit carries, as JSON
@@ -473,7 +431,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		fail(w, http.StatusBadRequest, fmt.Errorf("the form has no part named submit; %s", shape))
 		return
 	}
-	var s submit
+	var s wire.Submit
 	if text, err := given.text(); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -512,11 +470,11 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 	}
 	defer func() { _ = root.Close() }()
 	for name, p := range parts {
-		kind, file, _ := strings.Cut(name, ":")
+		file, isFile := strings.CutPrefix(name, wire.FilePart)
 		switch {
 		case name == "submit":
 			continue
-		case kind != "file" || file == "":
+		case !isFile || file == "":
 			fail(w, http.StatusBadRequest, fmt.Errorf("the form has a part named %q; %s", name, shape))
 			return
 		case !local(file):
@@ -584,20 +542,10 @@ func place(root *os.Root, file string, p part) error {
 	return out.Close()
 }
 
-// setting is a set, a remove or a list of the secrets or the values a
-// client may set.
-type setting struct {
-	Op    string           `json:"op"`
-	At    string           `json:"at,omitzero"`
-	Name  string           `json:"name,omitzero"`
-	Value string           `json:"value,omitzero"`
-	Life  machine.Duration `json:"life,omitzero"`
-}
-
 // set sets, removes or lists the client's secrets or values, and answers
 // with the receipt.
 func (g *Gateway) set(w http.ResponseWriter, r *http.Request, c *client.Client, of string) {
-	var s setting
+	var s wire.Setting
 	if !read(w, r, &s) {
 		return
 	}
@@ -617,15 +565,9 @@ func (g *Gateway) set(w http.ResponseWriter, r *http.Request, c *client.Client, 
 	g.receipt(w, r, s.Life, send)
 }
 
-// removed is the prefix of a tree to remove.
-type removed struct {
-	At   string           `json:"at"`
-	Life machine.Duration `json:"life,omitzero"`
-}
-
 // removeTree removes the tree at a prefix, and answers with the receipt.
 func (g *Gateway) removeTree(w http.ResponseWriter, r *http.Request, c *client.Client) {
-	var s removed
+	var s wire.Removed
 	if !read(w, r, &s) {
 		return
 	}
@@ -634,19 +576,10 @@ func (g *Gateway) removeTree(w http.ResponseWriter, r *http.Request, c *client.C
 	})
 }
 
-// sent is an event sent to an address: a location, or a location and a
-// key.
-type sent struct {
-	To    string           `json:"to"`
-	Event string           `json:"event"`
-	Data  any              `json:"data,omitzero"`
-	Life  machine.Duration `json:"life,omitzero"`
-}
-
 // sendTo sends an event to a location, or to a key at one, and answers
 // with the receipt.
 func (g *Gateway) sendTo(w http.ResponseWriter, r *http.Request, c *client.Client) {
-	var s sent
+	var s wire.Send
 	if !read(w, r, &s) {
 		return
 	}
@@ -737,12 +670,12 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 		w.Header().Set("Content-Length", fmt.Sprint(file.Size))
 		_, _ = io.Copy(w, contents)
 	case what == "cancel" && r.Method == http.MethodPost:
-		var stop cancel
+		var stop wire.Cancel
 		if read(w, r, &stop) {
 			g.receipt(w, r, stop.Life, func(life time.Duration) (client.Sent, error) { return c.Cancel(ctx, id, life) })
 		}
 	case what == "events" && r.Method == http.MethodPost:
-		var e event
+		var e wire.Event
 		if read(w, r, &e) {
 			g.receipt(w, r, e.Life, func(life time.Duration) (client.Sent, error) {
 				to, err := c.Address(ctx, id)
@@ -753,7 +686,7 @@ func (g *Gateway) run(w http.ResponseWriter, r *http.Request, c *client.Client, 
 			})
 		}
 	case what == "tickets" && r.Method == http.MethodPost:
-		var a answer
+		var a wire.Answer
 		if read(w, r, &a) {
 			g.receipt(w, r, a.Life, func(life time.Duration) (client.Sent, error) { return c.Reply(ctx, id, a.Ticket, a.Value, life) })
 		}

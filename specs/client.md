@@ -181,7 +181,7 @@ The tree's client starts a transient location with no `send:` entry. Another cli
 - Under the ID it printed, the client is shown only the call's result: the run's status and its output or error, and the result's files.
 - A cancel of that ID is refused, naming the run the call started and its tree's client, which alone cancels it.
 
-A command that sends a message waits for its receipt while a controller may still take the message: for the message's life, five minutes by default or the time given with `--life`, and twice the clock allowance. When no receipt has come after two seconds the command prints one line to standard error, `waiting up to 15m for a controller to take it`, and when none comes at all it fails, saying the message was not taken up.
+A command that sends a message waits for its receipt while a controller may still take the message: for the message's life, five minutes by default or the time given with `--life`, and twice the clock allowance. When no receipt has come after two seconds the command prints one line to standard error, `waiting up to 15m for a controller to take it: is one running?`, and when none comes at all it fails, saying the message was not taken up.
 
 A refused message is printed as `refused:` and the reason, and the command fails. A refusal by a permission adds the layer and the fix, and a refused definition its problems, on the lines below:
 

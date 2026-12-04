@@ -254,7 +254,7 @@ func TestInitRunSubmitStart(t *testing.T) {
 	start()
 	e := <-started
 	id := strings.TrimSpace(e.out)
-	if e.status != 0 || strings.ContainsAny(id, " \n") || !strings.HasPrefix(id, "box-client/") || e.said != "waiting up to 15m for a controller to take it\n" {
+	if e.status != 0 || strings.ContainsAny(id, " \n") || !strings.HasPrefix(id, "box-client/") || e.said != "waiting up to 15m for a controller to take it: is one running?\n" {
 		t.Fatalf("the start ended %d, printed %q and said %q", e.status, e.out, e.said)
 	}
 	if out := m.ok("", "run", "show", id, "--wait", "--json"); !strings.Contains(out, `"status":"done"`) || !strings.Contains(out, "hello directory") {

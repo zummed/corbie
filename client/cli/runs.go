@@ -705,7 +705,7 @@ func (e *Env) waiting(life time.Duration, wait func() error) error {
 		select {
 		case <-got:
 		case <-timer.C:
-			e.Say("waiting up to %s for a controller to take it", short(client.Taking(life)))
+			e.Say("waiting up to %s for a controller to take it: is one running?", short(client.Taking(life)))
 		}
 	}()
 	err := wait()

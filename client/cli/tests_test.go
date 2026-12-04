@@ -174,3 +174,20 @@ func TestAControlCharacterIsPrintedEscaped(t *testing.T) {
 		t.Errorf("corbie test of a script ended %d and printed:\n%q%s", status, out, said)
 	}
 }
+
+// A machine only a test runs, under a directory whose name starts with a
+// dot, runs with the test file's directory as its context, when corbie test
+// is given that directory by a relative path.
+func TestTestOfARelativeDirectory(t *testing.T) {
+	m := machine{t, filepath.Join(t.TempDir(), "config")}
+	dir := files(t, map[string]string{
+		"shop/price.yaml":       "flow: price\nstages:\n  a: { job: ./a.js }\noutput: ${stages.a.output}\n",
+		"shop/a.js":             "return 3",
+		"shop/.test/drive.yaml": "flow: drive\nstages:\n  p: { job: { machine: price.yaml } }\noutput: ${stages.p.output}\n",
+		"shop/drive.test.yaml":  "test: .test/drive.yaml\ncases:\n  one:\n    expect: { output: 3 }\n",
+	})
+	t.Chdir(dir)
+	if out := m.ok("", "test", "shop"); !strings.Contains(out, "1 of 1 cases ok") {
+		t.Errorf("corbie test printed:\n%s", out)
+	}
+}

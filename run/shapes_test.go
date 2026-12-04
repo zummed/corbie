@@ -1,8 +1,10 @@
 package run_test
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -26,7 +28,7 @@ func Test_store_shapes_name_their_version(t *testing.T) {
 		"\n" + paths()
 	golden := filepath.Join("testdata", fmt.Sprintf("shapes-v%d.golden", store.Version))
 	want, err := os.ReadFile(golden)
-	if os.IsNotExist(err) && *update {
+	if errors.Is(err, fs.ErrNotExist) && *update {
 		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
 			t.Fatal(err)
 		}

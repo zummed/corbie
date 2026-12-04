@@ -4,7 +4,7 @@ Corbie gives no warnings about a definition. A definition is refused with its pr
 
 ## Why this is out of scope
 
-The request was a warning for a statechart state whose send job has no `failed:` rule. A send job that is not delivered fails, and a failure no state takes fails the chart (R-statechart-32), as an uncaught exception ends a program. A warning for that would be a special case, and the general form, a job with no `failed:`, would fire on almost every state.
+The request was a warning for a statechart state whose send job has no `failed:` rule. A send job that is not delivered fails, and a failure no state takes fails the chart (R-statechart-32). A warning for that would be a special case, and the general form, a job with no `failed:`, would be printed for almost every state.
 
 `corbie test` already catches the case:
 

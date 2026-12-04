@@ -165,10 +165,11 @@ its own directory as its context, and its files: are named from there.
 A file of a case's or a stand-in's files: is named from the test file's
 directory, and an absolute path fails the case.
 
-A machine only a test runs, such as one that drives the machine tested, goes
+A machine only a test runs, such as one that starts the machine tested, goes
 under a directory whose name starts with `.`, as `.test/drive.yaml`, so it has
-no location. A test file with no `in:` runs it as `test: .test/drive.yaml`. A
-machine the tested one runs is replaced by a stand-in in place of its job.
+no location. A test file with no `in:` runs it as `test: .test/drive.yaml`.
+The usual way to replace a machine the tested one runs is a stand-in in place
+of its job.
 
 The fields of a case:
 

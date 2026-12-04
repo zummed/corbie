@@ -43,7 +43,7 @@ here.
   input                 what the run was started with
   output                the machine's output
   used                  the permissions its jobs used, child runs included
-  step, stepped         the number of its latest step, and when it was taken
+  step, stepped         the number of its latest step, and when it was written
   started, ended        times in UTC
   parent                for a child run, the ID of the run that started it
   location, key         where its machine lives, and its key at a keyed location; a child run has its parent's

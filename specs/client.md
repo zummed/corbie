@@ -144,7 +144,7 @@ $ corbie run show <id> --record
 
 A time Corbie prints is in UTC.
 
-`run ls` prints after each run's step how long ago the controller took it, as `step 4  9d ago`, so a run that has not moved for days shows it. `--json` gives the time as `stepped`.
+`run ls` prints after each run's step how long ago the controller wrote it, as `step 4  9d ago`, so a run that has not moved for days shows it. `--json` gives the time as `stepped`.
 
 Following from a terminal is one flag, `--watch`. It prints what the command prints without it, and keeps going:
 
@@ -470,7 +470,7 @@ $ corbie run start /home/schedules/away --wait
 
 A submit does this, and exits when each run it cancelled has ended and each start has been taken. The controller's start of a singleton is good until it is taken, so the submit waits for it with no limit:
 
-1. It reads every `*.yaml` in the directory and below it, but for directories whose names start with `.` and test files, and writes out and checks each machine.
+1. It reads every `*.yaml` in the directory and below it, but for directories whose names start with `.`, test files and the paths `.corbieignore` lists, and writes out and checks each machine.
 2. It records every file at its location in the store, and removes the locations whose files have gone, cancelling every run there. It sends every file in the directory and below it, but for `.git`, `.corbie` and the paths `.corbieignore` lists, and the store keeps them as the tree's files.
 3. For a changed file, the runs already running at its location do as its `update:` says.
 4. It starts each singleton with no running run, and nothing else.
@@ -976,7 +976,7 @@ corbie run submit house --gateway https://corbie.example.com
 
 `corbie mcp` serves two tools to a model: the manual, and the command line. A command runs with the config the server was started on, and a call that names a config, a store or a gateway is refused. The server needs nothing running and keeps nothing.
 
-The server's briefing to the model names its version and the directory it was started in. Its commands run there, and a relative path is read from there, so a server started before an upgrade, or in another project, says so.
+The server's briefing to the model names its version and the directory it was started in, where its commands run and a relative path is read from. A model is then told when its server was started before an upgrade, or in another project.
 
 ```
 corbie mcp                                        the model may run every command of Corbie's

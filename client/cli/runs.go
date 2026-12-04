@@ -843,6 +843,13 @@ func (e *Env) treeAndDirectory(args []string, made bool) (prefix, dir string, tr
 	if err != nil {
 		return "", "", nil, nil, err
 	}
+	// A file the directory's .corbieignore lists is compared with nothing,
+	// and an export does not write it over the directory's own.
+	listed, err := client.Listed(dir)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	maps.DeleteFunc(tree.Files, func(name string, _ []byte) bool { return listed(name) })
 	held, err = client.DirectoryFiles(dir)
 	return rest[0], dir, tree, held, err
 }

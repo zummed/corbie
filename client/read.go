@@ -50,7 +50,7 @@ type Run struct {
 	State machine.Shown `json:"state,omitzero"`
 
 	Step int `json:"step,omitzero"`
-	// Stepped is when the latest step was taken.
+	// Stepped is when the latest step was written.
 	Stepped time.Time `json:"stepped,omitzero"`
 	Started time.Time `json:"started,omitzero"`
 	Ended   time.Time `json:"ended,omitzero"`

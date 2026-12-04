@@ -677,10 +677,12 @@ func Test_client_corbieignore_lists_what_a_submit_does_not_send(t *testing.T) {
 			t.Fatalf("%s is a machine", m.Path)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".corbieignore"), []byte("ok/\n[a\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.ReadTree(dir, "/ignored"); err == nil || !strings.Contains(err.Error(), ".corbieignore line 2: [a is no pattern") {
-		t.Fatalf("a line that is no pattern: %v", err)
+	for _, line := range []string{"[a", "a//b"} {
+		if err := os.WriteFile(filepath.Join(dir, ".corbieignore"), []byte("ok/\n"+line+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.ReadTree(dir, "/ignored"); err == nil || !strings.Contains(err.Error(), ".corbieignore line 2: "+line+" is no pattern") {
+			t.Fatalf("%s: %v", line, err)
+		}
 	}
 }

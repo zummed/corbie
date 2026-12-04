@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/zummed/corbie/machine"
@@ -129,11 +130,11 @@ func walkTree(dir string, ig ignoreList, each func(rel string, d fs.DirEntry) er
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		left := rel != "." && (!machine.TreeName(d.Name()) || ig.lists(rel, d.IsDir()))
+		passed := rel != "." && (!machine.TreeName(d.Name()) || ig.lists(rel, d.IsDir()))
 		switch {
-		case left && d.IsDir():
+		case passed && d.IsDir():
 			return filepath.SkipDir
-		case left, d.IsDir():
+		case passed, d.IsDir():
 			return nil
 		}
 		return each(rel, d)
@@ -144,8 +145,16 @@ func walkTree(dir string, ig ignoreList, each func(rel string, d fs.DirEntry) er
 // submit of it does not send.
 const ignoreName = ".corbieignore"
 
-// An ignoreList is the patterns of a .corbieignore, each as its line has it.
-type ignoreList []string
+// An ignored is one line of a .corbieignore: a pattern of one name, or of a
+// path from the top where the line holds a / before its end, and whether it
+// names only a directory.
+type ignored struct {
+	pattern       string
+	path, onlyDir bool
+}
+
+// An ignoreList is the lines of a .corbieignore.
+type ignoreList []ignored
 
 // readIgnore reads the .corbieignore at the top of dir, if there is one. A
 // line that is no pattern is an error that names it.
@@ -163,11 +172,13 @@ func readIgnore(dir string) (ignoreList, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		pattern := strings.Trim(line, "/")
-		if _, err := path.Match(pattern, ""); err != nil || pattern == "" {
+		pattern, onlyDir := strings.CutSuffix(line, "/")
+		pattern, fromTop := strings.CutPrefix(pattern, "/")
+		_, err := path.Match(pattern, "")
+		if err != nil || pattern == "" || slices.Contains(strings.Split(pattern, "/"), "") {
 			return nil, fmt.Errorf("%s line %d: %s is no pattern", ignoreName, i+1, line)
 		}
-		ig = append(ig, line)
+		ig = append(ig, ignored{pattern, fromTop || strings.Contains(pattern, "/"), onlyDir})
 	}
 	return ig, nil
 }
@@ -177,22 +188,28 @@ func readIgnore(dir string) (ignoreList, error) {
 func (ig ignoreList) lists(rel string, dir bool) bool {
 	parts := strings.Split(rel, "/")
 	for i := range parts {
-		at, isDir := strings.Join(parts[:i+1], "/"), dir || i < len(parts)-1
+		isDir := dir || i < len(parts)-1
 		for _, line := range ig {
-			pattern, onlyDir := strings.CutSuffix(line, "/")
-			if onlyDir && !isDir {
-				continue
-			}
 			against := parts[i]
-			if strings.Contains(pattern, "/") {
-				pattern, against = strings.TrimPrefix(pattern, "/"), at
+			if line.path {
+				against = strings.Join(parts[:i+1], "/")
 			}
-			if ok, _ := path.Match(pattern, against); ok {
+			if ok, _ := path.Match(line.pattern, against); ok && (isDir || !line.onlyDir) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// Listed gives whether the .corbieignore at the top of dir lists a file, by
+// its path from dir.
+func Listed(dir string) (func(rel string) bool, error) {
+	ig, err := readIgnore(dir)
+	if err != nil {
+		return nil, err
+	}
+	return func(rel string) bool { return ig.lists(rel, false) }, nil
 }
 
 // ReadFile reads the file at rel in the context dir as a tree of its own,

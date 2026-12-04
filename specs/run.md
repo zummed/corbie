@@ -4,7 +4,7 @@ A run is two things in the store: a head, which gives its status, and a record, 
 
 ## The head
 
-The head is a small signed summary that the controller rewrites as the run moves. It says what the run is called and what type of machine it is, whether it is running, done, failed or cancelled, its last step and when it was taken, when it started, which run is its parent, and what it is waiting for: how many jobs on runners, how many timers, and the names of any tickets. It also carries its location, its key at a keyed location, the labels its client gave it at the start, the clients its file's `read:` lists, and its cause: what started it.
+The head is a small signed summary that the controller rewrites as the run moves. It says what the run is called and what type of machine it is, whether it is running, done, failed or cancelled, its last step and when it was written, when it started, which run is its parent, and what it is waiting for: how many jobs on runners, how many timers, and the names of any tickets. It also carries its location, its key at a keyed location, the labels its client gave it at the start, the clients its file's `read:` lists, and its cause: what started it.
 
 The head is sealed to nobody: anyone the store lets read it can read it and can check the controller's signature. It holds nothing the run was given or produced: no input, no output, no error text, no log line, no value of a ticket. These are the exceptions, each chosen knowing it is public:
 

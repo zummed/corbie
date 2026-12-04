@@ -105,6 +105,24 @@ func Test_client_diff_compares_a_tree_with_a_directory(t *testing.T) {
 	if out := m.ok("", "run", "export", "/home", home); strings.Contains(out, "node_modules") {
 		t.Fatalf("the export printed:\n%s", out)
 	}
+	// A file the tree holds from before it was listed is not written over
+	// the directory's own.
+	if err := os.WriteFile(filepath.Join(home, ".env"), []byte("KEY=old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.ok("", "run", "submit", home)
+	for name, text := range map[string]string{".env": "KEY=new", ".corbieignore": "node_modules/\n.env\n"} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out := m.ok("", "run", "export", "/home", home); strings.Contains(out, ".env ") {
+		t.Fatalf("the export printed:\n%s", out)
+	}
+	if got, _ := os.ReadFile(filepath.Join(home, ".env")); string(got) != "KEY=new" {
+		t.Fatalf("the export wrote .env as %q", got)
+	}
+	m.ok("", "run", "submit", home)
 	if err := os.WriteFile(filepath.Join(home, "greet.js"), []byte("return 1"), 0o644); err != nil {
 		t.Fatal(err)
 	}

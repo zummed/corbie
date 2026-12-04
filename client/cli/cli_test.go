@@ -261,7 +261,7 @@ func TestInitRunSubmitStart(t *testing.T) {
 		t.Fatalf("the run ended as %s", out)
 	}
 	// A row of the listing shows how long ago the run's latest step was
-	// taken, and the run's labels.
+	// written, and the run's labels.
 	if out := m.ok("", "run", "ls", "--all", "--label", "team=ops"); !strings.Contains(out, id) || !regexp.MustCompile(`  step \d+  \d+s ago  `).MatchString(out) || !strings.Contains(out, "  labels: team=ops\n") {
 		t.Fatalf("ls printed %s", out)
 	}

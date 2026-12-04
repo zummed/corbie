@@ -379,6 +379,17 @@ A run's own start written again by a carry-out, after the run began, is deleted.
 | a run that has ended | the file is replaced, only-if-unchanged |
 | a run with no step and no start | the file is replaced, only-if-unchanged |
 
+A file that does not check, or that is sealed to another receiver, does not end the pass:
+
+| The file | What the controller reads |
+|---|---|
+| a key's file | no file: no run has the key, and the next run that takes the key replaces it |
+| a location's file | nothing recorded at the location |
+| the latest step of the run a key's file names | a run with no step |
+| the start a key's file names, also one that opens as another kind of message | a start that waits for no run |
+
+Such a key's file counts against `limits: { runs }` for a send to any other key, and not for a send to its own key, which starts the run that replaces it.
+
 An event sent to a key is the first event of its step, since the events of a step after one that ends the machine are not acted on, and this one has to be. An event sent to a run by its ID is taken in such a step and not acted on, as an event with no rule is.
 
 An event sent to a key waits for the next pass while an earlier event from the same sender to the same key is on its way to another run, so no event is taken before one sent ahead of it. An event sent to a run by its ID waits the same way behind an earlier one from the same sender to that location.

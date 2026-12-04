@@ -750,6 +750,22 @@ func TestSingletonStartReadsAStartItCannotOpenAsNone(t *testing.T) {
 	}
 }
 
+// A message that a key's file names as its run's start, and that opens as
+// another kind, is read as none: the singleton's start waits for no run.
+func TestSingletonStartReadsAMessageThatIsNoStartAsNone(t *testing.T) {
+	env := newEnv(t)
+	waiting := "c2/20261010T100000.000Z-00000000bb"
+	at, start := store.Key("ctl", "/t/one", ""), store.Message("ctl", "ctl", "s0.one.start")
+	put(t, env, start, run.Message{Kind: run.KindResult, Run: waiting})
+	put(t, env, at, keyFile{Run: waiting, Start: start})
+	if err := delivery.Start(ctx, env, submitted("submit"), delivery.Singleton{Run: "c2/s1", Location: "/t/one"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := opened(t, env, store.Message("ctl", "ctl", "s1.one.start")).Start.Replaces; len(got) != 0 {
+		t.Errorf("the new start waits for %v", got)
+	}
+}
+
 // fromClient is the sending of the client c3's message of a name, sent at a
 // time, to send an event to an address, as the controller asks it under
 // the name it writes the message.
@@ -1057,6 +1073,49 @@ func TestReadPassesOverFilesItCannotOpen(t *testing.T) {
 	hall := read(t, env, key("/t/hall", "k1")).Places[delivery.Place{At: "/t/hall", Key: "k1"}]
 	if hall == nil || hall.File != nil {
 		t.Fatalf("/t/hall is %+v", hall)
+	}
+}
+
+// A step sealed to another receiver is read as no step, as one that does
+// not check is: a send finds no running run with the key, and another run
+// takes the key.
+func TestAStepItCannotOpenIsReadAsNoStep(t *testing.T) {
+	env := newEnv(t)
+	first, second := "c2/20261010T110000.000Z-00000000aa", "c2/20261010T110000.000Z-00000000bb"
+	room := stored(t, env, first, "statechart: room\ninitial: a\nstates:\n  a: { on: { said: a } }\n")
+	st := run.State{Machine: "room", Status: run.Running, Location: "/t/room", Tree: "/t", Key: "k1", Definition: room}
+	at := store.Key("ctl", "/t/room", "k1")
+	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Definition: room, Lifetime: machine.LifetimeKeyed})
+	put(t, env, at, keyFile{Key: "k1", Run: first, Start: "ctl/inbox/ctl/aa"})
+	sealedTo(t, env, store.Step("ctl", first, 1), run.Step{Number: 1, Time: at0, State: st}, otherCard(t))
+
+	k1 := read(t, env, key("/t/room", "k1")).Places[delivery.Place{At: "/t/room", Key: "k1"}]
+	if k1 == nil || k1.Holder != first || k1.Running != nil || k1.Waiting {
+		t.Fatalf("k1 is %+v", k1)
+	}
+	claim, _ := delivery.Hold(second, &run.State{Lifetime: machine.LifetimeKeyed, Location: "/t/room", Key: "k1"}, "ctl/inbox/ctl/bb", 0)
+	if holder, why, err := delivery.Take(ctx, env, claim); holder != "" || why != "" || err != nil {
+		t.Fatalf("the key goes to %q, %q: %v", holder, why, err)
+	}
+	if got, err := readKey(env, at); err != nil || got == nil || got.Run != second {
+		t.Fatalf("the key's file is %+v: %v", got, err)
+	}
+}
+
+// A key's file that cannot be opened counts against limits: { runs } for a
+// send to another key, and not for a send to its own, which would start the
+// run that replaces it.
+func TestAKeyFileItCannotOpenIsNotCountedAgainstItsOwnKey(t *testing.T) {
+	env := newEnv(t)
+	room := stored(t, env, "c2/20261010T100000.000Z-00000000aa", "statechart: room\ninitial: a\nstates:\n  a: { on: { said: a } }\n")
+	put(t, env, store.LocationFile("ctl", "/t/room"), delivery.Location{Tree: "/t", Client: "c2", Definition: room, Lifetime: machine.LifetimeKeyed, Runs: 1})
+	sealedTo(t, env, store.Key("ctl", "/t/room", "k1"), keyFile{Key: "k1", Run: "c2/20261010T100000.000Z-00000000aa", Start: "ctl/inbox/ctl/m"}, otherCard(t))
+
+	if k1 := read(t, env, key("/t/room", "k1")).Places[delivery.Place{At: "/t/room", Key: "k1"}]; k1 == nil || k1.Holder != "" || k1.Runs != 0 {
+		t.Fatalf("k1 is %+v", k1)
+	}
+	if k2 := read(t, env, key("/t/room", "k2")).Places[delivery.Place{At: "/t/room", Key: "k2"}]; k2 == nil || k2.Runs != 1 {
+		t.Fatalf("k2 is %+v", k2)
 	}
 }
 

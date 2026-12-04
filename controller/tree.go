@@ -969,7 +969,7 @@ func (o otherCase) Error() string {
 // or the file does not check or is sealed to another receiver.
 func (p *pass) readLocated(location string) (*delivery.Location, error) {
 	file, err := delivery.ReadLocation(p.ctx, p.store, p.c.ID, location)
-	if isAltered(err) || errors.Is(err, identity.ErrNotForUs) {
+	if delivery.Unreadable(err) {
 		return nil, nil
 	}
 	return file, err

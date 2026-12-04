@@ -106,22 +106,24 @@ type reader struct {
 
 // place reads what a send to { at } or { at, key } needs: the key's file
 // and the run it names, the location's file and its definition, and, where
-// no run has the key at a location with limits: { runs }, its key files. A
-// send takes the file's word: an event moves on from a run that has ended.
+// no run has the key at a location with limits: { runs }, its key files,
+// less the key's own where it cannot be opened. A send takes the file's
+// word: an event moves on from a run that has ended.
 func (r *reader) place(p Place) (*Target, error) {
 	s, ctl := r.env.Store, r.env.ID
 	t := &Target{}
 	file, _, err := readKey(r.ctx, r.env, store.Key(ctl.Name, p.At, p.Key), p.Key)
-	if err != nil && !unreadable(err) {
+	if err != nil && !Unreadable(err) {
 		return nil, err
 	}
+	passed := err != nil
 	if file != nil {
 		t.Holder = file.Run
 		if t.Running, t.Waiting, err = r.holder(file); err != nil {
 			return nil, err
 		}
 	}
-	if t.File, err = ReadLocation(r.ctx, s, ctl, p.At); err != nil && !unreadable(err) {
+	if t.File, err = ReadLocation(r.ctx, s, ctl, p.At); err != nil && !Unreadable(err) {
 		return nil, err
 	}
 	if t.File == nil {
@@ -132,6 +134,10 @@ func (r *reader) place(p Place) (*Target, error) {
 	}
 	if t.Holder == "" {
 		err = t.count(r.ctx, r.env, p.At)
+		// The key's own file, passed over, is the file the run would replace.
+		if passed && t.Runs > 0 {
+			t.Runs--
+		}
 	}
 	return t, err
 }
@@ -172,15 +178,15 @@ func (r *reader) running(id string) (*Receiver, error) {
 	return r.receiver(id, step)
 }
 
-// step reads a run's latest step: nil where it has none, or the ID is no
-// run's.
+// step reads a run's latest step: nil where it has none or it cannot be
+// opened, or the ID is no run's.
 func (r *reader) step(id string) (*run.Step, error) {
 	if store.CheckRun(id) != nil {
 		return nil, nil
 	}
 	ctl := r.env.ID
 	step, err := run.Current(r.ctx, r.env.Store, ctl.Card, ctl, id)
-	if altered(err) {
+	if Unreadable(err) {
 		return nil, nil
 	}
 	return step, err
@@ -213,6 +219,6 @@ func (r *reader) definition(ref blob.Ref) (*machine.Definition, error) {
 // altered says a file did not check: it is read as no file.
 func altered(err error) bool { return errors.Is(err, identity.ErrAltered) }
 
-// unreadable says a file did not check, or the controller cannot open it:
+// Unreadable says a file did not check, or the controller cannot open it:
 // either is read as no file.
-func unreadable(err error) bool { return altered(err) || errors.Is(err, identity.ErrNotForUs) }
+func Unreadable(err error) bool { return altered(err) || errors.Is(err, identity.ErrNotForUs) }

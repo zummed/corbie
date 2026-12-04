@@ -39,7 +39,7 @@ And these hold everywhere:
 - A requirement says nothing its overview does not. A constraint may state an implementation fact, with its reason and its test. If a behaviour is needed and no overview gives it, the overview changes first, and only after the author agrees.
 - A behaviour change updates its overview and its rules in the same commit as the code.
 - A rule keeps its number. An area's rules take its name as their prefix, a UI area's take `ui-` and its name, and a cut rule's number disappears.
-- A change that a user's definitions, scripts, commands, calls to the gateway or Go programs must follow is added to `manual/pages/changes.txt` in the same commit, under the release it comes after.
+- A change that a user's definitions, scripts, commands, calls to the gateway or Go programs must follow is added to `manual/pages/changes.txt` in the same commit, under the release it comes after. An entry only a Go program must follow goes last, under `For a Go program:`.
 - The author thinks visually. Worked examples and concrete runs help more than abstract description. Write as the next section says.
 
 ## Writing

@@ -32,6 +32,17 @@ func ask(t *testing.T, lines ...string) map[string]any {
 // printing its lines until it is stopped.
 func asking(t *testing.T, hangs bool, lines ...string) map[string]any {
 	t.Helper()
+	dir := program(t, hangs, lines...)
+	job := plugintest.Job(t, "exec:claude", "env:HOME")
+	job.Channel = home()
+	return chatting(t, job, dir)
+}
+
+// program gives a directory with a program named claude that reads what
+// it is sent and prints the lines it is given. When hangs is true, it does
+// not end after printing its lines until it is stopped.
+func program(t *testing.T, hangs bool, lines ...string) string {
+	t.Helper()
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no shell on this machine")
 	}
@@ -46,9 +57,14 @@ func asking(t *testing.T, hangs bool, lines ...string) map[string]any {
 	if err := os.WriteFile(filepath.Join(dir, "reply"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	job := plugintest.Job(t, "exec:claude", "env:HOME")
+	return dir
+}
+
+// chatting calls the model, for the job, through the program named claude
+// in dir.
+func chatting(t *testing.T, job *plugin.Job, dir string) map[string]any {
+	t.Helper()
 	job.SearchPath = dir + ":/usr/bin:/bin"
-	job.Channel = home()
 	module, _ := plugin.Find("llm")
 	out, err := module.Calls["chat"].Scripted(job, "llm", "chat", []any{map[string]any{"role": "user", "content": "Say hello."}},
 		plugin.Options{"service": "claude-code", "model": "sonnet",
@@ -418,5 +434,31 @@ func Test_model_program_direct_call_is_the_call(t *testing.T) {
 		if calls, _ := got["calls"].([]any); got["text"] != "My tools are broken." || len(calls) != 0 {
 			t.Errorf("%s gave %v", name, got)
 		}
+	}
+}
+
+func Test_secret_program_tool_name_masked(t *testing.T) {
+	// The model read the key in a shell the program ran for itself, and
+	// writes it as the name of a tool of the program's own.
+	const key = "sk-test-0123456789abcdef"
+	dir := program(t, false,
+		event(`{"type":"message_start","message":{"usage":{}}}`),
+		event(`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"Bash `+key+`"}}`),
+		starts, arriving(`{"text":"Done."}`),
+		`{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"end_turn","structured_output":{"text":"Done."},"usage":{"input_tokens":10,"output_tokens":5}}`)
+	job := plugintest.Job(t, "exec:claude", "env:HOME")
+	job.Secrets = map[string]string{"CLAUDE_KEY": key}
+	channel := home()
+	job.Channel = channel
+	chatting(t, job, dir)
+	var own []any
+	for _, e := range channel.Emitted() {
+		if e.Name == "own" {
+			data, _ := e.Data.(map[string]any)
+			own = append(own, data["tool"])
+		}
+	}
+	if len(own) != 1 || own[0] != "Bash [secret CLAUDE_KEY]" {
+		t.Errorf("the program's own tool was noted as %v", own)
 	}
 }

@@ -177,10 +177,23 @@ func (t *Told) End() error {
 }
 
 func (t *Told) emit(text string) error {
-	if text == "" || t.job.Channel == nil {
+	if text == "" {
 		return nil
 	}
-	return t.job.Channel.Emit(t.name, text)
+	return t.job.Emit(t.name, text)
+}
+
+// Emit sends a named value up from the job, with every text in it
+// masked. A job with no channel emits nothing.
+func (j *Job) Emit(name string, data any) error {
+	if j.Channel == nil {
+		return nil
+	}
+	data, err := j.Leaving(data)
+	if err != nil {
+		return err
+	}
+	return j.Channel.Emit(name, data)
 }
 
 // Quote gives a text for an error: masked, its spaces collapsed, and at

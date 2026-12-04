@@ -72,7 +72,7 @@ Naming a pack
 -------------
 
   github.com/owner/repository/notes            the directory notes of a repository
-  github.com/owner/repository/notes@v0.4.0     at a tag, a branch or a commit
+  github.com/owner/repository/notes@<ref>      at a tag, a branch or a commit
   host/a/b/c.git/notes                         a repository whose address has more than three parts
   ./packs/notes                                a directory on this computer
 
@@ -91,7 +91,7 @@ Reference
 - A starting file you changed is left as it is, and `corbie add` names it.
 - A starting file you removed stays removed.
 - `.packs/<pack>/.pack` records where the pack came from, its commit and its words.
-- A pack added at a tag or a commit stays at it. To move to a newer tag, name each pack of the repository at that tag, as `corbie add github.com/zummed/corbie-packs/bot@v0.10.0 github.com/zummed/corbie-packs/telegram@v0.10.0`.
+- A pack added at a tag or a commit stays at it. To move to a newer tag, name each pack of the repository at that tag, as `corbie add github.com/zummed/corbie-packs/bot@<tag> github.com/zummed/corbie-packs/telegram@<tag>`.
 
   corbie manual a-project      `corbie up` runs the project
   corbie manual a-directory    which files are machines, and a machine's location

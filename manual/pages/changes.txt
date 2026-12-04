@@ -11,6 +11,9 @@ After 0.51.0
 A Go program that watches a memory store renames `store.Op` to `store.Noted`,
 the type `Memory.Note` is given.
 
+`identity.Take` gives the ceiling and the tags on record for the same key, and
+the address of a controller's store on record for any key.
+
 After 0.50.0
 ------------
 

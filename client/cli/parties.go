@@ -56,15 +56,6 @@ func ceiling(text string, allow, deny []string, has permission.Layer, check func
 	return layer, nil
 }
 
-// has gives the ceiling on record for a card: that of the same key under
-// the same name, and nothing of what another key was given.
-func has(old *identity.Trust, card identity.Card) permission.Layer {
-	if old != nil && old.Card.Same(card) {
-		return old.Ceiling
-	}
-	return permission.Layer{}
-}
-
 // prefixes reads the --at flags given for a runner: the prefixes of the
 // runs whose jobs it is sent, or takes. With none given those on record
 // stay, and "/" is every tree, which is kept as no prefix.
@@ -479,20 +470,20 @@ func cmdEnrol(e *Env, args []string) error {
 	if card.Kind == identity.Client {
 		check = permission.CheckCeiling
 	}
-	if trust.Ceiling, err = ceiling(ceilingText, allow, deny, has(old, card), check); err != nil {
+	if trust.Ceiling, err = ceiling(ceilingText, allow, deny, trust.Ceiling, check); err != nil {
 		return err
-	}
-	for _, tag := range strings.Split(tags, ",") {
-		if tag = strings.TrimSpace(tag); tag != "" && tags != none {
-			trust.Tags = append(trust.Tags, tag)
-		}
 	}
 	// With no --tags the tags on record stay, and --tags none takes them
 	// away.
-	limited := ceilingText != "" || len(allow)+len(deny) > 0
-	if tags == "" && old != nil && old.Card.Same(card) {
-		trust.Tags = old.Tags
+	if tags != "" {
+		trust.Tags = nil
+		for _, tag := range strings.Split(tags, ",") {
+			if tag = strings.TrimSpace(tag); tag != "" && tags != none {
+				trust.Tags = append(trust.Tags, tag)
+			}
+		}
 	}
+	limited := ceilingText != "" || len(allow)+len(deny) > 0
 	if card.Kind == identity.Runner && limited {
 		return Mistake("a runner is given tags; its ceiling is the runner's own to set, with corbie runner trust")
 	}
@@ -596,15 +587,14 @@ func cmdTrust(kind identity.Kind) func(e *Env, args []string) error {
 				}
 			}
 		}
-		if trust.Ceiling, err = ceiling(ceilingText, allow, deny, has(old, card), permission.CheckRunnerCeiling); err != nil {
+		if trust.Ceiling, err = ceiling(ceilingText, allow, deny, trust.Ceiling, permission.CheckRunnerCeiling); err != nil {
 			return err
 		}
 		if trust.Prefixes, err = prefixes(at, trust.Prefixes); err != nil {
 			return err
 		}
-		trust.Store = address
-		if address == "" && old != nil {
-			trust.Store = old.Store
+		if address != "" {
+			trust.Store = address
 		}
 		if trust.Store == "" {
 			return Mistake("the address of the controller's store is needed after its card")

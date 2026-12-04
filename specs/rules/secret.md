@@ -124,7 +124,7 @@ The detailed rules behind the [Secrets overview](../secret.md). Requirements are
 
 **C-secret-24** A body with no stated type is searched as text. Servers echo values in bodies they give no type. *Test:* `Test_secret_mask_untyped_body_as_text`
 
-**C-secret-25** The text of an error, of a refusal, and of what a failed job's process printed is searched like any other before it leaves the job, and before any of it is cut. An error from the other side often quotes what it was sent, and a value cut first can be split so that it is no longer found. *Test:* `Test_secret_mask_errors_and_refusals`
+**C-secret-25** The text of an error, of a refusal, and of what a failed job's process printed is searched like any other before it leaves the job, and before any of it is cut. An error from the other side often quotes what it was sent, and a value cut first can be split so that it is no longer found. *Test:* `Test_secret_mask_errors_and_refusals`, `Test_secret_quote_masks_before_it_cuts`, `Test_secret_mcp_program_errors_masked_before_cut`
 
 ## Interfaces
 

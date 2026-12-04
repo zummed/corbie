@@ -340,10 +340,6 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 	if !ok {
 		return nil, nil
 	}
-	v, err := identity.Parse(data)
-	if err != nil || v.By != sender {
-		return nil, nil
-	}
 	card, kind := p.c.ID.Card, identity.Controller
 	if sender != p.ctl {
 		trust, err := p.trusted(sender)
@@ -355,11 +351,8 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 		}
 		card, kind = trust.Card, trust.Card.Kind
 	}
-	if v.Check(card, name) != nil {
-		return nil, nil
-	}
-	var msg run.Message
-	if v.Open(p.c.ID, &msg) != nil || !whole(&msg) {
+	msg, v, err := run.OpenMessage(data, name, card, p.c.ID)
+	if err != nil || !whole(msg) {
 		return nil, nil
 	}
 	// Only the controller names who sent an event.
@@ -373,7 +366,7 @@ func (p *pass) accept(name string, data []byte) (*arrival, error) {
 	if sent.After(p.now) {
 		sent = p.now
 	}
-	a := &arrival{name: name, message: message, msg: &msg, sender: sender, kind: kind, sent: sent, until: v.Until, value: v}
+	a := &arrival{name: name, message: message, msg: msg, sender: sender, kind: kind, sent: sent, until: v.Until, value: v}
 	switch {
 	// A submit, a set and a client's send to an address are for no run.
 	case (msg.Kind == run.KindSubmit || msg.Kind == run.KindSet || kind == identity.Client && msg.Kind == run.KindSend) && msg.Run != "":

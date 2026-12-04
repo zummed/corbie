@@ -341,7 +341,7 @@ func (e *emits) write(j *supervised) error {
 		name := store.Message(ctl.Name, r.ID.Name, r.sender.Next(r.Now()))
 		msg := &run.Message{Kind: run.KindEmit, Run: job.Run,
 			Emit: &run.EmitNote{Job: job.Name, Name: value.Name, Index: e.counts[value.Name], Data: value.Data}}
-		note, err := r.ID.Write(name, r.Now(), noEnd, msg, ctl)
+		note, err := msg.Seal(r.ID, name, r.Now(), noEnd, ctl)
 		if err != nil {
 			return err
 		}

@@ -104,7 +104,7 @@ The names and times come from the latest step of a run the UI's client reads, re
 
 ### Narrowing
 
-The page is narrowed by location prefix, `?at=/home`, and by label, as `--label` narrows `corbie run ls`; a label that `corbie run ls` refuses is answered with the same refusal. A prefix keeps the runs at it and below it: `/home` keeps `/home/rooms/thermostat` and not `/homes/x`. A root or ended run the narrowing leaves is listed with every run under it.
+The page is narrowed by location prefix, `?at=/home`, and by label, as `--label` narrows `corbie run ls`; a label that `corbie run ls` refuses is answered with the same refusal. A prefix keeps the runs at it and below it, as the gateway's `?under=` does: `/home` keeps `/home/rooms/thermostat` and not `/homes/x`, `/` keeps every run, and a `*` matches any part of one name. A root or ended run the narrowing leaves is listed with every run under it.
 
 ### One location
 

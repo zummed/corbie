@@ -15,6 +15,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -223,4 +224,13 @@ func Error(w http.ResponseWriter, status int, text string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = fmt.Fprintln(w, text)
+}
+
+// NameIn writes a location from its tree's prefix; a location the prefix
+// names in full keeps its last name.
+func NameIn(prefix, location string) string {
+	if location == prefix {
+		return path.Base(location)
+	}
+	return strings.TrimPrefix(location, strings.TrimSuffix(prefix, "/")+"/")
 }

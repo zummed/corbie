@@ -84,6 +84,18 @@ func TestLocationThatIsAPathOnDisk(t *testing.T) {
 	}
 }
 
+// run show and run cancel refuse a location that cannot be one, and say
+// why, as run send does.
+func TestLocationThatCannotBeOneRefused(t *testing.T) {
+	m, _ := working(t, "all")
+	for _, command := range []string{"show", "cancel"} {
+		status, out, said := m.run("", "run", command, "/a/../b")
+		if status == 0 || out != "" || !strings.Contains(said, `the part ".."`) || strings.Contains(said, "is running at") {
+			t.Errorf("run %s /a/../b ended %d: %s%s", command, status, out, said)
+		}
+	}
+}
+
 // A submit whose files have problems fails whatever the output's shape, and
 // its JSON gives each problem's text.
 func Test_client_submit_problems_in_json(t *testing.T) {

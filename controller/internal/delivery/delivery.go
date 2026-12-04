@@ -57,6 +57,8 @@ type Env struct {
 	Now time.Time
 	// SideBySide is how many reads are made at once.
 	SideBySide int
+	// Definition reads a stored definition, once in the controller's pass.
+	Definition func(blob.Ref) (*machine.Definition, error)
 }
 
 // An Origin is what asks for a delivery, from which a run it starts is
@@ -296,7 +298,7 @@ func admits(ctl *identity.Identity, now time.Time, r *Receiver, name string, dat
 	if err != nil {
 		return "", err
 	}
-	signed, err := ctl.Write(name, now, time.Time{}, msg(written), ctl.Card)
+	signed, err := msg(written).Seal(ctl, name, now, time.Time{}, ctl.Card)
 	return TooLarge(len(signed)), err
 }
 

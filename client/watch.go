@@ -60,7 +60,8 @@ func (f Filter) Check() error {
 	return nil
 }
 
-func (f Filter) keeps(r *Run) bool {
+// Keeps says whether a run is one the filter gives.
+func (f Filter) Keeps(r *Run) bool {
 	if f.Status != "" && r.Status != f.Status {
 		return false
 	}
@@ -98,7 +99,7 @@ func (a storeAdapter) list(ctx context.Context, filter Filter) ([]*Run, error) {
 	heads, _, _, err := a.c.heads(ctx, filter.finished(), nil)
 	var runs []*Run
 	for _, r := range heads {
-		if filter.keeps(r) {
+		if filter.Keeps(r) {
 			runs = append(runs, r)
 		}
 	}
@@ -281,7 +282,7 @@ func (c *Client) changes(ctx context.Context, filter Filter, w *watched, tell fu
 	w.read = read
 	for _, r := range runs {
 		old, known := w.seen[r.ID]
-		if !known && !filter.keeps(r) {
+		if !known && !filter.Keeps(r) {
 			continue
 		}
 		if !known || old != marks[r.ID] {
@@ -307,7 +308,7 @@ func (c *Client) changes(ctx context.Context, filter Filter, w *watched, tell fu
 			return err
 		}
 		for i, head := range read {
-			if head != nil && c.lists(head) && filter.keeps(runOf(head)) {
+			if head != nil && c.lists(head) && filter.Keeps(runOf(head)) {
 				tell(Update{Run: runOf(head), New: true})
 			}
 			w.ended[unread[i]] = true

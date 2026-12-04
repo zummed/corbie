@@ -381,3 +381,26 @@ func TestSecret(t *testing.T) {
 		t.Fatal("another identity gives the same secret")
 	}
 }
+
+func TestTakeKeepsWhatTheSameKeyWasGiven(t *testing.T) {
+	first, second := party(t, "ctl", Controller), party(t, "ctl", Controller)
+	old := Trust{Card: first.Card, Ceiling: permission.Layer{Allow: []string{"net"}}, Tags: []string{"gpu"},
+		Prefixes: []string{"/ops"}, Store: "s3://corbie-ops"}
+	got, err := Take(&old, first.Card, Controller, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Ceiling.Allow) != 1 || got.Ceiling.Allow[0] != "net" || len(got.Tags) != 1 || got.Tags[0] != "gpu" ||
+		len(got.Prefixes) != 1 || got.Prefixes[0] != "/ops" || got.Store != "s3://corbie-ops" {
+		t.Fatalf("the same key taken again was given %+v", got)
+	}
+	// Another key keeps the store's address and the prefixes, and nothing else.
+	got, err = Take(&old, second.Card, Controller, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Ceiling.Allow) != 0 || len(got.Tags) != 0 ||
+		len(got.Prefixes) != 1 || got.Prefixes[0] != "/ops" || got.Store != "s3://corbie-ops" {
+		t.Fatalf("a replacement was given %+v", got)
+	}
+}

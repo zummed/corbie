@@ -316,8 +316,15 @@ func (c *Client) Submitted(ctx context.Context, done *run.Submitted, interval ti
 // with #key at a keyed one, and that no other run started: the runs a
 // cancel at the address cancels.
 func (c *Client) RunsAt(ctx context.Context, address string) ([]*Run, error) {
-	at, key, _ := strings.Cut(address, "#")
-	runs, err := c.List(ctx, Filter{Location: at, Key: key, Status: run.Running})
+	to, err := locationOf(address)
+	if err != nil {
+		return nil, err
+	}
+	key := ""
+	if to.Key != nil {
+		key = *to.Key
+	}
+	runs, err := c.List(ctx, Filter{Location: to.At, Key: key, Status: run.Running})
 	if err != nil {
 		return nil, err
 	}

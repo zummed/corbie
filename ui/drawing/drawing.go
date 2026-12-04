@@ -323,14 +323,6 @@ func (w *walker) open(at, job string) (string, *Scene) {
 // machine written in place.
 func inPlace(job string) bool { return strings.HasPrefix(job, "in-place-") }
 
-// fileOf gives the file of a value's file and line, as base.yaml:3.
-func fileOf(line string) string {
-	if i := strings.LastIndexByte(line, ':'); i >= 0 {
-		return line[:i]
-	}
-	return line
-}
-
 // describe writes what a card's job is into it: its icon, its lines, a line
 // where it needs approval, where the job names a machine, the link to it,
 // and the job's limits in its tooltip. at is the name a run gives the

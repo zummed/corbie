@@ -360,6 +360,13 @@ func Test_identity_refused_message_removed_from_inbox(t *testing.T) {
 	if _, err := w.owner.Write(ctx, start, bytes.NewReader(data), store.Overwrite); err != nil {
 		t.Fatal(err)
 	}
+	// A job from the controller that is not sealed.
+	unsealed := store.Message("r1", "ctl", store.JobMessage(id, "unsealed"))
+	job := &run.Job{Run: id, Name: "unsealed", Attempt: 1, Due: time.Now().Add(time.Minute)}
+	data, _ = w.ctl.Write(unsealed, time.Now(), job.Due, &run.Message{Kind: run.KindJob, Run: id, Job: job})
+	if _, err := w.owner.Write(ctx, unsealed, bytes.NewReader(data), store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
 	w.job(w.ctl, "good", `return "ran"`, nil) // what comes after is not held up
 	pass(t, w.runner("all"))
 	got := w.results()

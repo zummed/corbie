@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/zummed/corbie/permission"
 )
@@ -235,5 +236,40 @@ func Test_secret_mask_across_pieces(t *testing.T) {
 	}
 	if err := told.End(); !errors.Is(err, lost) {
 		t.Errorf("an end whose emit failed gave %v", err)
+	}
+}
+
+func Test_secret_quote_masks_before_it_cuts(t *testing.T) {
+	const value = "tok-en-1234567890abcdef"
+	j := job(map[string]string{"TOKEN": value})
+	// The value falls across the 400th byte, from either end.
+	for end, text := range map[bool]string{
+		false: strings.Repeat("a", 390) + value + "  and\nmore",
+		true:  "it  said\n" + value + strings.Repeat("b", 390),
+	} {
+		got, name := j.Quote(text, end), map[bool]string{false: "[secret TO", true: "TOKEN]"}[end]
+		if strings.Contains(got, "tok-en") || strings.Contains(got, "abcdef") || !strings.Contains(got, name) || len(got) > 400+len("…") {
+			t.Errorf("quoted from the end %v as %q", end, got)
+		}
+		if strings.Contains(got, "  ") || strings.Contains(got, "\n") {
+			t.Errorf("quoted from the end %v with its spaces: %q", end, got)
+		}
+	}
+	if got := j.Quote("short  text", false); got != "short text" {
+		t.Errorf("a short text was quoted as %q", got)
+	}
+}
+
+func TestQuoteCutsWholeCharacters(t *testing.T) {
+	j := job(nil)
+	// A character of three bytes falls across the 400th byte, from either
+	// end.
+	for end, text := range map[bool]string{
+		false: strings.Repeat("a", 399) + "€" + strings.Repeat("b", 10),
+		true:  strings.Repeat("b", 10) + "€" + strings.Repeat("a", 399),
+	} {
+		if got := j.Quote(text, end); !utf8.ValidString(got) {
+			t.Errorf("quoted from the end %v as %q", end, got)
+		}
 	}
 }

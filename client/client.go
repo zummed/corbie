@@ -494,18 +494,24 @@ func (a storeAdapter) sendTo(ctx context.Context, to machine.Address, event stri
 	return sent, nil
 }
 
+// locationOf reads a location from /, or a location and a key as
+// /location#key, as an address, and checks it.
+func locationOf(text string) (machine.Address, error) {
+	at, key, keyed := strings.Cut(text, "#")
+	to := machine.Address{At: at}
+	if keyed {
+		to.Key = &key
+	}
+	return to, to.Check()
+}
+
 // Address reads the address of a run as a client writes it: a location from
 // /, a location and a key as /location#key, or a run's ID, which is at the
 // location its head names. A run of the client's own is named by its ID
 // alone until it has a head.
 func (c *Client) Address(ctx context.Context, text string) (machine.Address, error) {
 	if strings.HasPrefix(text, "/") {
-		at, key, keyed := strings.Cut(text, "#")
-		to := machine.Address{At: at}
-		if keyed {
-			to.Key = &key
-		}
-		return to, to.Check()
+		return locationOf(text)
 	}
 	if err := store.CheckRun(text); err != nil {
 		return machine.Address{}, fmt.Errorf("%q is neither a location, which starts with /, nor a run's ID", text)
@@ -634,7 +640,7 @@ func (c *Client) send(ctx context.Context, name string, life time.Duration, msg 
 	now := c.Now()
 	at := store.Message(c.ctl(), c.ID.Name, name)
 	msg.Principal = c.Principal
-	data, err := c.ID.Write(at, now, now.Add(good(life)), msg, c.Controller)
+	data, err := msg.Seal(c.ID, at, now, now.Add(good(life)), c.Controller)
 	if err != nil {
 		return err
 	}
@@ -704,11 +710,21 @@ func (a storeAdapter) receipt(ctx context.Context, sent Sent) (*run.Receipt, err
 	return a.c.receipt(ctx, sent.message)
 }
 
-// Wait stays until the controller has answered the message, and gives the
-// receipt of a message it took, or a *Refused. Once no controller may take
-// the message and no receipt has come, it gives ErrNotTaken. It looks again
-// when the store reports a write, and otherwise at the client's Interval.
+// Wait is WaitReceipt, and gives a *Refused for the receipt of a message the
+// controller refused.
 func (s Sent) Wait(ctx context.Context) (*run.Receipt, error) {
+	receipt, err := s.WaitReceipt(ctx)
+	if err == nil && !receipt.Taken {
+		return nil, &Refused{Receipt: receipt}
+	}
+	return receipt, err
+}
+
+// WaitReceipt stays until the controller has answered the message, and gives
+// the receipt, taken or refused. Once no controller may take the message
+// and no receipt has come, it gives ErrNotTaken. It looks again when the
+// store reports a write, and otherwise at the client's Interval.
+func (s Sent) WaitReceipt(ctx context.Context) (*run.Receipt, error) {
 	interval := s.c.Interval
 	if interval <= 0 {
 		interval = time.Second
@@ -721,8 +737,6 @@ func (s Sent) Wait(ctx context.Context) (*run.Receipt, error) {
 		switch {
 		case err != nil:
 			return nil, err
-		case receipt != nil && !receipt.Taken:
-			return nil, &Refused{Receipt: receipt}
 		case receipt != nil:
 			return receipt, nil
 		}

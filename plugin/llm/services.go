@@ -257,7 +257,7 @@ var anthropic = &web{
 	// The answer arrives as a message that is started, blocks of content
 	// that are each started, added to and stopped, and an end that says why
 	// it stopped and what was used.
-	gather: func(whole, event map[string]any) (string, bool, error) {
+	gather: func(job *plugin.Job, whole, event map[string]any) (string, bool, error) {
 		block := func() map[string]any {
 			blocks := list(whole["content"])
 			if i := int(number(event["index"])); i < len(blocks) {
@@ -305,7 +305,7 @@ var anthropic = &web{
 		case "message_stop":
 			return "", true, nil
 		case "error":
-			return "", false, failed(field(event["error"], "message"))
+			return "", false, failed(job, field(event["error"], "message"))
 		}
 		return "", false, nil
 	},
@@ -415,9 +415,9 @@ var openaiChat = &web{
 	// The answer arrives as pieces of one message: its text, and the tools
 	// it asks for, each with its arguments as text a piece at a time. The
 	// piece that says why it stopped is the last of the message.
-	gather: func(whole, event map[string]any) (string, bool, error) {
+	gather: func(job *plugin.Job, whole, event map[string]any) (string, bool, error) {
 		if said := event["error"]; said != nil {
-			return "", false, failed(field(said, "message"))
+			return "", false, failed(job, field(said, "message"))
 		}
 		if usage := event["usage"]; usage != nil {
 			whole["usage"] = usage
@@ -559,7 +559,7 @@ var openaiResponses = &web{
 	},
 	// The answer arrives as its text a piece at a time, and then the whole
 	// of it in the event that says it is complete.
-	gather: func(whole, event map[string]any) (string, bool, error) {
+	gather: func(job *plugin.Job, whole, event map[string]any) (string, bool, error) {
 		switch event["type"] {
 		case "response.output_text.delta":
 			return text(event["delta"]), false, nil
@@ -569,9 +569,9 @@ var openaiResponses = &web{
 			}
 			return "", true, nil
 		case "response.failed":
-			return "", false, failed(field(field(event["response"], "error"), "message"))
+			return "", false, failed(job, field(field(event["response"], "error"), "message"))
 		case "error":
-			return "", false, failed(event["message"])
+			return "", false, failed(job, event["message"])
 		}
 		return "", false, nil
 	},

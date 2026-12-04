@@ -12,6 +12,7 @@ import (
 	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
+	"github.com/zummed/corbie/store"
 )
 
 // The kinds of message.
@@ -61,6 +62,34 @@ type Message struct {
 	Set    *Setting       `json:"set,omitzero"`
 	// Cancel names, for a runner, the job that is cancelled.
 	Cancel string `json:"cancel,omitzero"`
+}
+
+// Seal signs a message for its name and seals it to its one receiver.
+func (m *Message) Seal(id *identity.Identity, name string, now, until time.Time, to identity.Card) ([]byte, error) {
+	return id.Write(name, now, until, m, to)
+}
+
+// OpenMessage checks that a message in me's inbox was signed by from, the
+// sender its name gives, and sealed to me, and opens it.
+func OpenMessage(data []byte, name string, from identity.Card, me *identity.Identity) (*Message, identity.Value, error) {
+	v, err := identity.Parse(data)
+	if err != nil {
+		return nil, v, err
+	}
+	if sender, _, ok := store.MessageOf(me.Name, name); !ok || sender != from.Name {
+		return nil, v, identity.ErrAltered
+	}
+	if err := v.Check(from, name); err != nil {
+		return nil, v, err
+	}
+	if !v.Sealed {
+		return nil, v, identity.ErrNotForUs
+	}
+	var msg Message
+	if err := v.Open(me, &msg); err != nil {
+		return nil, v, err
+	}
+	return &msg, v, nil
 }
 
 // MessageLife is how long a message is good for when its sender says

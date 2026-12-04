@@ -194,7 +194,7 @@ func chat(job *plugin.Job, c *llm.Call) (*llm.Reply, error) {
 	case direct != nil:
 		return direct, nil
 	case result == nil:
-		return nil, plugin.Errorf(plugin.Failed, "%s ended without an answer (%v): %s", Program, waited, tail(job.Mask(errs.Text())))
+		return nil, plugin.Errorf(plugin.Failed, "%s ended without an answer (%v): %s", Program, waited, job.Quote(errs.Text(), true))
 	}
 	// A reply that ran out of room is passed on as that, with what had
 	// arrived of it: the program has no whole answer to give then.
@@ -207,7 +207,7 @@ func chat(job *plugin.Job, c *llm.Call) (*llm.Reply, error) {
 		if why == "" {
 			why = result.Result
 		}
-		return nil, plugin.Errorf(plugin.Refused, "%s gave an error (%s): %s", Program, result.Subtype, tail(why))
+		return nil, plugin.Errorf(plugin.Refused, "%s gave an error (%s): %s", Program, result.Subtype, job.Quote(why, true))
 	}
 	var out struct {
 		Text   string         `json:"text"`
@@ -215,7 +215,7 @@ func chat(job *plugin.Job, c *llm.Call) (*llm.Reply, error) {
 	}
 	if json.Unmarshal(result.Structured, &out) != nil || len(result.Structured) == 0 {
 		if stop != llm.StopLength {
-			return nil, plugin.Errorf(plugin.Refused, "%s gave no answer in the shape it was asked for: %s", Program, tail(result.Result))
+			return nil, plugin.Errorf(plugin.Refused, "%s gave no answer in the shape it was asked for: %s", Program, job.Quote(result.Result, true))
 		}
 		out.Text = arrived
 	}
@@ -472,15 +472,6 @@ func textSoFar(arrived string) string {
 		}
 	}
 	return ""
-}
-
-// tail is the end of what a program said went wrong.
-func tail(text string) string {
-	text = strings.Join(strings.Fields(text), " ")
-	if len(text) > 400 {
-		return "…" + text[len(text)-400:]
-	}
-	return text
 }
 
 // shape is the shape the program is asked to answer in: its text.

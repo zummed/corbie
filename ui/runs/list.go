@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,20 +94,7 @@ func (n narrowing) query() string {
 // keeps says whether a run is one the narrowing leaves: one at the prefix
 // or below it, with every label.
 func (n narrowing) keeps(r *client.Run) bool {
-	if n.At != "" && !under(r.Location, n.At) {
-		return false
-	}
-	for _, l := range n.Labels {
-		if !l.Keeps(r.Labels) {
-			return false
-		}
-	}
-	return true
-}
-
-// under says whether a location is a prefix or below it.
-func under(location, prefix string) bool {
-	return location == prefix || strings.HasPrefix(location, prefix+"/")
+	return client.Filter{Under: n.At, Labels: n.Labels}.Keeps(r)
 }
 
 // listView is the Runs page as it is drawn.
@@ -244,18 +230,14 @@ func keyOf(r *client.Run) string {
 
 // addressOf gives a run's address as the command line writes it: its
 // location, with #key at a keyed location, written from the prefix at. A
-// location the prefix names in full keeps its last name. A child that
-// machine: started has no address of its own.
+// child that machine: started has no address of its own.
 func addressOf(r *client.Run, at string) string {
 	if r.Location == "" || r.Parent != "" {
 		return ""
 	}
 	loc := r.Location
-	switch {
-	case at != "" && strings.HasPrefix(loc, at+"/"):
-		loc = loc[len(at)+1:]
-	case at != "" && loc == at:
-		loc = path.Base(loc)
+	if at != "" {
+		loc = page.NameIn(at, loc)
 	}
 	if r.Key != "" {
 		loc += "#" + r.Key
@@ -378,10 +360,7 @@ func placesOf(runs []*client.Run, facts map[string]fixed, n narrowing, mine stri
 		}
 		p := place{Name: loc, Location: loc, Lifetime: f.lifetime, Href: n.with(func(m *narrowing) { m.At = loc }), Current: n.At == loc}
 		if f.tree != "" {
-			p.Name = strings.TrimPrefix(loc, f.tree+"/")
-			if loc == f.tree {
-				p.Name = path.Base(loc)
-			}
+			p.Name = page.NameIn(f.tree, loc)
 		}
 		switch {
 		case f.lifetime == machine.LifetimeSingleton && f.newest != nil:
@@ -510,7 +489,7 @@ func endOf(step *client.State) string {
 		return ""
 	}
 	e := step.Events[len(step.Events)-1]
-	if from := cmp.Or(senderOf(e.Event), e.From); from != "" {
+	if from := client.SenderOf(e.Event); from != "" {
 		return e.Name + " from " + from
 	}
 	return e.Name

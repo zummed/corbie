@@ -1,6 +1,7 @@
 package drawing
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -12,12 +13,9 @@ import (
 // agentOf gives an agent's model, its tools, each a card, and its hooks.
 // A toolkit is marked by the jobs the run asked for through it.
 func agentOf(def *machine.Definition, a *agent.Agent, run *Run, w *walker) *Agent {
-	out := &Agent{Model: a.Model.Name, Turns: a.Turns, Tools: []Tool{}, Turn: run.latest().Turn}
+	out := &Agent{Model: a.Model.Name, Turns: cmp.Or(a.Turns, agent.DefaultTurns), Tools: []Tool{}, Turn: run.latest().Turn}
 	if out.Model == "" {
 		out.Model = "model"
-	}
-	if out.Turns == 0 {
-		out.Turns = 20
 	}
 	out.Mark = jobMark(run, "turn")
 	out.ModelLine = lineOf(w.lines, "model")

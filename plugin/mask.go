@@ -182,3 +182,26 @@ func (t *Told) emit(text string) error {
 	}
 	return t.job.Channel.Emit(t.name, text)
 }
+
+// Quote gives a text for an error: masked, its spaces collapsed, and at
+// most 400 bytes of it, from its start or, with end, from its end, cut
+// between characters. It is masked first: a value cut in two is no longer
+// found.
+func (j *Job) Quote(text string, end bool) string {
+	text = strings.Join(strings.Fields(j.Mask(text)), " ")
+	if len(text) <= 400 {
+		return text
+	}
+	if end {
+		cut := len(text) - 400
+		for cut < len(text) && !utf8.RuneStart(text[cut]) {
+			cut++
+		}
+		return "…" + text[cut:]
+	}
+	cut := 400
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…"
+}

@@ -54,6 +54,8 @@ The detailed rules behind the [Permissions overview](../permission.md). Requirem
 
 **C-permission-31** No part of a location, or of a pattern of locations, is empty, `.`, `..` or `+` or holds `#`, where it is written, when it is read from a prefix and when it is sent to; a location itself (a tree's prefix, a location sent to, one a secret or value is set at) holds no `*`. `..` would let a location read from one tree's prefix name another tree's, `+` names a location's own entries in the store and `#` separates a key from its location, a prefix holding `*` would make every location read from it a pattern over other trees, and a secret or value set at a location holding `*` would never apply. *Test:* `Test_permission_location_climbs_nowhere`
 
+**C-permission-33** A pattern of paths or locations is matched in one pass over the value's parts, going back only to the last `**` seen, so the work grows with the pattern's parts times the value's. A pattern comes from a definition and from a request to the gateway, and trying every split for each `**` took seconds for a pattern of twelve. *Test:* `Test_permission_pattern_matched_in_one_pass`
+
 **C-permission-10** Everything is allowed in one way, by `all` in a list. No flag or setting does the same. A second way is a second place to look when asking what a job may do. *Test:* `Test_permission_all_only_in_a_list`
 
 ## Layers

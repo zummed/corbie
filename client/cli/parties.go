@@ -23,15 +23,15 @@ import (
 	"github.com/zummed/corbie/store"
 )
 
-// ceiling reads a ceiling as it is given on a command line. --ceiling sets
-// its allow list, entries with commas between them; --allow and --deny each
-// add one entry, and with no --ceiling they are added to the ceiling the
-// party has. check is what each list is checked with: a client's ceiling
-// takes at entries, and no other list does.
 // none is what --ceiling and --tags are given to take away what was set.
 const none = "none"
 
-func ceiling(text string, allow, deny []string, has permission.Layer, check func([]string) error) (permission.Layer, error) {
+// ceiling reads a ceiling as it is given on a command line. --ceiling sets
+// its allow list, entries with commas between them; --allow and --deny each
+// add one entry, and with no --ceiling they are added to the ceiling the
+// party had. check is what each list is checked with: a client's ceiling
+// takes at entries, and no other list does.
+func ceiling(text string, allow, deny []string, had permission.Layer, check func([]string) error) (permission.Layer, error) {
 	var set []string
 	for _, entry := range strings.Split(text, ",") {
 		if entry = strings.TrimSpace(entry); entry != "" && text != none {
@@ -50,19 +50,10 @@ func ceiling(text string, allow, deny []string, has permission.Layer, check func
 	// takes it away.
 	layer := permission.Layer{Allow: set}
 	if text == "" {
-		layer = permission.Layer{Allow: has.Allow, Deny: has.Deny}
+		layer = permission.Layer{Allow: had.Allow, Deny: had.Deny}
 	}
 	layer.Allow, layer.Deny = append(layer.Allow, allow...), append(layer.Deny, deny...)
 	return layer, nil
-}
-
-// has gives the ceiling on record for a card: that of the same key under
-// the same name, and nothing of what another key was given.
-func has(old *identity.Trust, card identity.Card) permission.Layer {
-	if old != nil && old.Card.Same(card) {
-		return old.Ceiling
-	}
-	return permission.Layer{}
 }
 
 // prefixes reads the --at flags given for a runner: the prefixes of the
@@ -479,20 +470,20 @@ func cmdEnrol(e *Env, args []string) error {
 	if card.Kind == identity.Client {
 		check = permission.CheckCeiling
 	}
-	if trust.Ceiling, err = ceiling(ceilingText, allow, deny, has(old, card), check); err != nil {
+	if trust.Ceiling, err = ceiling(ceilingText, allow, deny, trust.Ceiling, check); err != nil {
 		return err
-	}
-	for _, tag := range strings.Split(tags, ",") {
-		if tag = strings.TrimSpace(tag); tag != "" && tags != none {
-			trust.Tags = append(trust.Tags, tag)
-		}
 	}
 	// With no --tags the tags on record stay, and --tags none takes them
 	// away.
-	limited := ceilingText != "" || len(allow)+len(deny) > 0
-	if tags == "" && old != nil && old.Card.Same(card) {
-		trust.Tags = old.Tags
+	if tags != "" {
+		trust.Tags = nil
+		for _, tag := range strings.Split(tags, ",") {
+			if tag = strings.TrimSpace(tag); tag != "" && tags != none {
+				trust.Tags = append(trust.Tags, tag)
+			}
+		}
 	}
+	limited := ceilingText != "" || len(allow)+len(deny) > 0
 	if card.Kind == identity.Runner && limited {
 		return Mistake("a runner is given tags; its ceiling is the runner's own to set, with corbie runner trust")
 	}
@@ -596,15 +587,14 @@ func cmdTrust(kind identity.Kind) func(e *Env, args []string) error {
 				}
 			}
 		}
-		if trust.Ceiling, err = ceiling(ceilingText, allow, deny, has(old, card), permission.CheckRunnerCeiling); err != nil {
+		if trust.Ceiling, err = ceiling(ceilingText, allow, deny, trust.Ceiling, permission.CheckRunnerCeiling); err != nil {
 			return err
 		}
 		if trust.Prefixes, err = prefixes(at, trust.Prefixes); err != nil {
 			return err
 		}
-		trust.Store = address
-		if address == "" && old != nil {
-			trust.Store = old.Store
+		if address != "" {
+			trust.Store = address
 		}
 		if trust.Store == "" {
 			return Mistake("the address of the controller's store is needed after its card")
@@ -1220,7 +1210,7 @@ func (e *Env) sendOwn(ctl *identity.Identity, s store.Store, msg *run.Message) e
 	var sender store.Sender
 	now := time.Now()
 	name := store.Message(ctl.Name, ctl.Name, "owner-"+sender.Next(now))
-	data, err := ctl.Write(name, now, now.Add(24*time.Hour), msg, ctl.Card)
+	data, err := msg.Seal(ctl, name, now, now.Add(24*time.Hour), ctl.Card)
 	if err != nil {
 		return err
 	}

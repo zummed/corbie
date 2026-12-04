@@ -11,6 +11,34 @@ After 0.51.0
 A Go program that watches a memory store renames `store.Op` to `store.Noted`,
 the type `Memory.Note` is given.
 
+`identity.Take` gives the ceiling and the tags on record when the key is the
+same, and the address of a controller's store on record for any key. A Go
+program that set these on the result itself no longer does, and one that wants
+the result without them clears them.
+
+A Go program that writes a message into a controller's inbox itself, and not
+through the `client` package, seals it to the controller with
+`run.Message.Seal`. A message that is not sealed is not taken.
+
+The gateway answers 400 to a request whose JSON it cannot read with a text
+such as `the field x is not known`, `the field at is given twice` or `it is
+not JSON at byte 9: unexpected EOF`, and names a field inside another as
+`labels.a`. Change a script that matches on `unknown object member name` or
+`jsontext:`.
+
+An error of the `mcp` plugin quotes up to 400 bytes, with spaces collapsed:
+the start of a server's answer, where it gave 200 bytes, and the end of what a
+program that ended printed as errors, where it gave 500.
+
+`corbie run submit` and `corbie test` refuse a location in a definition that
+cannot be one by naming its part, as `"../up": the part "..": a part is not
+empty, ., .. or +, and holds no #, backslash or control character`. Which
+locations are refused is unchanged.
+
+`corbie run show` and `corbie run cancel` given a location that cannot be one,
+such as `/a/../b`, refuse with the reason, as `corbie run send` does, in place
+of `no run of this client's is running at /a/../b`.
+
 After 0.50.0
 ------------
 

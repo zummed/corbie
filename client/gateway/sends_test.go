@@ -183,7 +183,7 @@ func Test_client_gateway_sets_secrets_and_values(t *testing.T) {
 		if status, receipt, text := views.json("POST", of, `{"op": "set", "at": "/house", "name": "COLOUR", "value": "red"}`); status != 200 || receipt["taken"] != false || receipt["refused"] == nil {
 			t.Errorf("the viewer's set at %s was answered %d %s", of, status, text)
 		}
-		for body, want := range map[string]string{`{"op": "keep"}`: "op is set, remove or list", `{"op": "list", "secret": "x"}`: "secret", ``: "op is set, remove or list", `{"act": "list"}`: `\"act\"`} {
+		for body, want := range map[string]string{`{"op": "keep"}`: "op is set, remove or list", `{"op": "list", "secret": "x"}`: "secret", ``: "op is set, remove or list", `{"act": "list"}`: "the field act is not known"} {
 			if status, _, text := edits.json("POST", of, body); status != 400 || !strings.Contains(text, want) {
 				t.Errorf("%s given %s was answered %d %s", of, body, status, text)
 			}
@@ -225,7 +225,7 @@ func Test_client_gateway_sends_to_an_address(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"to": "` + run + `", "event": "said"}`:    "/runs/<id>/events",
 		`{"event": "said"}`:                         "to is a location",
-		`{"to": "` + at + `", "event": "", "x": 1}`: "unknown object member",
+		`{"to": "` + at + `", "event": "", "x": 1}`: "the field x is not known",
 	} {
 		if status, _, text := c.json("POST", "/events", body); status != 400 || !strings.Contains(text, want) {
 			t.Errorf("an event given %s was answered %d %s", body, status, text)

@@ -233,7 +233,7 @@ func (w *writer) done(o Origin, ask *run.Ask) error {
 // or finds it gone.
 func (w *writer) write(name string, msg *run.Message) (string, error) {
 	id, s := w.env.ID, w.env.Store
-	data, err := id.Write(name, w.env.Now, time.Time{}, msg, id.Card)
+	data, err := msg.Seal(id, name, w.env.Now, time.Time{}, id.Card)
 	if err != nil {
 		return "", err
 	}
@@ -245,8 +245,7 @@ func (w *writer) write(name string, msg *run.Message) (string, error) {
 	if err != nil || mark == store.None {
 		return "", err
 	}
-	var there run.Message
-	_, err = identity.Read(data, name, id.Card, id, &there)
+	there, _, err := run.OpenMessage(data, name, id.Card, id)
 	// An event sent to a key may have been moved on to another run.
 	if err == nil && there.Kind == msg.Kind && there.From == msg.From && (there.Run == msg.Run || msg.Kind == run.KindSend) {
 		return "", nil

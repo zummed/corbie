@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zummed/corbie/client/internal/wire"
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/run"
 )
@@ -143,13 +144,10 @@ func (g *gatewayAdapter) newRun() (string, error) {
 	return "", fmt.Errorf("%w: a gateway names the run it starts", ErrStart)
 }
 
-// lived gives a request's fields with the life a message is sent with,
-// where it is given one.
-func lived(fields map[string]any, life time.Duration) map[string]any {
-	if life > 0 {
-		fields["life"] = life.String()
-	}
-	return fields
+// duration gives a length of time as a request writes it: none where it
+// is not more than zero.
+func duration(d time.Duration) machine.Duration {
+	return machine.Duration(max(d, 0))
 }
 
 // form writes an upload form: a part of JSON, and a part for each file.
@@ -186,7 +184,7 @@ func formFiles(v any, at string, plain bool, files map[string]io.Reader) (any, e
 		if !plain {
 			return nil, fmt.Errorf("%w: the file at %q cannot be sent to a gateway: a name on the way to it is empty or holds \".\", \"[\" or \"]\"", ErrStart, at)
 		}
-		files["input:"+at+"\x00"+v.Name] = v.Contents
+		files[wire.InputPart+at+"\x00"+v.Name] = v.Contents
 		return nil, nil
 	case map[string]any:
 		out := make(map[string]any, len(v))
@@ -214,33 +212,19 @@ func (g *gatewayAdapter) start(ctx context.Context, start Start) (Sent, error) {
 	if start.Run != "" {
 		return Sent{}, fmt.Errorf("%w: a gateway names the run it starts", ErrStart)
 	}
-	request := map[string]any{"at": start.At}
+	request := wire.Start{At: start.At, Input: start.Input, Labels: start.Labels,
+		Timeout: duration(start.Timeout), Life: duration(start.Life)}
 	files := map[string]io.Reader{}
-	input := start.Input
-	if named, ok := input.(map[string]any); ok {
+	if named, ok := start.Input.(map[string]any); ok {
 		var err error
-		if input, err = formFiles(named, "", true, files); err != nil {
+		if request.Input, err = formFiles(named, "", true, files); err != nil {
 			return Sent{}, err
 		}
 	}
-	if input != nil {
-		request["input"] = input
-	}
-	if len(start.Labels) > 0 {
-		request["labels"] = start.Labels
-	}
 	if start.Allow != nil {
-		if len(start.Allow.Allow) > 0 {
-			request["allow"] = start.Allow.Allow
-		}
-		if len(start.Allow.Deny) > 0 {
-			request["deny"] = start.Allow.Deny
-		}
+		request.Allow, request.Deny = start.Allow.Allow, start.Allow.Deny
 	}
-	if start.Timeout > 0 {
-		request["timeout"] = start.Timeout.String()
-	}
-	kind, body, err := form("start", lived(request, start.Life), files)
+	kind, body, err := form("start", request, files)
 	if err != nil {
 		// A file anywhere else in the input cannot be written as JSON.
 		return Sent{}, err
@@ -262,18 +246,13 @@ func (g *gatewayAdapter) submit(ctx context.Context, tree *Tree, life time.Durat
 	if tree.Files == nil {
 		return Sent{}, errors.New("a tree sent to a gateway is one ReadTree or ReadFile read: the gateway is sent the files")
 	}
-	request := map[string]any{"at": tree.Prefix, "directory": tree.Directory}
-	if tree.File != "" {
-		request["file"] = tree.File
-	}
-	if tree.Force {
-		request["force"] = true
-	}
+	request := wire.Submit{At: tree.Prefix, Directory: tree.Directory, File: tree.File,
+		Force: tree.Force, Life: duration(life)}
 	files := map[string]io.Reader{}
 	for path, contents := range tree.Files {
-		files["file:"+path+"\x00"+path] = bytes.NewReader(contents)
+		files[wire.FilePart+path+"\x00"+path] = bytes.NewReader(contents)
 	}
-	kind, body, err := form("submit", lived(request, life), files)
+	kind, body, err := form("submit", request, files)
 	if err != nil {
 		return Sent{}, err
 	}
@@ -296,40 +275,31 @@ func (g *gatewayAdapter) submit(ctx context.Context, tree *Tree, life time.Durat
 }
 
 func (g *gatewayAdapter) removeTree(ctx context.Context, prefix string, life time.Duration) (Sent, error) {
-	return g.send(ctx, "", "/trees/remove", lived(map[string]any{"at": prefix}, life))
+	return g.send(ctx, "", "/trees/remove", wire.Removed{At: prefix, Life: duration(life)})
 }
 
 func (g *gatewayAdapter) cancel(ctx context.Context, id string, life time.Duration) (Sent, error) {
-	return g.send(ctx, id, "/runs/"+id+"/cancel", lived(map[string]any{}, life))
+	return g.send(ctx, id, "/runs/"+id+"/cancel", wire.Cancel{Life: duration(life)})
 }
 
 func (g *gatewayAdapter) reply(ctx context.Context, id, ticket string, value any, life time.Duration) (Sent, error) {
-	return g.send(ctx, id, "/runs/"+id+"/tickets", lived(map[string]any{"ticket": ticket, "value": value}, life))
+	return g.send(ctx, id, "/runs/"+id+"/tickets", wire.Answer{Ticket: ticket, Value: value, Life: duration(life)})
 }
 
 func (g *gatewayAdapter) sendTo(ctx context.Context, to machine.Address, event string, data any, life time.Duration) (Sent, error) {
-	body := map[string]any{"event": event}
-	if data != nil {
-		body["data"] = data
-	}
-	lived(body, life)
 	if to.Run != "" {
+		body := wire.Event{Event: event, Data: data, Life: duration(life)}
 		return g.send(ctx, to.Run, "/runs/"+to.Run+"/events", body)
 	}
-	body["to"] = to.At
+	body := wire.Send{To: to.At, Event: event, Data: data, Life: duration(life)}
 	if to.Key != nil {
-		body["to"] = to.At + "#" + *to.Key
+		body.To = to.At + "#" + *to.Key
 	}
 	return g.send(ctx, "", "/events", body)
 }
 
 func (g *gatewayAdapter) setting(ctx context.Context, life time.Duration, set run.Setting) (Sent, error) {
-	body := lived(map[string]any{"op": set.Op}, life)
-	for name, value := range map[string]string{"at": set.At, "name": set.Name, "value": set.Value} {
-		if value != "" {
-			body[name] = value
-		}
-	}
+	body := wire.Setting{Op: set.Op, At: set.At, Name: set.Name, Value: set.Value, Life: duration(life)}
 	return g.send(ctx, "", "/"+set.Of+"s", body)
 }
 

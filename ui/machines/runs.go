@@ -12,6 +12,7 @@ import (
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
+	"github.com/zummed/corbie/ui/page"
 )
 
 // atLocation is what the Machines page shows of the runs at one location:
@@ -54,19 +55,12 @@ func (h *handler) counted(ctx context.Context, ix *index) (map[string]atLocation
 				}
 				at.In[name]++
 			}
-		case r.Status == run.Failed && sameDay(r.Ended, now):
+		case r.Status == run.Failed && !page.Dated(r.Ended, now):
 			at.FailedToday++
 		}
 		out[r.Location] = at
 	}
 	return out, nil
-}
-
-// sameDay says two times fall on one date, on this computer's clock.
-func sameDay(a, b time.Time) bool {
-	ay, am, ad := a.UTC().Date()
-	by, bm, bd := b.UTC().Date()
-	return ay == by && am == bm && ad == bd
 }
 
 // in gives the states a running run of the UI's client is in and the

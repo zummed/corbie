@@ -50,21 +50,6 @@ func lines(e client.Entry, name string, day time.Time) []line {
 
 func clip(text string) string { return client.Clip(text) }
 
-// senderOf gives the address of the run or client that sent an event, as
-// the command line writes it, or nothing for an event from within the run.
-func senderOf(ev machine.Event) string {
-	from := ev.Sender
-	switch {
-	case from == nil:
-		return ""
-	case from.Client != "":
-		return "client:" + from.Client
-	case from.Key != nil:
-		return from.At + "#" + *from.Key
-	}
-	return from.At
-}
-
 // A stepRow is one thing that happened in a run, as Steps lists it: when,
 // which run, and what, in words. A row that started a child holds the
 // child's rows, and a send links to the run it reached. A send or a call to
@@ -529,7 +514,7 @@ func (b *rowBuilder) rows(id string, depth int, in string) []stepRow {
 // address, at step e, linked to the run that sent it. A client's event the
 // machine had no rule for says so, as the step's receipt for it gives.
 func (b *rowBuilder) gotOf(ev run.Arrived, e client.Entry) stepRow {
-	from := senderOf(ev.Event)
+	from := client.SenderOf(ev.Event)
 	r := stepRow{Kind: "got", In: ev.Data, Facts: []fact{{Name: "event", Text: ev.Name}, {Name: "from", Text: from}}}
 	if ev.Sender.Run == "" {
 		r.What = say("⇠ ", bold(ev.Name), " from ", bold(from))

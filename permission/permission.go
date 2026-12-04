@@ -211,24 +211,6 @@ func checkLocation(written string) error {
 	return nil
 }
 
-// checkFull says what is wrong with a location in full, as a tree's prefix
-// or a place sent to is: "/", or a location starting with / that holds no
-// *, so that it is never a pattern.
-func checkFull(location string) error {
-	switch {
-	case location == "/":
-		return nil
-	case !strings.HasPrefix(location, "/"):
-		return fmt.Errorf("%q: a location in full starts with /", location)
-	case strings.Contains(location, "*"):
-		return fmt.Errorf("%q: a location holds no *", location)
-	}
-	if err := checkLocation(location); err != nil {
-		return fmt.Errorf("%q: %w", location, err)
-	}
-	return nil
-}
-
 // ExprEnd finds the brace that closes an expression, in the text after its
 // ${, passing over braces inside it and inside its strings.
 func ExprEnd(src string) (int, error) {
@@ -280,8 +262,8 @@ func ReadLocation(prefix, written string) (string, error) {
 		return "", fmt.Errorf("%q: %w", written, err)
 	}
 	if prefix != "" {
-		if err := checkFull(prefix); err != nil {
-			return "", fmt.Errorf("the tree's prefix %w", err)
+		if err := store.CheckLocation(prefix); err != nil {
+			return "", fmt.Errorf("the tree's prefix: %w", err)
 		}
 	}
 	switch {
@@ -299,7 +281,7 @@ func ReadLocation(prefix, written string) (string, error) {
 // on a disk: no link is followed and case always counts. What is not a
 // location in full matches nothing.
 func MatchLocation(pattern, location string) bool {
-	return checkFull(location) == nil && matchLocation(pattern, location)
+	return store.CheckLocation(location) == nil && matchLocation(pattern, location)
 }
 
 // Under says whether a location is at a prefix or under it, as an at: or a
@@ -773,26 +755,30 @@ func matchPart(pattern, name string) bool {
 }
 
 // matchParts matches the parts of a path against a pattern: * stays inside
-// one part, and ** stands for any number of parts.
+// one part, and ** stands for any number of parts. It goes through the
+// parts once, and on a mismatch gives one more part to the last ** seen:
+// trying every split for each ** takes time that grows exponentially.
 func matchParts(pattern, parts []string) bool {
-	for len(pattern) > 0 {
-		if pattern[0] == "**" {
-			if len(pattern) == 1 {
-				return true
-			}
-			for skip := 0; skip <= len(parts); skip++ {
-				if matchParts(pattern[1:], parts[skip:]) {
-					return true
-				}
-			}
+	p, n := 0, 0
+	star, from := -1, 0 // the last ** and the first part it was not given
+	for n < len(parts) {
+		switch {
+		case p < len(pattern) && pattern[p] == "**":
+			star, from = p, n
+			p++
+		case p < len(pattern) && matchPart(pattern[p], parts[n]):
+			p, n = p+1, n+1
+		case star >= 0:
+			from++
+			p, n = star+1, from
+		default:
 			return false
 		}
-		if len(parts) == 0 || !matchPart(pattern[0], parts[0]) {
-			return false
-		}
-		pattern, parts = pattern[1:], parts[1:]
 	}
-	return len(parts) == 0
+	for p < len(pattern) && pattern[p] == "**" {
+		p++
+	}
+	return p == len(pattern)
 }
 
 // matchHost matches a host, with a port if the scope names one: a scope

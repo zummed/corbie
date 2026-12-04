@@ -194,6 +194,18 @@ func Test_client_gateway(t *testing.T) {
 	if status, _, text := c.upload(part{name: "start", contents: `{"at": 3}`}); status != 400 || !strings.Contains(text, "the field at has the wrong type") {
 		t.Fatalf("a field of the wrong type was answered %d %s", status, text)
 	}
+	// A start that is not JSON, or names a field twice, is refused saying
+	// so in plain words; a field inside another is named by both.
+	for contents, want := range map[string]string{
+		`{"at": "/do`:                         "it is not JSON at byte 11: unexpected EOF",
+		`at=/door`:                            "it is not JSON at byte 0: invalid character 'a' at start of value",
+		`{"at": "/door", "at": "/x"}`:         "the field at is given twice",
+		`{"at": "/door", "labels": {"a": 3}}`: "the field labels.a has the wrong type",
+	} {
+		if status, _, text := c.upload(part{name: "start", contents: contents}); status != 400 || !strings.Contains(text, want) || strings.Contains(text, "json") {
+			t.Fatalf("a start of %s was answered %d %s", contents, status, text)
+		}
+	}
 	if status, _, text := c.upload(part{name: "start", contents: `{"at": "/door"}`}, part{name: "ceiling", contents: "all"}); status != 400 || !strings.Contains(text, `a part named \"ceiling\"`) {
 		t.Fatalf("an unknown part was answered %d %s", status, text)
 	}

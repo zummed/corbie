@@ -6,6 +6,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -723,20 +724,33 @@ func read(w http.ResponseWriter, r *http.Request, into any) bool {
 // unreadable says what in a request's JSON is wrong, by the field's name,
 // where json names the Go type it was read into.
 func unreadable(err error) error {
+	var broken *jsontext.SyntacticError
+	if errors.As(err, &broken) {
+		if errors.Is(broken.Err, jsontext.ErrDuplicateName) {
+			return fmt.Errorf("the field %s is given twice", field(broken.JSONPointer))
+		}
+		return fmt.Errorf("it is not JSON at byte %d: %w", broken.ByteOffset, broken.Err)
+	}
 	var wrong *json.SemanticError
 	if !errors.As(err, &wrong) {
 		return err
 	}
-	field := strings.TrimPrefix(string(wrong.JSONPointer), "/")
+	name := field(wrong.JSONPointer)
 	switch {
-	case field == "":
+	case name == "":
 		return errors.New("it is not a JSON object")
 	case errors.Is(wrong.Err, json.ErrUnknownName):
-		return fmt.Errorf("the field %s is not known", field)
+		return fmt.Errorf("the field %s is not known", name)
 	case wrong.Err != nil:
-		return fmt.Errorf("the field %s: %w", field, wrong.Err)
+		return fmt.Errorf("the field %s: %w", name, wrong.Err)
 	}
-	return fmt.Errorf("the field %s has the wrong type", field)
+	return fmt.Errorf("the field %s has the wrong type", name)
+}
+
+// field names a field by the names that lead to it, joined by dots, as
+// labels.a.
+func field(at jsontext.Pointer) string {
+	return strings.Join(slices.Collect(at.Tokens()), ".")
 }
 
 func reply(w http.ResponseWriter, v any, err error) {

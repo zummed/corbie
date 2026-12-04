@@ -18,9 +18,11 @@ A Go program that writes a message into a controller's inbox itself, and not
 through the `client` package, seals it to the controller with
 `run.Message.Seal`. A message that is not sealed is not taken.
 
-The gateway's 400 answer to a request it cannot read names the field, as
-`the field x is not known` or `the field at has the wrong type`, and no Go
-type. Change a script that matches on `unknown object member name`.
+The gateway's 400 answer to a request whose JSON it cannot read names no Go
+type or package, as `the field x is not known`, `the field at is given twice`
+or `it is not JSON at byte 9: unexpected EOF`. A field inside another is named
+as `labels.a`. Change a script that matches on `unknown object member name` or
+`jsontext:`.
 
 An error of the `mcp` plugin quotes up to 400 bytes, with spaces collapsed:
 the start of a server's answer, where it gave 200 bytes, and the end of what a

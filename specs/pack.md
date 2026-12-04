@@ -24,7 +24,7 @@ Corbie's own packs are in the repository `github.com/zummed/corbie-packs`: `bot`
 
 ```
 github.com/owner/repository/notes            the directory notes of a repository
-github.com/owner/repository/notes@v0.4.0     at a tag
+github.com/owner/repository/notes@<tag>      at a tag
 github.com/owner/repository/notes@try/this   at a branch
 github.com/owner/repository/notes@3f2a9c1e   at a commit
 host/a/b/c.git/notes                         a repository whose address has more than three parts
@@ -37,7 +37,7 @@ The repository is the first three parts, and the pack's directory the rest. A re
 ## What corbie add does
 
 ```
-corbie add github.com/owner/repository/notes@v0.4.0 --set TEAM=ops
+corbie add github.com/owner/repository/notes@<tag> --set TEAM=ops
 ```
 
 1. It fetches the repository at the ref, with `git`, over HTTPS.

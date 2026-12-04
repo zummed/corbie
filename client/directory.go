@@ -184,8 +184,11 @@ func Within(dir, name string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	root, err := filepath.EvalSymlinks(dir)
+	root, err := filepath.Abs(dir)
 	if err != nil {
+		return "", false, err
+	}
+	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return "", false, err
 	}
 	// A directory is followed. A file's own name stays as it is: a link is the

@@ -254,15 +254,19 @@ func TestInitRunSubmitStart(t *testing.T) {
 	start()
 	e := <-started
 	id := strings.TrimSpace(e.out)
-	if e.status != 0 || strings.ContainsAny(id, " \n") || !strings.HasPrefix(id, "box-client/") || e.said != "waiting up to 15m for a controller to take it\n" {
+	if e.status != 0 || strings.ContainsAny(id, " \n") || !strings.HasPrefix(id, "box-client/") || e.said != "waiting up to 15m for a controller to take it: is one running?\n" {
 		t.Fatalf("the start ended %d, printed %q and said %q", e.status, e.out, e.said)
 	}
 	if out := m.ok("", "run", "show", id, "--wait", "--json"); !strings.Contains(out, `"status":"done"`) || !strings.Contains(out, "hello directory") {
 		t.Fatalf("the run ended as %s", out)
 	}
-	// A row of the listing shows the run's labels.
-	if out := m.ok("", "run", "ls", "--all", "--label", "team=ops"); !strings.Contains(out, id) || !strings.Contains(out, "  labels: team=ops\n") {
+	// A row of the listing shows how long ago the run's latest step was
+	// written, and the run's labels.
+	if out := m.ok("", "run", "ls", "--all", "--label", "team=ops"); !strings.Contains(out, id) || !regexp.MustCompile(`  step \d+  \d+s ago  `).MatchString(out) || !strings.Contains(out, "  labels: team=ops\n") {
 		t.Fatalf("ls printed %s", out)
+	}
+	if out := m.ok("", "run", "ls", "--all", "--label", "team=ops", "--json"); !strings.Contains(out, `"stepped":"`) {
+		t.Fatalf("ls --json printed %s", out)
 	}
 	if out := m.ok("", "run", "show", id, "--definition"); !strings.Contains(out, `"name":"hello"`) {
 		t.Fatalf("the definition printed %s", out)
@@ -546,6 +550,15 @@ func TestModelServer(t *testing.T) {
 	slices.Sort(answers)
 	if len(answers) != 8 {
 		t.Fatalf("eight calls were answered %d times:\n%s", len(answers), out)
+	}
+	// The briefing names the server's version and the directory its
+	// commands run in.
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(answers[0], "This server is corbie ") || !strings.Contains(answers[0], "Commands run in "+here+";") {
+		t.Fatalf("the briefing was %s", answers[0])
 	}
 	if !strings.Contains(answers[1], "corbie test") || strings.Contains(answers[1], "corbie init ") || !strings.Contains(answers[1], "stays until the run ends") {
 		t.Fatalf("the tools were described as %s", answers[1])

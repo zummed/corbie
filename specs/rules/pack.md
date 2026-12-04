@@ -21,8 +21,8 @@ The detailed rules behind the [Packs overview](../pack.md).
 **R-pack-05** A pack is named `host/owner/repository/path`, with `@<ref>` for a tag, a branch or a commit, or as a directory on this computer starting with `./` or `/`. `corbie add` fetches a repository with the `git` on PATH, and a failure of `git` is reported as git said it. A directory with no ref is copied as it is.
 *Accept:* `github.com/owner/packs/notes@claude/try-packs` is the directory `notes` of `https://github.com/owner/packs` at the branch `claude/try-packs`. A directory in a git repository, written with `@try/branch`, is read as that branch has it while the directory holds another.
 
-**R-pack-06** Each pack's directory holds `.pack`: its source or the pack that needs it, the commit it was read at, the words it was added with, and the starting files written. `corbie add` with no pack adds each pack a person added again, from that record.
-*Accept:* after `corbie add <repository>/notes@try/branch --set TEAM=ops`, `.packs/notes/.pack` holds the source, the commit of the branch and `set TEAM=ops`.
+**R-pack-06** Each pack's directory holds `.pack`: its source or the pack that needs it, the commit it was read at, the words it was added with, and the starting files written. `corbie add` with no pack adds each pack a person added again, from that record, and a pack named with no `--set` is added with the words it records.
+*Accept:* after `corbie add <repository>/notes@try/branch --set TEAM=ops`, `.packs/notes/.pack` holds the source, the commit of the branch and `set TEAM=ops`, and `corbie add <repository>/notes@v2` then writes the pack's new starting files with `ops` for `TEAM`.
 
 ## Interfaces
 

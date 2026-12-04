@@ -39,3 +39,17 @@ func TestWithinFollowsADirectory(t *testing.T) {
 		}
 	}
 }
+
+// A directory given by a relative path holds a file given by its absolute
+// path, as corbie test shop gives a machine under shop/.test.
+func TestWithinTakesARelativeDirectory(t *testing.T) {
+	top := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(top, "shop", ".test"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(top)
+	rel, inside, err := client.Within("shop", filepath.Join(top, "shop", ".test", "drive.yaml"))
+	if err != nil || rel != ".test/drive.yaml" || !inside {
+		t.Errorf("gave %q, %v, %v", rel, inside, err)
+	}
+}

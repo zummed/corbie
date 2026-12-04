@@ -41,8 +41,10 @@ type Head struct {
 	Type    string `json:"type"`
 	Status  string `json:"status"`
 	// Failure says how a failed run failed: error, timeout or denied.
-	Failure string    `json:"failure,omitzero"`
-	Step    int       `json:"step"`
+	Failure string `json:"failure,omitzero"`
+	Step    int    `json:"step"`
+	// Stepped is when its latest step was written.
+	Stepped time.Time `json:"stepped"`
 	Started time.Time `json:"started"`
 	Ended   time.Time `json:"ended,omitzero"`
 	Parent  string    `json:"parent,omitzero"`

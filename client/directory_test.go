@@ -632,3 +632,57 @@ func house(t *testing.T, files map[string]string) string {
 	}
 	return dir
 }
+
+// .corbieignore lists the paths a submit does not send: a name at any
+// depth, a path from the top, a directory by a line ending in /. A listed
+// file is no machine, and a machine that reads one has a problem.
+func Test_client_corbieignore_lists_what_a_submit_does_not_send(t *testing.T) {
+	dir := house(t, map[string]string{
+		".corbieignore":               "# not sent\nnode_modules/\n.env\n*.log\nbuild/out/\n\n",
+		"hello.yaml":                  "flow: hello\nstages:\n  a: { job: ./a.js }\n",
+		"a.js":                        "return 1",
+		"node_modules/x/index.js":     "x",
+		"lib/node_modules/y/index.js": "y",
+		".env":                        "KEY=secret",
+		"lib/.env":                    "KEY=secret",
+		"run.log":                     "log",
+		"build/out/z.yaml":            "flow: z\nstages:\n  a: { job: ./a.js }\n",
+		"build/keep.txt":              "kept",
+		"out/kept.txt":                "kept",
+		"reads.yaml":                  "flow: reads\nstages:\n  a: { job: { script: ./a.js, files: [.env] } }\n",
+	})
+	tree, err := client.ReadTree(dir, "/ignored")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	for name := range tree.Files {
+		sent = append(sent, name)
+	}
+	slices.Sort(sent)
+	if want := []string{".corbieignore", "a.js", "build/keep.txt", "hello.yaml", "out/kept.txt", "reads.yaml"}; !slices.Equal(sent, want) {
+		t.Fatalf("sent %v", sent)
+	}
+	for _, m := range tree.Machines {
+		switch m.Path {
+		case "hello.yaml":
+			if m.Problem != nil {
+				t.Fatalf("hello.yaml: %v", m.Problem)
+			}
+		case "reads.yaml":
+			if m.Problem == nil || !strings.Contains(m.Problem.Error(), ".env is listed in .corbieignore") {
+				t.Fatalf("a machine that reads a listed file: %v", m.Problem)
+			}
+		default:
+			t.Fatalf("%s is a machine", m.Path)
+		}
+	}
+	for _, line := range []string{"[a", "a//b"} {
+		if err := os.WriteFile(filepath.Join(dir, ".corbieignore"), []byte("ok/\n"+line+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.ReadTree(dir, "/ignored"); err == nil || !strings.Contains(err.Error(), ".corbieignore line 2: "+line+" is no pattern") {
+			t.Fatalf("%s: %v", line, err)
+		}
+	}
+}

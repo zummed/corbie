@@ -62,7 +62,7 @@ corbie add                    adds each pack the project holds again, as its .pa
 corbie add <pack>@<ref>       adds one pack again, at another ref
 ```
 
-A pack added from a branch is read at the branch's newest commit each time. A pack added at a tag or a commit stays as it is.
+A pack named with no `--set` is added with the words its `.pack` records. A pack added from a branch is read at the branch's newest commit each time. A pack added at a tag or a commit stays at it until it is named at another ref.
 
 ## What is trusted
 

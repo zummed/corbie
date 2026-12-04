@@ -30,7 +30,7 @@ here.
   {"id":"laptop-client/20261013T185126.250Z-571d935912","machine":"fetch-title","type":"flow",
    "status":"done","input":{"url":"https://example.com"},
    "output":{"title":"Example Domain","url":"https://example.com"},
-   "used":["net:example.com:443"],"step":2,
+   "used":["net:example.com:443"],"step":2,"stepped":"2026-10-13T18:51:27.31Z",
    "started":"2026-10-13T18:51:26.25Z","ended":"2026-10-13T18:51:27.31Z"}
 
   id                    the name of the client that owns its tree, a slash, the time and a random part
@@ -43,7 +43,7 @@ here.
   input                 what the run was started with
   output                the machine's output
   used                  the permissions its jobs used, child runs included
-  step                  the number of its latest step
+  step, stepped         the number of its latest step, and when it was written
   started, ended        times in UTC
   parent                for a child run, the ID of the run that started it
   location, key         where its machine lives, and its key at a keyed location; a child run has its parent's

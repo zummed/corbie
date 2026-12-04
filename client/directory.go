@@ -1,11 +1,13 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/zummed/corbie/machine"
@@ -68,35 +70,44 @@ func ReadTree(dir, at string) (*Tree, error) {
 		return nil, fmt.Errorf("--at %s: %w", at, err)
 	}
 	t := &Tree{Prefix: at, Directory: full, Files: map[string][]byte{}}
+	ig, err := readIgnore(full)
+	if err != nil {
+		return nil, err
+	}
 	// Which files are machines, and what each reads, is the same for a
 	// directory and for a tree a job builds.
 	var paths []string
-	err = walkTree(full, func(rel string, _ fs.DirEntry) error {
+	err = walkTree(full, ig, func(rel string, _ fs.DirEntry) error {
 		paths = append(paths, rel)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	t.Machines, t.NoType, t.Tests = machine.ReadTree(at, "", paths, loader(full, t.Files))
-	if err := readAll(full, t.Files); err != nil {
+	t.Machines, t.NoType, t.Tests = machine.ReadTree(at, "", paths, loader(full, ig, t.Files))
+	if err := readAll(full, ig, t.Files); err != nil {
 		return nil, err
 	}
 	return t, nil
 }
 
 // DirectoryFiles reads every file in dir and below it, by its path from dir,
-// but for .git and the config directory: what a submit of the directory
-// sends as the tree's files.
+// but for .git, the config directory and what .corbieignore lists: what a
+// submit of the directory sends as the tree's files.
 func DirectoryFiles(dir string) (map[string][]byte, error) {
+	ig, err := readIgnore(dir)
+	if err != nil {
+		return nil, err
+	}
 	files := map[string][]byte{}
-	return files, readAll(dir, files)
+	return files, readAll(dir, ig, files)
 }
 
 // readAll reads every file in dir and below it into files, by its path from
-// dir, but for .git and the config directory. A link is no file.
-func readAll(dir string, files map[string][]byte) error {
-	return walkTree(dir, func(rel string, d fs.DirEntry) error {
+// dir, but for .git, the config directory and what ig lists. A link is no
+// file.
+func readAll(dir string, ig ignoreList, files map[string][]byte) error {
+	return walkTree(dir, ig, func(rel string, d fs.DirEntry) error {
 		if !d.Type().IsRegular() || files[rel] != nil {
 			return nil
 		}
@@ -107,23 +118,98 @@ func readAll(dir string, files map[string][]byte) error {
 }
 
 // walkTree calls each with every entry in dir and below it that is no
-// directory, by its path from dir, but for .git and the config directory.
-func walkTree(dir string, each func(rel string, d fs.DirEntry) error) error {
+// directory, by its path from dir, but for .git, the config directory and
+// what ig lists.
+func walkTree(dir string, ig ignoreList, each func(rel string, d fs.DirEntry) error) error {
 	return filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
+		if err != nil {
 			return err
-		case !machine.TreeName(d.Name()) && d.IsDir():
-			return filepath.SkipDir
-		case !machine.TreeName(d.Name()), d.IsDir():
-			return nil
 		}
 		rel, err := filepath.Rel(dir, name)
 		if err != nil {
 			return err
 		}
-		return each(filepath.ToSlash(rel), d)
+		rel = filepath.ToSlash(rel)
+		passed := rel != "." && (!machine.TreeName(d.Name()) || ig.lists(rel, d.IsDir()))
+		switch {
+		case passed && d.IsDir():
+			return filepath.SkipDir
+		case passed, d.IsDir():
+			return nil
+		}
+		return each(rel, d)
 	})
+}
+
+// ignoreName is the file at the top of a directory that lists the paths a
+// submit of it does not send.
+const ignoreName = ".corbieignore"
+
+// An ignored is one line of a .corbieignore: a pattern of one name, or of a
+// path from the top where the line holds a / before its end, and whether it
+// names only a directory.
+type ignored struct {
+	pattern       string
+	path, onlyDir bool
+}
+
+// An ignoreList is the lines of a .corbieignore.
+type ignoreList []ignored
+
+// readIgnore reads the .corbieignore at the top of dir, if there is one. A
+// line that is no pattern is an error that names it.
+func readIgnore(dir string) (ignoreList, error) {
+	text, err := os.ReadFile(filepath.Join(dir, ignoreName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var ig ignoreList
+	for i, line := range strings.Split(string(text), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		pattern, onlyDir := strings.CutSuffix(line, "/")
+		pattern, fromTop := strings.CutPrefix(pattern, "/")
+		_, err := path.Match(pattern, "")
+		if err != nil || pattern == "" || slices.Contains(strings.Split(pattern, "/"), "") {
+			return nil, fmt.Errorf("%s line %d: %s is no pattern", ignoreName, i+1, line)
+		}
+		ig = append(ig, ignored{pattern, fromTop || strings.Contains(pattern, "/"), onlyDir})
+	}
+	return ig, nil
+}
+
+// lists says whether ig lists the path rel from the top of the directory,
+// or a directory above it. dir says whether rel is a directory.
+func (ig ignoreList) lists(rel string, dir bool) bool {
+	parts := strings.Split(rel, "/")
+	for i := range parts {
+		isDir := dir || i < len(parts)-1
+		for _, line := range ig {
+			against := parts[i]
+			if line.path {
+				against = strings.Join(parts[:i+1], "/")
+			}
+			if ok, _ := path.Match(line.pattern, against); ok && (isDir || !line.onlyDir) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Listed gives whether the .corbieignore at the top of dir lists a file, by
+// its path from dir.
+func Listed(dir string) (func(rel string) bool, error) {
+	ig, err := readIgnore(dir)
+	if err != nil {
+		return nil, err
+	}
+	return func(rel string) bool { return ig.lists(rel, false) }, nil
 }
 
 // ReadFile reads the file at rel in the context dir as a tree of its own,
@@ -136,8 +222,12 @@ func ReadFile(dir, rel, at string, job ScriptJob) (*Tree, error) {
 	}
 	m := &Machine{Path: rel, Location: at}
 	t := &Tree{Prefix: at, Directory: dir, Machines: []*Machine{m}, Files: map[string][]byte{}, File: rel}
+	ig, err := readIgnore(dir)
+	if err != nil {
+		return nil, err
+	}
 	if strings.HasSuffix(rel, ".js") {
-		load := loader(dir, t.Files)
+		load := loader(dir, ig, t.Files)
 		// A script that cannot be read is no tree.
 		if _, err := load(rel); err != nil {
 			return nil, err
@@ -146,12 +236,11 @@ func ReadFile(dir, rel, at string, job ScriptJob) (*Tree, error) {
 		// To a gateway the tree is the flow the script is wrapped in, as a
 		// file beside the script.
 		t.File = strings.TrimSuffix(rel, ".js") + ".yaml"
-		var err error
 		if t.Files[t.File], err = scriptFlow(path.Base(rel), job); err != nil {
 			return nil, err
 		}
 	} else {
-		t.Machines, _, _ = machine.ReadTree(at, rel, nil, loader(dir, t.Files))
+		t.Machines, _, _ = machine.ReadTree(at, rel, nil, loader(dir, ig, t.Files))
 	}
 	return t, nil
 }
@@ -184,8 +273,11 @@ func Within(dir, name string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	root, err := filepath.EvalSymlinks(dir)
+	root, err := filepath.Abs(dir)
 	if err != nil {
+		return "", false, err
+	}
+	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return "", false, err
 	}
 	// A directory is followed. A file's own name stays as it is: a link is the
@@ -231,7 +323,11 @@ func ReadMachine(dir, rel string) (*machine.Draft, error) {
 // readMachine reads a machine, and notes each file it reads in read, where
 // it is given one.
 func readMachine(dir, rel string, read map[string][]byte, parse func(string, []byte, func(string) ([]byte, error)) (*machine.Draft, error)) (*machine.Draft, error) {
-	load := loader(dir, read)
+	ig, err := readIgnore(dir)
+	if err != nil {
+		return nil, err
+	}
+	load := loader(dir, ig, read)
 	src, err := load(rel)
 	if err != nil {
 		return nil, err
@@ -241,11 +337,14 @@ func readMachine(dir, rel string, read map[string][]byte, parse func(string, []b
 
 // loader gives a file of the context dir by its path from it, and notes
 // each file it gives in read, where it is given one. A path may name any
-// file inside dir and none outside.
-func loader(dir string, read map[string][]byte) func(string) ([]byte, error) {
+// file inside dir and none outside, and none ig lists.
+func loader(dir string, ig ignoreList, read map[string][]byte) func(string) ([]byte, error) {
 	return func(name string) ([]byte, error) {
 		if err := inside(dir, name); err != nil {
 			return nil, err
+		}
+		if rel := path.Clean(filepath.ToSlash(name)); ig.lists(rel, false) {
+			return nil, fmt.Errorf("%s is listed in %s, so it is not sent", rel, ignoreName)
 		}
 		src, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
 		if err == nil && read != nil {

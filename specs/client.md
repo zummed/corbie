@@ -144,6 +144,8 @@ $ corbie run show <id> --record
 
 A time Corbie prints is in UTC.
 
+`run ls` prints after each run's step how long ago the controller wrote it, as `step 4  9d ago`, so a run that has not moved for days shows it. `--json` gives the time as `stepped`.
+
 Following from a terminal is one flag, `--watch`. It prints what the command prints without it, and keeps going:
 
 - `run ls --watch` prints the listing, then each run that appears or changes.
@@ -179,7 +181,7 @@ The tree's client starts a transient location with no `send:` entry. Another cli
 - Under the ID it printed, the client is shown only the call's result: the run's status and its output or error, and the result's files.
 - A cancel of that ID is refused, naming the run the call started and its tree's client, which alone cancels it.
 
-A command that sends a message waits for its receipt while a controller may still take the message: for the message's life, five minutes by default or the time given with `--life`, and twice the clock allowance. When no receipt has come after two seconds the command prints one line to standard error, `waiting up to 15m for a controller to take it`, and when none comes at all it fails, saying the message was not taken up.
+A command that sends a message waits for its receipt while a controller may still take the message: for the message's life, five minutes by default or the time given with `--life`, and twice the clock allowance. When no receipt has come after two seconds the command prints one line to standard error, `waiting up to 15m for a controller to take it: is one running?`, and when none comes at all it fails, saying the message was not taken up.
 
 A refused message is printed as `refused:` and the reason, and the command fails. A refusal by a permission adds the layer and the fix, and a refused definition its problems, on the lines below:
 
@@ -468,8 +470,8 @@ $ corbie run start /home/schedules/away --wait
 
 A submit does this, and exits when each run it cancelled has ended and each start has been taken. The controller's start of a singleton is good until it is taken, so the submit waits for it with no limit:
 
-1. It reads every `*.yaml` in the directory and below it, but for directories whose names start with `.` and test files, and writes out and checks each machine.
-2. It records every file at its location in the store, and removes the locations whose files have gone, cancelling every run there. It sends every file in the directory and below it, but for `.git` and `.corbie`, and the store keeps them as the tree's files.
+1. It reads every `*.yaml` in the directory and below it, but for directories whose names start with `.`, test files and the paths `.corbieignore` lists, and writes out and checks each machine.
+2. It records every file at its location in the store, and removes the locations whose files have gone, cancelling every run there. It sends every file in the directory and below it, but for `.git`, `.corbie` and the paths `.corbieignore` lists, and the store keeps them as the tree's files.
 3. For a changed file, the runs already running at its location do as its `update:` says.
 4. It starts each singleton with no running run, and nothing else.
 5. It prints the names of values and secrets the files use that are not set at their locations or above. This is a reminder, not a refusal.
@@ -497,6 +499,22 @@ A `*.yaml` file is a machine when it names its type, in itself or in a file it i
 - A file whose name ends in `.test.yaml` is a test file (see Test files). It has no location, and a submit sends nothing of it.
 - A file given alone, to `corbie run submit <file>` or `corbie test <file>`, is a tree of its own, and must name its type.
 
+`.corbieignore` at the top of the directory lists the paths a submit does not send, one a line, so that `node_modules/` or a `.env` holding keys stays out of the store:
+
+```
+node_modules/    a directory of that name, at any depth
+.env             a file or directory of that name, at any depth
+*.log            each name that ends in .log
+build/out/       a path from the top of the directory
+# a note         a comment
+```
+
+- `*` matches any characters within one name, and a line ending in `/` names only a directory. A line with no `/` but at its end matches a name at any depth; one with a `/` is a path from the top.
+- A listed file has no location, and a machine that includes it or reads it with `files:` has a problem: `.env is listed in .corbieignore, so it is not sent`.
+- `corbie run export` and `corbie run diff` pass over the directory's listed files.
+- A line that is no pattern, such as `[a`, fails the submit: `.corbieignore line 2: [a is no pattern`.
+- A directory with no `.corbieignore` sends every file.
+
 A tree belongs to the client that first submitted it. Every run keeps the definition it started with, and a submit changes no other tree.
 
 ### The tree's files
@@ -520,7 +538,7 @@ schedules/old.yaml    not in the tree
 
 1. The client asks the controller for the tree's files. Only the tree's client is given them.
 2. It writes each file that differs from the tree's into the directory, and prints it as `written`.
-3. It prints each other file of the directory, but for `.git` and `.corbie`, as `not in the tree`, and removes none.
+3. It prints each other file of the directory, but for `.git`, `.corbie` and what `.corbieignore` lists, as `not in the tree`, and removes none.
 4. It prints the tree's version, the SHA-256 of its files' paths and contents.
 
 - `<dir>` is the current directory by default, and is made where there is none.
@@ -957,6 +975,8 @@ corbie run submit house --gateway https://corbie.example.com
 ## For a model
 
 `corbie mcp` serves two tools to a model: the manual, and the command line. A command runs with the config the server was started on, and a call that names a config, a store or a gateway is refused. The server needs nothing running and keeps nothing.
+
+The server's briefing to the model names its version and the directory it was started in, where its commands run and a relative path is read from. A model is then told when its server was started before an upgrade, or in another project.
 
 ```
 corbie mcp                                        the model may run every command of Corbie's

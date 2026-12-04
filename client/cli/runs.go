@@ -705,7 +705,7 @@ func (e *Env) waiting(life time.Duration, wait func() error) error {
 		select {
 		case <-got:
 		case <-timer.C:
-			e.Say("waiting up to %s for a controller to take it", short(client.Taking(life)))
+			e.Say("waiting up to %s for a controller to take it: is one running?", short(client.Taking(life)))
 		}
 	}()
 	err := wait()
@@ -843,6 +843,13 @@ func (e *Env) treeAndDirectory(args []string, made bool) (prefix, dir string, tr
 	if err != nil {
 		return "", "", nil, nil, err
 	}
+	// A file the directory's .corbieignore lists is compared with nothing,
+	// and an export does not write it over the directory's own.
+	listed, err := client.Listed(dir)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	maps.DeleteFunc(tree.Files, func(name string, _ []byte) bool { return listed(name) })
 	held, err = client.DirectoryFiles(dir)
 	return rest[0], dir, tree, held, err
 }
@@ -1343,6 +1350,9 @@ func cmdLs(e *Env, args []string) error {
 	}
 	row := func(r *client.Run) string {
 		line := fmt.Sprintf("%s  %-9s  %s %s  step %d", r.ID, r.Status, r.Type, r.Machine, r.Step)
+		if !r.Stepped.IsZero() {
+			line += "  " + ago(time.Since(r.Stepped))
+		}
 		if waits := waitingOn(r); waits != "" {
 			line += "  waiting on " + waits
 		}
@@ -1714,4 +1724,18 @@ func cmdReply(e *Env, args []string) error {
 		func(c *client.Client, rest []string, life time.Duration) (client.Sent, error) {
 			return c.Reply(e.ctx, rest[0], rest[1], value(rest, 2), life)
 		})
+}
+
+// ago gives how long ago something was, in its largest whole unit: 40s, 12m,
+// 3h or 9d, then "ago".
+func ago(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("%dd ago", d/(24*time.Hour))
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh ago", d/time.Hour)
+	case d >= time.Minute:
+		return fmt.Sprintf("%dm ago", d/time.Minute)
+	}
+	return fmt.Sprintf("%ds ago", max(d, 0)/time.Second)
 }

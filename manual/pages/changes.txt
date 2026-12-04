@@ -3,22 +3,36 @@ Changes: what to change in definitions, scripts, commands and programs written f
 Each section lists what changed after one release, the newest first.
 `corbie version` prints the version of this binary. Nothing is kept backwards
 compatible before version 1: a file or a command written the old way is
-refused.
+refused. In each section the entries only a Go program must follow come last,
+under `For a Go program:`.
+
+After 0.52.0
+------------
+
+The store's layout is version 3. Corbie refuses a store made by an earlier
+version, as `the store's layout is version 2, set up by an older Corbie`: make
+it again with `corbie init`. A release that changes what the store holds
+raises the version.
+
+`corbie run ls` prints after each run's step how long ago it was written, as
+`step 4  9d ago`. `corbie run ls --json`, `corbie run show --json` and the
+gateway give the time as `stepped`.
+
+A command that waits for a controller prints `waiting up to 15m for a
+controller to take it: is one running?` after two seconds, where it printed
+the line without the question.
+
+`corbie add <pack>@<ref>` with no `--set`, for a pack the project holds, adds
+it with the words its `.pack` records. Move a pack added at a tag to another
+with `corbie add <pack>@<tag>`: `corbie add` with no pack keeps each at its tag.
+
+`.corbieignore` at the top of a directory lists the paths a submit does not
+send, one a line, as `node_modules/`, `.env` or `*.log`. A listed file has no
+location, and a machine that includes it or reads it with `files:` has a
+problem. `corbie manual a-directory` gives the lines.
 
 After 0.51.0
 ------------
-
-A Go program that watches a memory store renames `store.Op` to `store.Noted`,
-the type `Memory.Note` is given.
-
-`identity.Take` gives the ceiling and the tags on record when the key is the
-same, and the address of a controller's store on record for any key. A Go
-program that set these on the result itself no longer does, and one that wants
-the result without them clears them.
-
-A Go program that writes a message into a controller's inbox itself, and not
-through the `client` package, seals it to the controller with
-`run.Message.Seal`. A message that is not sealed is not taken.
 
 The gateway answers 400 to a request whose JSON it cannot read with a text
 such as `the field x is not known`, `the field at is given twice` or `it is
@@ -39,20 +53,26 @@ locations are refused is unchanged.
 such as `/a/../b`, refuse with the reason, as `corbie run send` does, in place
 of `no run of this client's is running at /a/../b`.
 
+For a Go program:
+
+A Go program that watches a memory store renames `store.Op` to `store.Noted`,
+the type `Memory.Note` is given.
+
+`identity.Take` gives the ceiling and the tags on record when the key is the
+same, and the address of a controller's store on record for any key. A Go
+program that set these on the result itself no longer does, and one that wants
+the result without them clears them.
+
+A Go program that writes a message into a controller's inbox itself, and not
+through the `client` package, seals it to the controller with
+`run.Message.Seal`. A message that is not sealed is not taken.
+
 After 0.50.0
 ------------
 
 `POST /secrets` and `POST /values` take the field `op` in place of `act`:
 `{ "op": "set", "at": "/house", "name": "API_KEY", "value": "…" }`. A body
 with `act` is answered 400, as a field the gateway does not know.
-
-A Go program renames these:
-
-  run.Setting.Act                        run.Setting.Op
-  run.ActSet, ActRemove, ActList         run.OpSet, OpRemove, OpList
-  store.Act                              store.Access
-  store.ActRead, ActList, ActAdd, …      store.AccessRead, AccessList, AccessAdd, …
-  store.Op.Act                           store.Op.Access
 
 Change a script that tests for `refused` after a `websocket`, `net`, `mcp`,
 `llm` or `ssh` call whose connection opened and then broke, or whose answer
@@ -62,6 +82,16 @@ away, and a certificate that is not trusted.
 
 A toolkit's job that answers `{ do: open }` gives `instructions` as text and
 names each item of `tools` once. An answer that does not is refused.
+
+For a Go program:
+
+A Go program renames these:
+
+  run.Setting.Act                        run.Setting.Op
+  run.ActSet, ActRemove, ActList         run.OpSet, OpRemove, OpList
+  store.Act                              store.Access
+  store.ActRead, ActList, ActAdd, …      store.AccessRead, AccessList, AccessAdd, …
+  store.Op.Act                           store.Op.Access
 
 A Go program that embeds a runner or a controller calls `role.Main()` first in
 its `main`, in place of testing for `runner.JobArg` and calling
@@ -83,7 +113,8 @@ a bucket.
 
 A send job whose event is not delivered fails, with the reason, and is not
 tried again. A flow whose stage sends to a location with nothing recorded
-fails, unless it reads that stage's failure.
+fails, unless it reads that stage's failure. A statechart whose state's send
+job is not delivered fails, unless the state has a rule for `failed`.
 
 - A send job that is not delivered fails with `the event <name> sent to
   <address> was not delivered: <reason>`.
@@ -133,17 +164,6 @@ A script reads its run's ID as `job.run.id`: rename `job.instance`. A message
 in the store names its run as `run`, so a store made by an older Corbie is
 made again.
 
-A Go program's `Start`, `Submit`, `RemoveTree`, `Cancel`, `Send`, `Reply` and
-each setting of a secret or a value give a `client.Sent`, not the message's
-name. `Sent.Run` is the run a start started, or the run a cancel, a reply or
-a send names.
-
-- `Sent.Wait` gives the controller's answer as a `run.Receipt`, a
-  `*client.Refused` for a message the controller refused, or
-  `client.ErrNotTaken`. It replaces `WaitReceipt`.
-- `Client.Interval` is how long a wait looks again, a second by default.
-  `Export` takes no interval.
-
 `corbie run send` refused by the client's ceiling prints `by:` and `fix:`
 lines under `refused:`, as `corbie run start` does. A start refused in the UI
 shows the same lines, or the definition's problems. `run.Receipt.Text` and the
@@ -177,6 +197,19 @@ when a run waits on a ticket. It waited until it was stopped.
 - `client.NewTest` gives the `Local` that `corbie test` and a test file run
   in: its ceilings allow everything, and its controller sends a job to any
   runner.
+
+For a Go program:
+
+A Go program's `Start`, `Submit`, `RemoveTree`, `Cancel`, `Send`, `Reply` and
+each setting of a secret or a value give a `client.Sent`, not the message's
+name. `Sent.Run` is the run a start started, or the run a cancel, a reply or
+a send names.
+
+- `Sent.Wait` gives the controller's answer as a `run.Receipt`, a
+  `*client.Refused` for a message the controller refused, or
+  `client.ErrNotTaken`. It replaces `WaitReceipt`.
+- `Client.Interval` is how long a wait looks again, a second by default.
+  `Export` takes no interval.
 
 After 0.47.0
 ------------
@@ -258,20 +291,6 @@ written, where they went in the order of their names.
 Change a script that depends on the order of `attrs` from `xml.parse` or
 `html.parse`. The attributes are in the order the document writes them, where
 they were sorted by name.
-
-Change an extension's plugin that reads a map a script gave it as a Go
-`map[string]any`. The map is a `*plugin.Ordered`:
-
-  opt.Map(name)        returns a `*plugin.Ordered`, nil where not given
-  m.Get(key)           a key's value
-  m.All()              each key and its value, in the order written
-  m.Len()              how many keys
-  m.Values             the Go map
-  job.Headers          takes a `*plugin.Ordered`
-  call.Scripted        calls a plugin in a test, each Go map given as a script gives it
-
-A plugin gives a script a `*plugin.Ordered`, whose keys the script holds in
-their order, or a Go map, whose keys the script holds sorted.
 
 Change a machine that reads a job's `error` as one line. The error is the
 message as the script threw it, with its line breaks and spaces.
@@ -445,6 +464,22 @@ not a number from 1 to 65535, which is `bad_input`.
 
 Change a script that tests for `not_found` after `compress.read` of an entry
 whose name starts with `/` or holds `..`, which is `bad_input`.
+
+For a Go program:
+
+Change an extension's plugin that reads a map a script gave it as a Go
+`map[string]any`. The map is a `*plugin.Ordered`:
+
+  opt.Map(name)        returns a `*plugin.Ordered`, nil where not given
+  m.Get(key)           a key's value
+  m.All()              each key and its value, in the order written
+  m.Len()              how many keys
+  m.Values             the Go map
+  job.Headers          takes a `*plugin.Ordered`
+  call.Scripted        calls a plugin in a test, each Go map given as a script gives it
+
+A plugin gives a script a `*plugin.Ordered`, whose keys the script holds in
+their order, or a Go map, whose keys the script holds sorted.
 
 After 0.45.0
 ------------

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
+	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/run"
 )
 
@@ -52,18 +53,28 @@ func (entry Entry) Lines() []Line {
 	return out
 }
 
+// SenderOf gives the address of the run or client that sent an event, as
+// the command line writes it, or the event's From.
+func SenderOf(ev machine.Event) string {
+	switch from := ev.Sender; {
+	case from == nil:
+		return ev.From
+	case from.Client != "":
+		return "client:" + from.Client
+	case from.Key != nil:
+		return from.At + "#" + *from.Key
+	}
+	return ev.Sender.At
+}
+
 // received gives an event a step received, in words.
 func received(event run.Arrived) string {
 	line := event.Name
-	switch from := event.Sender; {
-	case from != nil && from.Client != "":
-		line += " from client:" + from.Client
-	case from != nil && from.Key != nil:
-		line += fmt.Sprintf(" from %s#%s %s", from.At, *from.Key, from.Run)
-	case from != nil:
-		line += fmt.Sprintf(" from %s %s", from.At, from.Run)
-	case event.From != "":
-		line += " from " + event.From
+	if from := event.Sender; from != nil || event.From != "" {
+		line += " from " + SenderOf(event.Event)
+		if from != nil && from.Client == "" {
+			line += " " + from.Run
+		}
 	}
 	if principal := event.Cause.Principal; principal != "" {
 		line += fmt.Sprintf(" for %q", principal)

@@ -503,7 +503,7 @@ func endOf(step *client.State) string {
 		return ""
 	}
 	e := step.Events[len(step.Events)-1]
-	if from := cmp.Or(senderOf(e.Event), e.From); from != "" {
+	if from := client.SenderOf(e.Event); from != "" {
 		return e.Name + " from " + from
 	}
 	return e.Name

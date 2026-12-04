@@ -368,13 +368,9 @@ func (r *Runner) open(ctx context.Context, s Served, name string) (*waiting, err
 		_, err := s.Store.Delete(ctx, name, store.Overwrite)
 		return nil, err
 	}
-	sender, base, ok := store.MessageOf(r.ID.Name, name)
-	v, err := identity.Parse(data)
-	if err != nil || !ok || sender != s.Controller.Name || v.Check(s.Controller, name) != nil {
-		return refuse()
-	}
-	var msg run.Message
-	if v.Open(r.ID, &msg) != nil || !v.Good(r.Now()) {
+	_, base, _ := store.MessageOf(r.ID.Name, name)
+	msg, v, err := run.OpenMessage(data, name, s.Controller, r.ID)
+	if err != nil || !v.Good(r.Now()) {
 		return refuse()
 	}
 	switch {
@@ -383,7 +379,7 @@ func (r *Runner) open(ctx context.Context, s Served, name string) (*waiting, err
 	default:
 		return refuse() // a runner acts only on jobs, and on cancels of jobs
 	}
-	return &waiting{name: name, base: base, msg: &msg, value: v}, nil
+	return &waiting{name: name, base: base, msg: msg, value: v}, nil
 }
 
 // cancel acts on a cancel, and deletes it when it has: the pass that is
@@ -532,7 +528,7 @@ func (r *Runner) answer(ctx context.Context, s Served, w *waiting, result *run.R
 	send := func(result *run.Result) (int, error) {
 		name := store.Message(s.Controller.Name, r.ID.Name, r.sender.Next(r.Now()))
 		msg := &run.Message{Kind: run.KindResult, Run: job.Run, Result: result}
-		data, err := r.ID.Write(name, r.Now(), noEnd, msg, s.Controller)
+		data, err := msg.Seal(r.ID, name, r.Now(), noEnd, s.Controller)
 		if err != nil || len(data) > maxResult {
 			return len(data), err
 		}

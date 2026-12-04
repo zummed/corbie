@@ -183,7 +183,7 @@ func (w *writer) move(m Sent, msg *run.Message, starts bool) error {
 		return err
 	}
 	msg = withData(msg, data)
-	signed, err := w.env.ID.Write(m.Name, w.env.Now, time.Time{}, msg, w.env.ID.Card)
+	signed, err := msg.Seal(w.env.ID, m.Name, w.env.Now, time.Time{}, w.env.ID.Card)
 	if err != nil {
 		return err
 	}

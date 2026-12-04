@@ -375,7 +375,7 @@ func (p *pass) due(at time.Time) {
 // carry-out done again finds this same message there, or finds it gone. A
 // runner's inbox cannot be read, and only one job has a job's name.
 func (p *pass) send(name string, until time.Time, msg *run.Message, to identity.Card) (*machine.Error, error) {
-	data, err := p.c.ID.Write(name, p.now, until, msg, to)
+	data, err := msg.Seal(p.c.ID, name, p.now, until, to)
 	if err != nil {
 		return nil, err
 	}
@@ -400,8 +400,8 @@ func (p *pass) same(name string, msg *run.Message) (bool, error) {
 	if err != nil || mark == store.None {
 		return err == nil, err
 	}
-	var there run.Message
-	if _, err := identity.Read(data, name, p.c.ID.Card, p.c.ID, &there); err != nil {
+	there, _, err := run.OpenMessage(data, name, p.c.ID.Card, p.c.ID)
+	if err != nil {
 		return false, nil
 	}
 	// An event sent to a key may have been moved on to another run.

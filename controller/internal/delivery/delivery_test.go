@@ -651,7 +651,7 @@ func TestCarryFailsAJobNotDelivered(t *testing.T) {
 // submitted is the origin of a singleton's start: a submit's message, which
 // asks for it under the name of its start.
 func submitted(seed string) delivery.Origin {
-	return delivery.Origin{Cause: run.Cause{Principal: "client:c2"}, Name: "s1/one.start", Seed: []byte(seed)}
+	return delivery.Origin{Cause: run.Cause{Principal: "client:c2"}, Name: "s1.one.start", Seed: []byte(seed)}
 }
 
 // Start writes the key's file of a singleton's run, then the message that
@@ -667,7 +667,7 @@ func TestSingletonStartWritesTheKeyFileThenTheStart(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		at, name := store.Key("ctl", "/t/one", ""), store.Message("ctl", "ctl", "s1/one.start")
+		at, name := store.Key("ctl", "/t/one", ""), store.Message("ctl", "ctl", "s1.one.start")
 		if !slices.Equal(*written, []string{at, name}) {
 			t.Fatalf("the writes were %v", *written)
 		}
@@ -706,7 +706,7 @@ func TestSingletonRestartReplacesTheRunThatHasTheKey(t *testing.T) {
 	} {
 		env := newEnv(t)
 		running(t, env, holder, run.State{Status: run.Running, Location: "/t/one"})
-		start := store.Message("ctl", "ctl", "s0/one.start")
+		start := store.Message("ctl", "ctl", "s0.one.start")
 		put(t, env, start, run.Message{Kind: run.KindStart, Run: waiting, Start: &run.Start{Location: "/t/one", Replaces: []string{holder}}})
 		put(t, env, at, keyFile{Run: c.holder, Start: start})
 		err := delivery.Start(ctx, env, submitted("submit"), delivery.Singleton{Run: "c2/s1", Location: "/t/one", Restart: c.restart})
@@ -717,7 +717,7 @@ func TestSingletonRestartReplacesTheRunThatHasTheKey(t *testing.T) {
 		if err != nil || file == nil || file.Run != c.file {
 			t.Errorf("restart %v of the key %s leaves it to %+v: %v", c.restart, c.holder, file, err)
 		}
-		if got := opened(t, env, store.Message("ctl", "ctl", "s1/one.start")).Start.Replaces; !slices.Equal(got, c.waits) {
+		if got := opened(t, env, store.Message("ctl", "ctl", "s1.one.start")).Start.Replaces; !slices.Equal(got, c.waits) {
 			t.Errorf("restart %v of the key %s waits for %v", c.restart, c.holder, got)
 		}
 	}

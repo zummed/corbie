@@ -101,6 +101,14 @@ func Test_identity_message_checked_before_contents_read(t *testing.T) {
 	elsewhere := w.party("ctl2", identity.Controller)
 	id, msg = w.start("c1", keptAt)
 	add("sealed to another controller", id, w.put(w.c1, "h-start", msg, elsewhere.Card, good))
+	// Signed by c1, and not sealed.
+	id, msg = w.start("c1", keptAt)
+	at = store.Message("ctl", "c1", "k-start")
+	raw, _ = w.c1.Write(at, w.clock(), good, msg)
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(raw), store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
+	add("not sealed", id, at)
 
 	w.settle()
 	for _, r := range all {

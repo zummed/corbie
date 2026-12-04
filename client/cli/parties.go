@@ -1210,7 +1210,7 @@ func (e *Env) sendOwn(ctl *identity.Identity, s store.Store, msg *run.Message) e
 	var sender store.Sender
 	now := time.Now()
 	name := store.Message(ctl.Name, ctl.Name, "owner-"+sender.Next(now))
-	data, err := ctl.Write(name, now, now.Add(24*time.Hour), msg, ctl.Card)
+	data, err := msg.Seal(ctl, name, now, now.Add(24*time.Hour), ctl.Card)
 	if err != nil {
 		return err
 	}

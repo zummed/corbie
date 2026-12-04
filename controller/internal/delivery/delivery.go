@@ -296,7 +296,7 @@ func admits(ctl *identity.Identity, now time.Time, r *Receiver, name string, dat
 	if err != nil {
 		return "", err
 	}
-	signed, err := ctl.Write(name, now, time.Time{}, msg(written), ctl.Card)
+	signed, err := msg(written).Seal(ctl, name, now, time.Time{}, ctl.Card)
 	return TooLarge(len(signed)), err
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
@@ -74,8 +73,8 @@ func (w *writer) waits(file *keyFile) ([]string, error) {
 	if err != nil || mark == store.None {
 		return nil, err
 	}
-	var msg run.Message
-	if _, err := identity.Read(data, file.Start, w.env.ID.Card, w.env.ID, &msg); err != nil {
+	msg, _, err := run.OpenMessage(data, file.Start, w.env.ID.Card, w.env.ID)
+	if err != nil {
 		if altered(err) {
 			return nil, nil
 		}

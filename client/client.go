@@ -634,7 +634,7 @@ func (c *Client) send(ctx context.Context, name string, life time.Duration, msg 
 	now := c.Now()
 	at := store.Message(c.ctl(), c.ID.Name, name)
 	msg.Principal = c.Principal
-	data, err := c.ID.Write(at, now, now.Add(good(life)), msg, c.Controller)
+	data, err := msg.Seal(c.ID, at, now, now.Add(good(life)), c.Controller)
 	if err != nil {
 		return err
 	}

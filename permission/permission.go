@@ -86,7 +86,7 @@ func readable(entry string) error {
 	if kind == Send || kind == At || kind == Runs {
 		// An expression is filled in later, and the parts around it are
 		// checked now.
-		if err := checkLocation(withoutExpressions(scope)); err != nil {
+		if err := store.CheckLocationParts(withoutExpressions(scope)); err != nil {
 			return fmt.Errorf("%q: %w", entry, err)
 		}
 	}
@@ -199,18 +199,6 @@ func checkList(entries []string, check func(string) error) error {
 	return nil
 }
 
-// checkLocation says what is wrong with a location or a pattern of
-// locations, whole or read from a tree's prefix: each part is one the store
-// takes.
-func checkLocation(written string) error {
-	for _, part := range strings.Split(strings.TrimPrefix(written, "/"), "/") {
-		if err := store.CheckLocationPart(part); err != nil {
-			return fmt.Errorf("a location has %w, and does not end with /", err)
-		}
-	}
-	return nil
-}
-
 // ExprEnd finds the brace that closes an expression, in the text after its
 // ${, passing over braces inside it and inside its strings.
 func ExprEnd(src string) (int, error) {
@@ -258,7 +246,7 @@ func withoutExpressions(scope string) string {
 // written in a definition, in full: read from the tree's prefix, or as it
 // is when it starts with /.
 func ReadLocation(prefix, written string) (string, error) {
-	if err := checkLocation(written); err != nil {
+	if err := store.CheckLocationParts(written); err != nil {
 		return "", fmt.Errorf("%q: %w", written, err)
 	}
 	if prefix != "" {

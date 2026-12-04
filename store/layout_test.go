@@ -145,6 +145,21 @@ func Test_store_location_part_cannot_be_plus(t *testing.T) {
 	}
 }
 
+// A location or a pattern as a definition writes it may be read from a
+// tree's prefix, and a pattern holds *.
+func TestCheckLocationParts(t *testing.T) {
+	for _, written := range []string{"lamp", "home/lamp", "/home/lamp", "/home/*", "/home/**", "a*b/c", ".work/x"} {
+		if err := CheckLocationParts(written); err != nil {
+			t.Errorf("%q: %v", written, err)
+		}
+	}
+	for _, written := range []string{"", "/", "a/", "/a/", "a//b", "../x", "a/./b", "/home/..", "+", "a/+/b", "/a#b", "a\\b", "a\nb"} {
+		if err := CheckLocationParts(written); err == nil {
+			t.Errorf("%q passed", written)
+		}
+	}
+}
+
 // Each reader gives back what its maker made, and ok false for a name of
 // another form, or with a part too many or too few.
 func TestReadersGiveBackWhatMakersMade(t *testing.T) {

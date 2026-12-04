@@ -225,23 +225,20 @@ func ParseLocation(ctl, name string) (location, entry string, ok bool) {
 }
 
 // CheckLocation says whether a text can be a location: "/", or "/" then
-// parts, each as CheckLocationPart has it and none holding "*", which
-// makes a pattern.
+// parts as CheckLocationParts has them, none holding "*", which makes a
+// pattern.
 func CheckLocation(location string) error {
-	if location == "/" {
+	switch {
+	case location == "/":
 		return nil
-	}
-	rest, ok := strings.CutPrefix(location, "/")
-	if !ok {
+	case !strings.HasPrefix(location, "/"):
 		return fmt.Errorf("%w: the location %q does not start with /", ErrName, location)
 	}
-	for part := range strings.SplitSeq(rest, "/") {
-		if err := CheckLocationPart(part); err != nil {
-			return fmt.Errorf("%w: the location %q: %w", ErrName, location, err)
-		}
-		if strings.Contains(part, "*") {
-			return fmt.Errorf("%w: the location %q has the part %q: a location holds no *", ErrName, location, part)
-		}
+	if err := CheckLocationParts(location); err != nil {
+		return fmt.Errorf("%w: the location %q: %w", ErrName, location, err)
+	}
+	if strings.Contains(location, "*") {
+		return fmt.Errorf("%w: the location %q: a location holds no *", ErrName, location)
 	}
 	return nil
 }
@@ -258,13 +255,16 @@ func CheckPrefix(prefix string) error {
 	return nil
 }
 
-// CheckLocationPart says whether a text can be one part of a location or of
-// a pattern of locations: not empty, ".", ".." or "+", and holding no "#",
-// which separates a key from its location, slash, backslash or control
-// character.
-func CheckLocationPart(part string) error {
-	if part == "." || part == ".." || part == "+" || strings.Contains(part, "#") || CheckPart(stored(part)) != nil {
-		return fmt.Errorf("the part %q: a part is not empty, ., .. or +, and holds no #, backslash or control character", part)
+// CheckLocationParts says whether every part of a location or a pattern of
+// locations, as a definition writes it, is one a location can have. The
+// text after a leading "/" is split on "/". A part is not empty, ".", ".."
+// or "+", and holds no "#", which separates a key from its location, no
+// backslash and no control character.
+func CheckLocationParts(written string) error {
+	for part := range strings.SplitSeq(strings.TrimPrefix(written, "/"), "/") {
+		if part == "." || part == ".." || part == "+" || strings.Contains(part, "#") || CheckPart(stored(part)) != nil {
+			return fmt.Errorf("the part %q: a part is not empty, ., .. or +, and holds no #, backslash or control character", part)
+		}
 	}
 	return nil
 }

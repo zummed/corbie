@@ -229,13 +229,11 @@ func checkLocation(loc string, pattern bool) error {
 	if loc == "" {
 		return errors.New("a location is not empty")
 	}
-	for _, part := range strings.Split(strings.TrimPrefix(loc, "/"), "/") {
-		if err := store.CheckLocationPart(part); err != nil {
-			return fmt.Errorf("%q: %w", loc, err)
-		}
-		if !pattern && strings.Contains(part, "*") {
-			return fmt.Errorf("%q: a location holds no *", loc)
-		}
+	if err := store.CheckLocationParts(loc); err != nil {
+		return fmt.Errorf("%q: %w", loc, err)
+	}
+	if !pattern && strings.Contains(loc, "*") {
+		return fmt.Errorf("%q: a location holds no *", loc)
 	}
 	return nil
 }

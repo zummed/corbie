@@ -177,14 +177,16 @@ func (t *Told) End() error {
 }
 
 func (t *Told) emit(text string) error {
-	if text == "" {
+	if text == "" || t.job.Channel == nil {
 		return nil
 	}
-	return t.job.Emit(t.name, text)
+	return t.job.Channel.Emit(t.name, text)
 }
 
-// Emit sends a named value up from the job, with every text in it
-// masked. A job with no channel emits nothing.
+// Emit sends a named value up from the job, as Leaving gives it: a text is
+// masked, and so is each text in a map[string]any or a []any, at any depth.
+// A map's keys and a value of any other type go as they are. A job with no
+// channel emits nothing.
 func (j *Job) Emit(name string, data any) error {
 	if j.Channel == nil {
 		return nil

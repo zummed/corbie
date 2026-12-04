@@ -19,6 +19,10 @@ A Go program that checked a location's parts one at a time with
 `store.CheckLocationPart` calls `store.CheckLocationParts` with the whole
 location or pattern.
 
+A plugin written in Go emits with `job.Emit(name, data)`, which masks each
+secret's value in a text of the data, in place of `job.Channel.Emit`, which
+masks nothing.
+
 After 0.52.0
 ------------
 

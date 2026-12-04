@@ -3,6 +3,46 @@ blob.Ref
   type string
   size int64
   key,omitzero string
+controller.carriedNote
+  step int
+  asks int
+controller.changes
+  done,omitzero []run.Recorded
+  copy,omitzero []string
+  cancel,omitzero []string
+  remove,omitzero []string
+  unset,omitzero []string
+  before,omitzero string
+  missing,omitzero []string
+  untrusted,omitzero []string
+controller.treeEntry
+  client string
+  directory string
+  files,omitzero map[string]controller.treeFile
+  submit string
+  changes controller.changes
+  message string
+  owner,omitzero bool
+  inbox,omitzero string
+  file,omitzero string
+  loose,omitzero bool
+  source,omitzero map[string]run.SourceFile
+  version,omitzero string
+controller.treeFile
+  hash string
+  lifetime string
+  runs,omitzero int
+controller.triedNote
+  step int
+  tries int
+  at time.Time
+delivery.Location
+  tree string
+  client string
+  definition blob.Ref
+  hash string
+  lifetime string
+  runs,omitzero int
 identity.Card
   Name string
   Kind identity.Kind
@@ -432,7 +472,7 @@ ctl/records/client/run/emits
 ctl/records/client/run/carried
 ctl/records/client/run/tried
 ctl/records/client/run/blobs/name
-ctl/wakes
+ctl/wakes/20260102T030405.000Z/client/run/what
 ctl/trust/party
 runner/taken
 ctl/uploads/client/message/name

@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/zummed/corbie/plugin"
@@ -60,7 +59,7 @@ func start(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, plugin.Errorf(plugin.NotFound, "the program %q could not be started: %v", name, err)
 	}
-	p := &program{name: name, in: in, messages: make(chan *message, 64), ended: make(chan struct{}), errors: errors, kill: cmd.Process.Kill}
+	p := &program{job: job, name: name, in: in, messages: make(chan *message, 64), ended: make(chan struct{}), errors: errors, kill: cmd.Process.Kill}
 	go func() {
 		_ = cmd.Wait()
 		_ = printed.Close()
@@ -82,6 +81,7 @@ func start(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 // one message a line, written to what it reads and read from what it
 // prints.
 type program struct {
+	job      *plugin.Job
 	name     string
 	in       io.WriteCloser
 	messages chan *message // each the program printed, until it ends
@@ -161,10 +161,7 @@ func (p *program) gone() error {
 	case <-time.After(2 * time.Second):
 		return plugin.Errorf(plugin.Failed, "the program %q stopped reading what it was sent", p.name)
 	}
-	said := strings.TrimSpace(p.errors.Text())
-	if len(said) > 500 {
-		said = "…" + said[len(said)-500:]
-	}
+	said := p.job.Quote(p.errors.Text(), true)
 	if said == "" {
 		return plugin.Errorf(plugin.Failed, "the program %q ended", p.name)
 	}

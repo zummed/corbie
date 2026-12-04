@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 		os.Exit(3)
 	case "silent":
 		_, _ = io.Copy(io.Discard, os.Stdin)
+	case "telling":
+		fmt.Fprint(os.Stderr, os.Getenv("MCP_SAID"))
+		os.Exit(3)
 	}
 	os.Exit(0)
 }
@@ -466,6 +469,22 @@ func TestProgramThatEndsOrSaysNothing(t *testing.T) {
 	_, err = mcp(job, "start", self(t), plugin.Options{"env": map[string]any{"MCP_STANDIN": "silent"}, "timeout": 1.0})
 	if codeOf(err) != plugin.TimedOut || time.Since(began) > 5*time.Second {
 		t.Errorf("a program that said nothing gave %v after %s", err, time.Since(began))
+	}
+}
+
+// A program's errors are masked before they are cut: a secret across the
+// cut gives no piece of itself.
+func Test_secret_mcp_program_errors_masked_before_cut(t *testing.T) {
+	const value = "tok-en-1234567890abcdef"
+	job := newJob(t, map[string]string{"TOKEN": value}, "all")
+	// The value falls across the 400th and the 500th byte from the end.
+	for _, after := range []int{390, 490} {
+		said := strings.Repeat("a", 600) + value + strings.Repeat("b", after)
+		env := map[string]any{"MCP_STANDIN": "telling", "MCP_SAID": said}
+		_, err := mcp(job, "start", self(t), plugin.Options{"env": env})
+		if err == nil || strings.Contains(err.Error(), "tok-en") || strings.Contains(err.Error(), "7890") {
+			t.Errorf("a program that printed a secret %d bytes from its end gave %v", after, err)
+		}
 	}
 }
 

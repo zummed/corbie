@@ -27,7 +27,6 @@ import (
 	"github.com/zummed/corbie/machine"
 	"github.com/zummed/corbie/permission"
 	"github.com/zummed/corbie/plugin"
-	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
 
@@ -343,7 +342,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 		return
 	}
 	id := sent.Run
-	receipt, err := answered(r.Context(), sent)
+	receipt, err := sent.Answer(r.Context())
 	if err == nil && receipt.Taken && r.URL.Query().Has("wait") {
 		// The start and the wait are one request: its answer is the run.
 		g.shown(w, r, c, id, limit, nil)
@@ -502,7 +501,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		reply(w, nil, err)
 		return
 	}
-	receipt, err := answered(r.Context(), sent)
+	receipt, err := sent.Answer(r.Context())
 	if err != nil {
 		reply(w, nil, err)
 		return
@@ -704,19 +703,8 @@ func (g *Gateway) receipt(w http.ResponseWriter, r *http.Request, life machine.D
 		reply(w, nil, err)
 		return
 	}
-	receipt, err := answered(r.Context(), sent)
+	receipt, err := sent.Answer(r.Context())
 	reply(w, receipt, err)
-}
-
-// answered waits for the receipt of a message, taken or refused: the
-// gateway answers with either.
-func answered(ctx context.Context, sent client.Sent) (*run.Receipt, error) {
-	receipt, err := sent.Wait(ctx)
-	var refused *client.Refused
-	if errors.As(err, &refused) {
-		return refused.Receipt, nil
-	}
-	return receipt, err
 }
 
 // read reads a request's body, refusing a field the gateway does not know.

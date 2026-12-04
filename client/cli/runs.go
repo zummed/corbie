@@ -1644,16 +1644,13 @@ func (e *Env) cancelAt(location, lifeText string) error {
 		}
 		var receipt *run.Receipt
 		err = e.waiting(life, func() (err error) {
-			receipt, err = sent.Wait(e.ctx)
+			receipt, err = sent.Answer(e.ctx)
 			return err
 		})
-		var refusedCancel *client.Refused
-		switch {
-		case errors.As(err, &refusedCancel):
-			receipt, refused = refusedCancel.Receipt, true
-		case err != nil:
+		if err != nil {
 			return err
 		}
+		refused = refused || !receipt.Taken
 		receipts = append(receipts, client.RunReceipt{Receipt: receipt, ID: r.ID})
 	}
 	if len(receipts) == 0 && keyed {

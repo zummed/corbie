@@ -704,11 +704,21 @@ func (a storeAdapter) receipt(ctx context.Context, sent Sent) (*run.Receipt, err
 	return a.c.receipt(ctx, sent.message)
 }
 
-// Wait stays until the controller has answered the message, and gives the
-// receipt of a message it took, or a *Refused. Once no controller may take
-// the message and no receipt has come, it gives ErrNotTaken. It looks again
-// when the store reports a write, and otherwise at the client's Interval.
+// Wait is Answer, and gives a *Refused for the receipt of a message the
+// controller refused.
 func (s Sent) Wait(ctx context.Context) (*run.Receipt, error) {
+	receipt, err := s.Answer(ctx)
+	if err == nil && !receipt.Taken {
+		return nil, &Refused{Receipt: receipt}
+	}
+	return receipt, err
+}
+
+// Answer stays until the controller has answered the message, and gives
+// the receipt, taken or refused. Once no controller may take the message
+// and no receipt has come, it gives ErrNotTaken. It looks again when the
+// store reports a write, and otherwise at the client's Interval.
+func (s Sent) Answer(ctx context.Context) (*run.Receipt, error) {
 	interval := s.c.Interval
 	if interval <= 0 {
 		interval = time.Second
@@ -721,8 +731,6 @@ func (s Sent) Wait(ctx context.Context) (*run.Receipt, error) {
 		switch {
 		case err != nil:
 			return nil, err
-		case receipt != nil && !receipt.Taken:
-			return nil, &Refused{Receipt: receipt}
 		case receipt != nil:
 			return receipt, nil
 		}

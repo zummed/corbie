@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -402,5 +403,15 @@ func TestTakeKeepsWhatTheSameKeyWasGiven(t *testing.T) {
 	if len(got.Ceiling.Allow) != 0 || len(got.Tags) != 0 ||
 		len(got.Prefixes) != 1 || got.Prefixes[0] != "/ops" || got.Store != "s3://corbie-ops" {
 		t.Fatalf("a replacement was given %+v", got)
+	}
+}
+
+// A runner with no prefixes is sent jobs at "/", as Holds reads none.
+func TestTrustAt(t *testing.T) {
+	if at := (Trust{}).At(); !slices.Equal(at, []string{"/"}) || !Holds(nil, "/house/kitchen") {
+		t.Fatalf("no prefixes: %v", at)
+	}
+	if at := (Trust{Prefixes: []string{"/house"}}).At(); !slices.Equal(at, []string{"/house"}) {
+		t.Fatalf("prefixes kept: %v", at)
 	}
 }

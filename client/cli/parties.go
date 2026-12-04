@@ -74,15 +74,6 @@ func prefixes(given []string, had []string) ([]string, error) {
 	return given, nil
 }
 
-// shownPrefixes gives a runner's prefixes as they are shown: "/" where
-// none is kept.
-func shownPrefixes(p []string) []string {
-	if len(p) == 0 {
-		return []string{"/"}
-	}
-	return p
-}
-
 func hostName() string {
 	name, err := os.Hostname()
 	if err != nil || identity.CheckName(name) != nil {
@@ -515,7 +506,7 @@ func cmdEnrol(e *Env, args []string) error {
 	}
 	e.Say("enrolled the %s %s  (%s)", card.Kind, card.Name, card.Fingerprint())
 	if card.Kind == identity.Runner {
-		e.Say("it is sent the jobs of runs at or under %s, with the tags: %s", strings.Join(shownPrefixes(trust.Prefixes), ", "), cmp.Or(strings.Join(trust.Tags, ","), none))
+		e.Say("it is sent the jobs of runs at or under %s, with the tags: %s", strings.Join(trust.At(), ", "), cmp.Or(strings.Join(trust.Tags, ","), none))
 	}
 	e.Say("this controller is %s  (%s)", ctl.Name, ctl.Fingerprint())
 	return e.Print(map[string]string{"card": ctl.Card.String(), "store": address}, func() string {
@@ -604,7 +595,7 @@ func cmdTrust(kind identity.Kind) func(e *Env, args []string) error {
 		}
 		e.Say("this %s now trusts the controller %s  (%s)", kind, card.Name, card.Fingerprint())
 		if kind == identity.Runner {
-			e.Say("it takes the jobs of runs at or under %s", strings.Join(shownPrefixes(trust.Prefixes), ", "))
+			e.Say("it takes the jobs of runs at or under %s", strings.Join(trust.At(), ", "))
 		}
 		return nil
 	}
@@ -687,7 +678,7 @@ func cmdParties(e *Env, args []string) error {
 	for _, t := range all {
 		var at []string
 		if t.Card.Kind == identity.Runner {
-			at = shownPrefixes(t.Prefixes)
+			at = t.At()
 		}
 		rows = append(rows, row{t.Card.Name, string(t.Card.Kind), t.Card.Fingerprint(), t.Ceiling.Allow, t.Ceiling.Deny, t.Tags, at, t.Removed})
 	}

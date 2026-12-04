@@ -61,7 +61,8 @@ func noting(t *testing.T) (delivery.Env, *[]string) {
 	if err := store.SetUp(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	return delivery.Env{Store: s, ID: id, Now: at, SideBySide: 4}, &written
+	load := func(ref blob.Ref) (*machine.Definition, error) { return machine.Load(ctx, s, ref) }
+	return delivery.Env{Store: s, ID: id, Now: at, SideBySide: 4, Definition: load}, &written
 }
 
 // send is the sender's sending of an event to an address, as step 3 of its

@@ -357,7 +357,8 @@ func (p *pass) blobError(err error) error {
 
 // env is what delivery reads and writes with.
 func (p *pass) env() delivery.Env {
-	return delivery.Env{Store: p.store, ID: p.c.ID, Now: p.now, SideBySide: p.c.SideBySide}
+	return delivery.Env{Store: p.store, ID: p.c.ID, Now: p.now, SideBySide: p.c.SideBySide,
+		Definition: p.readDefinitionAt}
 }
 
 // due notes a wake's time, for the pass to say when the next thing is due.

@@ -3,7 +3,6 @@ package delivery
 import (
 	"context"
 	"errors"
-	"sync"
 
 	"github.com/zummed/corbie/blob"
 	"github.com/zummed/corbie/identity"
@@ -31,7 +30,7 @@ func (f *Facts) Read(ctx context.Context, env Env, to []machine.Address) error {
 			places = append(places, place)
 		}
 	}
-	r := &reader{ctx: ctx, env: env, defs: map[string]*machine.Definition{}}
+	r := &reader{ctx: ctx, env: env}
 	targets, receivers := make([]*Target, len(places)), make([]*Receiver, len(runs))
 	err := store.Each(ctx, env.SideBySide, len(places)+len(runs), func(i int) error {
 		var err error
@@ -99,12 +98,10 @@ func toRead(a machine.Address) (place Place, id string, ok bool) {
 	return place, "", true
 }
 
-// A reader reads facts for one step, each definition once.
+// A reader reads facts for one step.
 type reader struct {
-	ctx  context.Context
-	env  Env
-	mu   sync.Mutex
-	defs map[string]*machine.Definition
+	ctx context.Context
+	env Env
 }
 
 // place reads what a send to { at } or { at, key } needs: the key's file
@@ -203,26 +200,14 @@ func (r *reader) receiver(id string, step *run.Step) (*Receiver, error) {
 	return &Receiver{ID: id, Location: st.Location, Tree: st.Tree, Definition: def}, nil
 }
 
-// definition reads a stored definition once: nil where it cannot be read,
-// and the run that has it fails as it reads it.
+// definition reads a stored definition: nil where it cannot be read, and
+// the run that has it fails as it reads it.
 func (r *reader) definition(ref blob.Ref) (*machine.Definition, error) {
-	r.mu.Lock()
-	def, ok := r.defs[ref.At]
-	r.mu.Unlock()
-	if ok {
-		return def, nil
-	}
-	def, err := machine.Load(r.ctx, r.env.Store, ref)
+	def, err := r.env.Definition(ref)
 	if errors.Is(err, machine.ErrDefinition) {
-		def, err = nil, nil
+		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	r.mu.Lock()
-	r.defs[ref.At] = def
-	r.mu.Unlock()
-	return def, nil
+	return def, err
 }
 
 // altered says a file did not check: it is read as no file.

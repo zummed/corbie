@@ -1644,7 +1644,7 @@ func (e *Env) cancelAt(location, lifeText string) error {
 		}
 		var receipt *run.Receipt
 		err = e.waiting(life, func() (err error) {
-			receipt, err = sent.Answer(e.ctx)
+			receipt, err = sent.WaitReceipt(e.ctx)
 			return err
 		})
 		if err != nil {

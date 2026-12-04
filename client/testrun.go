@@ -265,7 +265,7 @@ func (t *tester) submit(tree *Tree, step *Step) (*run.Submitted, string) {
 	if err != nil {
 		return nil, err.Error()
 	}
-	receipt, err := sent.Answer(t.ctx)
+	receipt, err := sent.WaitReceipt(t.ctx)
 	if err != nil {
 		return nil, "the submit's receipt: " + err.Error()
 	}
@@ -310,7 +310,7 @@ func (t *tester) start(done *run.Submitted) error {
 		// The client's read let it through: the controller checks it again
 		// as the run starts, and says in the start's receipt whether it
 		// took it.
-		receipt, err := sent.Answer(t.ctx)
+		receipt, err := sent.WaitReceipt(t.ctx)
 		if err != nil {
 			return err
 		}
@@ -475,7 +475,7 @@ func (t *tester) act(s *Step, id string) string {
 	if err != nil {
 		return err.Error()
 	}
-	receipt, err := sent.Answer(t.ctx)
+	receipt, err := sent.WaitReceipt(t.ctx)
 	if err != nil {
 		return "the receipt: " + err.Error()
 	}

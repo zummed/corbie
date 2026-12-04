@@ -342,7 +342,7 @@ func (g *Gateway) start(w http.ResponseWriter, r *http.Request, c *client.Client
 		return
 	}
 	id := sent.Run
-	receipt, err := sent.Answer(r.Context())
+	receipt, err := sent.WaitReceipt(r.Context())
 	if err == nil && receipt.Taken && r.URL.Query().Has("wait") {
 		// The start and the wait are one request: its answer is the run.
 		g.shown(w, r, c, id, limit, nil)
@@ -501,7 +501,7 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request, c *client.Clien
 		reply(w, nil, err)
 		return
 	}
-	receipt, err := sent.Answer(r.Context())
+	receipt, err := sent.WaitReceipt(r.Context())
 	if err != nil {
 		reply(w, nil, err)
 		return
@@ -703,7 +703,7 @@ func (g *Gateway) receipt(w http.ResponseWriter, r *http.Request, life machine.D
 		reply(w, nil, err)
 		return
 	}
-	receipt, err := sent.Answer(r.Context())
+	receipt, err := sent.WaitReceipt(r.Context())
 	reply(w, receipt, err)
 }
 

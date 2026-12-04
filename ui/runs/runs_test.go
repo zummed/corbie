@@ -350,6 +350,14 @@ func Test_ui_runs_narrowing_holds_for_the_whole_page(t *testing.T) {
 	if v.Every.Current || v.Every.Href != "/runs?label=team%3Ddata" {
 		t.Errorf("every location is offered as %+v", v.Every)
 	}
+	// / keeps every run, and a * matches any part of one name, as the
+	// client's filter has them.
+	for prefix, want := range map[string]string{"/": "home/review workshop/x work/digest", "/work*": "/workshop/x /work/digest"} {
+		v = listOf(runs, noSteps, nil, narrowedTo(t, url.Values{"at": {prefix}, "label": {"team=data"}}), at, "")
+		if got := strings.Join(lineNames(v.Busy), " "); got != want {
+			t.Errorf("narrowed to %s, the page holds %s", prefix, got)
+		}
+	}
 	v = listOf(runs, noSteps, nil, narrowedTo(t, url.Values{"label": {"team"}, "window": {"1h"}}), at, "")
 	if got := strings.Join(lineNames(v.Busy), " "); got != "/home/review /workshop/x /work/digest" || len(v.Ended.Lines) != 1 {
 		t.Errorf("narrowed to team in the last hour, the page holds %s and %v", got, lineNames(v.Ended))

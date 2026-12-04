@@ -94,20 +94,7 @@ func (n narrowing) query() string {
 // keeps says whether a run is one the narrowing leaves: one at the prefix
 // or below it, with every label.
 func (n narrowing) keeps(r *client.Run) bool {
-	if n.At != "" && !under(r.Location, n.At) {
-		return false
-	}
-	for _, l := range n.Labels {
-		if !l.Keeps(r.Labels) {
-			return false
-		}
-	}
-	return true
-}
-
-// under says whether a location is a prefix or below it.
-func under(location, prefix string) bool {
-	return location == prefix || strings.HasPrefix(location, prefix+"/")
+	return client.Filter{Under: n.At, Labels: n.Labels}.Keeps(r)
 }
 
 // listView is the Runs page as it is drawn.

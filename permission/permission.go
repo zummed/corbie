@@ -211,24 +211,6 @@ func checkLocation(written string) error {
 	return nil
 }
 
-// checkFull says what is wrong with a location in full, as a tree's prefix
-// or a place sent to is: "/", or a location starting with / that holds no
-// *, so that it is never a pattern.
-func checkFull(location string) error {
-	switch {
-	case location == "/":
-		return nil
-	case !strings.HasPrefix(location, "/"):
-		return fmt.Errorf("%q: a location in full starts with /", location)
-	case strings.Contains(location, "*"):
-		return fmt.Errorf("%q: a location holds no *", location)
-	}
-	if err := checkLocation(location); err != nil {
-		return fmt.Errorf("%q: %w", location, err)
-	}
-	return nil
-}
-
 // ExprEnd finds the brace that closes an expression, in the text after its
 // ${, passing over braces inside it and inside its strings.
 func ExprEnd(src string) (int, error) {
@@ -280,8 +262,8 @@ func ReadLocation(prefix, written string) (string, error) {
 		return "", fmt.Errorf("%q: %w", written, err)
 	}
 	if prefix != "" {
-		if err := checkFull(prefix); err != nil {
-			return "", fmt.Errorf("the tree's prefix %w", err)
+		if err := store.CheckLocation(prefix); err != nil {
+			return "", fmt.Errorf("the tree's prefix: %w", err)
 		}
 	}
 	switch {
@@ -299,7 +281,7 @@ func ReadLocation(prefix, written string) (string, error) {
 // on a disk: no link is followed and case always counts. What is not a
 // location in full matches nothing.
 func MatchLocation(pattern, location string) bool {
-	return checkFull(location) == nil && matchLocation(pattern, location)
+	return store.CheckLocation(location) == nil && matchLocation(pattern, location)
 }
 
 // Under says whether a location is at a prefix or under it, as an at: or a

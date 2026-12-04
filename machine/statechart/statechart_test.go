@@ -1082,10 +1082,10 @@ func Test_statechart_send_to_is_checked(t *testing.T) {
 	for to, says := range map[string]string{
 		"{ key: k }":                      "an address names its location with at",
 		"{ at: room, key: k, run: r }":    "an address names a key or a run, not both",
-		"{ at: ../x }":                    "has no . or .. in it",
+		"{ at: ../x }":                    `the part ".."`,
 		"{ at: room, machine: ./m.yaml }": `"machine" is not a field`,
 		`"x ${event.from}"`:               "exactly one expression that gives one",
-		"{ at: a//b }":                    "a location has no empty name",
+		"{ at: a//b }":                    `"a//b": the part ""`,
 	} {
 		refused(t, fmt.Sprintf(head, to), says)
 	}

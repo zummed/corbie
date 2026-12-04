@@ -21,6 +21,11 @@ type. Change a script that matches on `unknown object member name`.
 An error of the `mcp` plugin that quotes a server's answer gives up to 400
 bytes of it, with its spaces collapsed, where it gave 200.
 
+`corbie run submit` and `corbie test` refuse a location in a definition that
+cannot be one by naming its part, as `"../up": the part "..": a part is not
+empty, ., .. or +, and holds no #, backslash or control character`. Which
+locations are refused is unchanged.
+
 After 0.50.0
 ------------
 

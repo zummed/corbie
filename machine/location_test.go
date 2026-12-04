@@ -139,9 +139,9 @@ func Test_machine_receive_says_who_may_send(t *testing.T) {
 	for _, want := range []string{
 		`receive.set[0]: "${input.who}": a receive: entry is written out`,
 		"receive.set[1]: client: names a client",
-		`receive.set[2]: "../up": a location is read from the tree's prefix`,
-		`receive.set[3]: "a//b": a location has no empty name`,
-		`receive.set[4]: "x#y": a name in a location is not + and holds no #, backslash or control character`,
+		`receive.set[2]: "../up": the part "..": a part is not empty, ., .. or +, and holds no #, backslash or control character`,
+		`receive.set[3]: "a//b": the part "": a part is not empty, ., .. or +, and holds no #, backslash or control character`,
+		`receive.set[4]: "x#y": the part "x#y": a part is not empty, ., .. or +, and holds no #, backslash or control character`,
 		`receive.set[5]: "+/z"`,
 		`receive.done: "done": no run is sent an event named`,
 	} {
@@ -220,7 +220,7 @@ func Test_machine_address_names_a_run(t *testing.T) {
 	got := problems(t, "probe: p\nwork:\n  a: { send: { to: { at: ../up }, event: e } }\n  b: { send: { to: { at: x, key: k, run: r }, event: e } }\n  c: { send: { to: \"to ${input.x}\", event: e } }\n  d: { send: { to: { key: k }, event: e } }\n  e: { send: { to: { at: x, run: ../../y }, event: e } }\n", nil)
 	for _, want := range []string{
 		`work.e.send.to.run: "../../y" is not the name of a run`,
-		`work.a.send.to.at: "../up": a location is read from the tree's prefix`,
+		`work.a.send.to.at: "../up": the part "..": a part is not empty, ., .. or +, and holds no #, backslash or control character`,
 		"work.b.send.to: an address names a key or a run, not both",
 		`work.c.send.to: "to ${input.x}": an address is { at }, { at, key } or { at, run }, or exactly one expression that gives one`,
 		"work.d.send.to: an address names its location with at",
@@ -231,7 +231,7 @@ func Test_machine_address_names_a_run(t *testing.T) {
 	}
 	// One filled in is checked as it is filled.
 	spec := &AddressSpec{At: "${input.at}"}
-	for at, want := range map[string]string{"../x": "a location is read from the tree's prefix", "": "a location is not empty"} {
+	for at, want := range map[string]string{"../x": `"../x": the part ".."`, "": "a location is not empty"} {
 		if _, err := spec.Fill(eval(t), Scope{"input": map[string]any{"at": at}}, "work.a.send.to"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q filled in gave: %v", at, err)
 		}

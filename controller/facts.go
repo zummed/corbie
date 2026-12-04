@@ -187,7 +187,7 @@ func (p *pass) fill(f *facts, n *needs, client string) error {
 		if _, read := f.locations[at]; !read {
 			reads = append(reads, func() error {
 				file, err := p.readLocated(at)
-				if err != nil && !isAltered(err) {
+				if err != nil {
 					return err
 				}
 				set(func() { f.locations[at] = file })

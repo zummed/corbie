@@ -112,7 +112,7 @@ func (r *reader) place(p Place) (*Target, error) {
 	s, ctl := r.env.Store, r.env.ID
 	t := &Target{}
 	file, _, err := readKey(r.ctx, r.env, store.Key(ctl.Name, p.At, p.Key), p.Key)
-	if err != nil && !altered(err) {
+	if err != nil && !unreadable(err) {
 		return nil, err
 	}
 	if file != nil {
@@ -121,7 +121,7 @@ func (r *reader) place(p Place) (*Target, error) {
 			return nil, err
 		}
 	}
-	if t.File, err = ReadLocation(r.ctx, s, ctl, p.At); err != nil && !altered(err) {
+	if t.File, err = ReadLocation(r.ctx, s, ctl, p.At); err != nil && !unreadable(err) {
 		return nil, err
 	}
 	if t.File == nil {
@@ -212,3 +212,7 @@ func (r *reader) definition(ref blob.Ref) (*machine.Definition, error) {
 
 // altered says a file did not check: it is read as no file.
 func altered(err error) bool { return errors.Is(err, identity.ErrAltered) }
+
+// unreadable says a file did not check, or the controller cannot open it:
+// either is read as no file.
+func unreadable(err error) bool { return altered(err) || errors.Is(err, identity.ErrNotForUs) }

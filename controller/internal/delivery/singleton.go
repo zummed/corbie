@@ -2,10 +2,8 @@ package delivery
 
 import (
 	"context"
-	"errors"
 	"time"
 
-	"github.com/zummed/corbie/identity"
 	"github.com/zummed/corbie/run"
 	"github.com/zummed/corbie/store"
 )
@@ -78,7 +76,7 @@ func (w *writer) waits(file *keyFile) ([]string, error) {
 	}
 	msg, _, err := run.OpenMessage(data, file.Start, w.env.ID.Card, w.env.ID)
 	if err != nil {
-		if altered(err) || errors.Is(err, identity.ErrNotForUs) {
+		if unreadable(err) {
 			return nil, nil
 		}
 		return nil, err

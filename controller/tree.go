@@ -786,7 +786,7 @@ func (p *pass) forget(a *arrival, base string) error {
 func (p *pass) record(tree, client, location string, file run.SubmitFile, kept treeFile) error {
 	// A carry-out done again finds this upload recorded already.
 	recorded, err := p.readLocated(location)
-	if err != nil && !isAltered(err) {
+	if err != nil {
 		return err
 	}
 	def := blob.Ref{}
@@ -965,9 +965,14 @@ func (o otherCase) Error() string {
 	return fmt.Sprintf("the tree %s is kept in the same file as %s, because this store's file system ignores case", o.tree, o.prefix)
 }
 
-// readLocated reads what is recorded at a location: nil where nothing is.
+// readLocated reads what is recorded at a location: nil where nothing is,
+// or the file does not check or is sealed to another receiver.
 func (p *pass) readLocated(location string) (*delivery.Location, error) {
-	return delivery.ReadLocation(p.ctx, p.store, p.c.ID, location)
+	file, err := delivery.ReadLocation(p.ctx, p.store, p.c.ID, location)
+	if isAltered(err) || errors.Is(err, identity.ErrNotForUs) {
+		return nil, nil
+	}
+	return file, err
 }
 
 // notStarted leaves out what would start a run, and tells its sender why:

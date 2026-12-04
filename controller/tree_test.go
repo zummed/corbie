@@ -429,6 +429,52 @@ func Test_controller_client_starts_its_own_transient_locations(t *testing.T) {
 	}
 }
 
+// A location's file sealed to another receiver is passed over, as one that
+// does not check is: a start there finds nothing recorded, and a submit
+// again records the file afresh.
+func TestLocationFileSealedToAnotherIsPassedOver(t *testing.T) {
+	w := newWorld(t)
+	tree := w.tree("/t", "", map[string]string{"/t/a": strings.Replace(waiting, "lifetime: singleton", "", 1)}, nil)
+	if r := w.submitTree(w.client, tree); !r.Taken {
+		t.Fatalf("the submit was refused: %s", r.Refused)
+	}
+	at := store.LocationFile("ctl", "/t/a")
+	raw, _, err := w.owner.Read(ctx, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file map[string]any
+	if _, err := identity.Read(raw, at, w.ctl.Card, w.ctl, &file); err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := w.ctl.Write(at, w.clock(), time.Time{}, file, w.c1.Card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.owner.Write(ctx, at, bytes.NewReader(sealed), store.Overwrite); err != nil {
+		t.Fatal(err)
+	}
+
+	started, err := w.client.Start(ctx, client.Start{At: "/t/a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	if r, err := started.Receipt(ctx); err != nil || r == nil || r.Refused != "nothing is recorded at /t/a" {
+		t.Fatalf("the start gave %+v: %v", r, err)
+	}
+	if r := w.submitTree(w.client, tree); !r.Taken {
+		t.Fatalf("the submit again was refused: %s", r.Refused)
+	}
+	raw, _, err = w.owner.Read(ctx, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identity.Read(raw, at, w.ctl.Card, w.ctl, &file); err != nil {
+		t.Fatalf("submitted again, the location's file: %v", err)
+	}
+}
+
 // A run reads the values set at its location or above once, at its first
 // step, and keeps them; a value set nearer wins. A value not set fails what
 // reads it, naming the value and the location.

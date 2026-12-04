@@ -81,7 +81,7 @@ description = "Format the module as lint checks it, with golangci-lint's gofmt"
 run = "golangci-lint fmt ./..."
 
 [tasks.hooks]
-description = "Make git run lint before a commit and check before a push, as .githooks holds them"
+description = "Make git check the format before a commit and run check before a push, as .githooks holds them"
 run = "git config core.hooksPath .githooks"
 
 [tasks.check]

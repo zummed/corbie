@@ -53,7 +53,7 @@ Each word's one meaning is in `GLOSSARY.md`, loaded here.
 ## Working on the code
 
 - Run Go through mise, which pins the version: `mise exec -- go …`. `mise run check` vets, lints and tests.
-- In a new clone, run `mise run hooks`: git then runs `mise run lint` before a commit and `mise run check` before a push.
+- In a new clone, run `mise run hooks`: git then checks the format before a commit and `mise run check` before a push.
 - `mise run lint` runs golangci-lint, pinned in `mise.toml`, with `errcheck`, `errorlint`, `forbidigo`, `staticcheck` and `gofmt` as `.golangci.yml` sets; a finding fails `check`. `mise run fmt` formats.
 - Pure Go, no cgo. Tests need no network, no container, no key and no model. The tests of what a page of the UI draws run in Chrome or Chromium, which they find by its usual name or at `$CHROME`.
 - What a browser is given is embedded in the binary, Solid included. No npm, no bundler and no build step. `mise run solid` replaces Solid's files with a release's, and is the one task that needs npm.

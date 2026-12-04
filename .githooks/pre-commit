@@ -1,3 +1,3 @@
 #!/bin/sh
-# Lint what is committed: a finding stops the commit.
-exec mise run lint
+# A file that is not formatted stops the commit. mise run fmt formats.
+exec mise exec -- golangci-lint fmt --diff ./...

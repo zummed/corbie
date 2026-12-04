@@ -1,0 +1,3 @@
+#!/bin/sh
+# Lint what is committed: a finding stops the commit.
+exec mise run lint

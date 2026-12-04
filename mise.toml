@@ -80,6 +80,10 @@ run = "golangci-lint run --allow-serial-runners ./..."
 description = "Format the module as lint checks it, with golangci-lint's gofmt"
 run = "golangci-lint fmt ./..."
 
+[tasks.hooks]
+description = "Make git run lint before a commit and check before a push, as .githooks holds them"
+run = "git config core.hooksPath .githooks"
+
 [tasks.check]
 description = "Vet, lint and test"
 depends = ["vet", "lint", "test"]

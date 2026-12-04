@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for d in \"$CLAUDE_PROJECT_DIR\" \"$CLAUDE_PROJECT_DIR\"/*/; do if [ -d \"$d/.githooks\" ]; then git -C \"$d\" config core.hooksPath .githooks; fi; done"
+          }
+        ]
+      }
+    ]
+  }
+}

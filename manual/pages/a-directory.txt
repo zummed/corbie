@@ -106,7 +106,19 @@ Then it prints no type: <path> for each *.yaml with no type, and cancelled: <id>
 - A singleton is given no input, so one whose input: needs a value is refused. A run reads the directory's absolute path as ${run.context}, its location as ${run.location}, and the tree's prefix as ${run.tree}.
 - The submit prints the secrets and values the files use that are not set at their locations or above, and the clients a `read:` lists that the controller does not trust.
 
-A submit sends every file in the directory and below it, but for .git and .corbie, and the store keeps them as the tree's files. `corbie run export <prefix> <directory>` writes them into a directory:
+A submit sends every file in the directory and below it, but for .git, .corbie and the paths .corbieignore lists, and the store keeps them as the tree's files. `.corbieignore` at the top of the directory lists one path a line:
+
+  node_modules/    a directory of that name, at any depth
+  .env             a file or directory of that name, at any depth
+  *.log            each name that ends in .log
+  build/out/       a path from the top of the directory
+  # a note         a comment
+
+- `*` matches any characters within one name, and a line ending in / names only a directory.
+- A listed file has no location, and a machine that includes it or reads it with files: has a problem.
+- A line that is no pattern, such as [a, fails the submit, naming the line.
+
+`corbie run export <prefix> <directory>` writes the tree's files into a directory:
 
 1. It writes each file that differs from the tree's, and prints it as written.
 2. It prints each other file of the directory as not in the tree, and removes none.
@@ -115,6 +127,7 @@ A submit sends every file in the directory and below it, but for .git and .corbi
 - The directory is the current one by default. Only the tree's client is given the files.
 - An export overwrites a change made in the directory to a file the tree holds. A directory kept in git shows each as a difference.
 - A file left in the directory is in the tree again after the next submit from it.
+- A file .corbieignore lists is passed over, by the export and by the diff.
 
 `corbie run diff <prefix> <directory>` compares the tree's files with the directory's and writes nothing. It prints each file as differs, only in the tree or only in the directory, and exits 1 when the two differ.
 

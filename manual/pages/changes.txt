@@ -25,6 +25,11 @@ the line without the question.
 it with the words its `.pack` records. Move a pack added at a tag to another
 with `corbie add <pack>@<tag>`: `corbie add` with no pack keeps each at its tag.
 
+`.corbieignore` at the top of a directory lists the paths a submit does not
+send, one a line, as `node_modules/`, `.env` or `*.log`. A listed file has no
+location, and a machine that includes it or reads it with `files:` has a
+problem. `corbie manual a-directory` gives the lines.
+
 After 0.51.0
 ------------
 

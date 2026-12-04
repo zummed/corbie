@@ -230,6 +230,7 @@ run.Head
   status string
   failure,omitzero string
   step int
+  stepped time.Time
   started time.Time
   ended,omitzero time.Time
   parent,omitzero string

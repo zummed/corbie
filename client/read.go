@@ -49,7 +49,9 @@ type Run struct {
 	// outputs so far.
 	State machine.Shown `json:"state,omitzero"`
 
-	Step    int       `json:"step,omitzero"`
+	Step int `json:"step,omitzero"`
+	// Stepped is when the latest step was taken.
+	Stepped time.Time `json:"stepped,omitzero"`
 	Started time.Time `json:"started,omitzero"`
 	Ended   time.Time `json:"ended,omitzero"`
 	Parent  string    `json:"parent,omitzero"`
@@ -99,7 +101,7 @@ var ErrCalled = errors.New("the run is a call into a tree of another client, and
 
 func runOf(head *run.Head) *Run {
 	return &Run{ID: head.Name, Machine: head.Machine, Type: head.Type, Status: head.Status, Failure: head.Failure,
-		Step: head.Step, Started: head.Started, Ended: head.Ended, Parent: head.Parent, Jobs: head.Jobs,
+		Step: head.Step, Stepped: head.Stepped, Started: head.Started, Ended: head.Ended, Parent: head.Parent, Jobs: head.Jobs,
 		Location: head.Location, Key: head.Key, Cause: head.Cause, Timers: head.Timers, Tickets: head.Tickets, Labels: head.Labels, readers: head.Readers}
 }
 
@@ -208,7 +210,7 @@ func (a storeAdapter) show(ctx context.Context, id string) (*Run, error) {
 	got.Location, got.Key, got.Cause, got.Title = st.Location, st.Key, st.Above.Cause, st.Title
 	// A blob in the output is shown as its type, its size and the path to
 	// ask for it by: its key is left out here, where the one shape is made.
-	got.Status, got.Step, got.Output, got.Used, got.Ended = st.Status, latest.Number, blob.Show(st.Output), st.Used, st.Ended
+	got.Status, got.Step, got.Stepped, got.Output, got.Used, got.Ended = st.Status, latest.Number, latest.Time, blob.Show(st.Output), st.Used, st.Ended
 	// A blob in the input is shown with a path that begins input/.
 	input, err := shown("input", &st.Input)
 	if err != nil {

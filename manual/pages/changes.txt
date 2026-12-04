@@ -13,6 +13,10 @@ version, as `the store's layout is version 2, set up by an older Corbie`: make
 it again with `corbie init`. A release that changes what the store holds
 raises the version.
 
+`corbie run ls` prints after each run's step how long ago it was taken, as
+`step 4  9d ago`. `corbie run ls --json`, `corbie run show --json` and the
+gateway give the time as `stepped`.
+
 After 0.51.0
 ------------
 

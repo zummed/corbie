@@ -652,7 +652,7 @@ func (p *pass) answer(sender, message string, until time.Time, r *run.Receipt) e
 // the finished before it is removed from the running.
 func (p *pass) head(id string, step *run.Step) error {
 	st := &step.State
-	head := &run.Head{Name: id, Machine: st.Machine, Type: st.Type, Status: st.Status, Step: step.Number,
+	head := &run.Head{Name: id, Machine: st.Machine, Type: st.Type, Status: st.Status, Step: step.Number, Stepped: step.Time,
 		Started: st.Started, Ended: st.Ended, Parent: st.Above.Parent, Location: st.Location, Key: st.Key, Cause: st.Above.Cause.Public(),
 		Timers: len(st.Timers), Labels: st.Labels, Readers: st.Above.Readers, Keep: st.Keep}
 	if st.Error != nil && st.Status == run.Failed {

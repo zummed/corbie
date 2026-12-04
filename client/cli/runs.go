@@ -1343,6 +1343,9 @@ func cmdLs(e *Env, args []string) error {
 	}
 	row := func(r *client.Run) string {
 		line := fmt.Sprintf("%s  %-9s  %s %s  step %d", r.ID, r.Status, r.Type, r.Machine, r.Step)
+		if !r.Stepped.IsZero() {
+			line += "  " + ago(time.Since(r.Stepped))
+		}
 		if waits := waitingOn(r); waits != "" {
 			line += "  waiting on " + waits
 		}
@@ -1714,4 +1717,18 @@ func cmdReply(e *Env, args []string) error {
 		func(c *client.Client, rest []string, life time.Duration) (client.Sent, error) {
 			return c.Reply(e.ctx, rest[0], rest[1], value(rest, 2), life)
 		})
+}
+
+// ago gives how long ago something was, in its largest whole unit: 40s, 12m,
+// 3h or 9d, then "ago".
+func ago(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("%dd ago", d/(24*time.Hour))
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh ago", d/time.Hour)
+	case d >= time.Minute:
+		return fmt.Sprintf("%dm ago", d/time.Minute)
+	}
+	return fmt.Sprintf("%ds ago", max(d, 0)/time.Second)
 }

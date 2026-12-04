@@ -144,6 +144,8 @@ $ corbie run show <id> --record
 
 A time Corbie prints is in UTC.
 
+`run ls` prints after each run's step how long ago the controller took it, as `step 4  9d ago`, so a run that has not moved for days shows it. `--json` gives the time as `stepped`.
+
 Following from a terminal is one flag, `--watch`. It prints what the command prints without it, and keeps going:
 
 - `run ls --watch` prints the listing, then each run that appears or changes.

@@ -11,9 +11,10 @@ After 0.51.0
 A Go program that watches a memory store renames `store.Op` to `store.Noted`,
 the type `Memory.Note` is given.
 
-A Go program that calls `identity.Take` for a name on record clears in the
-result what it does not keep: the ceiling and the tags on record for the same
-key, and the address of a controller's store on record for any key.
+`identity.Take` gives the ceiling and the tags on record when the key is the
+same, and the address of a controller's store on record for any key. A Go
+program that set these on the result itself no longer does, and one that wants
+the result without them clears them.
 
 A Go program that writes a message into a controller's inbox itself, and not
 through the `client` package, seals it to the controller with

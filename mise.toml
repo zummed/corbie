@@ -73,12 +73,16 @@ description = "Vet the module"
 run = "go vet ./..."
 
 [tasks.lint]
-description = "Lint the module with golangci-lint: errcheck, errorlint and staticcheck, as .golangci.yml sets"
+description = "Lint the module with golangci-lint: errcheck, errorlint, forbidigo and staticcheck, as .golangci.yml sets"
 run = "golangci-lint run --allow-serial-runners ./..."
 
 [tasks.fmt]
 description = "Format the module as lint checks it, with golangci-lint's gofmt"
 run = "golangci-lint fmt ./..."
+
+[tasks.hooks]
+description = "Make git check the format before a commit and run check before a push, as .githooks holds them"
+run = "git config core.hooksPath .githooks"
 
 [tasks.check]
 description = "Vet, lint and test"

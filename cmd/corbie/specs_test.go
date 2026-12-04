@@ -263,3 +263,50 @@ func TestEveryRuleReferencedIsDefined(t *testing.T) {
 		t.Error(finding)
 	}
 }
+
+// versioned is a release's tag, as v0.10.0.
+var versioned = regexp.MustCompile(`\bv\d+\.\d+\.\d+\b`)
+
+// versions lists each line of a page of the manual or a spec under root that
+// names a release, changes.txt aside, which is the one page that names them.
+func versions(t *testing.T, root string) []string {
+	t.Helper()
+	var found []string
+	for _, pattern := range []string{"manual/pages/*.txt", "specs/*.md", "specs/rules/*.md", "specs/ui/*.md", "specs/ui/rules/*.md"} {
+		paths, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(pattern)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range paths {
+			if filepath.Base(path) == "changes.txt" {
+				continue
+			}
+			source, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, line := range strings.Split(string(source), "\n") {
+				if v := versioned.FindString(line); v != "" {
+					found = append(found, fmt.Sprintf("%s:%d: names %s; write <tag>, or the release in changes.txt", path, i+1, v))
+				}
+			}
+		}
+	}
+	return found
+}
+
+func TestOnlyChangesNamesARelease(t *testing.T) {
+	// A page and a spec that name a release are found, and changes.txt is not.
+	bad := t.TempDir()
+	write(t, bad, "manual/pages/packs.txt", "corbie add bot@v0.10.0\n")
+	write(t, bad, "manual/pages/changes.txt", "After v0.10.0\n")
+	write(t, bad, "specs/pack.md", "a tag, as v0.10.0\n")
+	found := strings.Join(versions(t, bad), "\n")
+	if !strings.Contains(found, "packs.txt:1") || !strings.Contains(found, "pack.md:1") || strings.Contains(found, "changes.txt:") {
+		t.Errorf("the check found:\n%s", found)
+	}
+
+	for _, finding := range versions(t, filepath.Join("..", "..")) {
+		t.Error(finding)
+	}
+}

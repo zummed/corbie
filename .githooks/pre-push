@@ -1,0 +1,3 @@
+#!/bin/sh
+# Vet, lint and test what is pushed: a failure stops the push.
+exec mise run check

@@ -5,8 +5,14 @@ linters:
   enable:
     - errcheck
     - errorlint
+    - forbidigo
     - staticcheck
   settings:
+    forbidigo:
+      # An error is tested with errors.Is, which reads a wrapped error.
+      forbid:
+        - pattern: ^os\.Is(NotExist|Exist|Permission|Timeout)$
+          msg: test the error with errors.Is and fs.ErrNotExist, fs.ErrExist, fs.ErrPermission or os.ErrDeadlineExceeded
     staticcheck:
       # golangci-lint's default checks, without the quick fixes (QF), which
       # are refactorings an editor offers and not faults.

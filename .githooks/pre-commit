@@ -1,0 +1,3 @@
+#!/bin/sh
+# A file that is not formatted stops the commit. mise run fmt formats.
+exec mise exec -- golangci-lint fmt --diff ./...

@@ -4,6 +4,7 @@ package pack
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -170,8 +171,8 @@ func Add(project string, src Source, words map[string]string) (Report, error) {
 		to := filepath.Join(project, rel)
 		have, err := os.ReadFile(to)
 		switch {
-		case os.IsNotExist(err) && slices.Contains(before, rel):
-		case os.IsNotExist(err):
+		case errors.Is(err, fs.ErrNotExist) && slices.Contains(before, rel):
+		case errors.Is(err, fs.ErrNotExist):
 			if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 				return rep, err
 			}
@@ -222,7 +223,7 @@ func Add(project string, src Source, words map[string]string) (Report, error) {
 func Added(project string) (map[string]Source, map[string]map[string]string, error) {
 	sources, words := map[string]Source{}, map[string]map[string]string{}
 	entries, err := os.ReadDir(filepath.Join(project, Dir))
-	if os.IsNotExist(err) {
+	if errors.Is(err, fs.ErrNotExist) {
 		return sources, words, nil
 	}
 	if err != nil {
@@ -271,7 +272,7 @@ type Page struct {
 // packs has none.
 func Pages(project string) ([]Page, error) {
 	entries, err := os.ReadDir(filepath.Join(project, Dir))
-	if os.IsNotExist(err) {
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
@@ -455,7 +456,7 @@ func startingFiles(dir string, words map[string]string) (map[string]string, erro
 	from := filepath.Join(dir, starter)
 	err := filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if os.IsNotExist(err) && path == from {
+			if errors.Is(err, fs.ErrNotExist) && path == from {
 				return filepath.SkipAll
 			}
 			return err

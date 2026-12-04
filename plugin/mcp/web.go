@@ -187,11 +187,11 @@ func (w *web) post(ctx context.Context, m *message, headers map[string]string, s
 		return &answer, nil
 	}
 	if status >= 200 && status < 300 {
-		return nil, plugin.Errorf(plugin.Failed, "the server %s answered with something that is not JSON-RPC: %s", w.to.Host, cut(whole))
+		return nil, plugin.Errorf(plugin.Failed, "the server %s answered with something that is not JSON-RPC: %s", w.to.Host, w.job.Quote(string(whole), false))
 	}
 	// An answer with no JSON-RPC error in it is one no server of latest
 	// gives.
-	return nil, &unmodern{fmt.Sprintf("%d %s", status, cut(whole))}
+	return nil, &unmodern{fmt.Sprintf("%d %s", status, w.job.Quote(string(whole), false))}
 }
 
 // events reads an answer sent as server-sent events: notifications about
@@ -229,12 +229,4 @@ func challenged(header string) string {
 		return said["error"]
 	}
 	return "it wants a sign-in, given as a header or as client"
-}
-
-// cut gives the start of a text, for an error to show.
-func cut(text []byte) string {
-	if len(text) > 200 {
-		return string(text[:200]) + "…"
-	}
-	return string(text)
 }

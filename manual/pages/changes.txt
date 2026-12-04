@@ -18,6 +18,9 @@ The gateway's 400 answer to a request it cannot read names the field, as
 `the field x is not known` or `the field at has the wrong type`, and no Go
 type. Change a script that matches on `unknown object member name`.
 
+An error of the `mcp` plugin that quotes a server's answer gives up to 400
+bytes of it, with its spaces collapsed, where it gave 200.
+
 After 0.50.0
 ------------
 

@@ -298,7 +298,7 @@ func chat(job *plugin.Job, first any, opt plugin.Options) (any, error) {
 	for _, made := range r.Calls {
 		if _, ok := field(made, "args").(map[string]any); !ok {
 			return nil, plugin.Errorf(plugin.Refused, "the model's call of %s has arguments that are not a JSON object: %s",
-				text(field(made, "name")), clip(text(field(made, "args"))))
+				text(field(made, "name")), job.Quote(text(field(made, "args")), false))
 		}
 	}
 	out := map[string]any{"text": r.Text, "calls": r.Calls, "stop": r.Stop, "usage": r.Usage, "kept": nil}
@@ -463,7 +463,7 @@ type web struct {
 	// gather puts one event of the answer, as it arrives, into the whole
 	// answer. It gives the text the event added, says whether the service
 	// has said the answer is complete, and gives the service's own failure.
-	gather func(whole, event map[string]any) (text string, complete bool, err error)
+	gather func(job *plugin.Job, whole, event map[string]any) (text string, complete bool, err error)
 }
 
 // send makes one request to a service on the web, and gives its answer to
@@ -506,7 +506,7 @@ func (svc *web) send(ctx context.Context, job *plugin.Job, address string, key a
 	if resp.StatusCode != 200 {
 		defer func() { _ = resp.Body.Close() }()
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		return nil, plugin.Errorf(plugin.Refused, "the model service answered %d: %s", resp.StatusCode, clip(job.Mask(string(data))))
+		return nil, plugin.Errorf(plugin.Refused, "the model service answered %d: %s", resp.StatusCode, job.Quote(string(data), false))
 	}
 	return resp.Body, nil
 }
@@ -595,7 +595,7 @@ func arriving(job *plugin.Job, svc *web, body io.Reader) (map[string]any, error)
 				if err := json.Unmarshal([]byte(payload), &event); err != nil {
 					return nil, plugin.Errorf(plugin.Failed, "the model service's answer is not JSON")
 				}
-				text, done, err := svc.gather(whole, event)
+				text, done, err := svc.gather(job, whole, event)
 				if err != nil {
 					return nil, err
 				}
@@ -633,16 +633,8 @@ func refusal() error {
 }
 
 // failed is a failure the service reported in the middle of its answer.
-func failed(said any) error {
-	return plugin.Errorf(plugin.Failed, "the model service failed while answering: %s", clip(text(said)))
-}
-
-func clip(text string) string {
-	text = strings.Join(strings.Fields(text), " ")
-	if len(text) > 400 {
-		return text[:400] + "…"
-	}
-	return text
+func failed(job *plugin.Job, said any) error {
+	return plugin.Errorf(plugin.Failed, "the model service failed while answering: %s", job.Quote(text(said), false))
 }
 
 // Schema, Text and ResultText are for a service kept in a package of its

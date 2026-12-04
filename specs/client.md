@@ -157,6 +157,8 @@ Following from a terminal is one flag, `--watch`. It prints what the command pri
 /home/chats#alice     the running run of key alice at a keyed location
 ```
 
+A location that cannot be one, such as `/a/../b`, is refused with the reason.
+
 `run cancel <location>` prints a line for each run it cancelled, `<id>  taken` or `<id>  refused: <reason>`, and fails when one was refused. With `--json` it prints a list of their receipts, each with the run's ID as `id`. When no run is running there, it says `no run of this client's is running at <location>` on standard error, and with `--json` prints an empty list.
 
 `run send` to a key with no running run starts one, as the file's `lifetime: keyed` says, and `run send` to a transient location starts a new run of it. A client sends to the runs of its own trees with no `send:` entry, and only it cancels them. A send to another tree needs `send:` in the client's ceiling and `client:<its name>` in the receiver's `receive:` (see permission.md).

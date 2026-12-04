@@ -1678,16 +1678,13 @@ func (e *Env) cancelAt(location, lifeText string) error {
 // runAt gives the one run of this client's running at a location, or with
 // the key given as /location#key.
 func (e *Env) runAt(c *client.Client, text string) (string, error) {
-	at, key, _ := strings.Cut(text, "#")
-	runs, err := c.List(e.ctx, client.Filter{Location: at, Key: key, Status: run.Running})
+	runs, err := c.RunsAt(e.ctx, text)
 	if err != nil {
 		return "", err
 	}
 	var ids []string
 	for _, r := range runs {
-		if r.Parent == "" {
-			ids = append(ids, r.ID)
-		}
+		ids = append(ids, r.ID)
 	}
 	switch len(ids) {
 	case 0:

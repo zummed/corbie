@@ -26,6 +26,10 @@ cannot be one by naming its part, as `"../up": the part "..": a part is not
 empty, ., .. or +, and holds no #, backslash or control character`. Which
 locations are refused is unchanged.
 
+`corbie run show` and `corbie run cancel` given a location that cannot be one,
+such as `/a/../b`, refuse with the reason, as `corbie run send` does, in place
+of `no run of this client's is running at /a/../b`.
+
 After 0.50.0
 ------------
 

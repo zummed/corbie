@@ -494,18 +494,24 @@ func (a storeAdapter) sendTo(ctx context.Context, to machine.Address, event stri
 	return sent, nil
 }
 
+// locationOf reads a location from /, or a location and a key as
+// /location#key, as an address, and checks it.
+func locationOf(text string) (machine.Address, error) {
+	at, key, keyed := strings.Cut(text, "#")
+	to := machine.Address{At: at}
+	if keyed {
+		to.Key = &key
+	}
+	return to, to.Check()
+}
+
 // Address reads the address of a run as a client writes it: a location from
 // /, a location and a key as /location#key, or a run's ID, which is at the
 // location its head names. A run of the client's own is named by its ID
 // alone until it has a head.
 func (c *Client) Address(ctx context.Context, text string) (machine.Address, error) {
 	if strings.HasPrefix(text, "/") {
-		at, key, keyed := strings.Cut(text, "#")
-		to := machine.Address{At: at}
-		if keyed {
-			to.Key = &key
-		}
-		return to, to.Check()
+		return locationOf(text)
 	}
 	if err := store.CheckRun(text); err != nil {
 		return machine.Address{}, fmt.Errorf("%q is neither a location, which starts with /, nor a run's ID", text)

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/zummed/corbie/permission"
 )
@@ -256,5 +257,19 @@ func Test_secret_quote_masks_before_it_cuts(t *testing.T) {
 	}
 	if got := j.Quote("short  text", false); got != "short text" {
 		t.Errorf("a short text was quoted as %q", got)
+	}
+}
+
+func TestQuoteCutsWholeCharacters(t *testing.T) {
+	j := job(nil)
+	// A character of three bytes falls across the 400th byte, from either
+	// end.
+	for end, text := range map[bool]string{
+		false: strings.Repeat("a", 399) + "€" + strings.Repeat("b", 10),
+		true:  strings.Repeat("b", 10) + "€" + strings.Repeat("a", 399),
+	} {
+		if got := j.Quote(text, end); !utf8.ValidString(got) {
+			t.Errorf("quoted from the end %v as %q", end, got)
+		}
 	}
 }

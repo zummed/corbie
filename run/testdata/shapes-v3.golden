@@ -1,0 +1,447 @@
+blob.Ref
+  $blob string
+  type string
+  size int64
+  key,omitzero string
+identity.Card
+  Name string
+  Kind identity.Kind
+identity.Trust
+  card identity.Card
+  ceiling,omitzero permission.Layer
+  tags,omitzero []string
+  prefixes,omitzero []string
+  store,omitzero string
+  removed,omitzero bool
+identity.Value
+  by string
+  at string
+  sent time.Time
+  until,omitzero time.Time
+  sealed,omitzero bool
+machine.Address
+  at,omitzero string
+  key,omitzero *string
+  run,omitzero string
+  client,omitzero string
+  job,omitzero string
+machine.AddressSpec
+  at,omitzero string
+  key,omitzero string
+  run,omitzero string
+  expr,omitzero string
+machine.Error
+  status string
+  error string
+  output,omitzero interface {}
+  refused,omitzero string
+  layer,omitzero string
+  fix,omitzero string
+  job,omitzero string
+machine.Event
+  name string
+  from,omitzero string
+  data,omitzero interface {}
+  sender,omitzero *machine.Address
+  answer,omitzero bool
+  principal,omitzero string
+machine.Found
+  blob blob.Ref
+  files,omitzero map[string]blob.Ref
+  in string
+machine.HookSpec
+  before,omitzero *machine.JobSpec
+  after,omitzero *machine.JobSpec
+  when,omitzero string
+machine.Job
+  name string
+  script,omitzero string
+  files,omitzero []string
+  machine,omitzero string
+  stored,omitzero interface {}
+  found,omitzero *machine.Found
+  send,omitzero *machine.Send
+  call,omitzero *machine.Address
+  input,omitzero interface {}
+  allow,omitzero []string
+  deny,omitzero []string
+  timeout,omitzero machine.Duration
+  restart,omitzero *machine.Restart
+  memory,omitzero int64
+  tags,omitzero []string
+  command,omitzero string
+  approve,omitzero bool
+  meta,omitzero interface {}
+  alone,omitzero bool
+  tool,omitzero interface {}
+  hook,omitzero string
+  above,omitzero bool
+  level,omitzero int
+  wants,omitzero []string
+machine.JobSpec
+  script,omitzero string
+  files,omitzero []string
+  machine,omitzero string
+  send,omitzero *machine.SendSpec
+  call,omitzero *machine.AddressSpec
+  input,omitzero interface {}
+  allow,omitzero []string
+  deny,omitzero []string
+  timeout,omitzero string
+  restart,omitzero *machine.Restart
+  memory,omitzero int64
+  tags,omitzero []string
+  command,omitzero string
+  approve,omitzero bool
+  meta,omitzero interface {}
+  alone,omitzero bool
+machine.Problem
+  file,omitzero string
+  line,omitzero int
+  place string
+  text string
+machine.Recorded
+  description,omitzero string
+  input,omitzero map[string]interface {}
+  type,omitzero string
+  lifetime,omitzero string
+  refused,omitzero string
+machine.Restart
+  always,omitzero bool
+  limit,omitzero int
+  within,omitzero machine.Duration
+  delay machine.Duration
+  longest machine.Duration
+machine.Send
+  to,omitzero string
+  at,omitzero *machine.Address
+  event string
+  data,omitzero interface {}
+machine.SendSpec
+  to machine.AddressSpec
+  event string
+  data,omitzero interface {}
+permission.Layer
+  name,omitzero string
+  allow,omitzero []string
+  deny,omitzero []string
+  fix,omitzero string
+run.Above
+  parent,omitzero string
+  job,omitzero string
+  depth,omitzero int
+  max_depth,omitzero int
+  layers,omitzero []permission.Layer
+  approve,omitzero []string
+  hooks,omitzero []run.HooksAbove
+  is_hook,omitzero bool
+  made,omitzero bool
+  context,omitzero string
+  values,omitzero map[string]string
+  keep,omitzero machine.Duration
+  readers,omitzero []string
+  cause,omitzero run.Cause
+  call_job,omitzero string
+  call_receipt,omitzero *run.CallReceipt
+run.Answer
+  ticket string
+  value,omitzero interface {}
+run.Arrived
+  (embedded) machine.Event
+  source,omitzero string
+  cause,omitzero run.Cause
+  own,omitzero bool
+run.Ask
+  kind string
+  name,omitzero string
+  job,omitzero *machine.Job
+  attempt,omitzero int
+  number,omitzero int
+  runner,omitzero string
+  card,omitzero identity.Card
+  child,omitzero string
+  to,omitzero string
+  event,omitzero *machine.Event
+  location,omitzero string
+  key,omitzero string
+  run,omitzero string
+  client,omitzero string
+  answer,omitzero string
+  direct,omitzero bool
+  undelivered,omitzero bool
+  at,omitzero time.Time
+  what,omitzero string
+  message,omitzero string
+  sender,omitzero string
+  receipt,omitzero *run.Receipt
+  result,omitzero *run.CallResult
+  error,omitzero *machine.Error
+  output,omitzero interface {}
+  text,omitzero string
+run.CallReceipt
+  client string
+  message string
+run.CallResult
+  status string
+  output,omitzero interface {}
+  error,omitzero *machine.Error
+run.Cause
+  run,omitzero string
+  step,omitzero int
+  client,omitzero string
+  message,omitzero string
+  principal,omitzero string
+run.EmitNote
+  job string
+  name string
+  index int
+  data,omitzero interface {}
+run.Emitted
+  name string
+  data,omitzero interface {}
+  at time.Time
+run.Going
+  (embedded) machine.Job
+  asked int
+  attempt int
+  runner,omitzero string
+  child,omitzero string
+  called,omitzero string
+  answer,omitzero bool
+  needs,omitzero string
+  due,omitzero time.Time
+  began,omitzero time.Time
+  again,omitzero time.Time
+  anew,omitzero bool
+  restarts,omitzero int
+  restarted,omitzero []time.Time
+  doubled,omitzero int
+  wake,omitzero string
+  held,omitzero bool
+  hooks,omitzero []run.HookRef
+  for,omitzero string
+  outcome,omitzero *machine.Event
+  changed,omitzero bool
+  given,omitzero interface {}
+run.Head
+  name string
+  machine string
+  type string
+  status string
+  failure,omitzero string
+  step int
+  started time.Time
+  ended,omitzero time.Time
+  parent,omitzero string
+  location,omitzero string
+  key,omitzero string
+  cause,omitzero run.Cause
+  jobs,omitzero int
+  timers,omitzero int
+  tickets,omitzero []string
+  labels,omitzero map[string]string
+  readers,omitzero []string
+  keep,omitzero machine.Duration
+run.Heard
+  from string
+  message string
+run.HookRef
+  level int
+  name string
+  after,omitzero bool
+run.HooksAbove
+  hooks map[string]*machine.HookSpec
+  definition blob.Ref
+  input,omitzero interface {}
+  layers,omitzero []permission.Layer
+  run string
+  key,omitzero *string
+  principal,omitzero string
+run.Job
+  run string
+  machine string
+  name string
+  attempt int
+  number int
+  request string
+  location,omitzero string
+  script blob.Ref
+  path,omitzero string
+  files,omitzero map[string]blob.Ref
+  input,omitzero interface {}
+  layers []permission.Layer
+  secrets,omitzero map[string]string
+  timeout machine.Duration
+  memory,omitzero int64
+  due time.Time
+  wants,omitzero []string
+  readers []identity.Card
+run.Listed
+  name string
+  at string
+  value,omitzero string
+run.Message
+  kind string
+  run,omitzero string
+  from,omitzero string
+  to,omitzero *machine.Address
+  sender,omitzero *machine.Address
+  cause,omitzero *run.Cause
+  principal,omitzero string
+  start,omitzero *run.Start
+  submit,omitzero *run.Submit
+  event,omitzero *machine.Event
+  answer,omitzero *run.Answer
+  result,omitzero *run.Result
+  emit,omitzero *run.EmitNote
+  job,omitzero *run.Job
+  note,omitzero string
+  set,omitzero *run.Setting
+  cancel,omitzero string
+run.Receipt
+  taken bool
+  refused,omitzero string
+  denied,omitzero *machine.Error
+  problems,omitzero machine.Problems
+  tree,omitzero *run.Submitted
+  acted,omitzero *bool
+  run,omitzero string
+  listed,omitzero []run.Listed
+  answers,omitzero string
+run.Recorded
+  location string
+  lifetime,omitzero string
+  what string
+  run,omitzero string
+run.Result
+  job string
+  attempt,omitzero int
+  status string
+  output,omitzero interface {}
+  error,omitzero *machine.Error
+  used,omitzero []string
+  final,omitzero bool
+run.Setting
+  of string
+  op string
+  at,omitzero string
+  name,omitzero string
+  value,omitzero string
+run.SourceFile
+  file blob.Ref
+  hash string
+run.Start
+  definition,omitzero blob.Ref
+  input,omitzero interface {}
+  input_blob,omitzero blob.Ref
+  labels,omitzero map[string]string
+  allow,omitzero *permission.Layer
+  timeout,omitzero machine.Duration
+  seed []uint8
+  above,omitzero *run.Above
+  location,omitzero string
+  key,omitzero string
+  tree,omitzero string
+  replaces,omitzero []string
+  run,omitzero string
+run.State
+  machine string
+  type string
+  status string
+  output,omitzero interface {}
+  error,omitzero *machine.Error
+  started time.Time
+  ended,omitzero time.Time
+  definition blob.Ref
+  input,omitzero interface {}
+  labels,omitzero map[string]string
+  location,omitzero string
+  tree,omitzero string
+  key,omitzero string
+  counted,omitzero bool
+  lifetime,omitzero string
+  title,omitzero string
+  seed []uint8
+  keep,omitzero machine.Duration
+  hooks,omitzero map[string]*machine.HookSpec
+  recorded,omitzero map[string]machine.Recorded
+  above run.Above
+  timeout_at,omitzero time.Time
+  inner,omitzero jsontext.Value
+  jobs,omitzero map[string]*run.Going
+  timers,omitzero map[string]run.Timer
+  tickets,omitzero map[string]run.Ticket
+  asked,omitzero map[string]int
+  jobs_started,omitzero int
+  scripts,omitzero int
+  heard,omitzero []run.Heard
+  emitted,omitzero map[string]int
+  sent,omitzero int
+  used,omitzero []string
+  answered,omitzero []string
+  noted,omitzero []string
+  callers,omitzero []machine.Address
+run.Step
+  number int
+  time time.Time
+  events,omitzero []run.Arrived
+  used,omitzero []string
+  state run.State
+  asks,omitzero []run.Ask
+run.Submit
+  prefix string
+  directory,omitzero string
+  files,omitzero map[string]run.SubmitFile
+  problems,omitzero []string
+  remove,omitzero bool
+  source,omitzero map[string]run.SourceFile
+  from,omitzero string
+  export,omitzero bool
+  force,omitzero bool
+  file,omitzero string
+  job,omitzero string
+run.SubmitFile
+  definition blob.Ref
+  hash string
+  secrets,omitzero []string
+  values,omitzero []string
+run.Submitted
+  locations,omitzero []run.Recorded
+  cancelled,omitzero []string
+  before,omitzero string
+  missing,omitzero []string
+  untrusted,omitzero []string
+  removed,omitzero []string
+  version,omitzero string
+  files,omitzero map[string]blob.Ref
+  file,omitzero string
+run.Ticket
+  name string
+  value string
+run.Timer
+  at time.Time
+  wake string
+
+version
+party/inbox/sender/message
+ctl/running/client/run
+ctl/finished/client/run
+ctl/records/client/run/steps
+ctl/records/client/run/emits
+ctl/records/client/run/carried
+ctl/records/client/run/tried
+ctl/records/client/run/blobs/name
+ctl/wakes
+ctl/trust/party
+runner/taken
+ctl/uploads/client/message/name
+ctl/receipts/sender/message/receipt
+ctl/receipts/sender/message/result
+ctl/receipts/sender/message/blobs/name
+ctl/locations/home/+/tree
+ctl/locations/home/boiler/+/file
+ctl/locations/home/boiler/+/blobs/name
+ctl/locations/home/+/source/name
+ctl/locations/home/boiler/+/keys/3171d89ad00530ffa19a244f040e9401a657903cbbbca724996b90a56df2c189
+ctl/locations/home/+/secrets/name
+ctl/locations/home/+/values/name

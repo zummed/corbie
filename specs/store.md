@@ -56,7 +56,7 @@ version                                  the layout's version
   taken/<due time>/<job>                 one mark for each job it has taken
 ```
 
-The version is written once, when the store is first set up, and a Corbie that does not know it refuses to use the store. A store whose version is older is refused the same way: nothing is carried over from it, and `corbie init` sets up a new one. A run's name begins with the client that owns its root's tree and carries the time it was named, so anything that names a run says where its head and record are and how old it is.
+The version is written once, when the store is first set up, and a Corbie that does not know it refuses to use the store. A release that changes what the store holds raises the version. A store whose version is older is refused the same way: nothing is carried over from it, and `corbie init` sets up a new one. A run's name begins with the client that owns its root's tree and carries the time it was named, so anything that names a run says where its head and record are and how old it is.
 
 A location's entries are under `+` after its path, and a tree's entry is at its prefix.
 

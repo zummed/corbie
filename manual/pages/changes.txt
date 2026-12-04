@@ -5,6 +5,14 @@ Each section lists what changed after one release, the newest first.
 compatible before version 1: a file or a command written the old way is
 refused.
 
+After 0.52.0
+------------
+
+The store's layout is version 3. Corbie refuses a store made by an earlier
+version, as `the store's layout is version 2, set up by an older Corbie`: make
+it again with `corbie init`. A release that changes what the store holds
+raises the version.
+
 After 0.51.0
 ------------
 

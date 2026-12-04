@@ -13,7 +13,7 @@ import (
 const VersionName = "version"
 
 // Version is the layout this Corbie knows.
-const Version = 2
+const Version = 3
 
 // Open opens the store an address names, of the kind KindOf gives. A served
 // directory is opened as the party p names; no other kind uses p.

@@ -113,12 +113,13 @@ func TestAddAgainRewritesThePackAndNoFileOfTheProject(t *testing.T) {
 		t.Fatalf(".corbieignore is %q", got)
 	}
 	// A starting file a person removed is not written again, and one the
-	// pack gained is.
+	// pack gained is. Named with no words, the pack is added with those
+	// its record holds.
 	if err := os.Remove(filepath.Join(project, "ops/notes/chat/post.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	write(t, from, map[string]string{"notes/starter/TEAM/notes/files/get.yaml": "include: .packs/notes/chat/post.yaml\n"})
-	rep = add(t, project, filepath.Join(from, "notes"), words)
+	rep = add(t, project, filepath.Join(from, "notes"), nil)
 	if _, err := os.Stat(filepath.Join(project, "ops/notes/chat/post.yaml")); err == nil || !slices.Equal(rep.Started, []string{"ops/notes/files/get.yaml"}) {
 		t.Fatalf("after a starting file was removed and another added, it started %v", rep.Started)
 	}

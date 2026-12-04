@@ -47,7 +47,7 @@ func cmdAdd(e *Env, args []string) error {
 		if len(set) > 0 {
 			return Mistake("--set is written with a pack")
 		}
-		sources, kept, err := pack.Added(project)
+		sources, _, err := pack.Added(project)
 		if err != nil {
 			return err
 		}
@@ -60,7 +60,7 @@ func cmdAdd(e *Env, args []string) error {
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			all = append(all, adding{sources[name], kept[name]})
+			all = append(all, adding{sources[name], nil})
 		}
 	}
 	var rep pack.Report

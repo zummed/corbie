@@ -115,9 +115,17 @@ type Report struct {
 // .packs, and that of each pack of the same source that the pack's files
 // name. It writes each starting file that is not there and that it has not
 // written before, with each word set written in place of itself in the
-// file's path and text. It changes no other file.
+// file's path and text. With no words, a pack the project holds is added
+// with the words its record holds. It changes no other file.
 func Add(project string, src Source, words map[string]string) (Report, error) {
 	var rep Report
+	if len(words) == 0 {
+		_, kept, err := Added(project)
+		if err != nil {
+			return rep, err
+		}
+		words = kept[src.Name]
+	}
 	dir, commit, done, err := fetch(src)
 	if err != nil {
 		return rep, err
